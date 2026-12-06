@@ -367,7 +367,7 @@ Cargo.toml (members + workspace deps), Cargo.lock
 app/Cargo.toml (+ steadyinvest-paths), app/src/{config.rs, state/mod.rs, logging.rs, posture.rs}
 app/ui/screens/settings.slint (glossary)
 justfile
-_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md (§3.3 two codes)
+_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md (§3.3 two codes)
 ```
 
 ### Testing standards
@@ -408,10 +408,10 @@ _bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md (§3.3 two codes)
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 8.4]
-- [Source: _bmad-output/planning-artifacts/architecture.md#Phase 4 — A1, A2, A3, A10, A11, A12]
-- [Source: _bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md#3.3 (MCP refusal reasons)]
-- [Source: _bmad-output/implementation-artifacts/8-3-mcp-access-gated-access-surface.md (deferrals)]
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 8.4]
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md#Phase 4 — A1, A2, A3, A10, A11, A12]
+- [Source: _bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md#3.3 (MCP refusal reasons)]
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-mcp-access-gated-access-surface-plan.md (deferrals)]
 - [Source: persistence/src/mcp_access.rs; contract/src/draftable.rs; report/src/form.rs;
   core/src/verdict/mod.rs; core/src/ssg/types.rs; app/src/{config.rs, logging.rs, main.rs,
   state/mod.rs, wiring/journal.rs, posture.rs}; clippy.toml; deny.toml; justfile;
@@ -552,11 +552,11 @@ before and after).
 - `docs/mcp-registration.md` (new)
 - `app/Cargo.toml`, `app/src/config.rs`, `app/src/logging.rs`, `app/src/state/mod.rs`,
   `app/src/state/tests.rs`, `app/src/posture.rs`, `app/ui/screens/settings.slint`
-- `_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md` (§3.3: two codes)
+- `_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md` (§3.3: two codes)
 - `persistence/src/mcp_access.rs`, `persistence/src/drafts.rs`, `persistence/src/lib.rs`,
   `persistence/tests/mcp_access.rs`, `app/src/main.rs` (G3)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml`,
-  `_bmad-output/implementation-artifacts/8-4-steadyinvest-mcp-stdio-server.md
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml`,
+  `_bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-steadyinvest-mcp-stdio-server-plan.md
 
 ### Change Log
 

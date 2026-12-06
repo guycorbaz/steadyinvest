@@ -219,7 +219,7 @@ Claude Opus 4.8 (1M context) — `claude-opus-4-8[1m]`
 - `app/ui/components/editable_cell.slint` — M: render the `△` glyph; set `active-warning` on focus; import `Warnings`.
 - `app/ui/components/verdict_badge.slint` — M: low-confidence label on `VerdictBadge` (+ `show-confidence-label`) and `VerdictBar`.
 - `app/ui/screens/study_screen.slint` — M: focus "Signalement" caption + §4 study-level warning; import `Warnings`.
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` — M: story 2-7 → in-progress → review.
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` — M: story 2-7 → in-progress → review.
 
 ## Senior Developer Review (AI)
 

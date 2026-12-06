@@ -144,7 +144,7 @@ Claude Opus 4.8 (1M context) — claude-opus-4-8 — via Claude Code dev-story (
 **Modified:**
 - `contract/src/lib.rs` (module declarations + re-exports; removed inline SCHEMA_VERSION)
 - `contract/Cargo.toml` (added `proptest` dev-dependency)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-3 → in-progress → review)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-3 → in-progress → review)
 
 ## Change Log
 

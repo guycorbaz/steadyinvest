@@ -328,8 +328,8 @@ charts and `TableModel` grids feasible — neither is used here).
 
 ### References
 
-- Story & ACs: `_bmad-output/planning-artifacts/epics.md` § "Story 2.1" (+ Epic 2 intro)
-- FR63/FR64 + NFR-U/X/P: `_bmad-output/planning-artifacts/prd.md` § "Configuration, Posture &
+- Story & ACs: `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` § "Story 2.1" (+ Epic 2 intro)
+- FR63/FR64 + NFR-U/X/P: `_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md` § "Configuration, Posture &
   Operation", § "Non-Functional Requirements"
 - Tokens, ink scales, zone hues/alphas, typography, spacing: `ux-design-specification.md`
   § "Visual Design Foundation", § "Design System Foundation"
@@ -448,8 +448,8 @@ Modified:
 - app/ui/app.slint
 - app/Cargo.toml
 - Cargo.lock
-- _bmad-output/implementation-artifacts/sprint-status.yaml
-- _bmad-output/implementation-artifacts/2-1-application-shell-theme-disclaimer.md
+- _bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml
+- _bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-application-shell-theme-disclaimer-plan.md
 
 ## Senior Developer Review (AI)
 

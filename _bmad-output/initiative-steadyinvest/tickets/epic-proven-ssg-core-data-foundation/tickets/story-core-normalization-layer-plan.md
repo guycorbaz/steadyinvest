@@ -116,7 +116,7 @@ The architecture's directory tree places `normalize/` under `ingestion/src/` —
 ### Project Structure Notes
 
 - **New:** `core/src/normalize/` (`mod.rs`, `types.rs`, `splits.rs`, `gaap.rs`, `checks.rs` — adjust granularity, by domain); `core/tests/normalize_metamorphic.rs`.
-- **Modified:** `core/src/lib.rs` (add `pub mod normalize;` + re-exports; do NOT touch probe/hash); `core/Cargo.toml` (add `[dev-dependencies] proptest`, workspace-pinned); `core/src/method/mod.rs` (**comment-only**: the "deferred to Story 1.7" note in `load_bearing_lists_are_coherent` — constants untouched, fingerprint unchanged); `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-7 transitions).
+- **Modified:** `core/src/lib.rs` (add `pub mod normalize;` + re-exports; do NOT touch probe/hash); `core/Cargo.toml` (add `[dev-dependencies] proptest`, workspace-pinned); `core/src/method/mod.rs` (**comment-only**: the "deferred to Story 1.7" note in `load_bearing_lists_are_coherent` — constants untouched, fingerprint unchanged); `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-7 transitions).
 - **Do NOT modify:** `core/src/method/mod.rs` constants / `method_version.rs` / `quality_flags.rs` / `rounding.rs` (any constant change breaks the pinned fingerprint and demands a METHOD_VERSION bump — out of scope); `core/src/lib.rs` probe/hash + pinned `EXPECTED`; `core/tests/spike_c_cagr_precision.rs`; `docs/method/ssg-method-spec-v1.md` (file the split-detection interpretation as a GitHub issue instead); `contract/` (no changes needed — and core must not depend on it); `.github/workflows/ci.yml` (`cargo test --all --locked` already runs the new tests; Linux-only stays); `ingestion/` (stays a stub until Epic 3).
 - **Naming:** module/files `snake_case` by domain; types `PascalCase` (`RawFinancials`, `CanonicalFinancials`, `SplitEvent`, `Finding`); no `utils.rs`.
 
@@ -184,9 +184,9 @@ Claude Fable 5 (claude-fable-5) — Claude Code
 - `core/src/method/mod.rs` (modified) — comment-only: deferral note in `load_bearing_lists_are_coherent` closed (constants/fingerprint untouched)
 - `core/Cargo.toml` (modified) — `[dev-dependencies] proptest` (workspace-pinned)
 - `Cargo.lock` (modified) — proptest dev-dep edge for `steadyinvest-core`
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified) — 1-7 transitions
-- `_bmad-output/implementation-artifacts/tests/test-summary.md` (modified) — QA gap-analysis summary for 1.7
-- `_bmad-output/implementation-artifacts/1-7-core-normalization-layer.md` (modified) — this story file
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (modified) — 1-7 transitions
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/test-summary.md` (modified) — QA gap-analysis summary for 1.7
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/tickets/story-core-normalization-layer-plan.md` (modified) — this story file
 
 ## Senior Developer Review (AI)
 
@@ -206,7 +206,7 @@ Claude Fable 5 (claude-fable-5) — Claude Code
 
 ### Findings & resolutions (all fixed)
 
-1. **[MEDIUM][fixed] File List incomplete** — `core/tests/normalize_e2e.rs` (new, 9 tests, QA pass) and `_bmad-output/implementation-artifacts/tests/test-summary.md` existed in git but were absent from the story File List. → Both added.
+1. **[MEDIUM][fixed] File List incomplete** — `core/tests/normalize_e2e.rs` (new, 9 tests, QA pass) and `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/test-summary.md` existed in git but were absent from the story File List. → Both added.
 2. **[MEDIUM][fixed] Stale test count in Completion Notes** — claimed "63 core tests" but the e2e suite brings the real count to 72 (44 unit + 9 e2e + 5 metamorphic + 14 Spike C). → Corrected.
 3. **[LOW][fixed] Stale crate doc in `core/src/lib.rs`** — still said the consuming layers "arrive in later Epic 1 stories (1.7–1.11)" although 1.7's `normalize` now lives in the crate. → Reworded to 1.8–1.11 with a `normalize` pointer (comment-only; hash/fingerprint unaffected).
 4. **[LOW][fixed] Undocumented non-validation of fiscal metadata** — `fiscal_year_end_month` doc said "(1–12)" but out-of-range values are accepted silently (harmless: only ever compared for equality). → Doc on the field now states values are compared verbatim, not range-validated.

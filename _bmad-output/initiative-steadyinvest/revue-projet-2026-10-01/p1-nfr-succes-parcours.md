@@ -1,6 +1,6 @@
 # Revue SteadyInvest — P1 : exigences non fonctionnelles, contraintes de domaine, critères de succès, parcours, exigences propres au bureau
 
-Référence : `_bmad-output/planning-artifacts/prd.md` (1104 lignes), branche de travail `feat/validate-year` (= `main` + validation d'une année entière). Revue en lecture seule : aucun build, aucun test lancé, pas d'interface graphique, pas de réseau. Les preuves viennent du code, des tests (par leur nom et leur emplacement), des fiches de story, des rétrospectives et de `git log`.
+Référence : `_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md` (1104 lignes), branche de travail `feat/validate-year` (= `main` + validation d'une année entière). Revue en lecture seule : aucun build, aucun test lancé, pas d'interface graphique, pas de réseau. Les preuves viennent du code, des tests (par leur nom et leur emplacement), des fiches de story, des rétrospectives et de `git log`.
 
 Échelle : **Tenu** · **Tenu avec écart** (l'essentiel est là, avec une réserve précise) · **Partiel** · **Non tenu** · **Non vérifiable** (rien dans le dépôt ne permet de trancher).
 

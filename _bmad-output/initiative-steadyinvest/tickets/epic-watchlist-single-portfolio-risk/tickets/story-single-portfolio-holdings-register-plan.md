@@ -120,12 +120,12 @@ so that I can see my positions as the foundation for reading risk against my stu
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 4.3] — AC: holdings CRUD persists + reference currency configurable in Settings
-- [Source: _bmad-output/planning-artifacts/epics.md#FR36] — single-portfolio holdings (security/quantity/purchase price), single reference currency
-- [Source: _bmad-output/planning-artifacts/epics.md#FR63] — configurable single global reference currency (no blocking setup flow)
-- [Source: _bmad-output/planning-artifacts/epics.md#ADD5] — hybrid persistence: normalized holdings/portfolios; money as TEXT decimal, never REAL
-- [Source: _bmad-output/planning-artifacts/epics.md#ADD7] — app-config vs journal boundary (currency setting lives in app-config)
-- [Source: _bmad-output/planning-artifacts/epics.md#ADD15] — app owns Clock/IdGen; persistence receives fully-formed entities
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 4.3] — AC: holdings CRUD persists + reference currency configurable in Settings
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#FR36] — single-portfolio holdings (security/quantity/purchase price), single reference currency
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#FR63] — configurable single global reference currency (no blocking setup flow)
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#ADD5] — hybrid persistence: normalized holdings/portfolios; money as TEXT decimal, never REAL
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#ADD7] — app-config vs journal boundary (currency setting lives in app-config)
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#ADD15] — app owns Clock/IdGen; persistence receives fully-formed entities
 - [Source: persistence/src/watchlist.rs] — the CRUD + idempotency-guard template to mirror
 - [Source: persistence/src/schema.rs:81-97] — pre-provisioned portfolios/holdings DDL (no migration needed)
 - [Source: app/src/config.rs:56-85,241-284] — AppConfig append-only `#[serde(default)]` + legacy-load + NFR-S1 guard

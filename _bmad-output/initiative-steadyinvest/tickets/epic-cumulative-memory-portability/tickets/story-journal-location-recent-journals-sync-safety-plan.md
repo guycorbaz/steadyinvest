@@ -110,8 +110,8 @@ Réglages → **Créer un journal…** (native dialog) → pick a folder + name 
 - Posture floors at story start: `@tr` floor **297** (Story 5.4), `USER_FACING_MESSAGES` inventory **67**, persistence `Error` inventory **11**. Bump each by exactly the number added.
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 5.5] — pick directory; remember recent + reopen last-used (pointer `(journal_id, last-seen-version)` in app-config); single-instance lock; sync-folder → warn + `journal_mode=DELETE/TRUNCATE` + the live-local/backups-to-sync pattern (ADD8).
-- [Source: _bmad-output/planning-artifacts/prd.md] — FR66 (portable local store an external system can back up); the DB-location requirement.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 5.5] — pick directory; remember recent + reopen last-used (pointer `(journal_id, last-seen-version)` in app-config); single-instance lock; sync-folder → warn + `journal_mode=DELETE/TRUNCATE` + the live-local/backups-to-sync pattern (ADD8).
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md] — FR66 (portable local store an external system can back up); the DB-location requirement.
 - [Source: app/src/config.rs] — `AppConfig.journal_path` (last-used), append-only `#[serde(default)]` discipline, load-with-fallback; `directories`-based config dir.
 - [Source: persistence/src/journal.rs] — `Journal::{create, open, id, logical_version, checkpoint, is_read_only}`; `apply_read_write_pragmas` (`journal_mode=WAL`); single connection per handle; sidecar cleanup on failed create.
 - [Source: app/src/state.rs] — Story 5.4 `confirm_restore`/`reopen_live` close-then-reopen + never-journal-less discipline; `create_backup` (to re-home); `journal_id()`; the open_or_create startup path.

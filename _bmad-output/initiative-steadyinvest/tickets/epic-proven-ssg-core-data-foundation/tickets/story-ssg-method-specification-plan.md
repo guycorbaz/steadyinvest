@@ -148,7 +148,7 @@ Claude Opus 4.8 (1M context) — claude-opus-4-8 — via Claude Code dev-story (
 
 **Modified:**
 - `core/src/lib.rs` (declare `method`/`method_version`/`quality_flags`/`rounding` modules; re-export `METHOD_VERSION`)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-2 → in-progress → review)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-2 → in-progress → review)
 
 ## Change Log
 

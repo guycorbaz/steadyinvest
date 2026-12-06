@@ -185,7 +185,7 @@ Follow-ups (GitHub issues): keyring crate revalidation for Story 3.2; reqwest ru
 - `app/Cargo.toml` · `app/build.rs` · `app/src/main.rs` · `app/ui/app.slint`
 
 **Modified:**
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-1 → in-progress → review)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-1 → in-progress → review)
 
 ## Change Log
 

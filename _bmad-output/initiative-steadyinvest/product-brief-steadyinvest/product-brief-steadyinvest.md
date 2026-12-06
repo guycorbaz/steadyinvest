@@ -5,7 +5,7 @@ status: "complete"
 created: "2026-06-05"
 updated: "2026-06-05"
 inputs:
-  - _bmad-output/planning-artifacts/research/domain-naic-better-investing-research-2026-06-05.md
+  - _bmad-output/initiative-steadyinvest/domain-naic-better-investing-research-2026-06-05/domain-naic-better-investing-research-2026-06-05.md
   - docs/NAIC/ (SSG handbook, tutorials, official forms)
 ---
 

@@ -138,9 +138,9 @@ Epic 3 splits the "refresh" concept across three stories; staying inside 3.3's l
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 3.3 (lines 777–789)] — AC source; the 3.3/3.4/3.5 split (lines 791–817).
-- [Source: _bmad-output/planning-artifacts/prd.md (FR21 line 701, FR22 lines 702–703, FR29 lines 716–717, FR18 line 695, FR20 lines 697–700, FR65 line 585)] — requirements + the manual-precedence/cause-distinction wording.
-- [Source: _bmad-output/planning-artifacts/architecture.md (lines 82–85 transactional recompute, 404–417 state & recompute / verdict integrity, 518 invalidation, 582 Cardinal Rule, 654 reconcile.rs)] — recompute model, the 3.4 `reconcile.rs` that 3.3 stops short of.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 3.3 (lines 777–789)] — AC source; the 3.3/3.4/3.5 split (lines 791–817).
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md (FR21 line 701, FR22 lines 702–703, FR29 lines 716–717, FR18 line 695, FR20 lines 697–700, FR65 line 585)] — requirements + the manual-precedence/cause-distinction wording.
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md (lines 82–85 transactional recompute, 404–417 state & recompute / verdict integrity, 518 invalidation, 582 Cardinal Rule, 654 reconcile.rs)] — recompute model, the 3.4 `reconcile.rs` that 3.3 stops short of.
 - [Source: docs/spikes/spike-d-stale-reconcile.md] — the three seams, the GO verdict, and the "Story 3.3 must add a provider-provenance rail" finding + the on-display perceptual residual folded into Task 7.
 - [Source: app/src/state.rs (apply_provider_fetch line 643, provider_provenance line 627, mutate_cell line 847, mutate_study line 1041, provider_cell/year/fill_year_gaps lines 1185–1265)] — the rails to extend.
 - [Source: contract/src/cell.rs (Freshness line 20, Source line 11, Cell line 46, Cell::edited line 76); contract/src/provenance.rs (Provenance line 20, Timestamp line 14)] — the primitives, unchanged.

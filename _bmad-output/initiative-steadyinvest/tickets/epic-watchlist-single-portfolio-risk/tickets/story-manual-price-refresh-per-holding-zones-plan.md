@@ -135,11 +135,11 @@ Before 4.4, a study's §4 zone is computed from `judgment.current_price`, which 
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 4.4] — holdings linked to studies, manual price refresh recomputes each zone + freshness; failure → stale, never a silent wrong zone
-- [Source: _bmad-output/planning-artifacts/epics.md#FR40] — manual price refresh recomputing each holding's zone, showing freshness
-- [Source: _bmad-output/planning-artifacts/epics.md#FR33] — never auto-place/suggest a judgment line (current_price is a market fact, not a judgment)
-- [Source: _bmad-output/planning-artifacts/epics.md#FR65] — offline-first; the only online action is a user-initiated refresh
-- [Source: _bmad-output/planning-artifacts/epics.md#NFR-P3] — a manual portfolio refresh (tens of holdings) completes in a few seconds, never blocks the UI
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 4.4] — holdings linked to studies, manual price refresh recomputes each zone + freshness; failure → stale, never a silent wrong zone
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#FR40] — manual price refresh recomputing each holding's zone, showing freshness
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#FR33] — never auto-place/suggest a judgment line (current_price is a market fact, not a judgment)
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#FR65] — offline-first; the only online action is a user-initiated refresh
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#NFR-P3] — a manual portfolio refresh (tens of holdings) completes in a few seconds, never blocks the UI
 - [Source: ingestion/src/provider.rs / fetch.rs] — the trait + `fetch_canonical` + `FetchedFinancials` to extend (RawFetch + latest_price)
 - [Source: ingestion/src/adapters/eodhd.rs] — the `/eod` daily-bar parse to extract the last close
 - [Source: core/src/normalize/types.rs] — `RawFinancials`/`CanonicalFinancials` are core; do NOT add latest_price here

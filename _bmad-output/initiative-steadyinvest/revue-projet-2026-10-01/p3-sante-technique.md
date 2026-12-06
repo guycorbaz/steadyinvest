@@ -233,7 +233,7 @@ Les commandes `lint`, `test` et `ci` reproduisent la CI (le `ci` local ajoute `c
 | `docs/review-checklist.md` | Partiellement à jour | S'arrête à l'Epic 6 (voir 5.3). |
 | `docs/definition-of-done.md`, `deployment-verification-checklist.md` | **Hors sujet** | Modèles Docker/web ; à réécrire ou supprimer. |
 | `docs/change_request.md`, `change-request_guy.md`, `on-display-walk-epics-5-6.md`, `lessons-learned-chart-rendering.md`, `living-documentation-process.md` | Historiques | À classer (archives) pour ne pas passer pour des documents actifs. |
-| `_bmad-output/implementation-artifacts/deferred-work.md` | **Plus tenu** | Dernière section : G1 (25/09). Rien d'Epic 8 ; des éléments résolus (débordement 4.6) ne sont pas marqués. |
+| `_bmad-output/initiative-steadyinvest/deferred-work.md` | **Plus tenu** | Dernière section : G1 (25/09). Rien d'Epic 8 ; des éléments résolus (débordement 4.6) ne sont pas marqués. |
 | Planification (PRD, architecture, UX) | Écarts connus | FR68, A8, A9, §3.3 → H3. |
 | Commentaires de manifeste | Écarts mineurs | `slint = "1.16"` contre 1.17.0 résolu ; `arboard` « not shipping » alors qu'il l'est. |
 

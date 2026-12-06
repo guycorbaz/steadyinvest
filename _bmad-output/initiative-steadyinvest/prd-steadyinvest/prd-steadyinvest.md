@@ -7,9 +7,9 @@ status: complete
 completedDate: "2026-06-06"
 releaseMode: phased
 inputDocuments:
-  - _bmad-output/planning-artifacts/product-brief-steadyinvest.md
-  - _bmad-output/planning-artifacts/product-brief-steadyinvest-distillate.md
-  - _bmad-output/planning-artifacts/research/domain-naic-better-investing-research-2026-06-05.md
+  - _bmad-output/initiative-steadyinvest/product-brief-steadyinvest/product-brief-steadyinvest.md
+  - _bmad-output/initiative-steadyinvest/product-brief-steadyinvest/product-brief-steadyinvest-distillate.md
+  - _bmad-output/initiative-steadyinvest/domain-naic-better-investing-research-2026-06-05/domain-naic-better-investing-research-2026-06-05.md
   - docs/NAIC/SSGHandbook.pdf
   - docs/NAIC/SSGPlus_QuickStart.pdf
   - docs/NAIC/Stock Selection Guide Tutorial.pdf
@@ -107,19 +107,19 @@ editHistory:
 
 ## Reference Documents
 
-Source NAIC / BetterInvesting methodology documents (in [`docs/NAIC/`](../../docs/NAIC/)):
+Source NAIC / BetterInvesting methodology documents (in [`docs/NAIC/`](../../../docs/NAIC/)):
 
-- [SSG Handbook](../../docs/NAIC/SSGHandbook.pdf)
-- [SSGPlus Quick Start](../../docs/NAIC/SSGPlus_QuickStart.pdf)
-- [Stock Selection Guide Tutorial](../../docs/NAIC/Stock%20Selection%20Guide%20Tutorial.pdf)
-- [A Beginner's Tour of the SSG (Jan 2015)](../../docs/NAIC/A-Beginners-Tour-of-the-SSG-Jan-2015.pdf)
-- [BetterInvesting Member Benefits](../../docs/NAIC/BI_Member_Benefits.pdf)
+- [SSG Handbook](../../../docs/NAIC/SSGHandbook.pdf)
+- [SSGPlus Quick Start](../../../docs/NAIC/SSGPlus_QuickStart.pdf)
+- [Stock Selection Guide Tutorial](../../../docs/NAIC/Stock%20Selection%20Guide%20Tutorial.pdf)
+- [A Beginner's Tour of the SSG (Jan 2015)](../../../docs/NAIC/A-Beginners-Tour-of-the-SSG-Jan-2015.pdf)
+- [BetterInvesting Member Benefits](../../../docs/NAIC/BI_Member_Benefits.pdf)
 - Official forms:
-  - [Stock Selection Guide and Report](../../docs/NAIC/forms/Stock%20Selection%20Guide%20and%20Report.pdf)
-  - [Stock Selection Guide](../../docs/NAIC/forms/stock%20selection%20guide.pdf)
-  - [Stock Comparison Guide](../../docs/NAIC/forms/Stock%20Comparison%20Guide.pdf)
-  - [Portfolio Management Guide](../../docs/NAIC/forms/Portfolio%20Management%20Guide.pdf)
-  - [Stock Check List](../../docs/NAIC/forms/stock%20checklist.pdf)
+  - [Stock Selection Guide and Report](../../../docs/NAIC/forms/Stock%20Selection%20Guide%20and%20Report.pdf)
+  - [Stock Selection Guide](../../../docs/NAIC/forms/stock%20selection%20guide.pdf)
+  - [Stock Comparison Guide](../../../docs/NAIC/forms/Stock%20Comparison%20Guide.pdf)
+  - [Portfolio Management Guide](../../../docs/NAIC/forms/Portfolio%20Management%20Guide.pdf)
+  - [Stock Check List](../../../docs/NAIC/forms/stock%20checklist.pdf)
 
 ## Executive Summary
 

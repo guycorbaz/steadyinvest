@@ -469,9 +469,9 @@ Claude Fable 5 (claude-fable-5) via Claude Code
 - `app/assets/golden/g09-unknown-rich-degenerate.json` (new — copy)
 - `app/assets/golden/g10-recent-severe-low-option.json` (new — copy)
 - `app/assets/golden/g11-dividend-supported-option.json` (new — copy)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified — 1-9 transitions)
-- `_bmad-output/implementation-artifacts/tests/test-summary.md` (modified — QA automation artifact)
-- `_bmad-output/implementation-artifacts/1-9-golden-reference-studies-self-check-gate.md` (modified — this record)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (modified — 1-9 transitions)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/test-summary.md` (modified — QA automation artifact)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/tickets/story-golden-reference-studies-self-check-gate-plan.md` (modified — this record)
 
 ## Senior Developer Review (AI)
 

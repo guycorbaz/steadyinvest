@@ -113,8 +113,8 @@ Epic 3's last story is the **Journey-2b ritual**, and almost every rail it needs
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 3.6 (lines 819–830)] — AC source.
-- [Source: _bmad-output/planning-artifacts/prd.md (FR3, FR22, Journey 2b lines 317–325, FR33 judgment-sovereign, FR51/durable-history deferred)] — requirements + the journey narrative.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 3.6 (lines 819–830)] — AC source.
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md (FR3, FR22, Journey 2b lines 317–325, FR33 judgment-sovereign, FR51/durable-history deferred)] — requirements + the journey narrative.
 - [Source: app/src/state.rs — `apply_provider_refresh`/`refresh_cell`/`refresh_year`/`RefreshReport` (3.3–3.5), `extend_history` (2.11, ~line 1218), `unlock_all` (2.5), `refresh_notice` + `MSG_REFRESH_*`] — the rails to compose + the report to extend.
 - [Source: app/src/main.rs — the `WorkerOutcome::Fetch` `Ok` arm (3.3/3.5)] — where the summary notice plugs in.
 - [Source: contract/src/cell.rs — `Cell::edited` (3.3 demotion) + `Cell::reconcile` (3.4 demotion/pending)] — the `✓→?` rule the `revalidate` count derives from (do not re-implement).

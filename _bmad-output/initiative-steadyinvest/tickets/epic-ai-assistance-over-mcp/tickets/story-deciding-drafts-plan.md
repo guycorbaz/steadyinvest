@@ -322,12 +322,12 @@ focused-cell line, glossary). Measure, tally in `posture.rs`, state the delta.
   `SCHEMA_VERSION` change (not in production).
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 8.5b]
-- [Source: _bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md §3.1, §3.3, §4.1, §4.2, §5.2, §5.8, §6, §7, §8, §9 Q5]
-- [Source: _bmad-output/planning-artifacts/architecture.md §Phase 4 A6, A7, A8]
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 8.5b]
+- [Source: _bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md §3.1, §3.3, §4.1, §4.2, §5.2, §5.8, §6, §7, §8, §9 Q5]
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md §Phase 4 A6, A7, A8]
 - [Source: app/src/state/drafts.rs, app/src/state/undo.rs, app/src/wiring/{drafts,dialog,judgment,studies}.rs]
 - [Source: app/ui/components/{modal_dialog,ai_frame,editable_cell}.slint, app/ui/screens/propositions.slint]
-- [Source: _bmad-output/implementation-artifacts/8-5a-ai-frame-and-draft-inbox.md, 8-2b-ai-origin-staleness-and-decisions.md]
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-ai-frame-and-draft-inbox-plan.md, 8-2b-ai-origin-staleness-and-decisions.md]
 - [Source: docs/review-checklist.md]
 
 ### Decisions taken (owner-pending, lead defaults — autonomous run)
@@ -488,7 +488,7 @@ history's validity rule (item 1).
 - `app/src/state/export_import.rs` — imports drop a parked undo history (G3).
 - `app/ui/components/action_button.slint` — auto-repeat ignored; `guard-reflex` (G3).
 - `app/ui/components/ai_frame.slint` — semibold proposed text; no empty text line (G3).
-- `_bmad-output/planning-artifacts/architecture.md` — A8: the parked history's validity rule (G3).
+- `_bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md` — A8: the parked history's validity rule (G3).
 
 ### Change Log
 

@@ -499,8 +499,8 @@ Commits `ee1e814` (persistence), `17d0725` (posture), `6752489` (app + UI). 1378
 - `app/ui/app.slint`, `app/ui/state.slint`, `app/ui/tokens.slint`,
   `app/ui/components/status_band.slint`, `app/ui/screens/study_screen.slint`,
   `app/ui/screens/dashboard.slint`, `app/ui/screens/settings.slint` (modified)
-- `_bmad-output/implementation-artifacts/8-5a-ai-frame-and-draft-inbox.md`,
-  `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-ai-frame-and-draft-inbox-plan.md`,
+  `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (modified)
 
 ### Change Log
 

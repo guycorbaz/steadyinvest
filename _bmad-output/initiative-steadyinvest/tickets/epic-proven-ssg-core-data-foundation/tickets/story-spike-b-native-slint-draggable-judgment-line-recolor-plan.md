@@ -107,7 +107,7 @@ Claude Opus 4.8 (1M context) — claude-opus-4-8 — via Claude Code dev-story (
 **Modified:**
 - `app/Cargo.toml` (added `rust_decimal` dev-dependency for the example)
 - `justfile` (`spike` task → run the example)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-5 → in-progress → review)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-5 → in-progress → review)
 
 ## Change Log
 

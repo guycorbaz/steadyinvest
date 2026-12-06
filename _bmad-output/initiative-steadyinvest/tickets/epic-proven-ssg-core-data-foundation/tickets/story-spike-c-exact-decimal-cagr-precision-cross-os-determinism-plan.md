@@ -86,7 +86,7 @@ The epic AC says "identical hash across Windows/macOS/Linux", but CI is **delibe
 ### Project Structure Notes
 
 - **New:** `core/tests/spike_c_cagr_precision.rs` (kept as a permanent gate); `docs/spikes/spike-c-decimal-cagr-determinism.md`.
-- **Modified:** `core/Cargo.toml` (add `[dev-dependencies]` `rust_decimal` + `sha2`, workspace-pinned); `.github/workflows/ci.yml` (ONE added command in the existing "Determinism hash" step); `justfile` (add `spike-c`); `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-6 status transitions).
+- **Modified:** `core/Cargo.toml` (add `[dev-dependencies]` `rust_decimal` + `sha2`, workspace-pinned); `.github/workflows/ci.yml` (ONE added command in the existing "Determinism hash" step); `justfile` (add `spike-c`); `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-6 status transitions).
 - **Do NOT modify:** `core/src/lib.rs` (probe/hash + pinned `EXPECTED`), `core/src/method/*`, `core/src/rounding.rs`, `core/src/method_version.rs`, `docs/method/ssg-method-spec-v1.md` (spec change ⇒ `METHOD_VERSION` bump — out of scope; file a GitHub issue if an amendment is wanted), `contract`/`app`/other crates, the CI matrix (Linux-only stays).
 - **No new workspace dependencies** — `rust_decimal` and `sha2` are already in `[workspace.dependencies]`.
 
@@ -132,9 +132,9 @@ Claude Fable 5 (claude-fable-5)
 - `docs/spikes/spike-c-decimal-cagr-determinism.md` (new — GO/NO-GO findings note)
 - `.github/workflows/ci.yml` (modified — one command added to the existing "Determinism hash" step)
 - `justfile` (modified — added `spike-c` recipe)
-- `_bmad-output/implementation-artifacts/tests/test-summary.md` (new — QA pass: gap analysis + the 5 added tests)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified — 1-6 status transitions)
-- `_bmad-output/implementation-artifacts/1-6-spike-c-exact-decimal-cagr-precision-cross-os-determinism.md` (modified — this story file)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/test-summary.md` (new — QA pass: gap analysis + the 5 added tests)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (modified — 1-6 status transitions)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/tickets/story-spike-c-exact-decimal-cagr-precision-cross-os-determinism-plan.md` (modified — this story file)
 - `.gitignore` (modified — review fix: `__pycache__/` + story-automator runtime marker under a labeled "Tooling runtime noise" section; the marker line itself predates this review, added by the automator session)
 
 Not story work, but present in the same uncommitted working tree (automation-session artifacts, for transparency): `.claude/skills/bmad-story-automator/data/agent-config-presets.json` (automator preset saved 2026-06-10), `.claude/settings.json`, `_bmad-output/story-automator/` (session logs).
@@ -147,7 +147,7 @@ All technical claims were independently re-verified and held: the 11 spike tests
 
 Findings (0 Critical, 0 High, 3 Medium, 2 Low) — all fixed in this review:
 
-1. **[MEDIUM][fixed]** Stale Dev Agent Record: story said "6 tests" / "47 existing + 6 new" but the file holds 11 — a same-day QA pass (`bmad-qa-generate-e2e-tests`) added 5 tests (documented in `_bmad-output/implementation-artifacts/tests/test-summary.md`, previously unreferenced here). Counts corrected, test-summary added to File List.
+1. **[MEDIUM][fixed]** Stale Dev Agent Record: story said "6 tests" / "47 existing + 6 new" but the file holds 11 — a same-day QA pass (`bmad-qa-generate-e2e-tests`) added 5 tests (documented in `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/test-summary.md`, previously unreferenced here). Counts corrected, test-summary added to File List.
 2. **[MEDIUM][fixed]** Git-vs-File-List discrepancies: `.gitignore` and automation-session artifacts (`agent-config-presets.json`, `.claude/settings.json`, `_bmad-output/story-automator/`) changed in the working tree but undocumented. Now recorded in File List with provenance.
 3. **[MEDIUM][fixed]** Three `__pycache__/` directories (story-automator skill) polluted `git status`; `.gitignore` lacked a `__pycache__/` rule. Added.
 4. **[LOW][fixed]** The `.claude/.story-automator-active` ignore line had been appended under the unrelated "_bmad-output artifacts" comment block; moved under a labeled "Tooling runtime noise" section.

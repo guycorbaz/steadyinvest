@@ -8,7 +8,7 @@ purpose: "Token-efficient context for downstream PRD creation"
 
 # steadyinvest — Detail Pack for PRD
 
-> Companion to `product-brief-steadyinvest.md`. Primary domain reference: `_bmad-output/planning-artifacts/research/domain-naic-better-investing-research-2026-06-05.md` (full SSG formulas, business rules, provider analysis, IP, tech). Comm language FR; document output EN.
+> Companion to `product-brief-steadyinvest.md`. Primary domain reference: `_bmad-output/initiative-steadyinvest/domain-naic-better-investing-research-2026-06-05/domain-naic-better-investing-research-2026-06-05.md` (full SSG formulas, business rules, provider analysis, IP, tech). Comm language FR; document output EN.
 
 ## Product essence
 - Independent, **open-source** (GitHub) **desktop** app implementing the NAIC/BetterInvesting **quality-growth** method (Stock Selection Guide family) with a faithful-forms + interactive-analytics UX.

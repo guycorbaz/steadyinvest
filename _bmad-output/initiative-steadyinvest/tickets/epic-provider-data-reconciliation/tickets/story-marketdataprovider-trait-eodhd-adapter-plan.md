@@ -114,7 +114,7 @@ Provider cells are `Review::None` (unvalidated). The Epic-2 gate (`cell_to_gate_
 - [Source: contract/src/cell.rs + provenance.rs + study.rs] — `Cell`/`Source`/`Freshness`/`Review`/`Coverage`/`Provenance`/`YearData`.
 - [Source: app/src/seam_check.rs + docs/spikes/spike-d-stale-reconcile.md] — the downstream seams 3.1 feeds; the finding that `mutate_cell` hardcodes `manual_provenance` (3.1 adds the provider stamping path).
 - [Source: Cargo.toml + architecture.md §Tech Stack revalidation 2026-06-15 (#5/B5)] — reqwest `rustls-no-provider`+`webpki-roots`+`ring`; keyring deferred to 3.2.
-- [Source: _bmad-output/implementation-artifacts/epic-2-retro-2026-06-15.md] — B3 spike done (GO), this is the upstream producer; File-List #18; 3-layer review + visual GO/NO-GO conventions.
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/epic-the-trustworthy-stock-study-retrospective.md] — B3 spike done (GO), this is the upstream producer; File-List #18; 3-layer review + visual GO/NO-GO conventions.
 
 ## Dev Agent Record
 

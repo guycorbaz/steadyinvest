@@ -399,8 +399,8 @@ have not changed since Epic 1; this is the first Epic-2 touch of either.
 
 ### References
 
-- Story & ACs: `_bmad-output/planning-artifacts/epics.md` § "Story 2.2" (+ Epic 2 intro)
-- FR1/FR2/FR54/FR65 (+ FR49/FR51 rationale/time-series): `_bmad-output/planning-artifacts/prd.md`
+- Story & ACs: `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` § "Story 2.2" (+ Epic 2 intro)
+- FR1/FR2/FR54/FR65 (+ FR49/FR51 rationale/time-series): `_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md`
   § "Functional Requirements"
 - ADD6 (journal identity), ADD7 (app-config outside journal), ADD15 (injected Clock/IdGen),
   app-crate tree, naming, error/adapter rules, schema-drift gate: `architecture.md` § "Process
@@ -535,8 +535,8 @@ minimal necessary change, not a logic change.
 - `app/Cargo.toml` — `+uuid`, `+chrono` (`[dependencies]`)
 - `Cargo.toml` — `+chrono` pin in `[workspace.dependencies]`
 - `Cargo.lock` — exactly the `chrono` + `uuid` edges into `steadyinvest-app` (no new crates)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` — `2-2` → `in-progress` → `review`
-- `_bmad-output/implementation-artifacts/2-2-create-save-reopen-study.md` — this story (tasks, records, status)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` — `2-2` → `in-progress` → `review`
+- `_bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-create-save-reopen-study-plan.md` — this story (tasks, records, status)
 
 **Test count delta:** +3 (clock) +4 (state) +2 (viewmodel/studies) +2 (config) +1 (app posture) in
 `app`; +1 (`issue_14_…` round-trip) in persistence; contract `judgment()`/`study()` strategies now

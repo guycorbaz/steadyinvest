@@ -633,17 +633,17 @@ structure (2.1–2.5): `clock.rs`, `config.rs`, `labels.rs`, `state.rs`, `theme.
 
 ### References
 
-- Story & ACs: `_bmad-output/planning-artifacts/epics.md` § "Story 2.6: Numeric judgment inputs, verdict & zone
+- Story & ACs: `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` § "Story 2.6: Numeric judgment inputs, verdict & zone
   bar (integrity-gated)" + Epic 2 intro (lines 532-536, 613-626)
 - FR6 (judgment inputs), FR11 (traceability view), FR12 (verdict degraded/withheld), FR31 (exact-value path),
   FR8 (low-confidence), FR13 (neutral signals), FR64 (disclaimer), FR65 (offline):
-  `_bmad-output/planning-artifacts/prd.md`
+  `_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md`
 - §4 zone bar + verdict badge + sticky bar + verdict integrity + colour budget + two regimes + neutral voice:
-  `_bmad-output/planning-artifacts/ux-design-specification.md` lines 243-250, 421-428, 476-501, 524-531,
+  `_bmad-output/initiative-steadyinvest/ux-design-specification/ux-design-specification.md` lines 243-250, 421-428, 476-501, 524-531,
   599-609, 658-664, 673-677, 882-891, 944-946, 1005-1008; mockup `ux-stock-study-screen.html` (zone bar +
   verdict bar markup, lines 37-42, 119-130, 153-159, 248-281)
 - Cardinal Rule, adapter rule, verdict-integrity invariants, single construction path, clock injection,
-  component file tree, performance budget, rounding policy: `_bmad-output/planning-artifacts/architecture.md`
+  component file tree, performance budget, rounding policy: `_bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md`
   lines 67-86, 135-138, 356-359, 400-414, 495, 506-520, 528-531, 549-551, 577-586, 611-624, 682-701, 715-717
 - The engine to call (consume, never modify): `core/src/verdict.rs` (`StudySnapshot::new`, `InputGates`,
   `YearGates`, `GateState`, `Verdict`, `derive_verdict`), `core/src/ssg/mod.rs` (`compute`), `core/src/ssg/
@@ -763,8 +763,8 @@ Claude Opus 4.8 (1M context) — dev-story workflow (2026-06-14).
 - `app/ui/state.slint` — the judgment/computed/zone/verdict/trace structs + the new `Studies` properties & callbacks
 - `app/ui/app.slint` — re-export the new structs
 - `app/ui/screens/study_screen.slint` — judgment inputs (§1/§3/§4), wired §1–§5 result slots, mounted `ZoneBar`, the sticky `VerdictBar`, the traceability overlay
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` — 2-6 ready-for-dev → in-progress → review
-- `_bmad-output/implementation-artifacts/2-6-numeric-judgment-inputs-verdict-zone-bar.md` — this story file
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` — 2-6 ready-for-dev → in-progress → review
+- `_bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-numeric-judgment-inputs-verdict-zone-bar-plan.md` — this story file
 - `_bmad-output/story-automator/orchestration-2-20260612-123914.md` — automator log (issue #18 discipline)
 
 ## Senior Developer Review (AI)

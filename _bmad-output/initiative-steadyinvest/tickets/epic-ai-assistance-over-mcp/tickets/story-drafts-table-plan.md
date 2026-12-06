@@ -279,8 +279,8 @@ Matches the architecture tree (`persistence/src/drafts.rs` « ai_drafts (v8) + d
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 8.2a]
-- [Source: _bmad-output/planning-artifacts/architecture.md#Phase 4 — A3, A4, A12; D9 withdrawn]
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 8.2a]
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md#Phase 4 — A3, A4, A12; D9 withdrawn]
 - [Source: persistence/src/schema.rs, migrations.rs, studies.rs#delete_study, export.rs, util.rs, journal.rs#backup_to]
 - [Source: persistence/tests/corpus/README.md, corpus_gate.rs]
 - [Source: docs/review-checklist.md]

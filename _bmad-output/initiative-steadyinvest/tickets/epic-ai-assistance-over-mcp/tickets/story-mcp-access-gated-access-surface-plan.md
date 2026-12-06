@@ -321,10 +321,10 @@ the data** of each refusal; 8.4 owns the French rendering, its posture scan and 
 
 ### References
 
-- `_bmad-output/planning-artifacts/epics.md` — Story 8.3; Epic 8 preamble (dev-safety rule).
-- `_bmad-output/planning-artifacts/architecture.md` — §Phase 4 A1, A2, A3, A4, A7, A11, A12; D2, D4,
+- `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` — Story 8.3; Epic 8 preamble (dev-safety rule).
+- `_bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md` — §Phase 4 A1, A2, A3, A4, A7, A11, A12; D2, D4,
   D6, D8, D10.
-- `_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md` — §3.3 MCP refusal codes; §4.1
+- `_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md` — §3.3 MCP refusal codes; §4.1
   exemptions (identifier rule).
 - `persistence/src/{journal.rs, restore.rs, drafts.rs, schema.rs, migrations.rs, studies.rs,
   util.rs, error.rs}`; `contract/src/{draft.rs, draftable.rs, ai.rs}`; `report/src/form.rs:230`
@@ -533,9 +533,9 @@ persistence error samples → **33** (+`RestoreSnapshot`). New codes in the 8.0 
 - `persistence/src/restore.rs` (exclusive lock across the swap)
 - `persistence/src/error.rs` (3 variants, posture inventory 31)
 - `persistence/tests/mcp_access.rs` (new)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml`
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml`
 - G3: `persistence/src/{migrations.rs, export.rs}`, `persistence/tests/{readonly_newer.rs,
-  corpus_gate.rs, corpus/README.md}`, `_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md`
+  corpus_gate.rs, corpus/README.md}`, `_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md`
   (MCP codes)
 
 ### Change Log

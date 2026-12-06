@@ -368,11 +368,11 @@ modal_dialog.slint, screens/propositions.slint, screens/study_screen.slint, scre
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 8.7]
-- [Source: _bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md#3.3, #4.1, #4.2, #5.2, #5.7, #8, #9 Q14]
-- [Source: _bmad-output/planning-artifacts/architecture.md#Phase 4 D2, D8, O7, A4, A7, A8, A9, A12]
-- [Source: _bmad-output/planning-artifacts/prd.md#Journey 6, #AI Assistance Outcomes, FR70, FR74, FR76, FR77]
-- [Source: _bmad-output/implementation-artifacts/8-2a-drafts-table.md, 8-2b-…, 8-3-…, 8-4-…, 8-5a-…, 8-5b-…, 8-6-…]
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 8.7]
+- [Source: _bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md#3.3, #4.1, #4.2, #5.2, #5.7, #8, #9 Q14]
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md#Phase 4 D2, D8, O7, A4, A7, A8, A9, A12]
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md#Journey 6, #AI Assistance Outcomes, FR70, FR74, FR76, FR77]
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-drafts-table-plan.md, 8-2b-…, 8-3-…, 8-4-…, 8-5a-…, 8-5b-…, 8-6-…]
 - [Source: docs/review-checklist.md]
 
 ## Dev Agent Record
@@ -503,7 +503,7 @@ mcp_access,studies}.rs`, `mcp/src/tools.rs`, `mcp/examples/seed.rs`, `app/src/st
 studies,messages,tests}.rs`, `app/src/viewmodel/{drafts,history}.rs`, `app/src/wiring/{drafts,
 push,studies}.rs`, `app/src/posture.rs`, `app/ui/{state.slint, components/modal_dialog.slint,
 screens/propositions.slint, screens/study_screen.slint, screens/settings.slint}`,
-`_bmad-output/implementation-artifacts/sprint-status.yaml`.
+`_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml`.
 
 ## Change Log
 

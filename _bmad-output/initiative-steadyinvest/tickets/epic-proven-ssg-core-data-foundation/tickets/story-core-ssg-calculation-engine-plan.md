@@ -118,7 +118,7 @@ Same pattern as 1.7's issue #12: implement a defensible reading using ONLY exist
 ### Project Structure Notes
 
 - **New:** `core/src/ssg/` (`mod.rs`, `growth.rs`, `management.rs`, `valuation.rs`, `risk_reward.rs`, `return_proj.rs` — the architecture's exact §-to-file mapping; types in `mod.rs`/`types.rs` as granularity dictates); `core/tests/ssg_engine.rs`; `core/tests/ssg_metamorphic.rs`.
-- **Modified:** `core/src/lib.rs` (add `pub mod ssg;` + re-exports; probe/hash untouched); `core/src/normalize/types.rs` (extend `PlausibilityKey` with the 3 calc-time variants + extend its catalog-membership test + update the enum's doc comment, which currently says the calc-time keys live "not here" — additive, no behavior change to 1.7 paths); `core/tests/normalize_metamorphic.rs` (handoff comments only); `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-8 transitions).
+- **Modified:** `core/src/lib.rs` (add `pub mod ssg;` + re-exports; probe/hash untouched); `core/src/normalize/types.rs` (extend `PlausibilityKey` with the 3 calc-time variants + extend its catalog-membership test + update the enum's doc comment, which currently says the calc-time keys live "not here" — additive, no behavior change to 1.7 paths); `core/tests/normalize_metamorphic.rs` (handoff comments only); `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-8 transitions).
 - **Do NOT modify:** `core/src/method/mod.rs` / `method_version.rs` / `quality_flags.rs` / `rounding.rs` (fingerprint!); `core/src/lib.rs` probe/hash + pinned `EXPECTED`; `core/tests/spike_c_cagr_precision.rs`; `core/src/normalize/{mod,splits,gaap,checks}.rs` (1.7's logic is done and review-approved); `docs/method/ssg-method-spec-v1.md` (issues, not edits); `contract/` (no change; core must not depend on it); `.github/workflows/ci.yml`.
 - **Naming:** snake_case modules by domain, `PascalCase` types (`JudgmentInputs`, `SsgOutputs`, `GrowthOutputs`, …); pure fns like `core::ssg::forecast_high_price(…) -> Option<Decimal>` (the architecture's own example); no `utils.rs`.
 
@@ -182,12 +182,12 @@ Claude Fable 5 (claude-fable-5) — Claude Code CLI
 - `core/tests/ssg_engine.rs` (new — worked example, §9 table, boundary comparators)
 - `core/tests/ssg_metamorphic.rs` (new — determinism, NFR-C3, U/D ≥ 0, 1.7-handoff invariances through the engine)
 - `core/tests/ssg_qa_e2e.rs` (new — QA gap-coverage suite, 9 tests: forecast-low options (b)/(c), positive flag firings, Neutral/Sell zones, out-of-bounds through the engine, direct-only low-EPS cascade, Up trend)
-- `_bmad-output/implementation-artifacts/tests/test-summary.md` (modified — Story 1.8 QA automation summary prepended)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/test-summary.md` (modified — Story 1.8 QA automation summary prepended)
 - `core/src/lib.rs` (modified — `pub mod ssg;` + re-exports; probe/hash untouched)
 - `core/src/normalize/types.rs` (modified — 3 calc-time `PlausibilityKey` variants + exhaustive catalog test + doc update; no 1.7 behavior change)
 - `core/tests/normalize_metamorphic.rs` (modified — handoff comment now points at `ssg_metamorphic.rs`)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified — 1-8 transitions)
-- `_bmad-output/implementation-artifacts/1-8-core-ssg-calculation-engine.md` (modified — this record)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (modified — 1-8 transitions)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/tickets/story-core-ssg-calculation-engine-plan.md` (modified — this record)
 
 ## Senior Developer Review (AI)
 

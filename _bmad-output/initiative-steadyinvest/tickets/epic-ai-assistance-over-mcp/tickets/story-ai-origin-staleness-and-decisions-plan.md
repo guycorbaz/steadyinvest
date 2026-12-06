@@ -364,10 +364,10 @@ free of `core` — the method version is passed in by `app`).
 
 ### References
 
-- `_bmad-output/planning-artifacts/epics.md` — Story 8.2b, Epic 8 preamble.
-- `_bmad-output/planning-artifacts/architecture.md` — §Phase 4 A6, A7, A8; D3, D5, D6; D9 withdrawn.
-- `_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md` — §3.3 decision wording.
-- `_bmad-output/implementation-artifacts/8-1-study-notes.md`, `8-2a-drafts-table.md`.
+- `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` — Story 8.2b, Epic 8 preamble.
+- `_bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md` — §Phase 4 A6, A7, A8; D3, D5, D6; D9 withdrawn.
+- `_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md` — §3.3 decision wording.
+- `_bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-study-notes-plan.md`, `8-2a-drafts-table.md`.
 - Code cited inline above.
 
 ## Questions for Guy (defaults applied)

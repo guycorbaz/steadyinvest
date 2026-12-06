@@ -87,8 +87,8 @@ Set a tight stop so a holding breaches → its row shows the neutral *"Le prix a
 - Migration axis at story start: `PRAGMA user_version` latest = **3** (Story 4.5 `trailing_stop_level`). 4.7 makes it **4**. `contract::SCHEMA_VERSION` unchanged.
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 4.7] — AC: neutral fact + manual actions (sell/raise stop/dismiss), stop-priority over Sell zone, sell recorded with optional rationale.
-- [Source: _bmad-output/planning-artifacts/epics.md] — FR46 (neutral fact + manual actions, never auto-act), FR47 (stop-loss priority over Sell zone, isolated rule), FR39/Story 6.3 (full ledger — deferred), FR48/Story 6.8 (replacement candidates — deferred), UX-DR20 (neutral sell/raise-stop action sheet).
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 4.7] — AC: neutral fact + manual actions (sell/raise stop/dismiss), stop-priority over Sell zone, sell recorded with optional rationale.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md] — FR46 (neutral fact + manual actions, never auto-act), FR47 (stop-loss priority over Sell zone, isolated rule), FR39/Story 6.3 (full ledger — deferred), FR48/Story 6.8 (replacement candidates — deferred), UX-DR20 (neutral sell/raise-stop action sheet).
 - [Source: core/src/risk/mod.rs] — `stop_breached` (Story 4.5), `capital_at_risk` (Story 4.6), the decoupled-from-`core::ssg` module header.
 - [Source: persistence/src/schema.rs#transactions] — the pre-provisioned `transactions` table (v1 DDL); ALTER to add `kind`/`rationale`.
 - [Source: persistence/src/migrations.rs] — `REGISTRY` (v1–v3), `fake_v4` future-step test (shift to v5), `latest_version`, `readonly_newer` supported.

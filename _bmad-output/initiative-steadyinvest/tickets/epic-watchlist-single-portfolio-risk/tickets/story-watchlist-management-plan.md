@@ -127,8 +127,8 @@ A critical finding from the architecture analysis that **right-sizes this story*
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 4.1 (lines 837–848) + Epic 4 framing (832–836)] — AC source.
-- [Source: _bmad-output/planning-artifacts/prd.md (FR34 watchlist; FR35 buy-zone alert = 4.2; FR63 reference currency = 4.3; Journey-3 lines 328–342)] — requirements; the currency/provider decisions that belong to 4.3/4.4.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 4.1 (lines 837–848) + Epic 4 framing (832–836)] — AC source.
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md (FR34 watchlist; FR35 buy-zone alert = 4.2; FR63 reference currency = 4.3; Journey-3 lines 328–342)] — requirements; the currency/provider decisions that belong to 4.3/4.4.
 - [Source: persistence/src/schema.rs (DDL_V1: `watchlist_items` lines 112–118, the frozen table set; `migrate_to_v1`)] — the v1 schema the migration extends; **do not edit DDL_V1**.
 - [Source: persistence/src/migrations.rs (the harness, `REGISTRY`, `run_pending`, `latest_version`, the `fake_v2`/`TWO_STEP_REGISTRY` tests)] — the append-only extension point + the proven v2 path + the test to update.
 - [Source: persistence/src/studies.rs (`put_study`/`get_study`/`list_studies`/`delete_study`/`set_study_status` + the `logical_version` bump pattern, `StudySummary`)] — the CRUD template; `delete_study` to extend for AC2.

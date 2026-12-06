@@ -9,7 +9,7 @@ status: done
 
 Status: done
 
-Spec: `_bmad-output/planning-artifacts/story-7-1-company-comparison-spec.md` (PR #226,
+Spec: `_bmad-output/initiative-steadyinvest/story-7-1-company-comparison-spec/story-7-1-company-comparison-spec.md` (PR #226,
 validated by Guy 2026-09-24: the picker on the Études list, up to five studies, the thirty rows
 of the comparison form in four groups, a landscape PDF, no ranking).
 

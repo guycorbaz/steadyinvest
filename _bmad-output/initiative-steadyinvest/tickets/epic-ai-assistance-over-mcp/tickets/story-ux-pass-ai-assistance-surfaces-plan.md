@@ -16,7 +16,7 @@ I want every Epic 8 surface designed and worded before it is built,
 so that the inbox, the AI marks, the notes and the frozen verdict fit the app as the 7.0 pass
 made Epic 7 fit — neutral voice, colour budget, keyboard-first.
 
-Spec: `_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md` (this story's deliverable;
+Spec: `_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md` (this story's deliverable;
 no code). Origin: G2 (PR #255, merged 2026-09-27), owner decisions O1–O7, D1–D11.
 
 ## Acceptance Criteria (epics.md, Story 8.0)
@@ -82,10 +82,10 @@ no code). Origin: G2 (PR #255, merged 2026-09-27), owner decisions O1–O7, D1�
 - 2026-09-27: revision 3 after the re-review of 7e2da76.
 
 ### File List
-- `_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md` (new)
-- `_bmad-output/planning-artifacts/ux-design-specification.md` (superseded / [P4] marks)
-- `_bmad-output/planning-artifacts/epics.md` (UX-DR30 pointer)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (8-0, epic-8 → in-progress)
+- `_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md` (new)
+- `_bmad-output/initiative-steadyinvest/ux-design-specification/ux-design-specification.md` (superseded / [P4] marks)
+- `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` (UX-DR30 pointer)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (8-0, epic-8 → in-progress)
 
 ## Criteria from the v6 epics file
 

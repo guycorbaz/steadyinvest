@@ -125,9 +125,9 @@ Story 3.3 surfaced the stale murmur + verdict degradation but deliberately **nev
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 3.5 (lines 806–817)] — AC source; the 3.5/3.6 split.
-- [Source: _bmad-output/planning-artifacts/prd.md (FR23/FR24 lines 704–706, NFR-R1 lines 857–862, FR65 line 585, Journey-2c lines 346–353, attention hierarchy line 46)] — requirements.
-- [Source: _bmad-output/planning-artifacts/architecture.md (lines 397–398 global banner + last-known retention + stale flagging, 154–155 trust model, 538–540 neutral cause-named banner)] — the failure-banner intent.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 3.5 (lines 806–817)] — AC source; the 3.5/3.6 split.
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md (FR23/FR24 lines 704–706, NFR-R1 lines 857–862, FR65 line 585, Journey-2c lines 346–353, attention hierarchy line 46)] — requirements.
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md (lines 397–398 global banner + last-known retention + stale flagging, 154–155 trust model, 538–540 neutral cause-named banner)] — the failure-banner intent.
 - [Source: ingestion/src/error.rs — `ProviderError` (Network/Quota/InvalidOrAbsentKey/Forbidden/TickerNotFound/Parse/Unsupported), `IngestionError`] — the taxonomy to classify (its doc names Story 3.5 as the classifier).
 - [Source: app/src/main.rs — the `WorkerOutcome::Fetch` outcome handler (`Err` arm + `Ok` arm) and the `TestKey` cause-match (3.2)] — the failure path to extend; the F5 `set_fetching` + worker-gone guard to preserve.
 - [Source: app/src/state.rs — `apply_provider_refresh`/`refresh_cell` (3.3), `mark_…` rails like `unlock_all` (2.5), `MSG_*` inventory] — the rail to mirror + the message inventory.

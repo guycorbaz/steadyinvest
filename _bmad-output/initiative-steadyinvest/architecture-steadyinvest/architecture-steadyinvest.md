@@ -7,12 +7,12 @@ lastStep: 8
 status: 'complete'
 completedAt: '2026-06-08'
 inputDocuments:
-  - _bmad-output/planning-artifacts/prd.md
-  - _bmad-output/planning-artifacts/ux-design-specification.md
-  - _bmad-output/planning-artifacts/ux-stock-study-screen.html
-  - _bmad-output/planning-artifacts/product-brief-steadyinvest.md
-  - _bmad-output/planning-artifacts/product-brief-steadyinvest-distillate.md
-  - _bmad-output/planning-artifacts/research/domain-naic-better-investing-research-2026-06-05.md
+  - _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md
+  - _bmad-output/initiative-steadyinvest/ux-design-specification/ux-design-specification.md
+  - _bmad-output/initiative-steadyinvest/ux-design-specification/ux-stock-study-screen.html
+  - _bmad-output/initiative-steadyinvest/product-brief-steadyinvest/product-brief-steadyinvest.md
+  - _bmad-output/initiative-steadyinvest/product-brief-steadyinvest/product-brief-steadyinvest-distillate.md
+  - _bmad-output/initiative-steadyinvest/domain-naic-better-investing-research-2026-06-05/domain-naic-better-investing-research-2026-06-05.md
   - docs/NAIC/SSGHandbook.pdf
   - docs/NAIC/SSGPlus_QuickStart.pdf
   - docs/NAIC/Stock Selection Guide Tutorial.pdf

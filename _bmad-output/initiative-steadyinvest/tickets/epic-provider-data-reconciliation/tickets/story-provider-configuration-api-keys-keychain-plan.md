@@ -131,11 +131,11 @@ Three forks resolved before authoring (mirrors the 3.1 scope-resolution pattern)
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 3.2 (lines 763–775)] — AC source.
-- [Source: _bmad-output/planning-artifacts/epics.md#Epic 3 (lines 311–318, 740–746)] — epic framing, FR coverage.
-- [Source: _bmad-output/planning-artifacts/architecture.md#keyring 3.x (lines 217–227)] — crate choice, backend trade-off, D-Bus caveat.
-- [Source: _bmad-output/planning-artifacts/architecture.md (lines 166–167, 282–292, 326, 377–378, 688–689, 728, 745)] — config/secret boundary, source tree, key-injection invariant.
-- [Source: _bmad-output/planning-artifacts/prd.md (lines 708–709 FR25, 846–847 NFR-S1, 565–566 keyless)] — requirements.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 3.2 (lines 763–775)] — AC source.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Epic 3 (lines 311–318, 740–746)] — epic framing, FR coverage.
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md#keyring 3.x (lines 217–227)] — crate choice, backend trade-off, D-Bus caveat.
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md (lines 166–167, 282–292, 326, 377–378, 688–689, 728, 745)] — config/secret boundary, source tree, key-injection invariant.
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md (lines 708–709 FR25, 846–847 NFR-S1, 565–566 keyless)] — requirements.
 - [Source: Cargo.toml (lines 50–56)] — the deferred keyring pin note (#5/B5) this story executes.
 - [Source: app/src/main.rs (lines 424–469)] — `on_fetch_provider`, the env-var read to replace.
 - [Source: app/src/config.rs] — `AppConfig` append-only rail + tests to mirror.

@@ -91,7 +91,7 @@ This environment has **no display**: the event loop starts but the **perceptual 
 - **Don't silence errors** (a clipboard/parse error must surface, not `.ok()`-swallow) and **"done" = it visibly works**, not "it compiles" — the cautionary lesson behind the project's visual-verification rule. [Source: docs/lessons-learned-chart-rendering.md (old project, principle still applies)]
 
 ### Project Structure Notes
-- **New (throwaway / docs):** `app/examples/spike_a_grid.rs`; `docs/spikes/spike-a-dense-grid.md`. **Modify:** `justfile` (add `spike-a`); `app/Cargo.toml` (add `arboard` dev-dependency, example-only); `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-4 status transitions).
+- **New (throwaway / docs):** `app/examples/spike_a_grid.rs`; `docs/spikes/spike-a-dense-grid.md`. **Modify:** `justfile` (add `spike-a`); `app/Cargo.toml` (add `arboard` dev-dependency, example-only); `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-4 status transitions).
 - **Do NOT modify** `app/ui/app.slint`, `app/src/main.rs`, `app/examples/spike_b_chart.rs`, or any crate's production code. **No new *runtime* dependencies** — `arboard` is consumed **only** as a dev-dependency (the shipping binary stays lean); a version pin in `[workspace.dependencies]` is fine and follows the same pattern as `rust_decimal` (pinned in the workspace table, used as a dev-dep by the spike-b example). The production grid will live at `app/.../ui/.../data_grid.slint` and is built in **Epic 2** — this spike must not pre-empt it. [Source: architecture.md crate layout "data_grid.slint — dense editable grid, paste-a-column, cell cursor (FR16,56)"]
 - If `cargo deny` flags an `arboard` transitive licence, record it in the findings note and pick the leanest acceptable clipboard crate (or fall back to the Slint-native/TextEdit path) — keep the tree GPL-3.0-compatible. [Source: deny.toml; project memory open-source/licensing]
 
@@ -135,7 +135,7 @@ Claude Opus 4.8 (1M context) — claude-opus-4-8 — via Claude Code dev-story (
 - `Cargo.toml` (added `arboard` to `[workspace.dependencies]`, text-only)
 - `app/Cargo.toml` (added `arboard` dev-dependency for the example)
 - `justfile` (added `spike-a`; renamed `spike`→`spike-b`)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (1-4 → in-progress → review)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (1-4 → in-progress → review)
 
 ## Change Log
 

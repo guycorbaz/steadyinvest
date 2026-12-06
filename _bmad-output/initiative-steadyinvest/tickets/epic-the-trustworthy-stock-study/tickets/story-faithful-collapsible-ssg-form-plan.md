@@ -462,12 +462,12 @@ this story.
 
 ### References
 
-- Story & ACs: `_bmad-output/planning-artifacts/epics.md` § "Story 2.3" (lines 569–583) + Epic 2 intro
+- Story & ACs: `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` § "Story 2.3" (lines 569–583) + Epic 2 intro
 - FR2 (reopen/display), FR56 (entry↔contemplation regimes), FR57/FR58 (legend/empty — **later**
-  stories 2.13), FR64 (disclaimer), FR65 (offline): `_bmad-output/planning-artifacts/prd.md`
+  stories 2.13), FR64 (disclaimer), FR65 (offline): `_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md`
   § "Functional Requirements"
 - Faithful-form rules, fold presets, info-scent summary, two-regime delta, colour tokens, constant
-  geometry, accessibility: `_bmad-output/planning-artifacts/ux-design-specification.md`
+  geometry, accessibility: `_bmad-output/initiative-steadyinvest/ux-design-specification/ux-design-specification.md`
   (Design Direction Decision lines 650–699; Visual Foundation 474–641; Component Strategy 858–931;
   Responsive & Accessibility 1010–1068) and the mockup `ux-stock-study-screen.html`
 - Crate boundaries / Cardinal Rule, adapter (money-as-strings) rule, naming, error model, app-config-
@@ -475,7 +475,7 @@ this story.
   § "Project Structure & Boundaries", § "Frontend Architecture", § "Enforcement Guidelines"
 - Contract shapes consumed (read-only): `contract/src/study.rs` (`Study`/`YearData`/`Judgment`/
   `ForecastLowOption`), `contract/src/cell.rs` (`Cell` + `Source`/`Freshness`/`Review`/`Coverage`)
-- A–H column / §1–§5 mapping & formulas: `_bmad-output/implementation-artifacts/1-2-ssg-method-specification.md`
+- A–H column / §1–§5 mapping & formulas: `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/tickets/story-ssg-method-specification-plan.md`
   and `docs/method/**` (read for fidelity; **do not** call the engine)
 - Prior story (the placeholder this replaces) + its review LOW notes: `2-2-create-save-reopen-study.md`
 - Tokens/components/viewmodel patterns to reuse: `app/ui/tokens.slint`, `app/ui/state.slint`,
@@ -587,8 +587,8 @@ posture thresholds tightened. Full workspace suite green.
 - `app/ui/app.slint` — re-export `FormHeader`/`PeRow`.
 - `app/ui/tokens.slint` — `grid-line` + `regime-emphasis` tokens.
 - `app/ui/screens/dashboard.slint` — mount `StudyScreen` on open; keep list/create; remove old view.
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` — 2-3 → review.
-- `_bmad-output/implementation-artifacts/2-3-faithful-collapsible-ssg-form.md` — this record.
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` — 2-3 → review.
+- `_bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-faithful-collapsible-ssg-form-plan.md` — this record.
 
 ## Senior Developer Review (AI)
 

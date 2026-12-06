@@ -106,16 +106,16 @@ The three genuine gaps 2.14 closes:
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 2.14] — user story + ACs (lines 727–738); FR13 cross-cutting note (lines 52, 247, 253).
-- [Source: _bmad-output/planning-artifacts/prd.md] — FR13 (lines 685–686); Appendix A neutrality definition (lines 919–920: "Exact banned-verb list finalized in Architecture").
-- [Source: _bmad-output/planning-artifacts/architecture.md] — FR13 cross-cutting (line 46); posture gates vs trust gates (line 433).
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 2.14] — user story + ACs (lines 727–738); FR13 cross-cutting note (lines 52, 247, 253).
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md] — FR13 (lines 685–686); Appendix A neutrality definition (lines 919–920: "Exact banned-verb list finalized in Architecture").
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md] — FR13 cross-cutting (line 46); posture gates vs trust gates (line 433).
 - [Source: docs/method/ssg-method-spec-v1.md] — canonical neutrality scope ("system-generated signals only"; zone-label exemption).
 - [Source: core/src/method/mod.rs:108–146] — canonical `BANNED_VERBS_EN`/`BANNED_VERBS_FR` + FR13 docstring (the single source of truth; untouched).
 - [Source: app/src/posture.rs] — existing `@tr` extractor, `contains_word`, per-surface tests + floors (the file 2.14 extends).
 - [Source: app/src/state.rs:33–162] — `MSG_*` + `USER_FACING_MESSAGES` inventory (=23).
 - [Source: app/src/viewmodel/engine.rs:750–911] — label consts + `USER_FACING_LABELS` inventory (=22).
 - [Source: persistence/src/error.rs:86–221] — intentional crate-local verb copy + error-neutrality test (boundary rationale; verified indirectly by 2.14's app-side rendered-error scan).
-- [Source: _bmad-output/implementation-artifacts/epic-2-retro-2026-06-15.md] — File-List/#18 + posture-floor lessons; 2.14 = critical-path B1 to close Epic 2.
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/epic-the-trustworthy-stock-study-retrospective.md] — File-List/#18 + posture-floor lessons; 2.14 = critical-path B1 to close Epic 2.
 
 ## Dev Agent Record
 

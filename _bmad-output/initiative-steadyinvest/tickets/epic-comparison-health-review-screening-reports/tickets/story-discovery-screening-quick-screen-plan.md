@@ -9,7 +9,7 @@ status: done
 
 Status: done (PR 1 — the examination, #231; PR 2 — the criblage, #232; final test on main 2026-09-24)
 
-Spec: `_bmad-output/planning-artifacts/story-7-3-quick-screen-spec.md` (PR #229, merged by Guy
+Spec: `_bmad-output/initiative-steadyinvest/story-7-3-quick-screen-spec/story-7-3-quick-screen-spec.md` (PR #229, merged by Guy
 2026-09-24 without comment → the four defaults stand: the objective typed per session, the form's
 five-year exponent, the criblage as PR 2, 7.5 to close as covered).
 

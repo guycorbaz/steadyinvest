@@ -499,12 +499,12 @@ Application shell …`. Conventions: conventional commits `feat(story-2.5): …`
 
 ### References
 
-- Story & ACs: `_bmad-output/planning-artifacts/epics.md` § "Story 2.5: Tri-state validation with
+- Story & ACs: `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` § "Story 2.5: Tri-state validation with
   soft-lock" + Epic 2 intro (lines 532–536, 598–611)
-- FR20 (tri-state review tag + soft-lock): `_bmad-output/planning-artifacts/prd.md` lines 697–698; FR13
+- FR20 (tri-state review tag + soft-lock): `_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md` lines 697–698; FR13
   (neutral signals), FR65 (offline)
 - The Per-Cell Review Tag (tri-state) + Soft lock + Bulk unlock + Reconciliation synergy + Display
-  discipline: `_bmad-output/planning-artifacts/ux-design-specification.md` lines 434–472; State & Trust
+  discipline: `_bmad-output/initiative-steadyinvest/ux-design-specification/ux-design-specification.md` lines 434–472; State & Trust
   Markers + Asymmetric attenuation: lines 533–555; verdict-integrity (a 2.6 consumer, not 2.5): lines
   525–531; two-regime visual delta (marker salience lever): lines 599–609; confusability gate: lines
   620–622, 1046; UX consistency (destructive confirm, neutral labels, validation never blocks): lines
@@ -646,8 +646,8 @@ structurally guaranteed behaviour. **Reduced-motion source:** `Studies.reduced-m
 - `app/ui/tokens.slint` — `validated-ink` colour + `marker-outline` metric.
 
 **Process / tracking (not app code):**
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` — 2-5 `ready-for-dev → in-progress → review`.
-- `_bmad-output/implementation-artifacts/2-5-tri-state-validation-soft-lock.md` — this story file.
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` — 2-5 `ready-for-dev → in-progress → review`.
+- `_bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-tri-state-validation-soft-lock-plan.md` — this story file.
 - `_bmad-output/story-automator/orchestration-2-20260612-123914.md` — automator log (issue #18 discipline).
 
 ### Change Log

@@ -122,9 +122,9 @@ Export the journal → a `journal-<id>.json` appears in the export folder; open 
 - Posture floors at story start: `@tr` floor **285** (after Story 5.2), `USER_FACING_MESSAGES` inventory **55**. Bump both by exactly the number of new literals/notices (reuse 5.2's `MSG_IMPORT_*` where wording fits).
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 5.3] — export = versioned format carrying `(journal_id, version, hash)`; import = validated, rejected/migrated on version mismatch, **never partially applied** (FR60, NFR-R5).
-- [Source: _bmad-output/planning-artifacts/prd.md] — FR60 (export/import whole journal, validated on import); NFR-R5 (export/import + restore verify integrity & schema version; a mismatched/corrupt file is rejected, never partially applied).
-- [Source: _bmad-output/implementation-artifacts/5-2-export-import-single-study.md] — the envelope + integrity-hash + typed-refusal + identity-rebind pattern this story scales up; `contract::export::{StudyExport, sha256_hex, ImportError}`.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 5.3] — export = versioned format carrying `(journal_id, version, hash)`; import = validated, rejected/migrated on version mismatch, **never partially applied** (FR60, NFR-R5).
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md] — FR60 (export/import whole journal, validated on import); NFR-R5 (export/import + restore verify integrity & schema version; a mismatched/corrupt file is rejected, never partially applied).
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-cumulative-memory-portability/tickets/story-export-import-single-study-plan.md] — the envelope + integrity-hash + typed-refusal + identity-rebind pattern this story scales up; `contract::export::{StudyExport, sha256_hex, ImportError}`.
 - [Source: contract/src/export.rs] — `sha256_hex` (make `pub`), `ImportError { Integrity, Version { found, supported }, Malformed(String) }`, the hash-the-payload-not-the-envelope rule.
 - [Source: contract/src/versioning.rs] — `SCHEMA_VERSION = 1`; distinct from `user_version` / `method_version`.
 - [Source: persistence/src/journal.rs] — `Journal::id()`, `logical_version() -> Result<u64>`, `is_read_only()`; `self.conn.transaction()` per-mutation pattern that bumps the version.

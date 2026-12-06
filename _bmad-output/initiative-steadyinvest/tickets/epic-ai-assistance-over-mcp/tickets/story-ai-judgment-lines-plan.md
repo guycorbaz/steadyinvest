@@ -304,13 +304,13 @@ helpers), `viewmodel/mod.rs`, `wiring/drafts.rs`, `wiring/push.rs`, `app/ui/stat
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 8.6]
-- [Source: _bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md#5.5, #3.3, #6, #7, #8, #9 Q13/Q15]
-- [Source: _bmad-output/planning-artifacts/architecture.md#Phase 4 A6, A7, A8]
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 8.6]
+- [Source: _bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md#5.5, #3.3, #6, #7, #8, #9 Q13/Q15]
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md#Phase 4 A6, A7, A8]
 - [Source: app/src/viewmodel/chart.rs — growth_chart, pe_chart, dashed_line]
 - [Source: core/src/ssg/growth.rs — compute (direct est-high wins over derived)]
-- [Source: _bmad-output/implementation-artifacts/8-5b-deciding-drafts.md — decision dialog, undo]
-- [Source: _bmad-output/implementation-artifacts/8-2b-ai-origin-staleness-and-decisions.md — AiPlaced, clearing rule]
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-deciding-drafts-plan.md — decision dialog, undo]
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-ai-assistance-over-mcp/tickets/story-ai-origin-staleness-and-decisions-plan.md — AiPlaced, clearing rule]
 - [Source: docs/review-checklist.md]
 
 ## Dev Agent Record
@@ -403,7 +403,7 @@ Modified: `app/src/viewmodel/{chart,drafts,mod,verify}.rs`, `app/src/wiring/{dia
 `app/src/state/tests.rs`, `app/src/posture.rs`, `app/ui/state.slint`,
 `app/ui/components/{growth_chart,pe_history_chart,judgment_field}.slint`,
 `app/ui/screens/{study_screen,settings}.slint`, `report/src/pdf.rs`, `mcp/examples/seed.rs`,
-`_bmad-output/implementation-artifacts/sprint-status.yaml`.
+`_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml`.
 
 ## Change Log
 

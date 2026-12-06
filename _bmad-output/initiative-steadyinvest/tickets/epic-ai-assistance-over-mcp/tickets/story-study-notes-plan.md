@@ -222,9 +222,9 @@ The `Study { … }` struct literals (the ones setting `schema_version:`) are in 
 - No new crate, no new dependency.
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 8.1] and the Epic 8 preamble and posture AC
-- [Source: _bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md §3.3 Notes/History, §4.3, §5.6, §5.7, §6, §7, §9 Q10]
-- [Source: _bmad-output/planning-artifacts/architecture.md §Phase 4 A5, A6, A12]
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 8.1] and the Epic 8 preamble and posture AC
+- [Source: _bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md §3.3 Notes/History, §4.3, §5.6, §5.7, §6, §7, §9 Q10]
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md §Phase 4 A5, A6, A12]
 - [Source: persistence/tests/corpus/README.md] — the corpus rules (no new file: additive field)
 - [Source: docs/review-checklist.md §1, §2, §3, §5, §6, §7]
 

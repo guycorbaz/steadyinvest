@@ -505,11 +505,11 @@ only with all four gates green `--locked`. `app/` has real structure (2.1–2.3)
 
 ### References
 
-- Story & ACs: `_bmad-output/planning-artifacts/epics.md` § "Story 2.4: Manual data entry with
+- Story & ACs: `_bmad-output/initiative-steadyinvest/archive-v6/epics.md` § "Story 2.4: Manual data entry with
   provenance & coverage" + Epic 2 intro
 - FR16 (enter/override/correct by hand), FR17 (source), FR18 (provenance+timestamp), FR19 (coverage
   present/to-fill/not-available-accepted), FR63 (locale number format), FR65 (offline): `_bmad-output/
-  planning-artifacts/prd.md` § "Functional Requirements" + Journey 2 (CH/EU partial coverage) lines
+  initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md` § "Functional Requirements" + Journey 2 (CH/EU partial coverage) lines
   299–313
 - Attention hierarchy (missing shouts / stale murmurs / source on demand), provenance-as-texture-never-
   colour, two regimes, N/A vs 0 vs empty distinct, State & Trust Markers: `_bmad-output/planning-
@@ -526,7 +526,7 @@ only with all four gates green `--locked`. `app/` has real structure (2.1–2.3)
 - Locale formatter to invert + entry parse reuse: `app/src/viewmodel/format.rs` (`format_amount`,
   `NumberFormat`); the read-only adapter to extend: `app/src/viewmodel/form.rs`
 - Spike A GO + its 2.4 defers (locale parse, typed-edit validation, spreadsheet nav) + clipboard via
-  `arboard`: `_bmad-output/implementation-artifacts/1-4-spike-a-dense-editable-grid-paste-a-column.md`;
+  `arboard`: `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/tickets/story-spike-a-dense-editable-grid-paste-a-column-plan.md`;
   findings `docs/spikes/spike-a-dense-grid.md`
 - Prior story (the read-only form this makes editable) + its review LOWs (§3 fixed-5 cap, summary-row
   alignment) → issue #20: `2-2-create-save-reopen-study.md`, `2-3-faithful-collapsible-ssg-form.md`
@@ -652,8 +652,8 @@ clipboard path, paste-column transposed semantics, cursor-nav/stale partials).
 - `app/ui/tokens.slint` — `cell-active`, `gap-ink`, `gap-glyph`, `stale-dot`, `stale-opacity` tokens.
 - `app/Cargo.toml` — `arboard` and `rust_decimal` promoted from `[dev-dependencies]` to `[dependencies]`.
 
-**Story tracking:** `_bmad-output/implementation-artifacts/2-4-manual-data-entry-provenance-coverage.md`
-(this file), `_bmad-output/implementation-artifacts/sprint-status.yaml`,
+**Story tracking:** `_bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-manual-data-entry-provenance-coverage-plan.md`
+(this file), `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml`,
 `_bmad-output/story-automator/orchestration-2-20260612-123914.md` (automator run log — issue #18 discipline).
 
 **Unchanged (verified `git diff` empty):** `core/`, `contract/`, `persistence/`, `ingestion/`, `report/`,

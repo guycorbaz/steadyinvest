@@ -2,15 +2,15 @@
 type: validation-report
 title: "PRD Validation Report"
 created: 2026-09-27
-validationTarget: '_bmad-output/planning-artifacts/prd.md'
+validationTarget: '_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md'
 validationBranch: 'docs/g2-prd-epic8'
 validationDate: '2026-09-27'
 validationFocus: 'G2 — Epic 8 re-scoped as Phase 4 "AI assistance" (FR69–FR78, NFR-A1–A4, revised FR13/FR14/FR33/FR64/NFR-S3/NFR-S4, Journey 6)'
 inputDocuments:
-  - _bmad-output/planning-artifacts/prd.md
-  - _bmad-output/planning-artifacts/product-brief-steadyinvest.md
-  - _bmad-output/planning-artifacts/product-brief-steadyinvest-distillate.md (listed in PRD frontmatter; present, not re-read — the brief itself was used)
-  - _bmad-output/planning-artifacts/research/domain-naic-better-investing-research-2026-06-05.md (listed; present)
+  - _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md
+  - _bmad-output/initiative-steadyinvest/product-brief-steadyinvest/product-brief-steadyinvest.md
+  - _bmad-output/initiative-steadyinvest/product-brief-steadyinvest/product-brief-steadyinvest-distillate.md (listed in PRD frontmatter; present, not re-read — the brief itself was used)
+  - _bmad-output/initiative-steadyinvest/domain-naic-better-investing-research-2026-06-05/domain-naic-better-investing-research-2026-06-05.md (listed; present)
   - docs/NAIC/*.pdf and docs/NAIC/forms/*.pdf (listed; present; methodology sources, not re-read)
 validationStepsCompleted: ['step-v-01-discovery', 'step-v-02-format-detection', 'step-v-03-density-validation', 'step-v-04-brief-coverage-validation', 'step-v-05-measurability-validation', 'step-v-06-traceability-validation', 'step-v-07-implementation-leakage-validation', 'step-v-08-domain-compliance-validation', 'step-v-09-project-type-validation', 'step-v-10-smart-validation', 'step-v-11-holistic-quality-validation', 'step-v-12-completeness-validation']
 validationStatus: COMPLETE
@@ -20,7 +20,7 @@ overallStatus: 'Warning'
 
 # PRD Validation Report
 
-**PRD Being Validated:** `_bmad-output/planning-artifacts/prd.md` (branch `docs/g2-prd-epic8`, commit e49e558)
+**PRD Being Validated:** `_bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md` (branch `docs/g2-prd-epic8`, commit e49e558)
 **Validation Date:** 2026-09-27
 **Mode:** non-interactive (menus resolved to the default that continues; no additional reference documents; no project-context.md found)
 

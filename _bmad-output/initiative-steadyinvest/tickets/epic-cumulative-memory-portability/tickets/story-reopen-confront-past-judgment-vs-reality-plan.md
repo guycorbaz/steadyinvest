@@ -88,7 +88,7 @@ With fixtures/demo (AAPL.US): open a saved study in confront → the recorded fo
 - Migration axis: `user_version` latest = 4 (Story 4.7) at Epic-5 start → 5.1 makes it 5.
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 5.1] — AC: recorded projection overlaid on the actual trajectory since the decision (FR50, ADD13); historical snapshot unchanged (read-only).
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 5.1] — AC: recorded projection overlaid on the actual trajectory since the decision (FR50, ADD13); historical snapshot unchanged (read-only).
 - [Source: architecture.md §799–800, §842.4] — the price-history cache (ingestion-sourced, persistence-stored, app-overlaid); source/retention to be specified.
 - [Source: contract/src/study.rs] — the stored judgment + `forecast_low_option`; `core::method::FORECAST_HORIZON_YEARS` for the band horizon.
 - [Source: 4-4-manual-price-refresh-per-holding-zones.md] — the existing `/eod` close fetch path the cache reuses (free-plan-safe).

@@ -290,10 +290,10 @@ New: `contract/src/frozen.rs`, `app/src/viewmodel/frozen.rs`,
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 8.8]
-- [Source: _bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md#3.3 (l.150–164), #4.6, #5.3, #5.9, #7, #9 Q8/Q12]
-- [Source: _bmad-output/planning-artifacts/architecture.md#Phase 4 D11, A13, A3, A8, A12]
-- [Source: _bmad-output/planning-artifacts/prd.md#FR68]
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 8.8]
+- [Source: _bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md#3.3 (l.150–164), #4.6, #5.3, #5.9, #7, #9 Q8/Q12]
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md#Phase 4 D11, A13, A3, A8, A12]
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md#FR68]
 - [Source: core/src/verdict/mod.rs, core/src/verdict/digest.rs, core/src/ssg/types.rs]
 
 ## Dev Agent Record
@@ -416,7 +416,7 @@ studies}.rs`, `app/src/posture.rs`, `app/ui/{state.slint, components/modal_dialo
 screens/study_screen.slint, screens/settings.slint}`, `mcp/src/tools.rs`,
 `mcp/tests/{support/mod,stdio_e2e}.rs`, `persistence/src/mcp_access.rs`,
 `persistence/tests/{mcp_access,export,…}.rs` (the `Study` literals),
-`_bmad-output/implementation-artifacts/sprint-status.yaml`.
+`_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml`.
 
 ## Change Log
 

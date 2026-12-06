@@ -107,8 +107,8 @@ Réglages → **Créer une sauvegarde** → a `journal-<id>-v<n>.db` appears in 
 - Posture floors at story start: `@tr` floor **290** (after Story 5.3), `USER_FACING_MESSAGES` inventory **57**, persistence `Error` inventory **11**. Bump each by exactly the number added.
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 5.4] — restore: integrity + schema-version checks **before** overwrite; journal_id/version shown; stale/mismatched backup surfaced ("you saw v57, this is v41") and never applied silently (FR61).
-- [Source: _bmad-output/planning-artifacts/prd.md] — FR61 (restore with integrity + version-compatibility checks before overwrite); NFR-R5 (verify integrity + schema version; mismatched/corrupt rejected, never partially applied); FR66 (portable local store an external system can back up).
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 5.4] — restore: integrity + schema-version checks **before** overwrite; journal_id/version shown; stale/mismatched backup surfaced ("you saw v57, this is v41") and never applied silently (FR61).
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md] — FR61 (restore with integrity + version-compatibility checks before overwrite); NFR-R5 (verify integrity + schema version; mismatched/corrupt rejected, never partially applied); FR66 (portable local store an external system can back up).
 - [Source: persistence/src/journal.rs] — `Journal::open` (newer-schema → read-only), `read_journal_id`, `logical_version`, `create` (sidecar cleanup pattern), single connection per handle.
 - [Source: persistence/src/migrations.rs] — `user_version(&Connection)`, `latest_version(REGISTRY)`; the forward-migration runs on `open`.
 - [Source: persistence/src/error.rs] — `CorruptJournalMeta`, `NewerJournalSchema`, `Sqlite`; the posture inventory (sample_errors + exhaustive match + count) must be updated for any new variant.

@@ -293,7 +293,7 @@ test DBs inside the repo tree** (it's under Synology Drive sync — exactly the 
 architecture warns about for live SQLite files; `tempfile` lands in `/tmp`, outside the sync
 watch). The corpus `v1.db` is the one committed DB file — it's frozen/read-only in tests, never
 written by the suite (the gate test copies it out before opening), so sync-watch is harmless
-there. [Source: architecture.md#Technical Constraints (Synology); _bmad-output/implementation-artifacts/deferred-work.md]
+there. [Source: architecture.md#Technical Constraints (Synology); _bmad-output/initiative-steadyinvest/deferred-work.md]
 
 ### Scope boundaries — what 1.10 does NOT do
 
@@ -473,8 +473,8 @@ Claude Fable 5 (claude-fable-5) via Claude Code
 - `Cargo.toml` (modified — + tempfile workspace entry)
 - `Cargo.lock` (modified — uuid + tempfile edges on steadyinvest-persistence only)
 - `.gitignore` (modified — `!persistence/tests/corpus/*.db` exception after `*.db`)
-- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified — 1-10 transitions)
-- `_bmad-output/implementation-artifacts/1-10-persistence-v1-hybrid-store-journal-identity-migrations.md` (modified — this file)
+- `_bmad-output/initiative-steadyinvest/archive-v6/sprint-status.yaml` (modified — 1-10 transitions)
+- `_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/tickets/story-persistence-v1-hybrid-store-journal-identity-migrations-plan.md` (modified — this file)
 
 ## Senior Developer Review (AI)
 

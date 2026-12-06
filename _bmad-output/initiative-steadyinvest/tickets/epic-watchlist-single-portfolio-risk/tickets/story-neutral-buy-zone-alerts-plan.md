@@ -108,8 +108,8 @@ The hard work — classifying a price into Buy/Neutral/Sell against the SSG fore
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 4.2 (lines 850–861)] — AC source.
-- [Source: _bmad-output/planning-artifacts/prd.md (FR35; line 36 neutral-alert posture; line 46 colour budget; line 571 in-app-only; Journey-3 line 332)] — requirements.
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 4.2 (lines 850–861)] — AC source.
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md (FR35; line 36 neutral-alert posture; line 46 colour budget; line 571 in-app-only; Journey-3 line 332)] — requirements.
 - [Source: core/src/ssg/risk_reward.rs (`present_zone`, `zone_bounds`, the `Zone` enum) + core/src/ssg/types.rs (`RiskRewardOutputs.present_price_zone`, `present_price_in_buy_zone`) + core/src/verdict.rs (`StudySnapshot::outputs`)] — the existing zone computation 4.2 reads (do not change).
 - [Source: app/src/viewmodel/engine.rs (`build_snapshot` line 238, `zone_bar` line 505 reading `r.present_price_zone`, `zone_key`)] — the app's existing read pattern to mirror.
 - [Source: Story 4.1 — 4-1-watchlist-management.md + commit c7736ce (`refresh_watchlist`, `WatchRow`, the `study_id` link)] — the surface this story extends.

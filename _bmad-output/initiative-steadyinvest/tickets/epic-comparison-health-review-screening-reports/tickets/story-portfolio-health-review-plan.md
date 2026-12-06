@@ -9,7 +9,7 @@ status: done
 
 Status: done
 
-Spec: `_bmad-output/planning-artifacts/story-7-2-portfolio-health-review-spec.md` (PR #224,
+Spec: `_bmad-output/initiative-steadyinvest/story-7-2-portfolio-health-review-spec/story-7-2-portfolio-health-review-spec.md` (PR #224,
 validated by Guy 2026-09-24 with the three defaults: a fifth nav destination, a fixed 12-month
 cadence, no sector targets).
 

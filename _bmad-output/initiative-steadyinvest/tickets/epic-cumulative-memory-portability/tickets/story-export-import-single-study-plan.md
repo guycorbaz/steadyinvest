@@ -92,7 +92,7 @@ Export a saved study → a `.json` file appears in the chosen folder; open it (h
 - Posture floors at story start: `@tr` floor **282** (Story 4.7), `USER_FACING_MESSAGES` inventory **48**. Bump both by exactly the number of new literals/notices.
 
 ### References
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 5.2] — AC: export = serialized data contract (JSON) + `schema_version` + integrity hash (not a raw .db); import = identity preserved on round-trip, version/integrity mismatch rejected or migrated with a clear message (FR59, NFR-R5).
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 5.2] — AC: export = serialized data contract (JSON) + `schema_version` + integrity hash (not a raw .db); import = identity preserved on round-trip, version/integrity mismatch rejected or migrated with a clear message (FR59, NFR-R5).
 - [Source: contract/src/study.rs] — `Study` is `Serialize`/`Deserialize`, carries `schema_version`; self-contained (id, journal_id, years, judgment, rationale).
 - [Source: contract/src/versioning.rs] — `SCHEMA_VERSION = 1`; distinct from `user_version` / `method_version`.
 - [Source: persistence/src/studies.rs] — `get_study(id)` (full read) + `put_study(&study)` (identity-preserving upsert).

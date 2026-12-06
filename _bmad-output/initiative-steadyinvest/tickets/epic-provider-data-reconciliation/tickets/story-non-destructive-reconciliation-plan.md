@@ -131,9 +131,9 @@ The architecture source tree comments a `core/.../reconcile.rs` (line 654), but 
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 3.4 (lines 791–804)] — AC source; the 3.3/3.4/3.5/3.6 split.
-- [Source: _bmad-output/planning-artifacts/prd.md (FR22 lines 702–703, NFR-R4 line 862, FR20 lines 697–700, line 39 data-model, line 46 attention hierarchy, lines 315–325 Journey-2b reconcile)] — requirements.
-- [Source: _bmad-output/planning-artifacts/architecture.md (lines 154–155 non-destructive reconciliation / divergence→?, line 654 reconcile.rs tree comment [superseded], lines 82–85 transactional recompute)].
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 3.4 (lines 791–804)] — AC source; the 3.3/3.4/3.5/3.6 split.
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md (FR22 lines 702–703, NFR-R4 line 862, FR20 lines 697–700, line 39 data-model, line 46 attention hierarchy, lines 315–325 Journey-2b reconcile)] — requirements.
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md (lines 154–155 non-destructive reconciliation / divergence→?, line 654 reconcile.rs tree comment [superseded], lines 82–85 transactional recompute)].
 - [Source: contract/src/cell.rs (Cell, Cell::edited lines 76–95, the proptest rail)] — the primitive to extend.
 - [Source: contract/src/lib.rs:12–14 + versioning.rs:12 + study.rs:49–53] — forward-compat policy + the Story-2.2 additive-field precedent (no SCHEMA_VERSION bump).
 - [Source: app/src/state.rs — apply_provider_refresh / refresh_cell / refresh_optional / RefreshReport (Story 3.3)] — the refresh rail to extend; the `NotAvailableAccepted` skip + idempotency to preserve.

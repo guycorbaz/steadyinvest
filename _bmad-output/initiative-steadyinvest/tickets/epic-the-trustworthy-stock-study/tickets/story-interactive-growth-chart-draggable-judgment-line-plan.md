@@ -184,14 +184,14 @@ Spike B (Story 1.5) prototyped *exactly this* and is **GO**. Measured on Guy's d
 
 ### References
 
-- [Source: _bmad-output/planning-artifacts/epics.md#Story 2.8] (lines 643–655: BDD ACs); #Epic 2 (271–277, 298–309, 534–536: ordering, dependency on Spike B & Story 2.6).
-- [Source: _bmad-output/planning-artifacts/prd.md] FR30/FR31/FR32/FR33 (719–724), FR6/FR12/FR13/FR29; NFR-P1 ~100 ms (837–842), NFR-U1/U2/U3 (876–882), NFR-C1/C3, NFR-X1; Technical constraint (893–896: native Slint, egui removed, fallback defined).
-- [Source: _bmad-output/planning-artifacts/architecture.md] Core Technical Decisions (charts native Slint, `arc_swap` token source, Cardinal Rule, viewmodel adapter, `judgment-moved` callback example); workspace crate layout; file map `app/ui/components/{growth_chart,zone_bar}.slint`, `app/src/state.rs`.
-- [Source: _bmad-output/planning-artifacts/ux-design-specification.md] UX-DR2/DR3 (Okabe-Ito hues, alpha, redundant encoding); UX-DR10 (§1 chart: draggable trend lines, NO zones, 5–30 % fan, 1→200 axis); UX-DR11 (§4 zone bar: live <100 ms recolour, full/muted/provisional); UX-DR22 (constant geometry, no jank); UX-DR23 (verdict-integrity colour rule); UX-DR27 (reduced-motion/font-scale); ERRATUM 2026-06-09 (egui removed → native Slint).
+- [Source: _bmad-output/initiative-steadyinvest/archive-v6/epics.md#Story 2.8] (lines 643–655: BDD ACs); #Epic 2 (271–277, 298–309, 534–536: ordering, dependency on Spike B & Story 2.6).
+- [Source: _bmad-output/initiative-steadyinvest/prd-steadyinvest/prd-steadyinvest.md] FR30/FR31/FR32/FR33 (719–724), FR6/FR12/FR13/FR29; NFR-P1 ~100 ms (837–842), NFR-U1/U2/U3 (876–882), NFR-C1/C3, NFR-X1; Technical constraint (893–896: native Slint, egui removed, fallback defined).
+- [Source: _bmad-output/initiative-steadyinvest/architecture-steadyinvest/architecture-steadyinvest.md] Core Technical Decisions (charts native Slint, `arc_swap` token source, Cardinal Rule, viewmodel adapter, `judgment-moved` callback example); workspace crate layout; file map `app/ui/components/{growth_chart,zone_bar}.slint`, `app/src/state.rs`.
+- [Source: _bmad-output/initiative-steadyinvest/ux-design-specification/ux-design-specification.md] UX-DR2/DR3 (Okabe-Ito hues, alpha, redundant encoding); UX-DR10 (§1 chart: draggable trend lines, NO zones, 5–30 % fan, 1→200 axis); UX-DR11 (§4 zone bar: live <100 ms recolour, full/muted/provisional); UX-DR22 (constant geometry, no jank); UX-DR23 (verdict-integrity colour rule); UX-DR27 (reduced-motion/font-scale); ERRATUM 2026-06-09 (egui removed → native Slint).
 - [Source: app/examples/spike_b_chart.rs] `y_for`/`value_for_y`/`path_commands`/`recompute`/`TouchArea moved` — port then delete.
 - [Source: docs/spikes/spike-b-native-slint-chart.md] GO findings + latency numbers.
-- [Source: _bmad-output/implementation-artifacts/2-6-numeric-judgment-inputs-verdict-zone-bar.md] `build_frame`/`zone_bar`/`verdict_badge` wiring; the §4 `sat`/`confidence` gate; `push_form` per-frame shape.
-- [Source: _bmad-output/implementation-artifacts/2-7-low-confidence-plausibility-surfacing.md] `StudyFrame` clone-before-move pattern; low-confidence on the verdict surface.
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-numeric-judgment-inputs-verdict-zone-bar-plan.md] `build_frame`/`zone_bar`/`verdict_badge` wiring; the §4 `sat`/`confidence` gate; `push_form` per-frame shape.
+- [Source: _bmad-output/initiative-steadyinvest/tickets/epic-the-trustworthy-stock-study/tickets/story-low-confidence-plausibility-surfacing-plan.md] `StudyFrame` clone-before-move pattern; low-confidence on the verdict surface.
 - [Source: core/src/ssg/types.rs:31] `JudgmentInputs`; :342 `ZoneBounds`; :351 `RiskRewardOutputs`; :258 `GrowthOutputs`. [core/src/normalize/types.rs:154] `CanonicalYear`.
 - GitHub issues (repo `guycorbaz/steadyinvest`) — tracking source of truth: #18 (File-List⇄git), #20 (row cap removed), #22 (OS reduced-motion wiring), #24 (first-warning-per-cell).
 

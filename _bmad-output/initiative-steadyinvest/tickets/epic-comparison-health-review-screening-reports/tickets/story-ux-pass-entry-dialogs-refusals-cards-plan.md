@@ -19,7 +19,7 @@ so that entering a buy, a sell or a dividend is unambiguous, a refused write can
 overlooked, and a screen reads at a glance — while the app keeps its neutral voice and its
 colour budget.
 
-Spec: `_bmad-output/planning-artifacts/ux-entry-dialogs-refusals-cards.md` (PR #206, validated
+Spec: `_bmad-output/initiative-steadyinvest/ux-entry-dialogs-refusals-cards/ux-entry-dialogs-refusals-cards.md` (PR #206, validated
 by Guy 2026-09-23). Umbrella issue #208. Origin: the on-display walk 2026-09-22/23.
 
 ## Acceptance Criteria
