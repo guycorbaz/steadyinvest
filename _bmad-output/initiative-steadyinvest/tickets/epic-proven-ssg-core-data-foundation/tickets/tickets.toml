@@ -1,0 +1,133 @@
+# Stories of epic-proven-ssg-core-data-foundation, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Workspace scaffold & CI gate skeleton"
+description = "A Cargo workspace with the six crates and a cross-platform CI pipeline, so that every later story builds on a consistent structure with quality gates from day one."
+verify = "`core`, `contract`, `ingestion`, `persistence`, `report`, `app` crates exist with `[workspace.dependencies]` pinning the agreed versions (slint 1.16, rusqlite 0.40, rust_decimal 1.42, reqwest 0.13, tokio 1.52, serde 1, thiserror 2.0, proptest 1.9, tracing, keyring 3.x [deferred to Story 3.2, NOT 4.0 — issue #5], directories)."
+covers = []
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-1-workspace-scaffold-ci-gate-skeleton"
+
+[[entry]]
+id = 2
+type = "story"
+title = "SSG method specification (versioned oracle)"
+description = "The exact SSG method pinned in a versioned specification, so that the engine and its golden tests have a single authoritative oracle."
+verify = "it defines the **SSG output set**, **quality-flag thresholds**, **plausibility rules**."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-2-ssg-method-specification"
+
+[[entry]]
+id = 3
+type = "story"
+title = "`contract` v1 — versioned types & provenance model"
+description = "Versioned serde data-contract types carrying full provenance, so that `core`, `persistence` and later epics share one vocabulary and never migrate the schema to add provenance."
+verify = "it defines `Study`, `Judgment`, a `Cell` carrying value + **source (provider/manual/derived) × freshness (current/stale) × review (none/?/✓)** + **provenance `(source, logical_version, timestamp, hash_of_dependencies)`**, money as a decimal type serialized as a string, and an explicit `schema_version`."
+covers = ["R7", "R8", "R9", "R10"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-3-contract-v1-versioned-types-provenance-model"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Spike A — dense editable grid with paste-a-column (go/no-go)"
+description = "The developer can prove a Slint dense grid supports spreadsheet-grade entry, so that the entry-regime feasibility is settled before building the study UI."
+verify = "the values land in the correct cells parsed as `Decimal`, with keyboard cell-cursor navigation working."
+covers = []
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-4-spike-a-dense-editable-grid-paste-a-column"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Spike B — native-Slint draggable judgment line, <100 ms recolor (hardened go/no-go)"
+description = "The developer can prove the signature interaction is feasible natively in Slint, so that the \"Slint-only, no egui/web\" decision is locked or revisited before any UI investment."
+verify = "the zone band **recolours and the recomputed signal updates within ~100 ms** (measured click-to-pixel, including the recompute), on the target hardware."
+covers = []
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-5-spike-b-native-slint-draggable-judgment-line-recolor"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Spike C — exact-decimal CAGR precision & cross-OS determinism"
+description = "The developer can prove `rust_decimal` (+maths) gives exact, reproducible compound-growth results, so that the no-float determinism decision is validated end to end."
+verify = "the result matches the hand-computed value to the defined precision."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-6-spike-c-exact-decimal-cagr-precision-cross-os-determinism"
+
+[[entry]]
+id = 7
+type = "story"
+title = "`core` normalization layer (pure, metamorphic-tested)"
+description = "A pure normalization function turning raw financial inputs into a canonical form, so that the most dangerous source of a silent-wrong-signal is built and tested first, and reused by both manual entry and providers."
+verify = "it correctly handles **split/series breaks, fiscal-period misalignment, IFRS↔US-GAAP differences, and currency-of-report**, deterministically and with no I/O."
+covers = ["R2", "R6"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-7-core-normalization-layer"
+
+[[entry]]
+id = 8
+type = "story"
+title = "`core` SSG calculation engine"
+description = "The deterministic five-section SSG engine, so that a study's canonical inputs produce the exact SSG output set, quality flags and verdict."
+verify = "it produces the full **SSG output set in native currency** (growth, management ratios, P/E history, zoning, U/D ratio, 5-yr return projection) per the method spec, deterministically (FR4, FR5)."
+covers = ["R1", "R2", "R3", "R4", "R6", "R11"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-8-core-ssg-calculation-engine"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Golden reference studies & self-check gate"
+description = "Bundled golden reference studies run as a self-check, so that any deviation of the engine from the canonical method is caught automatically."
+verify = "each golden's zoning/verdict matches exactly and derived numerics are within ±0.5%."
+covers = ["R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-9-golden-reference-studies-self-check-gate"
+
+[[entry]]
+id = 10
+type = "story"
+title = "`persistence` v1 — hybrid store, journal identity & migrations"
+description = "The local SQLite journal with identity and a migrations harness, so that studies/judgments persist durably and the journal survives version bumps."
+verify = "it uses bundled SQLite with **normalized tables** (portfolios, holdings, transactions, fx_rates, watchlist_items) and a **versioned JSON blob (TEXT)** for studies/judgments, money stored as TEXT decimal strings, and writes a **`journal_id` (UUID) + monotonic logical version** into the DB."
+covers = ["R12", "R13", "R14"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-10-persistence-v1-hybrid-store-journal-identity-migrations"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Verdict-integrity & coherence invariants"
+description = "The trust invariants enforced by type and by test, so that a verdict can never silently outrun the state of its inputs."
+verify = "it is constructible **only** when every load-bearing input is `✓` and not stale (compiler-enforced); otherwise the verdict is provisional/withheld (static invariant 2a, property-tested)."
+covers = ["R11"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "1-11-verdict-integrity-coherence-invariants"

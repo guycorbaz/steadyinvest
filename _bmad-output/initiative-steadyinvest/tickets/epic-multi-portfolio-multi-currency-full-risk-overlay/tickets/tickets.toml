@@ -1,0 +1,109 @@
+# Stories of epic-multi-portfolio-multi-currency-full-risk-overlay, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Multiple portfolios, one per bank/account (FR37)"
+description = "As Guy, I can keep more than one portfolio (one per bank or account), so that my holdings are organised the way my accounts actually are."
+verify = "The acceptance criteria hold: Multi-portfolio CRUD in `persistence` (FR37), migration-free; An \"active portfolio\" replaces the singleton assumption in `app`; Portefeuille screen: switch + manage portfolios; `core`/`contract` untouched; method frozen; no new dependency; multi-portfolio CRUD, migration-free; active portfolio; Portefeuille UI; guardrails."
+covers = ["R4"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-1-multiple-portfolios-one-per-bank"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Multi-currency holdings (FR38)"
+description = "Each holding records the **currency it is actually denominated in**, so that a EUR position and a USD position are stored and read honestly in their own currency instead of being silently forced into one reference currency."
+verify = "The acceptance criteria hold: A per-holding `currency`, stored native, migration v5→v6 (FR38, FR28-storage half); `HoldingItem.currency` threaded through the contract + CRUD; `NULL` coalesces to the reference currency; Capital-at-risk becomes per-currency subtotals; `core` stays frozen; Portefeuille UI: pick a currency from a fixed allow-list; register + risk panel show it per-currency; No new dependency; `fx_rates` stays inert; round-trips through the whole-journal export."
+covers = ["R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-2-multi-currency-holdings"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Buy/sell transaction ledger, partial sells, weighted-average cost basis (FR39)"
+description = "As Guy, I can record **buy and sell transactions** (date, quantity, unit price, fees, currency) against a holding — including **partial sells** — and edit or delete them, so that a holding's quantity and **weighted-average cost basis (fees included)** are derived from an honest, auditable ledger instead of a hand-maintained pair of numbers."
+verify = "The acceptance criteria hold: Buy rows on the existing table; MIGRATION-FREE (FR39); Weighted-average cost basis derived by a PURE core function; the holding row is the materialized aggregate; Atomic compound writes in persistence; calculation stays OUT of persistence; App rails + Portefeuille UI: ledger view, buy entry, partial sell, edit/delete (FR39, FR13); Legacy holdings and 4.7 sells keep working; export round-trips; no new dependency."
+covers = ["R6"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-3-transaction-ledger-partial-sells-weighted-average-cost-basis"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Dividends: gross in the study, net reinvestable per the withholding rule (FR41)"
+description = "As Guy, I can record the **dividends** a holding pays — gross amount and the withholding actually retained —, so that my study keeps its method-faithful **gross** yield while the portfolio shows the **net** cash I can actually reinvest (the Swiss pattern: 35 % impôt anticipé withheld at source)."
+verify = "The acceptance criteria hold: A dividend is a ledger row (`kind = \"dividend\"`); MIGRATION-FREE; The position derivation treats a dividend as a POSITION NO-OP; the study side stays untouched; Reinvestable cash per currency in the Portefeuille panel; Record/edit/delete a dividend from the 6.3 ledger form (FR13-neutral); The 6.3 invariants keep holding; export round-trips; issue #85's dividend case closes."
+covers = ["R7"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-4-dividends-gross-study-net-reinvestable"
+
+[[entry]]
+id = 5
+type = "story"
+title = "FX acquisition: dated, source-aware rates, applied only at consolidation (FR28)"
+description = "The app can **acquire and retain dated, source-aware exchange rates** (fetched on demand from my data provider, or typed in by hand) for the currencies my holdings actually use, so that the consolidation views (Story 6.6: capital-at-risk per currency → per bank → global) can convert honestly — with a rate whose date and source I can always see — while every study and per-currency figure stays strictly in its native currency."
+verify = "The acceptance criteria hold: `fx_rates` becomes load-bearing: typed CRUD on the pre-provisioned table; MIGRATION-FREE; The pure conversion primitive lives in core; conversion NEVER happens implicitly; Provider acquisition, user-initiated (FR65: never background-polled), pair-symbol per adapter; Manual entry + the rates panel (Réglages), FR13-neutral; Export round-trip + the version axis; gates."
+covers = ["R3"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-5-fx-acquisition-consolidation"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Capital-at-risk per currency → per bank → global total (FR44)"
+description = "My capital-at-risk consolidated **per currency, then per bank, then as one global total in my reference currency** — every converted figure carrying the date and source of the rate that produced it, so that I can see my whole downside across banks at a glance without any figure ever being silently mixed across currencies or converted with a rate I cannot inspect."
+verify = "The acceptance criteria hold: The consolidation hierarchy, journal-wide, in the app (PRD line 63; MIGRATION-FREE, no new dependency); Rates: the latest dated rate per pair, surfaced with date + source; a missing rate refuses honestly; Portefeuille UI: the consolidated block (FR13-neutral); 6.5 invariants keep holding; scope pins; Gates."
+covers = ["R8"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-6-capital-at-risk-per-currency-bank-global"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Concentration check on total capital + configurable diversify-by-size table (FR45)"
+description = "The app checks **concentration against my total invested capital** — regardless of which bank or currency holds a position — and to classify my holdings by **company size (from sales) against a configurable diversify-by-size table**, so that I can see, as neutral facts, whether one security is approaching a majority of my capital and how my actual size mix compares to my chosen targets, without the app ever telling me what to do about it."
+verify = "The acceptance criteria hold: The concentration read: per-security share of TOTAL invested capital, journal-wide (FR45; PRD Journey 3 \"regardless of which bank or currency holds it\"); The configured majority-share threshold; the warning is a neutral murmur; The diversify-by-size classification (change-request_guy.md table; architecture line 334); Portefeuille UI: the « Concentration » block (FR13-neutral); Réglages: the « Diversification par taille » panel; Invariants & scope pins; Gates."
+covers = ["R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-7-concentration-check-diversify-by-size"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Replacement-candidate surfacing on a sell, with re-concentration flags (FR48)"
+description = "The app, **when I sell (or a sell/stop trigger fires), surfaces my watchlist candidates nearest to or inside their Buy zone** — each with its zone, its upside/downside and neutral re-concentration facts (already-held share, currency exposure) — and let me open the candidate's study, so that selling triggers disciplined redeployment (\"sell only for a better opportunity, stay invested\") instead of a vague \"what now?\", while the app only ever states facts and never says \"buy this one\"."
+verify = "The acceptance criteria hold: The candidates read (app state, pure); The re-concentration facts (FR48 \"flags\", FR13-neutral); Surfacing: after a sell and from a trigger (PRD Journey 4); The panel UI (colour budget, posture); Invariants & scope pins; Gates."
+covers = ["R10"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-8-replacement-candidate-surfacing-on-sell"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Provider fallback chain per field type + rate-limit batching (FR26, FR27)"
+description = "A **fallback chain per field type** (price, fundamentals, FX) — so a quota-hit or capability-limited provider fails over to the next one, with the **effective provider recorded** — and my watchlist/portfolio refreshes **paced within each provider's declared rate limits**, so that one provider outage, quota or free-tier gap never blocks a refresh, and a batch refresh never burns through a quota — while every figure still says where it actually came from."
+verify = "The acceptance criteria hold: Per-field-type fallback config (FR26; the 6.7 append-only pattern); The worker fails over down the chain; the effective provider is RECORDED (FR26); Declared rate limits respected; batch fetches paced; quota retry-after honored (FR27); Réglages: the fallback pickers (FR63); Invariants & scope pins; Gates."
+covers = ["R1", "R2"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "6-9-provider-fallback-chain-rate-limit-batching"

@@ -1,7 +1,7 @@
 ---
 type: prd
 title: "PRD — steadyinvest"
-created: 2026-06-08
+created: 2026-06-06
 stepsCompleted: [1, 2, "2b", "2c", 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "step-12-complete"]
 status: complete
 completedDate: "2026-06-06"

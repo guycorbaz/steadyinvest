@@ -1,7 +1,7 @@
 ---
 type: research
 title: "Research Report: NAIC / Better Investing Investment Methodology"
-created: 2026-06-08
+created: 2026-06-05
 stepsCompleted: [1, 2, 3, 4, 5, 6]
 lastStep: 6
 inputDocuments:

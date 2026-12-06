@@ -1,0 +1,73 @@
+# Stories of epic-comparison-health-review-screening-reports, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 0
+type = "story"
+title = "UX pass: entry dialogs, acknowledged refusals, panel cards (Portefeuille first)"
+description = "Every data entry happens in a titled dialog with labelled fields and one explanatory sentence, every refusal is a dialog I must acknowledge, and every screen groups its content in titled cards with visible state bands, so that entering a buy, a sell or a dividend is unambiguous, a refused write can never be overlooked, and a screen reads at a glance — while the app keeps its neutral voice and its colour budget."
+verify = "The acceptance criteria hold: Routing rule; Shared components; Portefeuille; The currency trap; Posture; Gates."
+covers = []
+after = []
+hitl = false
+risk = "low"
+v6_key = "7-0-ux-pass-entry-dialogs-refusals-cards"
+
+[[entry]]
+id = 1
+type = "story"
+title = "Comparaison de sociétés (Company Comparison) + export (FR53)"
+description = "Up to five of my studies side by side on the thirty rows of the comparison form — growth, management, price, and the study's own state — with a PDF of it, so that choosing between candidates is one table of the same figures the study screens show, never a walk through five studies with a notepad."
+verify = "The acceptance criteria hold: One read path; Worded rows as keys; Absence honesty; Export; Posture."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "7-1-company-comparison"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Revue de santé du portefeuille (Portfolio Health Review) + export (FR53)"
+description = "One read-only roll-up of my whole dossier — how it is spread by size, sector, currency and bank, how concentrated it is, what state each held position's study is in, and which studies are due for their annual review — with a PDF of it, so that a portfolio review is one screen of facts instead of a walk through every bank and study."
+verify = "The acceptance criteria hold: One read path; Due for review; Absence honesty; Export; Posture."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "7-2-portfolio-health-review"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Examen rapide (Quick Screen / Stock Check List) + criblage de la liste de suivi"
+description = "The beginner's check list on a ticker — six years of sales and EPS reduced to two compound rates, five years of prices reduced to an average P/E, four conclusions against my own objective — before a full study, and the same on my studies, so that a first look costs one screen and the study starts from the data the look already fetched."
+verify = "The acceptance criteria hold: The ladders; The conclusions; From a study; From a fetch; Export; Posture."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "7-3-discovery-screening-quick-screen"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Additional provider adapters — Twelve Data (prices)"
+description = "A second data provider (Twelve Data) alongside EODHD, so that I have a redundant price source and can confront my studies against real prices without paying for EODHD fundamentals."
+verify = "The acceptance criteria hold: A Twelve Data adapter implements `MarketDataProvider` (FR15); Twelve Data's JSON-level errors are classified (NFR-S1); `ProviderChoice` + dispatch select Twelve Data (FR63); `core`/method untouched; no migration; no new dependency."
+covers = []
+after = []
+hitl = false
+risk = "low"
+v6_key = "7-4-additional-provider-adapters"
+
+[[entry]]
+id = 5
+type = "story"
+title = "PDF/print of the other forms (FR53)"
+description = "The comparison, the portfolio review and the quick screen export to PDF, closed as covered by the PDFs of stories 7.1, 7.2 and 7.3."
+verify = "Each of the three PDFs carries the same figures as its screen."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "7-5-pdf-print-other-forms"

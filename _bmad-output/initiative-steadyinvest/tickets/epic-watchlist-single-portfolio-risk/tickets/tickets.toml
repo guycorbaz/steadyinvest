@@ -1,0 +1,85 @@
+# Stories of epic-watchlist-single-portfolio-risk, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Watchlist management"
+description = "As Guy, I can maintain a watchlist of securities I'm interested in, so that I can track candidates toward their buy zone."
+verify = "the change persists and the list reflects it (FR34)."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-1-watchlist-management"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Neutral buy-zone alerts"
+description = "A neutral alert when a watched security enters its buy zone, so that I notice an opportunity I defined, without being told what to do."
+verify = "a **neutral in-app alert** is raised — \"the price entered the zone you defined\" — with no action verb (FR35, FR13)."
+covers = ["R2"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-2-neutral-buy-zone-alerts"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Single-portfolio holdings register"
+description = "As Guy, I can record what I hold, so that I can see my positions and their risk."
+verify = "it persists and is listed (FR36)."
+covers = ["R3", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-3-single-portfolio-holdings-register"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Manual price refresh & per-holding zones"
+description = "As Guy, I can refresh holding prices and see each zone and freshness, so that I read my portfolio against my studies on data I refreshed on purpose."
+verify = "each holding's zone recomputes and displays its freshness/timestamp (FR40)."
+covers = ["R4"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-4-manual-price-refresh-per-holding-zones"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Trailing stop per holding (ratchet-up only)"
+description = "A trailing stop I set per holding, so that I define my own capital-protection threshold."
+verify = "the stop **ratchets up only** and never moves down automatically (FR42)."
+covers = ["R5", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-5-trailing-stop-per-holding"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Simple capital-at-risk"
+description = "A single capital-at-risk figure for my portfolio, so that I understand my downside at a glance."
+verify = "it equals Σ `max(0, (avg_cost − stop)) × qty`, counted only where `stop ≤ avg_cost` (Appendix-A formula, `core` math) (FR43)."
+covers = ["R6"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-6-simple-capital-at-risk"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Neutral sell / stop triggers with manual actions"
+description = "Neutral triggers that offer actions but never act for me, so that I stay the sole decider, with the stop taking priority over the Sell zone."
+verify = "it surfaces a **neutral fact** and offers manual actions (sell / raise stop / dismiss), never auto-acting (FR46)."
+covers = ["R7", "R8"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-7-neutral-sell-stop-triggers-manual-actions"
