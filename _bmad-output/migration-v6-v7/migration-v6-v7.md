@@ -1,7 +1,7 @@
 ---
 type: migration
 title: "Migrate steadyinvest artifacts from BMAD v6 to v7"
-status: in-progress
+status: done
 created: 2026-12-06
 ---
 
@@ -91,7 +91,7 @@ _bmad-output/
 | `planning-artifacts/validation-report-2026-09-27.md` | `initiative-steadyinvest/validation-report-2026-09-27/validation-report-2026-09-27.md` |
 
 Each main document keeps its content; it gains `type`, `title` and `created` frontmatter where missing. Retrospectives gain `epic` in theirs.
-The three `story-7-*-spec.md` files are not a type that the migration knows: they follow the planning folder to the initiative's root.
+The three `story-7-*-spec.md` files are not a type that the migration knows: each moves into a folder named after it. (The approved plan left them flat at the initiative's root; `tickets.py` takes a `story-*.md` there for a misplaced ticket and refuses the tree.)
 
 ## Epics and stories
 
@@ -262,4 +262,25 @@ On `chore/bmad-update`, after approval: moves with `git mv`, one commit per step
 
 ## Verification record
 
-To be filled in after execution.
+Run on 2026-12-06, after the last move.
+
+| Check | Result |
+|---|---|
+| Every v6 file is in its planned place or left in place | Pass: 118 of 118 |
+| Content kept | Pass: compared with the backup, only rewritten paths and added headers or criteria differ |
+| Document folders | Pass: each holds a main file of the same name. `revue-projet-2026-10-01/` is evidence, moved unchanged; its `README.md` is its index |
+| Dated versions of one document | None found; `archive/` is empty |
+| `tickets.py status` | Pass: 71 stories, 70 done, 1 planned (9.1), as in `sprint-status.yaml` |
+| One entry per story, one plan per build record, no epic story files | Pass: 71 entries, 70 plans (69 moved, 1 minimal for 7.5) |
+| Plan types and statuses | Pass: all 70 `done`; 4.4, 4.5 and 7.0 as approved |
+| Baselines | None recorded in v6. All 70 plans lack `baseline_revision`; none was inferred |
+| Retrospectives | Pass: 8, each in its epic with `epic` and `date`; no verdict added |
+| Requirement coverage (`tickets.py trace`) | Pass: clean, R1–R78 covered. Entry `covers` come from the FRs each story cites, completed from the coverage map where a story cites none. 1.1, 1.4, 1.5, 7.0 and 7.4 cover no requirement |
+| Pre-release spec folders | None |
+| Live paths | Pass: none dead. Six prose mentions of the old folders stay as history (stories 1.1, 1.9, 1.10 and two reports of the project review) |
+| Active initiative and output folder | Pass: `tickets.py next` finds 9.1 without a folder argument |
+| Module config paths | Pass: none moved; `test-artifacts/` is still Test Architect's folder |
+| Repository | Pass: same repository, nothing pushed |
+| Backup | Pass: holds all 118 files as they were; in no commit |
+
+Open for Guy: confirm the `Done when` of each epic, and answer Q1–Q4 of Story 9.1.
