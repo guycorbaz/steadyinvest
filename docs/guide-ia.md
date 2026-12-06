@@ -347,7 +347,7 @@ relaie. Aucun refus n'écrit quoi que ce soit. Les plus courants :
 | `not_a_dossier` / `dossier_protected` | le fichier n'est pas un dossier SteadyInvest, ou il est protégé en écriture |
 
 La liste complète est au §3.3 de
-`_bmad-output/planning-artifacts/ux-ai-assistance-surfaces.md`.
+`_bmad-output/initiative-steadyinvest/ux-ai-assistance-surfaces/ux-ai-assistance-surfaces.md`.
 
 ### 7.3 Les propositions n'apparaissent pas dans l'application
 
