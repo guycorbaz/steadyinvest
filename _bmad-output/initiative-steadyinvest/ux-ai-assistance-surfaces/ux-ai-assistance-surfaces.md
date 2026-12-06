@@ -1,3 +1,9 @@
+---
+type: ux
+title: "UX pass — AI-assistance surfaces (Story 8.0)"
+created: 2026-09-27
+---
+
 # UX pass — AI-assistance surfaces (Story 8.0)
 
 **Status:** validated by Guy 2026-09-27 (« défauts partout »: every default of §9, Q1–Q16, adopted) — no code yet. **Origin:** G2 (PR #255, merged 2026-09-27):

@@ -1,4 +1,5 @@
 ---
+type: brief
 title: "Product Brief: steadyinvest"
 status: "complete"
 created: "2026-06-05"

@@ -1,3 +1,9 @@
+---
+type: ux
+title: "UX pass — entry dialogs, acknowledged refusals, panel cards"
+created: 2026-09-23
+---
+
 # UX pass — entry dialogs, acknowledged refusals, panel cards
 
 **Status:** spec for review (Guy) — no code yet. **Origin:** the on-display walk of 2026-09-22/23

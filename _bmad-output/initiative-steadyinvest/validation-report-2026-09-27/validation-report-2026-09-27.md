@@ -1,4 +1,7 @@
 ---
+type: validation-report
+title: "PRD Validation Report"
+created: 2026-09-27
 validationTarget: '_bmad-output/planning-artifacts/prd.md'
 validationBranch: 'docs/g2-prd-epic8'
 validationDate: '2026-09-27'
