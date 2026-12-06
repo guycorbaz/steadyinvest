@@ -47,5 +47,5 @@ A beginner sets up the AI assistance from Réglages without typing commands.
 
 - Assumption: no PRD requirement covers this epic; R1 comes from Story 9.1, and `Done when` from its acceptance criteria. Guy confirms both.
 - Open question: an ergonomics pass, like 7.0 and 8.0, is expected to join once Guy's test notes are collected.
-- Open question: Story 9.1, Q1–Q4 in its entry (level, dossier read by the AI, build, amendment of A12); conservative defaults are proposed there, Guy answers.
+- Decision: 2026-12-06, Guy answered Q1–Q4 of Story 9.1 (full setup; the open dossier, any other one only after its own confirmation; server built with the app; A12 amended). The answers are in its entry.
 - Waits on epic-ai-assistance-over-mcp because: the AI assistance that this epic makes easy to set up.

@@ -54,15 +54,15 @@ non-`local` scope; a headless check of the card
 **And** the posture AC holds (French wording, glossary entry, `@tr` / `MSG_*` re-based, no banned
 verb, refusals in « Action refusée »).
 
-Open questions (asked 2026-10-01, unanswered — conservative defaults to be confirmed by Guy at
-create-story):
-- Q1 Level: full (diagnosis + one-click registration + removal) **[default]** or diagnosis +
-  commands to copy only?
-- Q2 Which dossier the AI reads: the dossier open in the app **[default, stated in the
-  confirmation]**, or a copy made for the AI?
-- Q3 Build: make the normal build produce the server too **[default]**, or keep `just mcp-build`?
-- Q4 Architecture A12 (« registration is the owner's act, by hand ») is amended: the owner's
-  confirmed click in Réglages is that act.
+Owner decisions (asked 2026-10-01, answered by Guy 2026-12-06):
+- Q1 Level: full — diagnosis, one-click registration after confirmation, and removal.
+- Q2 Which dossier the AI reads: « les dossiers nécessaires, mais tu demandes confirmation avant si
+  c'est en dehors du présent dossier ». Read as: the dossier open in the app is the normal case,
+  named in the setup confirmation; registering any other dossier needs its own explicit
+  confirmation, naming that dossier, before anything is written. No copy is made for the AI.
+- Q3 Build: the normal build produces the server together with the app.
+- Q4 Yes: the owner's confirmed click in Réglages is the owner's act of registration. Architecture
+  A12 (« registration is the owner's act, by hand ») is to be amended accordingly by this story.
 '''
 verify = "With a fake `claude` on the PATH, the « Assistance IA » card reports found, absent, registered and not registered, and nothing is written before the confirmation."
 covers = ["R1"]
