@@ -1,0 +1,73 @@
+# Stories of epic-cumulative-memory-portability, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Reopen & confront a past judgment vs reality"
+description = "As Guy, I can overlay a past study's projection on what actually happened, so that I learn from my own past judgments."
+verify = "its **recorded projection is overlaid on the security's actual trajectory since** the decision (FR50, ADD13) — the recorded projection is the frozen verdict's band dated its validation; without a frozen verdict, today's band, said as such and dated the creation (réconcilié 2026-10-01 : PR #280). Décision en attente (Guy) : une re-validation déplace la date de décision."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-1-reopen-confront-past-judgment-vs-reality"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Export / import a single study"
+description = "As Guy, I can export and import one study as a portable file, so that I can seed, share or archive a study and round-trip it safely."
+verify = "the file is the **serialized data contract (JSON) + `schema_version` + integrity hash** (not a raw .db)."
+covers = ["R3"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-2-export-import-single-study"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Export / import the whole journal"
+description = "As Guy, I can export and import my entire journal, so that I can move or seed all my work at once."
+verify = "it is written in a versioned format carrying `(journal_id, version, hash)`."
+covers = ["R4"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-3-export-import-whole-journal"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Restore from backup"
+description = "As Guy, I can restore from a backup safely, so that I never overwrite good data with an incompatible or corrupt file."
+verify = "integrity and schema-version checks run **before** any overwrite, the journal_id/version are shown, and a stale or mismatched backup is surfaced (e.g. \"you saw v57, this is v41\") and never applied silently (FR61)."
+covers = ["R5", "R7"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-4-restore-from-backup"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Journal location, recent journals & sync-safety"
+description = "As Guy, I can choose where my journal lives and reopen the last one, so that I control my data location and benefit from NAS backup without corruption."
+verify = "the app remembers recent journals and **reopens the last-used journal on launch** (pointer = `(journal_id, last-seen-version)`, stored in app-config via `directories`, not in the journal) (added DB-location requirement, FR66)."
+covers = ["R6", "R7", "R8"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-5-journal-location-recent-journals-sync-safety"
+
+[[entry]]
+id = 6
+type = "story"
+title = "PDF export of a study"
+description = "A faithful PDF of a study, so that I can archive or print my conviction."
+verify = "the PDF reproduces the faithful form layout with **neutral labels, no NAIC marks/logos/verbatim text**, all sections expanded, and is **readable in pure greyscale** (FR52, NFR-U3)."
+covers = ["R2"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-6-pdf-export-of-study"

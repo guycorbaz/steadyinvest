@@ -1,0 +1,133 @@
+# Stories of epic-ai-assistance-over-mcp, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 0
+type = "story"
+title = "UX pass — AI-assistance surfaces"
+description = "Every Epic 8 surface designed and worded before it is built, so that the inbox, the AI marks and the notes fit the app as the 7.0 pass made Epic 7 fit."
+verify = "it specifies, with layouts and states (empty, loading, « indisponible », refused): - the **draft inbox**: where it lives (nav-rail entry and/or badge, pending count), its list, and the side-by-side current vs proposed view; - the **reminder** in a study with pending drafts, and where a pending draft *study* is signalled; - the **AI frame**: label, disclaimer, layout; how a pending judgment draft that is not a chart line shows on the study; - the **AI judgment line** on the chart: style, label, non-colour cue (NFR-U1), and the \"placed by AI\" annotation after validation; - the **AI-origin mark** on a validated cell (visible origin, cleared by the next owner edit) and its confusability-gate entry (UX-DR15); - **study notes**: place relative to the rationale (`RationaleNote`), entry through a titled dialog (7.0 AC1), deletion confirmation; - the **drafts record** view and its filters, and how processed drafts appear in a study's history; - the **« Valider l'étude »** action (Story 8.8): where it sits, its disabled state with the reason when the verdict is not full, and how the frozen and current verdicts are shown side by side when they differ (labels, highlighted items, cause), on screen and in the study PDF; - keyboard operation of every one of these surfaces (NFR-U2)."
+covers = ["R1", "R4", "R8", "R13", "R17", "R18", "R19", "R20", "R21", "R22", "R23", "R24", "R25", "R26"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "8-0-ux-pass-ai-assistance-surfaces"
+
+[[entry]]
+id = 1
+type = "story"
+title = "Study notes"
+description = "As Guy, I can attach free notes to a study and create, edit or delete them, so that my thinking around a study lives beside it (and an AI note draft later has a home)."
+verify = "the note is stored inside the study blob as `notes: Vec<Note{id, text, created_at, updated_at, ai_origin: Option<AiOrigin>}>` with `#[serde(default)]` — additive, no `user_version` migration; a study saved before this story opens unchanged with an empty note list (FR78, NFR-R3, arch A5)."
+covers = ["R1", "R9", "R10", "R12", "R26"]
+after = [0]
+hitl = false
+risk = "low"
+v6_key = "8-1-study-notes"
+
+[[entry]]
+id = "2a"
+type = "story"
+title = "Drafts table (headless)"
+description = "The drafts table defined once, with every variant and decision fact it will ever need, so that every later story writes and reads drafts through one proven, versioned model."
+verify = "a table `ai_drafts` exists in the **same** SQLite file with the columns of arch A4: `id`, `kind` (`study|note|cell|judgment`), `study_id` (NULL for a draft study), `security_ticker`, `native_currency`, `status` (`pending|validated|validated_undone|rejected`), `created_at`, `decided_at`, `comment`, `origin_client`, `origin_model`, `stale_at_decision`, `edited_before_validation`, `created_study_id`, and a versioned JSON `payload` (`DraftTarget {Cell{fiscal_year, field} | Judgment{field}}`, proposed value or note text, optional company name, `base_fingerprint`) (FR70–FR72, FR77, arch A4)."
+covers = ["R11", "R12", "R18", "R19", "R20", "R25"]
+after = [0]
+hitl = false
+risk = "low"
+v6_key = "8-2a-drafts-table"
+
+[[entry]]
+id = "2b"
+type = "story"
+title = "AI origin, staleness and decisions (headless)"
+description = "Validated drafts recorded as owner entries with a visible AI origin, and decisions applied atomically through the app state, so that a decision can never be half-applied, lost by a later save, or confused with a provider value."
+verify = "`DraftOrigin{client, model}` (a draft's submitter) is added, distinct from `AiOrigin{draft_id, client, model, validated_at}` (a validated value's origin, defined in 8.1); `Provenance` gains `#[serde(default)] ai_origin: Option<AiOrigin>` — **no new `Source` variant** — and `Judgment` gains one additive sidecar `ai_placed: AiPlaced` holding an `Option<AiOrigin>` slot per draftable judgment field (nine slots); `Note.ai_origin` is an `Option<AiOrigin>` (arch A6)."
+covers = ["R4", "R5", "R7", "R20", "R22", "R25"]
+after = [0]
+hitl = false
+risk = "low"
+v6_key = "8-2b-ai-origin-staleness-and-decisions"
+
+[[entry]]
+id = 3
+type = "story"
+title = "`McpAccess` — the gated access surface (headless)"
+description = "A persistence-level access type that can only read studies and only insert drafts, so that capability asymmetry and portfolio non-exposure are enforced by the SQLite engine, not by the MCP code's good behaviour."
+verify = "it opens the dossier for that call and closes it after; it never takes the app's single-instance lock, never migrates, sets only `busy_timeout` and `foreign_keys = ON`, and refuses to run (clear error naming both versions) unless the dossier's `user_version` equals its build's latest (FR67 [P4], arch A2)."
+covers = ["R2", "R15", "R16", "R17", "R18", "R19", "R20"]
+after = [0]
+hitl = false
+risk = "low"
+v6_key = "8-3-mcp-access-gated-access-surface"
+
+[[entry]]
+id = 4
+type = "story"
+title = "`steadyinvest-mcp` stdio server"
+description = "A local MCP server my AI client launches over stdio, so that the AI can read my studies and drop drafts into my inbox — and nothing else."
+verify = "it resolves the dossier **per call**: `--dossier <path>` if given, else the app config's `last_opened_path` (written by the app each time it opens a dossier — this story adds it), else `journal_path` (an install not yet opened with the new build), else the app's default dossier path (`default_journal_path`, moved with the config-path helper into the shared module) — even when the app is closed; the path helper lives in a small shared module so the crate does not depend on `app` (owner decisions O3, D10, arch A10, NFR-S2)."
+covers = ["R2", "R3", "R6", "R17", "R18", "R19", "R20", "R23", "R24", "R25"]
+after = [0, 1, "2a", "2b", 3]
+hitl = false
+risk = "low"
+v6_key = "8-4-steadyinvest-mcp-stdio-server"
+
+[[entry]]
+id = "5a"
+type = "story"
+title = "AI frame and draft inbox (read)"
+description = "As Guy, I can see every AI proposal in one inbox, framed as AI, with current and proposed values side by side, so that I know what the AI proposed before I decide anything."
+verify = "the inbox specified in 8.0 lists them, and each concerned study shows the reminder of its pending drafts; new drafts appear within ~3 s via `PRAGMA data_version` polling (Slint Timer, every 2.5 s), on inbox open and after the app's own draft-affecting writes — no window-focus trigger, Slint 1.17 exposing no window-activation API (réconcilié 2026-10-01 : story 8.5a decision 1; was « on window focus / inbox open ») — no file watcher (FR73, owner decision O2, arch A9)."
+covers = ["R1", "R13", "R15", "R20", "R21"]
+after = [0, 1, "2a", "2b", 3]
+hitl = false
+risk = "low"
+v6_key = "8-5a-ai-frame-and-draft-inbox"
+
+[[entry]]
+id = "5b"
+type = "story"
+title = "Deciding drafts"
+description = "As Guy, I can accept or refuse each proposal by my own hand, in two actions at most, so that nothing enters my dossier without me."
+verify = "it takes **≤ 2 actions** and acts on that item only — there is **no bulk action** (FR74)."
+covers = ["R4", "R5", "R10", "R19", "R20", "R22", "R25", "R26"]
+after = [0, 1, "2a", "2b", 3]
+hitl = false
+risk = "low"
+v6_key = "8-5b-deciding-drafts"
+
+[[entry]]
+id = 6
+type = "story"
+title = "AI judgment lines"
+description = "An AI-proposed judgment drawn beside mine but inert until I accept it, so that the AI can challenge my numbers without ever moving my verdict."
+verify = "the proposed line is drawn beside mine as specified in 8.0, annotated with the AI label (AI frame + disclaimer on its comment), distinguishable without colour alone (FR33, FR72, FR64, NFR-U1); every judgment the owner can drag on a chart gets its AI line there — §1 estimated high / low EPS (a projected EPS-growth draft drawn as the estimated-high line it implies) and §3 judged high / low P/E (#115) — dotted, hollow endpoint, « IA {valeur} » label; the other judgment drafts get an action chip, and `forecast_low_option` a chip naming the option (8.0 spec, Q13)."
+covers = ["R8", "R10", "R13", "R20", "R22", "R25"]
+after = [0, 1, "2a", "2b", 3]
+hitl = false
+risk = "low"
+v6_key = "8-6-ai-judgment-lines"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Draft study end-to-end & drafts record"
+description = "A validated AI ticker becomes an ordinary study, with a record of every proposal and its fate, so that the AI widens my search without a special path, and I can look back on what it proposed."
+verify = "the ordinary create-study dialog opens prefilled with the proposal, and confirming it creates a new, empty study — 2 actions: *Valider* → *Créer* — which is **not** added to the watchlist; the draft is recorded `validated` with `created_study_id` in the same transaction (FR70, FR74, owner decision D2, arch A8)."
+covers = ["R1", "R9", "R10", "R11", "R13", "R14", "R18", "R22", "R24", "R25"]
+after = [0, 1, "2a", "2b", 3]
+hitl = false
+risk = "low"
+v6_key = "8-7-draft-study-end-to-end-and-drafts-record"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Frozen decision-time verdict (FR68)"
+description = "As Guy, I can validate a study and have its verdict frozen at that moment, then see plainly when today's verdict differs, so that my decision stays on record and a later refresh never silently rewrites what I decided on."
+verify = "the study stores `frozen_verdict: Option<FrozenVerdict>` (`#[serde(default)]`) in its blob: the verdict facts (verdict, zones, upside/downside ratio, 5-year potential), the `inputs_hash` and `method_version` of `core::verdict::FullVerdict`, the load-bearing input values it was computed from, and `frozen_at` — through the normal study upsert, with its history entry (FR68, FR51, owner decision D11, arch A13)."
+covers = ["R1", "R10", "R12", "R16", "R17"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "8-8-frozen-decision-time-verdict"
