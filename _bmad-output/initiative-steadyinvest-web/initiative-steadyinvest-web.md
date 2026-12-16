@@ -104,7 +104,7 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Assumption: A price is stale after 7 calendar days, as in NAIC's PERT report according to the study.
 - Assumption: The weekly summary is always sent, even when nothing is new, so a broken mailer is noticed.
 - Assumption: The 1.0 follow-up view shows zone, upside/downside ratio, last confirmation and new results; quarterly growth against forecast depends on EODHD's data.
-- Open question: Does EODHD deliver quarterly or half-yearly results for the Swiss and European securities of interest? To test on about ten securities in the method rules epic.
+- Open question: Does EODHD deliver quarterly or half-yearly results for Swiss, European, US and Asian securities (the mix the owner asked for)? To test on about twelve securities in the method rules epic. EODHD's public list shows Korea, Taiwan and mainland China, but not Japan, Hong Kong, Singapore or India.
 - Assumption: With one active user, the lock, author names and contributor choice stay in the background; the data is recorded all the same.
 - Assumption: Each installation uses its own EODHD subscription; the administrator manual tells a club to check its terms.
 - Open question: Which LaTeX template do the manuals use? Two or three one-page samples to propose in the club installation epic.

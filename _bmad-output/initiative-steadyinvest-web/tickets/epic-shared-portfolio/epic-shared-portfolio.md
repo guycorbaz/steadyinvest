@@ -52,4 +52,4 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 
 ## Notes
 
-- Open question: Who may claim back Swiss withholding tax for a club? The study could not open the federal leaflet; the data keeps gross, withheld and country apart.
+- Decision: 2026-12-16, reclaiming withholding tax is left to each club (owner); steadyinvest keeps gross, withheld and country apart.
