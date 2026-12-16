@@ -115,7 +115,10 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Assumption: When earnings include a loss or fewer than two usable years, no trend line is drawn and the member enters the projected EPS.
 - Assumption: The screen shows the gap between the trend line and the latest actual EPS, because a recent break is invisible on the line itself.
 - Assumption: Agents connect from the private network with a personal key, revocable, limited to reading and proposing.
-- Assumption: Portfolio access on a key has three settings: none (default), weights only, and full with quantities and amounts. Each read is logged.
+- Decision: 2026-12-16, portfolio access on a key has three levels: none (default), weights only, and full with quantities and amounts (owner).
+- Decision: 2026-12-16, the fit uses at most ten years and warns above 20 % growth a year or when earnings are too irregular (owner).
+- Assumption: Each portfolio read by an agent is logged.
+- Assumption: The growth of the last years is shown beside the fitted rate, because a constant-rate line hides a slowdown.
 - Assumption: An agent's portfolio suggestion is a proposal with its reasons; it never records a trade.
 - Assumption: A key without portfolio access learns only that a candidate is "already known", not that it is held.
 - Assumption: The API for agents is versioned and documented; the MCP server and the API share the same functions.

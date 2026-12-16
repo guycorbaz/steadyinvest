@@ -53,4 +53,4 @@ A member gets zones, projections and forecast prices that match the Handbook and
 
 ## Notes
 
-- Open question: Over which years is the trend line fitted by default: all usable years, or the last five or ten? Owner: Guy.
+- Open question: From which measured spread around the line are earnings "too irregular"? A threshold to propose on real securities when this epic is refined.

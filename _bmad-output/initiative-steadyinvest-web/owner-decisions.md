@@ -23,7 +23,9 @@ Authority for this initiative. Where a study report differs, this file wins.
 - A price below the forecast low means "forecast to review". It no longer counts as favourable. This reverses decision H of 2026-10-01 (Handbook, p. 52).
 - A price above the forecast high raises a signal.
 - Projections extend the trend line of past earnings, drawn on the logarithmic chart so that it aligns with the earlier values. They start neither from the last fiscal year alone nor from the last twelve months.
-- steadyinvest proposes a default projection, calculated by least squares for example.
+- steadyinvest proposes a default projection, calculated by least squares on the logarithms of past earnings.
+- The fit uses at most the last ten years, or all available years when there are fewer.
+- A warning, never a block, appears when the proposed growth exceeds 20 % a year or when earnings are too irregular for the line.
 - The dividend-supported low uses the highest yield of the period, not the average of the high yields.
 
 ## Review rhythm
@@ -42,7 +44,7 @@ Authority for this initiative. Where a study report differs, this file wins.
 
 ## AI agents
 - steadyinvest offers an MCP server and an API, so that an AI agent running locally (Claude, ZeroClaw or another) can connect to it, in version 1.1.
-- An agent reads the studies by default. Access to the portfolio is optional and tied to the agent's key, so that an AI can suggest improvements to it.
+- An agent reads the studies by default. Access to the portfolio is optional and tied to the agent's key, with three levels: none (default), weights only, full. It lets an AI suggest improvements.
 
 ## The six accepted recommendations
 1. Zones 25/50/25. 2. Price below the forecast low is a forecast to review. 3. Signal above the forecast high, and highest yield for the dividend-supported low. 4. Deposits name their contributor. 5. Concentration e-mail at 20 %. 6. Version 1.0 without AI access, comparison or batch screening.
