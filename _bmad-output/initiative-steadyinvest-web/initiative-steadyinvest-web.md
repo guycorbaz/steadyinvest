@@ -12,6 +12,7 @@ sources:
   - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-ux.md
   - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-naic.md
   - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-finance.md
+  - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/eodhd-test.md
 companions: []
 after: []
 risk: high
@@ -104,7 +105,7 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Assumption: A price is stale after 7 calendar days, as in NAIC's PERT report according to the study.
 - Assumption: The weekly summary is always sent, even when nothing is new, so a broken mailer is noticed.
 - Assumption: The 1.0 follow-up view shows zone, upside/downside ratio, last confirmation and new results; quarterly growth against forecast depends on EODHD's data.
-- Open question: Does EODHD deliver quarterly or half-yearly results for Swiss, European, US and Asian securities (the mix the owner asked for)? To test on about twelve securities in the method rules epic. EODHD's public list shows Korea, Taiwan and mainland China, but not Japan, Hong Kong, Singapore or India.
+- Decision: 2026-12-16, EODHD was tested on twelve Swiss, European, US and Asian securities. It delivers interim results for all of them, half-yearly or quarterly, with traps listed in study-2026-12-16/eodhd-test.md.
 - Assumption: With one active user, the lock, author names and contributor choice stay in the background; the data is recorded all the same.
 - Assumption: Each installation uses its own EODHD subscription; the administrator manual tells a club to check its terms.
 - Open question: Which LaTeX template do the manuals use? Two or three one-page samples to propose in the club installation epic.
@@ -123,4 +124,4 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Assumption: A key without portfolio access learns only that a candidate is "already known", not that it is held.
 - Assumption: The API for agents is versioned and documented; the MCP server and the API share the same functions.
 - Assumption: Cloud connectors that need a server on the internet are out of scope; local agents are the target.
-- Parked: Story 9.1 of initiative-steadyinvest concerns the desktop settings screen; the owner decides whether to drop it.
+- Decision: 2026-12-16, Story 9.1 of initiative-steadyinvest is dropped (owner): an agent connects directly to the MCP server.

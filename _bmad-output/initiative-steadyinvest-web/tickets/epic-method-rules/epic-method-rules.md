@@ -36,7 +36,7 @@ A member gets zones, projections and forecast prices that match the Handbook and
 - A price below the forecast low reads as a forecast to review, and a price above the forecast high raises a signal.
 - A dividend-supported low with yields of 2 % to 4 % and a dividend of 0.45 gives 11.25.
 - A change of price leaves the stored judgments identical, byte for byte.
-- A test on about twelve Swiss, European, US and Asian securities records what interim results EODHD delivers.
+- Interim periods get their real length: for LVMH the last twelve months give 21.98 and not 49.92, the sum of four half-years.
 
 ## Boundaries
 

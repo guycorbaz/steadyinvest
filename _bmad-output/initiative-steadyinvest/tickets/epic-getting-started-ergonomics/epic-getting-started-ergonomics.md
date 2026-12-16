@@ -49,3 +49,4 @@ A beginner sets up the AI assistance from Réglages without typing commands.
 - Open question: an ergonomics pass, like 7.0 and 8.0, is expected to join once Guy's test notes are collected.
 - Decision: 2026-12-06, Guy answered Q1–Q4 of Story 9.1 (full setup; the open dossier, any other one only after its own confirmation; server built with the app; A12 amended). The answers are in its entry.
 - Waits on epic-ai-assistance-over-mcp because: the AI assistance that this epic makes easy to set up.
+- Dropped: 2026-12-16, Story 9.1 (owner). It sets up the desktop application, which the web version replaces; there, an agent connects directly to the MCP server.
