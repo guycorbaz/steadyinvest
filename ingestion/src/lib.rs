@@ -27,11 +27,11 @@ pub use subunit::{is_subunit_listing, subunit_major};
 // `core::normalize` for them.
 pub use steadyinvest_core::normalize::{CanonicalFinancials, CanonicalYear, YearUsability};
 
-/// Install the pure-Rust `ring` crypto provider for rustls **once**, before any HTTPS request
+/// Install the `aws-lc-rs` crypto provider for rustls **once**, before any HTTPS request
 /// (Story 3.1; reqwest uses `rustls-no-provider`, so a provider must be installed in-process).
 /// Idempotent — a second call (or a provider already installed) is a no-op. Call from
 /// `app::main` at startup.
 pub fn install_crypto_provider() {
     // `install_default` returns `Err` if one is already installed — that is fine.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }

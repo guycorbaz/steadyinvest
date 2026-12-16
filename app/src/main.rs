@@ -78,7 +78,7 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("steadyinvest: logging to {}", dir.display());
     }
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "steadyinvest starting");
-    // Story 3.1 — install the pure-Rust `ring` crypto provider for rustls before any HTTPS fetch
+    // Story 3.1 — install the `aws-lc-rs` crypto provider for rustls before any HTTPS fetch
     // (reqwest uses `rustls-no-provider`). Idempotent; must run before the fetch worker is used.
     steadyinvest_ingestion::install_crypto_provider();
 
