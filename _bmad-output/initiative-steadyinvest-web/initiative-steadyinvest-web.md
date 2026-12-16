@@ -109,7 +109,9 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Assumption: Each installation uses its own EODHD subscription; the administrator manual tells a club to check its terms.
 - Open question: Which LaTeX template do the manuals use? Two or three one-page samples to propose in the club installation epic.
 - Decision: 2026-12-16, projections extend the logarithmic trend line of past earnings (owner). The tutorial describes the same gesture: extend the historical trend lines or draw new ones.
-- Assumption: The trend line is a least-squares fit on logarithms over the years the member keeps; a member can exclude an abnormal year and lower the projected growth.
+- Decision: 2026-12-16, steadyinvest proposes a default projection calculated by least squares (owner).
+- Assumption: A proposed default is marked as such and becomes a judgment only when a member accepts or changes it; until then the study cannot be validated.
+- Assumption: The least-squares fit is made on the logarithms of the years the member keeps; a member can exclude an abnormal year and lower the projected growth.
 - Assumption: When earnings include a loss or fewer than two usable years, no trend line is drawn and the member enters the projected EPS.
 - Assumption: The screen shows the gap between the trend line and the latest actual EPS, because a recent break is invisible on the line itself.
 - Assumption: Agents connect from the private network with a personal key, revocable, limited to reading and proposing.

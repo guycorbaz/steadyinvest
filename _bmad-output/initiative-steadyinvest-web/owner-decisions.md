@@ -23,6 +23,7 @@ Authority for this initiative. Where a study report differs, this file wins.
 - A price below the forecast low means "forecast to review". It no longer counts as favourable. This reverses decision H of 2026-10-01 (Handbook, p. 52).
 - A price above the forecast high raises a signal.
 - Projections extend the trend line of past earnings, drawn on the logarithmic chart so that it aligns with the earlier values. They start neither from the last fiscal year alone nor from the last twelve months.
+- steadyinvest proposes a default projection, calculated by least squares for example.
 - The dividend-supported low uses the highest yield of the period, not the average of the high yields.
 
 ## Review rhythm

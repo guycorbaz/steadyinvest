@@ -32,6 +32,7 @@ A member gets zones, projections and forecast prices that match the Handbook and
 
 - On the reference case, the buy zone ends at 20.65 and the sell zone starts at 36.74.
 - On a fixture whose earnings end far off their trend, the projection starts from the trend line and the gap is shown.
+- A study without a projection shows a least-squares default with its calculation, and the default is not stored as a judgment before a member accepts it.
 - A price below the forecast low reads as a forecast to review, and a price above the forecast high raises a signal.
 - A dividend-supported low with yields of 2 % to 4 % and a dividend of 0.45 gives 11.25.
 - A change of price leaves the stored judgments identical, byte for byte.
