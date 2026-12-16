@@ -13,7 +13,8 @@ sources:
   - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-naic.md
   - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-finance.md
   - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/eodhd-test.md
-companions: []
+companions:
+  - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
 after: []
 risk: high
 ---
@@ -95,7 +96,7 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Decision: 2026-12-16, the owner asked for a quick review after any warning, beside the quarterly review.
 - Assumption: The method rules come before automation, because a wrong zone or split would send wrong alerts (proposed by the study).
 - Assumption: A zone alert can repeat only after five closes outside the zone, or after a new validation.
-- Assumption: Shared design choices (message catalogue, append-only history, job order, split handling) are settled in one short architecture document before epic 2 is refined.
+- Assumption: Shared design choices (message catalogue, append-only history, job order, split handling) are settled in the architecture document (draft of 2026-12-16, companion of this file) before epic 2 is refined.
 - Assumption: A quick review ends in one of three recorded outcomes: no change with a reason, full review of the study, or a buy or sell to record.
 - Assumption: A quick review never changes a judgment by itself and does not replace or postpone the quarterly review.
 - Assumption: Several warnings on one security form one quick review; undecided ones return in the weekly summary.

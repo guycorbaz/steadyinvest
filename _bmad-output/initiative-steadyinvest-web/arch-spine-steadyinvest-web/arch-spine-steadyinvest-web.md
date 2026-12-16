@@ -1,0 +1,325 @@
+---
+title: "steadyinvest web: shared architecture"
+template: arch-spine
+version: 1.0.0
+status: draft
+created: "2026-12-16"
+updated: "2026-12-16"
+sources:
+  - _bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md
+  - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
+  - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r1-architect.md
+  - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-architect.md
+  - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/eodhd-test.md
+---
+
+# steadyinvest web: shared architecture
+
+This document fixes the choices that several epics must share. Table columns, screens and endpoint payloads belong to each epic. `[ASSUMPTION]` marks a choice the owner has not confirmed.
+
+## Table of Contents
+
+- [Context and inherited invariants](#context-and-inherited-invariants)
+- [Design paradigm and boundaries](#design-paradigm-and-boundaries)
+- [AI and probabilistic boundaries](#ai-and-probabilistic-boundaries)
+- [Invariants and decisions](#invariants-and-decisions)
+- [Consistency conventions](#consistency-conventions)
+- [Stack](#stack)
+- [Structural seed and operations](#structural-seed-and-operations)
+- [Contract index](#contract-index)
+- [Capability map](#capability-map)
+- [Explicitly deferred decisions](#explicitly-deferred-decisions)
+- [Open questions](#open-questions)
+
+## Context and inherited invariants
+
+- The [initiative](../initiative-steadyinvest-web.md) holds the capabilities (CAP-1 to CAP-7) and invariants (INV-1 to INV-14). The [owner's decisions](../owner-decisions.md) win over the [study](../study-2026-12-16/r2-architect.md).
+- The initiative sets no OKR. No numeric target constrains the decisions below.
+- Scale: one group per installation, 2-3 simultaneous users, often one. One server on a private machine is enough.
+- Kept from the present code: the `core`, `contract`, `ingestion` and `report` crates, with their golden, property and determinism tests.
+- Replaced: `app` (Slint), `persistence` (SQLite), the local MCP transport, the keychain and the configuration file.
+
+## Design paradigm and boundaries
+
+One modular server process with one PostgreSQL database. Calculation is pure; use cases sit in one layer; web, job, API and MCP are thin entries over that layer.
+
+```mermaid
+flowchart TD
+  web["web (SvelteKit, static)"] -->|HTTP| server
+  agents["local AI agents and scripts"] -->|"/api/v1 and /mcp"| server
+  server["server: HTTP, sign-in, MCP, scheduler"] --> services
+  services["services: use cases, permissions"] --> store
+  services --> core
+  services --> ingestion
+  services --> report
+  services --> mail["mail: SMTP"]
+  store["store: the only crate with SQL"] --> contract
+  ingestion["ingestion: EODHD"] --> contract
+  report["report: PDF"] --> core
+  core["core: method, exact decimals"] --> contract
+  store --> pg[("PostgreSQL")]
+```
+
+| Data class | Examples | Only writer |
+|---|---|---|
+| **Market facts** | raw prices, splits, rates, statements | `ingestion` results, stored by the job or a manual fetch |
+| **Judgments** | projections, P/E choices, exclusions, acceptance of facts, validation | a signed-in member's command |
+| **Group records** | trades, deposits, notes, review decisions | a signed-in member's command |
+| **Results** | zones, ratios, defaults, valuations, alerts | calculated by `core` or `services`; reproducible |
+| **Proposals** | candidates and judgments suggested by an agent | an agent key (1.1) |
+
+## AI and probabilistic boundaries
+
+- **No model inside:** steadyinvest calls no language model. Agents run outside and connect to it, so every function works without AI.
+- **Proposals only:** an agent writes to the proposals area and nowhere else. Accepting one is a member's command in the web application.
+- **Filter before reading:** `services` applies the key's rights when it queries. A key without portfolio access never receives portfolio data that must then be hidden.
+- **Untrusted text:** the web application shows agent text as plain text, labelled with the key and the date.
+- **Limits:** 60 requests a minute and 50 open proposals for each key `[ASSUMPTION]`. Agent-triggered EODHD calls count in the daily cap of AD-12.
+- **Evaluation:** no model ships with the product, so no model evaluation gate applies. Tests prove that the agent surface holds no accepting or recording function.
+
+## Invariants and decisions
+
+### AD-1 — One server, strict layers
+- **Binds:** all
+- **Prevents:** rules duplicated between web, job, API and MCP.
+- **Rule:** Every entry point calls `services`. Only `store` contains SQL. `core` performs no input or output and reads no clock.
+- **Why:** 2-3 users do not justify separate services or a message queue.
+
+### AD-2 — Facts live outside judgments
+- **Binds:** all
+- **Prevents:** a price update that rewrites a study (INV-1).
+- **Rule:** A judgment refers to the facts it started from and never holds the live ones. `current_price` and `ttm_eps` leave `Judgment` and reach `core` as separate inputs.
+- **Why:** today they sit inside the judgment, so a nightly update would collide with edit locks.
+
+### AD-3 — Facts are append-only and fully described
+- **Binds:** method rules, shared studies, automatic data, shared portfolio
+- **Prevents:** silent corrections, and amounts of different currencies compared.
+- **Rule:** Each fact stores its security, its period or session date, its currency, its provider and the date first seen. A corrected value adds a revision.
+- **Rule:** Statement currency and quote currency stay separate. `services` converts before any comparison and keeps the rate used.
+
+### AD-4 — Interim periods are measured, not trusted
+- **Binds:** method rules, automatic data, warnings and reviews
+- **Prevents:** twelve-month earnings that count two years, as four LVMH half-years would (49.92 instead of 21.98).
+- **Rule:** `ingestion` derives each interim period's length from its dates and the yearly total. It marks periods that contradict the year as "to check".
+- **Rule:** EPS comes from net profit and shares, never from EODHD's `epsActual`. New results are detected by a period not seen before, never by `filing_date`.
+- **Why:** the [EODHD test](../study-2026-12-16/eodhd-test.md) shows these errors on real securities.
+
+### AD-5 — Two results from one set of judgments
+- **Binds:** shared studies, automatic data, warnings and reviews
+- **Prevents:** a new fiscal year that changes a confirmed verdict (INV-2).
+- **Rule:** A study records which fact revisions a member accepted. `services` calculates the **confirmed** result from those, and the **with latest data** result from all facts.
+- **Rule:** Zones, verdicts and zone alerts use the confirmed result with the latest price. Zone alerts use the last validated forecast band (INV-10).
+
+### AD-6 — A default is a result until accepted
+- **Binds:** method rules, shared studies, local AI agents
+- **Prevents:** a calculated projection taken for a member's judgment.
+- **Rule:** `core` calculates the least-squares default on logarithms over at most ten years. The server returns it as a proposed value and never stores it as a judgment.
+- **Rule:** Validation refuses a study that still holds a proposed value.
+- **Rule:** Each accepted judgment stores its author, date, starting facts and method version.
+
+### AD-7 — The job cannot write judgments
+- **Binds:** automatic data, shared portfolio, warnings and reviews
+- **Prevents:** a coding error that breaks INV-1.
+- **Rule:** The job connects with its own PostgreSQL role. That role has no write permission on studies, group records or proposals.
+- **Rule:** The application role has no UPDATE or DELETE permission on history tables (INV-4). A test checks both roles at every build.
+
+### AD-8 — Lock and version on every study write
+- **Binds:** shared studies, automatic data, local AI agents
+- **Prevents:** lost changes from two tabs or two people (INV-3).
+- **Rule:** A study write carries the lock token and the expected study version. `services` checks both in the write transaction.
+- **Rule:** A lock ends after 15 minutes without input `[ASSUMPTION]`. The job never takes a lock.
+
+### AD-9 — Corrections add records
+- **Binds:** shared studies, shared portfolio, warnings and reviews
+- **Prevents:** an erased trade or study history (INV-4).
+- **Rule:** Studies store full revisions. Portfolio events are corrected by a reversal that names the first entry and its author.
+- **Rule:** `services` writes an event and the position derived from it in one transaction.
+
+### AD-10 — Exact numbers, calculated on the server
+- **Binds:** all
+- **Prevents:** rounding differences between screen, PDF, e-mail and API (INV-5).
+- **Rule:** PostgreSQL uses `NUMERIC`, Rust uses `rust_decimal`, and JSON carries decimals as strings. A schema test forbids float columns.
+- **Rule:** The browser calculates no financial value. It may use floating point only to place points on a chart.
+
+### AD-11 — Raw prices and explicit share basis
+- **Binds:** method rules, automatic data, shared portfolio, warnings and reviews
+- **Prevents:** a split that looks like a price fall (INV-6).
+- **Rule:** `store` keeps prices as traded. Every per-share value, quantity and stop states the date of its share basis.
+- **Rule:** A new entry in the split feed suspends that security's price alerts. A member confirms or rejects it; only confirmation rescales, by adding records.
+- **Why:** the feed also lists spin-offs and small share dividends, as for ABB and TSMC.
+
+### AD-12 — One nightly run with fixed phases
+- **Binds:** automatic data, shared portfolio, warnings and reviews
+- **Prevents:** alerts calculated on half-updated data.
+- **Rule:** One run follows this order: splits, prices, rates, statements, stops, valuation, alerts, digest. Each phase commits, and a PostgreSQL advisory lock allows one run at a time.
+- **Rule:** A failed security blocks only its own alerts and marks the portfolio total as incomplete. Missed days are replayed in date order.
+- **Rule:** The scheduler stops calling EODHD at a configurable daily cap, 10,000 calls by default `[ASSUMPTION]`.
+
+### AD-13 — Alerts are recorded before they are sent
+- **Binds:** warnings and reviews
+- **Prevents:** lost or repeated e-mails after a failure.
+- **Rule:** `services` records one alert event for each change of state, with a unique key. A digest lists recorded events and is stored before SMTP sends it.
+- **Rule:** An unsent digest is retried. Each event opens or joins one quick review of its security.
+
+### AD-14 — Rights are checked in one place
+- **Binds:** all
+- **Prevents:** an API or MCP call that bypasses a role (INV-13).
+- **Rule:** Every `services` command receives the caller: member, agent key or job. It checks a named permission before it reads or writes.
+- **Rule:** Sessions are random tokens, stored hashed and checked at each request. A removed account or key stops at its next request.
+
+### AD-15 — Separate surfaces for web and agents
+- **Binds:** club installation, local AI agents
+- **Prevents:** a screen change that breaks an agent, or an agent that reaches a web-only command.
+- **Rule:** The web application uses `/app/*` with a session cookie. Agents use `/api/v1/*` or `/mcp` with a key. `/app` refuses keys.
+- **Rule:** `/api/v1` and `/mcp` expose the same list of functions. A breaking change creates `/api/v2`.
+- **Rule:** An agent key carries its portfolio level: none, weights or full (INV-14). `services` logs each portfolio read.
+
+### AD-16 — Codes in the server, sentences in the catalogue
+- **Binds:** all
+- **Prevents:** French text fixed in code, and wording that differs between screen, PDF and e-mail.
+- **Rule:** `services`, alerts and history store a code with parameters. One Fluent catalogue in English and French serves web, PDF and e-mail.
+- **Rule:** CI fails on a missing key, different parameters or advice wording in either language (INV-8). Member and agent texts are never translated.
+
+### AD-17 — Secrets stay outside the database
+- **Binds:** club installation, automatic data, warnings and reviews
+- **Prevents:** keys in backups and logs (INV-9).
+- **Rule:** The server reads the EODHD key, the SMTP password and database passwords from the environment or Docker secrets. Screens show only "configured".
+- **Rule:** `ingestion` removes the request address from errors and logs, because EODHD's key is part of it.
+
+### AD-18 — Backup before migration
+- **Binds:** club installation and every later schema change
+- **Prevents:** an upgrade without a way back.
+- **Rule:** The server takes a `pg_dump` backup each night and before each migration. A failed backup stops the migration.
+- **Rule:** CI restores a backup on an empty database at every release.
+
+### AD-19 — The desktop code leaves the build early `[ASSUMPTION]`
+- **Binds:** method rules, shared studies
+- **Prevents:** double work to keep the desktop code (about 56,000 lines in `app`, tests included) compiling while `contract` changes.
+- **Rule:** A tag marks the last desktop version. `app`, `persistence` and `mcp` then leave the workspace but stay in the repository as source to port. Shared studies deletes them.
+- **Why:** the owner can keep using the tagged desktop version until the web studies are ready. The cost is that it receives no method correction.
+
+## Consistency conventions
+
+| Concern | Convention |
+|---|---|
+| Names | English in code, tables and API; plural `snake_case` tables; `snake_case` JSON |
+| Identifiers | UUID version 7; securities by provider symbol, such as `NESN.SW`, plus an internal identifier |
+| Dates | Sessions and periods are dates without time; events are UTC instants; display uses the installation's time zone |
+| Decimals | Strings in JSON, with a separate currency code; locale formatting at display |
+| Errors | `{ "code", "params" }`; no sentence and no technical detail |
+| Repeated commands | A command key sent by the client makes a repeated trade or deposit harmless |
+| Page updates | Polling every 10 seconds for the lock and new data; no WebSocket |
+| Logs | Structured, to standard output, with a request or run identifier; no amounts, keys or e-mail addresses |
+| Settings | Group settings in the database; secrets and network settings in the environment |
+| Method | Every result names its method version; a change of rule needs a new version and updated golden cases |
+
+## Stack
+
+Versions read on the official registries on 2026-12-16. They have not been built together; club installation confirms and pins them.
+
+| Name | Version |
+|---|---|
+| Rust | 1.96 pinned today; 1.100.1 is current |
+| axum, tower-http | 0.8.9, 0.7.1 |
+| sqlx | 0.9.1 |
+| rustls with aws-lc-rs | 0.23.49 |
+| rust_decimal, jiff | 1.43.0, 1.1.1 |
+| lettre (SMTP) | 0.11.26 |
+| argon2 (passwords) | 0.6.0 |
+| fluent-bundle | 0.16.0 |
+| rmcp (MCP) | 3.15.0; 3.9.0 in pull request 299 |
+| utoipa (API description) | 6.0.0 |
+| PostgreSQL | 18.7, supported until November 2030 |
+| SvelteKit, Svelte, adapter-static | 3.5.3, 5.61.1, 4.0.1 |
+| Vite, Tailwind CSS, TypeScript | 8.4.4, 4.3.5, 7.0.2 |
+| Playwright, Vitest | 1.66.0, 5.1.2 |
+| Node.js (build only) | 24 LTS |
+
+PostgreSQL 19 exists, but only as its first release. Kesh uses older major versions of SvelteKit and Vite, so its frontend code is a guide and not a drop-in.
+
+## Structural seed and operations
+
+```text
+crates/  core  contract  ingestion  report      moved from today's crates
+         store  services  server                 new
+web/                                             SvelteKit, static build
+locales/ en  fr                                  Fluent catalogue
+docs/manual/                                     LaTeX sources, English
+docker/                                          image and compose files
+```
+
+| Subject | Choice |
+|---|---|
+| Deployment | One image with server and static web files; one PostgreSQL container with a volume; non-root user |
+| Network | The compose file publishes the server on `127.0.0.1` only; the administrator opens it to the private network (INV-11) |
+| Environments | Local development, CI, and the group's installation; no hosted staging |
+| Scheduled run | Once a night, after the US close, in the installation's time zone `[ASSUMPTION]` |
+| Backup | Nightly and before migration, to a mounted folder, 30 kept `[ASSUMPTION]`; at most one day of entries can be lost |
+| Cost | About 2 calls a night for each security and 10 for its statements. With 50 securities and weekly statements: about 1,200 calls a week, for a limit of 100,000 a day |
+| Health | `/health` checks the database; the update log shows the last run; the weekly summary always goes out and so reveals a broken mailer |
+| CI | Format, Clippy, tests with PostgreSQL, golden and determinism tests, cargo-deny, web checks, catalogue checks, one Playwright path, image build |
+| Release | A version tag runs the full CI, starts the image, restores a backup, publishes to Docker Hub and attaches the manuals. A pre-release never moves `latest` |
+
+```mermaid
+erDiagram
+  SECURITY ||--o{ FACT : has
+  SECURITY ||--o{ SPLIT : has
+  SECURITY ||--o{ STUDY : "is studied in"
+  STUDY ||--o{ STUDY_REVISION : keeps
+  STUDY ||--o| STUDY_LOCK : "may hold"
+  STUDY_REVISION }o--o{ FACT : accepts
+  STUDY_REVISION ||--o| VALIDATION : "may have"
+  MEMBER ||--o{ STUDY_REVISION : writes
+  MEMBER ||--o{ PORTFOLIO_EVENT : records
+  MEMBER ||--o{ AGENT_KEY : owns
+  SECURITY |o--o{ PORTFOLIO_EVENT : concerns
+  RUN ||--o{ FACT : "brings in"
+  SECURITY |o--o{ ALERT_EVENT : raises
+  QUICK_REVIEW ||--o{ ALERT_EVENT : groups
+  DIGEST }o--o{ ALERT_EVENT : lists
+  AGENT_KEY ||--o{ PROPOSAL : submits
+  SECURITY ||--o{ PROPOSAL : concerns
+```
+
+## Contract index
+
+| Contract | Status | Owning epic | Path |
+|---|---|---|---|
+| Method inputs and results, with facts apart | to write | method rules | `contract` crate |
+| Golden cases | exist; to update | method rules | `core/tests` and golden files |
+| Roles, permissions, message catalogue | to write | club installation | `services`, `locales/` |
+| Study revision format | to write | shared studies | `contract` crate |
+| Facts and nightly run | to write | automatic data | `store` |
+| Portfolio events | to write | shared portfolio | `contract` crate |
+| Alert codes | to write | warnings and reviews | `contract` crate |
+| `/api/v1` and MCP functions | to write | local AI agents | generated OpenAPI file |
+
+## Capability map
+
+| Epic | Lives in | Governed by |
+|---|---|---|
+| Method rules | `core`, `contract`, `ingestion` | AD-2, AD-3, AD-4, AD-6, AD-10, AD-11, AD-19 |
+| Club installation | `server`, `store`, `docker`, `docs/manual` | AD-1, AD-14, AD-15, AD-16, AD-17, AD-18 |
+| Shared studies | `services`, `web`, `report` | AD-5, AD-6, AD-8, AD-9, AD-19 |
+| Automatic data | `server` scheduler, `ingestion`, `services` | AD-3, AD-4, AD-5, AD-7, AD-11, AD-12 |
+| Shared portfolio | `services`, `core`, `web` | AD-7, AD-9, AD-10, AD-11, AD-12 |
+| Warnings and reviews | `services`, mail | AD-5, AD-12, AD-13, AD-16, AD-17 |
+| Local AI agents | `server`, `services` | AD-6, AD-14, AD-15 |
+
+## Explicitly deferred decisions
+
+| Decision | Owner | Revisit when |
+|---|---|---|
+| Threshold for "too irregular" earnings | method rules | the epic is refined, with real securities |
+| Pass or fail limits for "to check" interim periods | method rules | the epic is refined |
+| LaTeX template, from two or three samples | club installation | the epic is refined |
+| Password recovery, with or without e-mail | club installation | the epic is refined |
+| Which changes count as an abnormal year excluded by a member | shared studies | the epic is refined |
+| Whether a dividend adjusts a trailing stop | shared portfolio | the epic is refined |
+| Second data provider for Japan, Hong Kong, Singapore or India | none yet | the owner wants to follow such a security |
+| OAuth and connectors reached from the internet | none; out of scope | the owner accepts internet exposure |
+
+## Open questions
+
+- Owner, before method rules: may the desktop code leave the build early (AD-19), so that the desktop version receives no further correction?
+- Owner, before club installation: may steadyinvest use the NAS reverse proxy with HTTPS? Kesh's compose file publishes on `127.0.0.1` and names that proxy as its route. Recommended, because the session cookie then travels encrypted.
