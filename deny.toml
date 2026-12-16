@@ -49,6 +49,11 @@ ignore = [
     # ignores when the Slint/smithay stack bumps (tracked in issue #83).
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
+    # chrono is unmaintained (no known vulnerability, no patched release). It is a direct dependency
+    # of app, ingestion, mcp and report (dates and clock), so `unmaintained = "workspace"` flags it;
+    # Slint (i-slint-core) pulls it in as well. Remove this ignore once our crates have moved to a
+    # maintained date library (jiff or time).
+    "RUSTSEC-2026-0543",
 ]
 
 [sources]

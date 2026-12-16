@@ -27,7 +27,7 @@ steadyinvest-paths = { path = "paths", version = "0.1.0" }
 # ── External (pinned; latest stable verified 2026-06) ──
 slint = "1.16"
 slint-build = "1.16"
-rusqlite = { version = "0.40", features = ["bundled", "hooks"] }       # SQLite compiled into the binary
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }       # SQLite compiled into the binary
 # `hooks` (Story 8.3): the SQLite authorizer that gates the MCP access surface (arch §Phase 4 A3).
 # The dossier file identity on Windows (Story 8.3, arch A11): the MCP write re-checks the dossier was
 # not replaced by a restore. Already in the tree via walkdir; Unlicense/MIT.
@@ -50,7 +50,7 @@ tokio = { version = "1.52", features = ["rt", "rt-multi-thread", "macros"] }
 # closure test (mcp/tests/closure.rs) fails the build if one ever enters. Bump deliberately.
 # Story 8.4 G3: only `server` + `transport-io` — the handler is hand-written (schemas built at run
 # time from the draftable registry), so `macros` / `schemars` (as an explicit feature) are not used.
-rmcp = { version = "3.4", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "3.9", default-features = false, features = ["server", "transport-io"] }
 # Pure-Rust rustls + the `ring` crypto provider (no aws-lc-rs, no cmake). Must match reqwest 0.13's
 # rustls (0.23) so the process-default provider installed via `ingestion::install_crypto_provider()`
 # applies to reqwest's TLS. default-features off drops the aws-lc-rs default.
