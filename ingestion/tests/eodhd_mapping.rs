@@ -18,7 +18,7 @@
 //! count is the DILUTED WEIGHTED-AVERAGE one was verified on the real fetch of 2026-09-27 (spec §0;
 //! `*-AAPL-real.json` / `*-JPM-real.json` pin it).
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use rust_decimal::Decimal;
 use steadyinvest_core::normalize::RawYear;
 use steadyinvest_ingestion::ProviderError;
@@ -33,8 +33,8 @@ fn dec(s: &str) -> Decimal {
 }
 
 /// A fixed fetch day, after every fixture date — never the wall clock in a test.
-fn day() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, 25).unwrap()
+fn day() -> Date {
+    jiff::civil::date(2026, 9, 25)
 }
 
 fn json(s: &str) -> serde_json::Value {

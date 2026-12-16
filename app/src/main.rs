@@ -23,7 +23,7 @@
 //! This axis is strictly distinct from the NAIC↔neutral label set (`labels.rs`), which is a
 //! runtime data table of method vocabulary, not a translation.
 
-// Story 2.2 put `contract`, `persistence`, `uuid` and `chrono` onto the runtime path; Story 2.3
+// Story 2.2 put `contract`, `persistence`, `uuid` and `jiff` onto the runtime path; Story 2.3
 // added `core` (the faithful form header shows `core::METHOD_VERSION`, a static method-identity
 // `&str` — display, NOT the forbidden engine call); Story 2.4 promotes `arboard` (production
 // paste-a-column clipboard read) and `rust_decimal` (locale entry parsing → `contract::Money`) from

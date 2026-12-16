@@ -93,11 +93,12 @@ zeroize = "1"
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
-# RFC3339 UTC wall clock for the app's injected `Clock` (ADD15). `clock` feature only — no civil
-# math is hand-rolled. Already in the lock tree transitively via Slint (default-features off keeps
-# the edge minimal: the `clock` feature's deps — incl. iana-time-zone — are already present), so
-# adding it to `app` is a single new edge, no new crates. MIT/Apache (already in deny.toml allow).
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Dates, the RFC3339 UTC wall clock of the app's injected `Clock` (ADD15) and the machine's local
+# time zone. Replaces chrono, unmaintained since 2026-09 (RUSTSEC-2026-0543); Slint still pulls
+# chrono in transitively. `tz-system` finds the local zone, `tzdb-zoneinfo` reads the system's zone
+# database, `tzdb-bundle-platform` embeds one only where the system has none (Windows).
+# Unlicense/MIT (already in deny.toml allow).
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 sha2 = "0.11"
 # Write-only PDF backend (Story 5.6, FR52, `report` crate): low-level PDF byte writer (precise
 # coordinate control for the faithful SSG grid), pure-Rust, 4 tiny leaf deps, no PDF parser → no

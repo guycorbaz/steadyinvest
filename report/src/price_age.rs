@@ -64,8 +64,7 @@ impl Day {
     }
 
     /// The day of a calendar date.
-    fn of_date(d: chrono::NaiveDate) -> Day {
-        use chrono::Datelike;
+    fn of_date(d: jiff::civil::Date) -> Day {
         Day(days_from_civil(
             i64::from(d.year()),
             i64::from(d.month()),
@@ -89,11 +88,10 @@ impl Day {
     }
 
     fn formatted(self, pattern: &str) -> String {
-        // 719 163 = days from 0001-01-01 (CE day 1) to 1970-01-01.
-        i32::try_from(self.0 + 719_163)
-            .ok()
-            .and_then(chrono::NaiveDate::from_num_days_from_ce_opt)
-            .map(|d| d.format(pattern).to_string())
+        jiff::Span::new()
+            .try_days(self.0)
+            .and_then(|days| jiff::civil::date(1970, 1, 1).checked_add(days))
+            .map(|d| d.strftime(pattern).to_string())
             .unwrap_or_default()
     }
 
@@ -111,7 +109,7 @@ impl Day {
 /// that day's, not the day before. Injected so tests never depend on the machine's zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DayZone {
-    /// The machine's local time zone (`chrono::Local`, its offset at each instant, so a summer
+    /// The machine's local time zone (`TimeZone::system`, its offset at each instant, so a summer
     /// stamp read in winter keeps its summer day) — the running app and the MCP server.
     Local,
     /// A fixed offset from UTC, in seconds east (tests; `0` is UTC).
@@ -125,20 +123,25 @@ impl DayZone {
     /// The day of a stamp in this zone; a bare `YYYY-MM-DD` is already a day (taken as given);
     /// `None` when unreadable (or for an offset out of range).
     pub fn day_of(self, t: &Timestamp) -> Option<Day> {
-        let Ok(at) = chrono::DateTime::parse_from_rfc3339(&t.0) else {
+        let Ok(at) = t.0.parse::<jiff::Timestamp>() else {
             return if t.0.len() == 10 {
                 Day::parse(&t.0)
             } else {
                 None
             };
         };
-        let date = match self {
-            DayZone::Local => at.with_timezone(&chrono::Local).date_naive(),
-            DayZone::FixedSecondsEast(secs) => at
-                .with_timezone(&chrono::FixedOffset::east_opt(secs)?)
-                .date_naive(),
+        Some(Day::of_date(self.local(at)?.date()))
+    }
+
+    /// The instant as this zone's wall clock shows it; `None` for an offset out of range.
+    fn local(self, at: jiff::Timestamp) -> Option<jiff::civil::DateTime> {
+        let zone = match self {
+            DayZone::Local => jiff::tz::TimeZone::system(),
+            DayZone::FixedSecondsEast(secs) => {
+                jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_seconds(secs).ok()?)
+            }
         };
-        Some(Day::of_date(date))
+        Some(zone.to_datetime(at))
     }
 
     /// Today, from the injected clock's `now` — the same day reading as a price's.
@@ -149,14 +152,8 @@ impl DayZone {
     /// The time of day (`HH:MM`) of an RFC 3339 stamp in this zone; `None` for a bare date or an
     /// unreadable stamp.
     pub fn hh_mm(self, t: &Timestamp) -> Option<String> {
-        let at = chrono::DateTime::parse_from_rfc3339(&t.0).ok()?;
-        Some(match self {
-            DayZone::Local => at.with_timezone(&chrono::Local).format("%H:%M").to_string(),
-            DayZone::FixedSecondsEast(secs) => at
-                .with_timezone(&chrono::FixedOffset::east_opt(secs)?)
-                .format("%H:%M")
-                .to_string(),
-        })
+        let at = t.0.parse::<jiff::Timestamp>().ok()?;
+        Some(self.local(at)?.strftime("%H:%M").to_string())
     }
 
     /// THE shown date of a stamp (owner decision, Guy 2026-10-03: every user-visible timestamp in
