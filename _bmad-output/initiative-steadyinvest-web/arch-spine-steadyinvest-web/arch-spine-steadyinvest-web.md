@@ -192,11 +192,20 @@ flowchart TD
 - **Rule:** The server takes a `pg_dump` backup each night and before each migration. A failed backup stops the migration.
 - **Rule:** CI restores a backup on an empty database at every release.
 
-### AD-19 — The desktop code leaves the build early `[ASSUMPTION]`
+### AD-19 — The desktop application is deleted first
 - **Binds:** method rules, shared studies
-- **Prevents:** double work to keep the desktop code (about 56,000 lines in `app`, tests included) compiling while `contract` changes.
-- **Rule:** A tag marks the last desktop version. `app`, `persistence` and `mcp` then leave the workspace but stay in the repository as source to port. Shared studies deletes them.
-- **Why:** the owner can keep using the tagged desktop version until the web studies are ready. The cost is that it receives no method correction.
+- **Prevents:** work spent to keep unused code compiling while `contract` changes.
+- **Rule:** A tag marks the last version with the desktop application. The first story of method rules then deletes `app`, `persistence`, `mcp` and `paths`.
+- **Rule:** Later epics read the tagged code as a source for logic and test cases. They copy what they need into `services`.
+- **Why:** the owner never used the desktop application (owner, 2026-12-16).
+
+### AD-20 — The server speaks HTTP, the proxy adds HTTPS
+- **Binds:** club installation, local AI agents
+- **Prevents:** certificate handling in the software, and a sign-in that fails on plain HTTP.
+- **Rule:** The server listens in HTTP only. HTTPS belongs to the infrastructure, through a reverse proxy such as Traefik (owner, 2026-12-16).
+- **Rule:** A public address setting tells the server whether members arrive by `http` or `https`. The session cookie is marked `Secure` only for `https`.
+- **Rule:** The server reads forwarded headers only from the proxy addresses in its settings.
+- **Why:** browsers refuse a `Secure` cookie on plain HTTP. The owner's network uses Traefik in HTTP, because `home.arpa` gets no public certificate.
 
 ## Consistency conventions
 
@@ -251,7 +260,7 @@ docker/                                          image and compose files
 | Subject | Choice |
 |---|---|
 | Deployment | One image with server and static web files; one PostgreSQL container with a volume; non-root user |
-| Network | The compose file publishes the server on `127.0.0.1` only; the administrator opens it to the private network (INV-11) |
+| Network | HTTP on one port, behind the group's reverse proxy; published on `127.0.0.1` by default, never on the internet (INV-11). The administrator manual says that plain HTTP sends passwords unencrypted |
 | Environments | Local development, CI, and the group's installation; no hosted staging |
 | Scheduled run | Once a night, after the US close, in the installation's time zone `[ASSUMPTION]` |
 | Backup | Nightly and before migration, to a mounted folder, 30 kept `[ASSUMPTION]`; at most one day of entries can be lost |
@@ -299,12 +308,12 @@ erDiagram
 | Epic | Lives in | Governed by |
 |---|---|---|
 | Method rules | `core`, `contract`, `ingestion` | AD-2, AD-3, AD-4, AD-6, AD-10, AD-11, AD-19 |
-| Club installation | `server`, `store`, `docker`, `docs/manual` | AD-1, AD-14, AD-15, AD-16, AD-17, AD-18 |
+| Club installation | `server`, `store`, `docker`, `docs/manual` | AD-1, AD-14, AD-15, AD-16, AD-17, AD-18, AD-20 |
 | Shared studies | `services`, `web`, `report` | AD-5, AD-6, AD-8, AD-9, AD-19 |
 | Automatic data | `server` scheduler, `ingestion`, `services` | AD-3, AD-4, AD-5, AD-7, AD-11, AD-12 |
 | Shared portfolio | `services`, `core`, `web` | AD-7, AD-9, AD-10, AD-11, AD-12 |
 | Warnings and reviews | `services`, mail | AD-5, AD-12, AD-13, AD-16, AD-17 |
-| Local AI agents | `server`, `services` | AD-6, AD-14, AD-15 |
+| Local AI agents | `server`, `services` | AD-6, AD-14, AD-15, AD-20 |
 
 ## Explicitly deferred decisions
 
@@ -321,5 +330,4 @@ erDiagram
 
 ## Open questions
 
-- Owner, before method rules: may the desktop code leave the build early (AD-19), so that the desktop version receives no further correction?
-- Owner, before club installation: may steadyinvest use the NAS reverse proxy with HTTPS? Kesh's compose file publishes on `127.0.0.1` and names that proxy as its route. Recommended, because the session cookie then travels encrypted.
+None blocks the next epic.

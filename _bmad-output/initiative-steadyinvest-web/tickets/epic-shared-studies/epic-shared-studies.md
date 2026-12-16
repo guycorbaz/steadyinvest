@@ -17,11 +17,11 @@ risk: high
 
 ## Description
 
-A member fetches a company, makes and validates a study in the browser. The others read it, see who is editing and add signed notes. The desktop application is removed at the end.
+A member fetches a company, makes and validates a study in the browser. The others read it, see who is editing and add signed notes.
 
 ## Outcome
 
-A person alone or a small group completes validated studies in the browser without the desktop application.
+A person alone or a small group completes validated studies in the browser.
 
 ## Invariants
 
@@ -36,7 +36,7 @@ A person alone or a small group completes validated studies in the browser witho
 - While one member edits, a second member can read and add a note but cannot change the study.
 - An edit lock left idle is released, and no confirmed entry is lost.
 - Each judgment shows the facts it was based on, its author and its date.
-- The study and the watchlist survive a restart, and the desktop code is removed after a tag.
+- The study and the watchlist survive a restart.
 
 ## Boundaries
 

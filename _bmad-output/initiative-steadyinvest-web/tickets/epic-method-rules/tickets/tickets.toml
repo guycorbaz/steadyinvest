@@ -1,0 +1,57 @@
+# Stories of epic-method-rules, in build order. Draft: the owner approves the split.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The repository holds only what the web version keeps"
+description = "A tag marks the last desktop version, then app, persistence, mcp and paths disappear with their dependencies. The engine, EODHD reading and PDF still build and pass their tests."
+verify = "From a clean checkout, the full CI passes without Slint or SQLite, the golden results are unchanged, and the tag still holds the desktop code."
+covers = ["E01-REQ-01"]
+invariants = []
+after = []
+hitl = false
+risk = "low"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-19)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Market facts stay outside the judgments"
+description = "Price, trailing EPS and interim results become described facts that the engine receives beside the judgments. Half-years are recognised as such."
+verify = "Two calculations with different prices leave the serialized judgments byte for byte identical, and the LVMH case gives 21.98 over twelve months."
+covers = ["E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05"]
+invariants = ["INV-2", "INV-5"]
+after = [1]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-2, AD-3, AD-4)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Zones and forecast prices follow the Handbook"
+description = "Zones use 25/50/25, a price outside the forecast range is reported as such, and the dividend-supported low uses the highest yield. A new method version carries the change."
+verify = "On the reference case the buy zone ends at 20.65 and the sell zone starts at 36.74; yields of 2 to 4 % with a dividend of 0.45 give 11.25; the owner reads the examples before and after."
+covers = ["E01-REQ-06", "E01-REQ-07", "E01-REQ-08", "E01-REQ-09"]
+invariants = ["INV-5"]
+after = [1, 2]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-10)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "A default projection extends the earnings trend"
+description = "The engine proposes a projection from the least-squares line, with its gap to the latest EPS and its warnings. A member's value always replaces it."
+verify = "Exact 10 % growth gives 10 %; a loss gives no line and a reason; excluding a year changes the line; a proposed value never enters a validated result; the owner reads the twelve real examples."
+covers = ["E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-13", "E01-REQ-14", "E01-REQ-15", "E01-REQ-16"]
+invariants = ["INV-2", "INV-5"]
+after = [2, 3]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-6, AD-10)"]
+refine = true

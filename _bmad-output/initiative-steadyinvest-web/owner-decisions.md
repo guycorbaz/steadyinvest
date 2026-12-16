@@ -3,6 +3,8 @@
 Authority for this initiative. Where a study report differs, this file wins.
 
 ## Product
+- The desktop application is deleted; the owner never used it.
+- steadyinvest speaks HTTP. HTTPS is an infrastructure matter, added by a reverse proxy. The owner uses Traefik in HTTP, because `home.arpa` cannot get an official certificate.
 - A web application in a Docker container with PostgreSQL replaces the desktop application. No import of existing data.
 - It runs on the same machine as Kesh and is in principle not exposed to the internet.
 - One installation serves one group (model case: an investment club) of 2-3 simultaneous users with one shared portfolio.

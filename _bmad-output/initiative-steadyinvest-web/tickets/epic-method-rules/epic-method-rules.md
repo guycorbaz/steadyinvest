@@ -8,7 +8,8 @@ invariants: [INV-2, INV-5]
 sources:
   - _bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
-companions: []
+companions:
+  - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
 refined: false
 risk: high
 ---
@@ -27,6 +28,34 @@ A member gets zones, projections and forecast prices that match the Handbook and
 
 - **INV-2 — Accepted facts:** A study's verdict and zones shall use only company data that a member accepted, with the latest price and trailing EPS.
 - **INV-5 — Exact amounts:** The server shall store and calculate prices, quantities, amounts and rates as exact decimals.
+
+## Requirements
+
+- **E01-REQ-01 — Desktop removed:** The repository shall contain only the crates that the web version keeps, after a tag marks the last desktop version.
+- **E01-REQ-02 — Facts apart:** The engine shall receive the latest price and the trailing EPS as market facts, separate from the stored judgments.
+- **E01-REQ-03 — Described facts:** Each market fact shall state its period or session date, its currency and its provider.
+- **E01-REQ-04 — Real period length:** WHEN EODHD returns an interim period, the ingestion shall derive its length from its dates and the yearly total.
+- **E01-REQ-05 — Contradicting periods:** IF interim periods do not add up to their fiscal year, THEN the ingestion shall mark them "to check".
+- **E01-REQ-06 — Zones:** The engine shall divide the forecast range into 25 % buy, 50 % hold and 25 % sell.
+- **E01-REQ-07 — Price below the low:** IF the price is below the forecast low, THEN the engine shall report "forecast to review" and no favourable criterion.
+- **E01-REQ-08 — Price above the high:** IF the price is above the forecast high, THEN the engine shall report a signal beyond the sell zone.
+- **E01-REQ-09 — Dividend-supported low:** The engine shall divide the present dividend by the highest yield of the period.
+- **E01-REQ-10 — Default projection:** The engine shall propose a projection from a least-squares line on the logarithms of at most the last ten years.
+- **E01-REQ-11 — Excluded year:** WHEN a member excludes a year, the engine shall calculate the line again without that year.
+- **E01-REQ-12 — No line:** IF a kept year has no positive earnings, or fewer than two years remain, THEN the engine shall give a reason instead of a projection.
+- **E01-REQ-13 — Proposed, not judged:** The engine shall mark a default as proposed and refuse to validate a result that uses it.
+- **E01-REQ-14 — Distance to the line:** The engine shall report the gap between the line and the latest actual EPS.
+- **E01-REQ-15 — Growth warning:** IF the proposed growth exceeds 20 % a year, THEN the engine shall report a warning without blocking.
+- **E01-REQ-16 — Irregularity warning:** IF the typical spread around the line exceeds 25 %, THEN the engine shall report a warning without blocking.
+
+## Story Coverage Matrix
+
+| Story | Slice | Requirements | Invariants |
+| --- | --- | --- | --- |
+| **S1** | The repository holds only what the web version keeps | E01-REQ-01 | - |
+| **S2** | Market facts are described and stay outside the judgments | E01-REQ-02, 03, 04, 05 | INV-2, INV-5 |
+| **S3** | Zones and forecast prices follow the Handbook | E01-REQ-06, 07, 08, 09 | INV-5 |
+| **S4** | A default projection extends the earnings trend | E01-REQ-10 to 16 | INV-2, INV-5 |
 
 ## Done when
 
@@ -53,4 +82,8 @@ A member gets zones, projections and forecast prices that match the Handbook and
 
 ## Notes
 
-- Open question: From which measured spread around the line are earnings "too irregular"? A threshold to propose on real securities when this epic is refined.
+- Assumption: The "too irregular" threshold is a typical spread (standard deviation on logarithms) above 25 %. On the twelve test securities it flags LVMH, ABB, SAP, Novartis and Samsung, between 29 % and 49 %. The others lie between 10 % and 25 %. The owner confirms.
+- Assumption: The displayed historical growth rate is the rate of the fitted line, and no longer the rate between the first and last year.
+- Assumption: Sales use the same least-squares default as earnings.
+- Decision: 2026-12-16, removing the desktop application is a story of its own, because a large deletion hides method changes in the same review.
+- Decision: 2026-12-16, no separate product or architecture document for this epic: the owner's decisions, the study and the shared architecture settle it.

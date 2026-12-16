@@ -78,7 +78,7 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Non-goal: volatility statistics such as beta, Sharpe ratio or Value at Risk.
 - Not in 1.0: company comparison, batch screening, the diversification review, members' shares, unit value, returns and benchmark, the full PERT report and the Portfolio Management Guide.
 - Data for later: the ledger, deposits by contributor, raw prices, splits, exchange rates and published interim results are stored from day one.
-- Calculation, provider and PDF code moves from the desktop application into this initiative, which owns it from epic 1. The desktop screens are removed in the shared studies epic, after a tag.
+- Calculation, provider and PDF code moves from the desktop application into this initiative, which owns it from epic 1. The desktop application is deleted at the start of epic 1, after a tag; later epics read the tag as a source.
 - Touch point: Kesh — reference for the stack and release chain; its code is not shared.
 
 ## References
