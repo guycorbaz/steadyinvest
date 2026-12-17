@@ -27,7 +27,8 @@ pub async fn installation() -> (TestDatabase, Services, Arc<SetClock>) {
     let clock = Arc::new(SetClock(Mutex::new(
         "2027-03-14T08:00:00Z".parse().unwrap(),
     )));
-    let services = Services::new(db.store().await, clock.clone()).unwrap();
+    let services =
+        Services::new(db.store().await, clock.clone(), db.private_folder.clone()).unwrap();
     (db, services, clock)
 }
 

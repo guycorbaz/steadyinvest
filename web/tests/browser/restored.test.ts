@@ -14,4 +14,7 @@ test('the accounts and the settings of the backup are back', async ({ page }) =>
 	}
 	await page.getByRole('link', { name: 'E-mail' }).click();
 	await expect(page.getByLabel('Serveur SMTP')).toHaveValue('mailbox');
+	// No backup contains the SMTP password: this machine does not have it.
+	await expect(page.getByText('Un mot de passe est enregistré.')).toHaveCount(0);
+	await expect(page.getByLabel('Mot de passe SMTP')).toHaveAttribute('required');
 });

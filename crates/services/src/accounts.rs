@@ -372,7 +372,12 @@ mod tests {
     #[tokio::test]
     async fn a_client_who_disconnects_does_not_free_the_slot_of_running_work() {
         let db = TestDatabase::create().await;
-        let services = Services::new(db.store().await, Arc::new(crate::SystemClock)).unwrap();
+        let services = Services::new(
+            db.store().await,
+            Arc::new(crate::SystemClock),
+            db.private_folder.clone(),
+        )
+        .unwrap();
         let place = services.sign_in_queue.clone().try_acquire_owned().unwrap();
         let queue = services.sign_in_queue.available_permits();
         let (finish, wait) = mpsc::channel::<()>();

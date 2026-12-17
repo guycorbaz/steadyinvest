@@ -141,15 +141,25 @@ test('an administrator who closes their own account learns it', async ({ browser
 
 test('the e-mail settings are kept, and a test tells why it failed', async () => {
 	await anna.getByRole('link', { name: 'E-mail' }).click();
-	await expect(anna.getByText('SMTP password: configured.')).toBeVisible();
 	await anna.getByLabel('SMTP server').fill('mailbox');
 	await anna.getByLabel('Port').fill('1025');
+	await expect(anna.getByLabel('SMTP password')).toHaveCount(0); // without a user, no password
 	await anna.getByLabel('User').fill('club');
+	await anna.getByLabel('SMTP password').fill(process.env.SMTP_PASSWORD ?? '');
 	await anna.getByLabel('Sender address').fill('club@example.org');
 	await anna.getByRole('button', { name: 'Save' }).click();
 	await expect(anna.getByText('The settings are saved.')).toBeVisible();
 	await anna.reload();
 	await expect(anna.getByLabel('SMTP server')).toHaveValue('mailbox');
+	await expect(anna.getByLabel('SMTP password')).toHaveValue('');
+	await expect(anna.getByText('A password is saved.')).toBeVisible();
+	// The saved password does not go to another server.
+	await anna.getByLabel('SMTP server').fill('elsewhere');
+	await anna.getByRole('button', { name: 'Save' }).click();
+	await expect(anna.getByText('Type the password of this user.')).toBeVisible();
+	await anna.getByLabel('SMTP server').fill('mailbox');
+	await anna.getByRole('button', { name: 'Save' }).click();
+	await expect(anna.getByText('The settings are saved.')).toBeVisible();
 	await anna.getByLabel('Send to').fill('anna@example.org');
 	await anna.getByRole('button', { name: 'Send a test e-mail' }).click();
 	// Nobody has told this server to trust the certificate of the mailbox.
