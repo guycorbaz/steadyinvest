@@ -18,7 +18,7 @@ allow = [
     "Unicode-3.0",
     "BSL-1.0",                        # Boost license — permissive, GPL-compatible
     "CC0-1.0",
-    "CDLA-Permissive-2.0",            # Mozilla webpki cert bundle (webpki-roots/-root-certs) — Story 3.1 TLS; permissive data license, GPL-compatible
+    "CDLA-Permissive-2.0",            # Mozilla certificates (webpki-root-certs, through reqwest); permissive data license, GPL-compatible
     "Unlicense",                      # public-domain dedication, GPL-compatible
     "Zlib",                           # permissive, GPL-compatible (foldhash, through sqlx)
 ]

@@ -1,6 +1,6 @@
 # Pins the toolchain used for builds/CI so results are reproducible across machines.
-# The project MSRV floor is 1.96 (enforced via workspace `rust-version`).
+# The project MSRV floor is 1.100 (enforced via workspace `rust-version`).
 # Bump deliberately when adopting newer stable.
 [toolchain]
-channel = "1.96"
+channel = "1.100"
 components = ["rustfmt", "clippy"]

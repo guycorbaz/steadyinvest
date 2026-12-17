@@ -11,7 +11,7 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.96"          # MSRV — edition 2024 needs ≥1.85; pinned deps need a recent stable
+rust-version = "1.100"          # MSRV — edition 2024 needs ≥1.85; pinned deps need a recent stable
 authors = ["Guy"]
 repository = "https://github.com/guycorbaz/steadyinvest"
 
@@ -25,10 +25,10 @@ steadyinvest-store = { path = "crates/store", version = "0.1.0" }
 steadyinvest-services = { path = "crates/services", version = "0.1.0" }
 
 # ── External (pinned) ──
-rust_decimal = { version = "1.42", features = ["maths"] }     # exact decimal + powd/exp/ln (no f64)
+rust_decimal = { version = "1.43", features = ["maths"] }     # exact decimal + powd/exp/ln (no f64)
 # TLS: `rustls-no-provider` (rustls without a bundled crypto provider — we install `aws-lc-rs` below)
-# + `webpki-roots` (bundled Mozilla roots → no system cert store dependency).
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "webpki-roots"] }
+# + the certificates of the system: the image installs `ca-certificates`.
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 tokio = { version = "1.52", features = ["rt", "rt-multi-thread", "macros"] }
 # rustls + the `aws-lc-rs` crypto provider. It replaces `ring` (Guy 2026-12-16), which rustls
 # deprecates since 0.23.48 for its lack of post-quantum algorithms; `prefer-post-quantum` offers the
@@ -47,7 +47,7 @@ jiff = { version = "1.1", default-features = false, features = ["std", "tz-syste
 sha2 = "0.11"
 # Write-only PDF backend (`report` crate): low-level PDF byte writer, pure-Rust, few leaf deps, no PDF
 # parser → no untrusted-parse advisory.
-pdf-writer = "0.12"
+pdf-writer = "0.16"
 # The web server.
 axum = "0.8.9"
 tower = { version = "0.5", features = ["util"] }

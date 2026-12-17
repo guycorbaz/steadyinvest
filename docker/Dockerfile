@@ -1,13 +1,13 @@
 # The steadyinvest image: the server and the files of the web application.
 # Build from the root of the repository: docker build -f docker/Dockerfile .
 
-FROM rust:1.96-trixie AS server
+FROM rust:1.100-trixie AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates crates
 RUN cargo build --release --locked -p steadyinvest-server
 
-FROM node:24-trixie-slim AS web
+FROM node:26-trixie-slim AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -16,6 +16,9 @@ COPY web ./
 RUN npm run build
 
 FROM debian:trixie-slim
+# The certificates let the server check the data provider.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home steadyinvest
 COPY --from=server /src/target/release/steadyinvest-server /usr/local/bin/
 COPY --from=web /src/web/build /usr/share/steadyinvest/web
