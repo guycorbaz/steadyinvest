@@ -10,23 +10,28 @@
 		title: string;
 		explanation?: string;
 		action: string;
+		/** Why this page is there, until the first answer. */
+		notice?: Refusal | null;
 		send: () => Promise<void>;
 		children: Snippet;
 	};
-	let { title, explanation, action, send, children }: Props = $props();
+	let { title, explanation, action, notice = null, send, children }: Props = $props();
 
-	let refusal = $state<Refusal | null>(null);
+	let answer = $state<Refusal | null>(null);
+	let sent = $state(false);
+	const refusal = $derived(sent ? answer : notice);
 	let sending = $state(false);
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (sending) return;
 		sending = true;
-		refusal = null;
+		sent = true;
+		answer = null;
 		try {
 			await send();
 		} catch (e) {
-			refusal = asRefusal(e);
+			answer = asRefusal(e);
 		} finally {
 			sending = false;
 		}

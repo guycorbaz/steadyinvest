@@ -26,6 +26,7 @@ CREATE TABLE sign_in_failures (
     failed_at timestamptz NOT NULL
 );
 CREATE INDEX sign_in_failures_by_name ON sign_in_failures (name_key, failed_at DESC);
+CREATE INDEX sign_in_failures_by_age ON sign_in_failures (failed_at);
 
 -- History: who did what to which account. Records are added, never changed.
 CREATE TABLE account_events (

@@ -18,10 +18,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use steadyinvest_services::{Caller, Language, Member, Services, Session};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::timeout::TimeoutLayer;
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -36,6 +37,11 @@ struct Shared {
 }
 
 type Reply<T> = Result<T, Answer>;
+
+/// Longer than any command takes: only a stalled request meets it.
+const REQUEST_WAIT: Duration = Duration::from_secs(30);
+/// What the log keeps of an address.
+const LOGGED_PATH: usize = 120;
 
 /// The whole server.
 pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Router {
@@ -59,6 +65,8 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
     // Every page of the application is one file; unknown addresses show it too.
     let page = ServeFile::new(web_folder.join("index.html"));
     let files = Router::new()
+        // The parts of the application: a missing one is missing, not a page.
+        .nest_service("/_app", ServeDir::new(web_folder.join("_app")))
         .fallback_service(ServeDir::new(web_folder).fallback(page))
         .layer(middleware::from_fn(file_cache));
 
@@ -71,6 +79,10 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .layer(header(REFERRER_POLICY, "same-origin"))
         // The page itself carries the rules for scripts and styles.
         .layer(header(CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_WAIT,
+        ))
         .layer(middleware::from_fn(log_request))
         .with_state(shared)
 }
@@ -86,7 +98,7 @@ fn header(
 async fn log_request(request: Request, next: Next) -> Response {
     let id = Uuid::now_v7();
     let method = request.method().clone();
-    let path = request.uri().path().to_string();
+    let path: String = request.uri().path().chars().take(LOGGED_PATH).collect();
     let span = tracing::info_span!("request", %id);
     async move {
         let start = Instant::now();

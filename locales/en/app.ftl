@@ -13,7 +13,7 @@ language-fr = Français
 
 page-not-found = There is no page at this address
 page-failed = This page could not be shown
-back-home = Back to the first page
+back-home = Back to the home page
 
 name = Name
 password = Password
@@ -25,7 +25,7 @@ sign-out = Sign out
 setup-title = Create the first administrator
 setup-explanation = This installation has no account yet. The setup code is in the log of the server.
 setup-code = Setup code
-setup-password-again = Password, once more
+setup-password-again = Confirm the password
 setup-password-hint = At least { $min } characters. A short sentence works well.
 setup-action = Create the account
 
@@ -38,6 +38,7 @@ access-level-administrator = administrator
 
 error-wrong-sign-in = The name or the password is wrong.
 error-too-many-attempts = Too many attempts for this name. Try again in { $minutes } minutes.
+error-busy = Many people are signing in at this moment. Try again in a few seconds.
 error-wrong-setup-code = This is not the setup code. The current one is in the latest log of the server.
 error-already-set-up = An administrator exists already. Reload the page to sign in.
 error-invalid-name = The name needs between 1 and { $max } characters.

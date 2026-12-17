@@ -126,15 +126,16 @@ impl Store {
             .transpose()?)
     }
 
-    /// Record one attempt as failed unless `refuse` says no from the latest failures, newest first.
+    /// Record one attempt as failed, unless `blocked_until` gives an end from the latest failures,
+    /// newest first. Returns that end.
     /// The attempt counts before the password is read, so that simultaneous attempts all count.
     pub async fn record_attempt(
         &self,
         name_key: &str,
         now: Timestamp,
         forget_before: Timestamp,
-        refuse: impl FnOnce(&[Timestamp]) -> bool,
-    ) -> Result<bool, StoreError> {
+        blocked_until: impl FnOnce(&[Timestamp]) -> Option<Timestamp>,
+    ) -> Result<Option<Timestamp>, StoreError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
             .bind(LOCK_SIGN_IN)
@@ -152,8 +153,8 @@ impl Store {
         .fetch_all(&mut *tx)
         .await?;
         let failures: Vec<Timestamp> = failures.into_iter().map(|t| t.to_jiff()).collect();
-        let accepted = !refuse(&failures);
-        if accepted {
+        let blocked = blocked_until(&failures);
+        if blocked.is_none() {
             sqlx::query(
                 "INSERT INTO sign_in_failures (id, name_key, failed_at) VALUES ($1, $2, $3)",
             )
@@ -164,7 +165,7 @@ impl Store {
             .await?;
         }
         tx.commit().await?;
-        Ok(accepted)
+        Ok(blocked)
     }
 
     /// Open a session after a correct password. It clears the failures of that name.

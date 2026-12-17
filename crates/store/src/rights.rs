@@ -34,10 +34,11 @@ pub(crate) async fn prepare(
             .bind(&role)
             .fetch_one(&mut *tx)
             .await?;
+    // A new role has no other right, and only a superuser may say so again later.
     // PostgreSQL quotes the names and the password itself: these statements take no parameters.
     let verb = if exists { "ALTER" } else { "CREATE" };
     let set_password: String = sqlx::query_scalar(
-        "SELECT format('%s ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', \
+        "SELECT format('%s ROLE %I LOGIN PASSWORD %L', \
          $1, $2, $3)",
     )
     .bind(verb)
@@ -45,12 +46,18 @@ pub(crate) async fn prepare(
     .bind(&password)
     .fetch_one(&mut *tx)
     .await?;
-    let quoted: String = sqlx::query_scalar("SELECT quote_ident($1)")
-        .bind(&role)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (quoted, database): (String, String) =
+        sqlx::query_as("SELECT quote_ident($1), quote_ident($2)")
+            .bind(&role)
+            .bind(database)
+            .fetch_one(&mut *tx)
+            .await?;
     let mut statements = vec![
         set_password,
+        // Without this, every role of the PostgreSQL server may connect and create temporary tables.
+        format!("REVOKE ALL ON DATABASE {database} FROM PUBLIC"),
+        format!("REVOKE ALL ON DATABASE {database} FROM {quoted}"),
+        format!("GRANT CONNECT ON DATABASE {database} TO {quoted}"),
         format!("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {quoted}"),
         format!("GRANT USAGE ON SCHEMA public TO {quoted}"),
         format!("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA public TO {quoted}"),

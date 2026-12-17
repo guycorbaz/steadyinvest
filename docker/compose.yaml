@@ -1,13 +1,21 @@
 # steadyinvest with its database.
 #
 #   cp .env.example .env      then choose the database password in .env
-#   docker compose up -d
+#   docker compose up -d      (from the repository: add -f compose.yaml -f compose.build.yaml)
 #   docker compose logs server      shows the setup code of the first administrator
 #
-# The page answers on this machine only. For other machines, put a reverse proxy such as Traefik
-# in front, and write its address in STEADYINVEST_PUBLIC_ADDRESS.
+# The page answers on this machine only. For other machines, put a reverse proxy such as Traefik in
+# front and write its address in STEADYINVEST_PUBLIC_ADDRESS. A proxy that runs in a container does
+# not see this machine's local port: join it to the network `steadyinvest_default` and let it use
+# the address server:8080.
+#
+# Run one server for each database.
 
 name: steadyinvest
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
 
 services:
   server:
@@ -23,6 +31,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    logging: *logging
 
   database:
     image: postgres:18
@@ -32,6 +41,7 @@ services:
       POSTGRES_PASSWORD: ${STEADYINVEST_DATABASE_PASSWORD:-}
     volumes:
       - database:/var/lib/postgresql
+    logging: *logging
 
 volumes:
   database:

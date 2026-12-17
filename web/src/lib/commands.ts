@@ -20,13 +20,17 @@ export class Refusal extends Error {
 	}
 }
 
+// Longer than the server itself waits: past it, nobody answers any more.
+const WAIT_MS = 35_000;
+
 async function ask<T>(method: string, path: string, body?: unknown): Promise<T> {
 	let response: Response;
 	try {
 		response = await fetch(`/app/${path}`, {
 			method,
 			headers: body === undefined ? {} : { 'content-type': 'application/json' },
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: body === undefined ? undefined : JSON.stringify(body),
+			signal: AbortSignal.timeout(WAIT_MS)
 		});
 	} catch {
 		throw new Refusal('server_unreachable');

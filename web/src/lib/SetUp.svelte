@@ -15,7 +15,7 @@
 
 	async function send() {
 		if (password !== again) throw new Refusal('passwords_differ');
-		session.enter((await setUp(code, name, password, language())).member);
+		await session.enter((await setUp(code, name, password, language())).member);
 	}
 </script>
 

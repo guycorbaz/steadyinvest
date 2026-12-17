@@ -51,7 +51,7 @@ pdf-writer = "0.16"
 # The web server.
 axum = "0.8.9"
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
+tower-http = { version = "0.7.1", features = ["fs", "set-header", "timeout"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # PostgreSQL without TLS: the database is on the private network of the installation.

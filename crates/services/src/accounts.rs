@@ -12,8 +12,7 @@ pub const SESSION_DAYS: i64 = 30;
 /// How often the last use of a session is written.
 const SESSION_MARK: SignedDuration = SignedDuration::from_mins(10);
 const ATTEMPTS: usize = 10;
-const ATTEMPTS_MINUTES: i64 = 15;
-const ATTEMPTS_WINDOW: SignedDuration = SignedDuration::from_mins(ATTEMPTS_MINUTES);
+const ATTEMPTS_WINDOW: SignedDuration = SignedDuration::from_mins(15);
 const NAME_MAX: usize = 60;
 const PASSWORD_MIN: usize = 12;
 const PASSWORD_MAX: usize = 200;
@@ -118,16 +117,17 @@ fn check_new_password(password: &str) -> Result<(), Refusal> {
     }
 }
 
-/// Whether the latest failures (newest first) block a new attempt: ten within the window, the last
-/// of them less than one window ago.
-fn blocked(failures: &[Timestamp], now: Timestamp) -> bool {
-    match (failures.first(), failures.get(ATTEMPTS - 1)) {
-        (Some(last), Some(tenth)) => {
-            last.duration_since(*tenth) <= ATTEMPTS_WINDOW
-                && now.duration_since(*last) < ATTEMPTS_WINDOW
-        }
-        _ => false,
-    }
+/// When the latest failures (newest first) block a new attempt, the end of the block: one window
+/// after the last of ten failures that happened within one window.
+fn blocked_until(failures: &[Timestamp], now: Timestamp) -> Option<Timestamp> {
+    let (last, tenth) = (failures.first()?, failures.get(ATTEMPTS - 1)?);
+    let end = *last + ATTEMPTS_WINDOW;
+    (last.duration_since(*tenth) <= ATTEMPTS_WINDOW && now < end).then_some(end)
+}
+
+/// Whole minutes until `end`, rounded up: "in 1 minute" is never too early.
+fn minutes_until(end: Timestamp, now: Timestamp) -> i64 {
+    (end.duration_since(now).as_secs() + 59) / 60
 }
 
 /// Checked when the name is unknown, so that the answer takes the same time.
@@ -211,15 +211,19 @@ impl Services {
         if password.chars().count() > PASSWORD_MAX {
             return Err(Refusal::WrongSignIn);
         }
+        let _place = self
+            .sign_in_queue
+            .try_acquire()
+            .map_err(|_| Refusal::Busy)?;
         let now = self.clock.now();
         let forget_before = now - ATTEMPTS_WINDOW - ATTEMPTS_WINDOW;
-        if !self
+        if let Some(end) = self
             .store
-            .record_attempt(&name_key, now, forget_before, |f| blocked(f, now))
+            .record_attempt(&name_key, now, forget_before, |f| blocked_until(f, now))
             .await?
         {
             return Err(Refusal::TooManyAttempts {
-                minutes: ATTEMPTS_MINUTES,
+                minutes: minutes_until(end, now),
             });
         }
         let (member, hash) = match self.store.member_to_sign_in(&name_key).await? {
@@ -296,12 +300,17 @@ mod tests {
     fn ten_failures_within_the_window_block_for_one_window() {
         let t = |min: i64| Timestamp::UNIX_EPOCH + SignedDuration::from_mins(min);
         let one_a_minute: Vec<_> = (0..10).rev().map(t).collect();
+        let blocked = |f: &[Timestamp], now| blocked_until(f, now).is_some();
         assert!(!blocked(&one_a_minute[1..], t(9)), "nine do not block");
         assert!(blocked(&one_a_minute, t(9)));
         assert!(blocked(&one_a_minute, t(23)));
         assert!(!blocked(&one_a_minute, t(24)), "15 minutes after the tenth");
         let slow: Vec<_> = (0..10).rev().map(|i| t(i * 2)).collect();
         assert!(!blocked(&slow, t(18)), "ten in 18 minutes do not block");
+        assert_eq!(minutes_until(t(24), t(9)), 15);
+        let second = SignedDuration::from_secs(1);
+        assert_eq!(minutes_until(t(24), t(23) + second), 1);
+        assert_eq!(minutes_until(t(24), t(24) - second), 1);
     }
 
     #[test]

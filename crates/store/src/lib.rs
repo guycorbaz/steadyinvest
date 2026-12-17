@@ -13,6 +13,10 @@ pub use accounts::{Member, NewMember};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{ConnectOptions, Connection, PgConnection};
 use std::time::Duration;
+use tokio::time::timeout;
+
+/// How long one connection may take. A paused database accepts it and then says nothing.
+const CONNECT_WAIT: Duration = Duration::from_secs(10);
 
 /// How to reach the database as its owner.
 #[derive(Clone)]
@@ -49,6 +53,12 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    /// PostgreSQL refuses the user or the password.
+    pub fn is_wrong_access(&self) -> bool {
+        matches!(self, Self::Database(sqlx::Error::Database(e))
+            if matches!(e.code().as_deref(), Some("28P01" | "28000")))
+    }
+
     /// The database does not answer yet. It may still be starting.
     pub fn is_unreachable(&self) -> bool {
         match self {
@@ -69,7 +79,9 @@ pub struct Store {
 impl Store {
     /// Apply the migrations, set the rights, then connect as the application role.
     pub async fn open(access: &Access) -> Result<Self, StoreError> {
-        let mut owner = PgConnection::connect_with(&access.options()).await?;
+        let mut owner = timeout(CONNECT_WAIT, PgConnection::connect_with(&access.options()))
+            .await
+            .map_err(|_| sqlx::Error::PoolTimedOut)??;
         sqlx::migrate!().run(&mut owner).await?;
         let (user, password) = rights::prepare(&mut owner, &access.database).await?;
         owner.close().await?;

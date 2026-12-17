@@ -81,3 +81,8 @@ Verify: On a machine with Docker only, the owner starts the server, creates the 
 - Choice made during the work: the server reads no forwarded header, because nothing needs the visitor's address yet.
 - Known limit: someone on the network can block a name for 15 minutes with ten wrong passwords. Sessions already open continue.
 - Known limit: with another PostgreSQL than the supplied one, the database user must be allowed to create roles.
+- Choice made after the review: at most 20 sign-ins wait at once; the next ones are told to try again. A flood of names can no longer block the server for minutes, though members may then see "try again" while it lasts.
+- Choice made after the review: a language chosen on the sign-in page becomes the member's choice.
+- Choice made after the review: the advice check also refuses imperatives and other forms, such as "achetez" or "consider".
+- Known limit: one server for each database. A second one replaces the password of the application role, and the first then fails on new connections.
+- Known limit: with a missing setting, Docker restarts the server again and again; each start names the setting.

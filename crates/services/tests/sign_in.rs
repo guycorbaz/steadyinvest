@@ -143,7 +143,10 @@ async fn ten_failures_refuse_that_name_for_15_minutes_and_no_other() {
         Err(Refusal::WrongSignIn)
     ));
     clock.advance(SignedDuration::from_secs(15 * 60 - 1));
-    assert!(sign_in(&services, "Anna", PASSWORD).await.is_err());
+    assert!(matches!(
+        sign_in(&services, "Anna", PASSWORD).await,
+        Err(Refusal::TooManyAttempts { minutes: 1 })
+    ));
     clock.advance(SignedDuration::from_secs(1));
     sign_in(&services, "Anna", PASSWORD).await.unwrap();
     // The success starts a new count.
@@ -171,6 +174,28 @@ async fn simultaneous_attempts_all_count() {
         }
     }
     assert_eq!(refused, 4);
+    db.remove().await;
+}
+
+/// A flood of attempts, each with another name, is turned away at once instead of piling up.
+#[tokio::test]
+async fn a_flood_of_names_gets_busy_and_does_not_pile_up() {
+    let (db, services, _) = installation().await;
+    set_up(&services).await;
+    let tries: Vec<_> = (0..200)
+        .map(|i| {
+            let services = services.clone();
+            tokio::spawn(async move { sign_in(&services, &format!("name {i}"), "wrong").await })
+        })
+        .collect();
+    let mut busy = 0;
+    for t in tries {
+        if matches!(t.await.unwrap(), Err(Refusal::Busy)) {
+            busy += 1;
+        }
+    }
+    assert!(busy >= 100, "{busy} of 200 turned away");
+    sign_in(&services, "Anna", PASSWORD).await.unwrap();
     db.remove().await;
 }
 

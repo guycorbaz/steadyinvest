@@ -6,6 +6,43 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use steadyinvest_core::method::{BANNED_VERBS_EN, BANNED_VERBS_FR, contains_word};
 
+/// The starts of words that advise, in every form of the verb. The lists of `core` hold whole words,
+/// mostly infinitives; a page speaks to its reader with "achetez" or "consider".
+const ADVICE_EN: [&str; 8] = [
+    "buy",
+    "sell",
+    "recommend",
+    "suggest",
+    "advis",
+    "consider",
+    "should",
+    "ought",
+];
+const ADVICE_FR: [&str; 13] = [
+    "achet",
+    "achèt",
+    "vend",
+    "conserv",
+    "gard",
+    "recommand",
+    "suggèr",
+    "suggér",
+    "conseil",
+    "acqu",
+    "devri",
+    "devra",
+    "invest",
+];
+/// Words that start like one of them and advise nothing.
+const NEUTRAL: [&str; 6] = [
+    "advisor",
+    "conseiller",
+    "vendredi",
+    "considerable",
+    "acquis",
+    "investissement",
+];
+
 /// Each text of one file, with the values it takes and its plain words.
 type Texts = BTreeMap<String, (BTreeSet<String>, String)>;
 
@@ -87,13 +124,20 @@ fn problems(english: &Texts, french: &Texts) -> Vec<String> {
             (_, None) => found.push(format!("{id}: missing in French")),
         }
     }
-    for (texts, banned) in [
-        (english, &BANNED_VERBS_EN[..]),
-        (french, &BANNED_VERBS_FR[..]),
+    for (texts, banned, starts) in [
+        (english, &BANNED_VERBS_EN[..], &ADVICE_EN[..]),
+        (french, &BANNED_VERBS_FR[..], &ADVICE_FR[..]),
     ] {
         for (id, (_, words)) in texts {
             for verb in banned.iter().filter(|v| contains_word(words, v)) {
                 found.push(format!("{id}: \"{verb}\" reads as advice"));
+            }
+            let lower = words.to_lowercase();
+            for word in lower.split(|c: char| !c.is_alphanumeric()) {
+                let advises = starts.iter().any(|s| word.starts_with(s));
+                if advises && !banned.contains(&word) && !NEUTRAL.contains(&word) {
+                    found.push(format!("{id}: \"{word}\" reads as advice"));
+                }
             }
         }
     }
@@ -129,6 +173,20 @@ fn each_kind_of_problem_is_found() {
     assert_eq!(check("a = One { $n }\n", "a = Un { $m }\n").len(), 1);
     assert_eq!(check("a = Buy now\n", "a = Maintenant\n").len(), 1);
     assert_eq!(check("a = Now\n", "a = Il faut vendre\n").len(), 2);
+    for advice in [
+        "Achetez maintenant",
+        "Vendez ce titre",
+        "Conservez vos actions",
+        "Nous recommandons ce titre",
+        "Vous devriez attendre",
+    ] {
+        let found = check("a = Text\n", &format!("a = {advice}\n"));
+        assert_eq!(found.len(), 1, "{advice}: {found:?}");
+    }
+    for advice in ["Buying is wise", "Consider it", "We recommended it"] {
+        let found = check(&format!("a = {advice}\n"), "a = Texte\n");
+        assert_eq!(found.len(), 1, "{advice}: {found:?}");
+    }
     let plural = "a = { $n ->\n    [one] Buy it\n   *[other] Wait\n }\n";
     assert_eq!(check(plural, "a = { $n }\n").len(), 1, "inside a variant");
 }
