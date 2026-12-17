@@ -1,0 +1,57 @@
+# Stories of epic-club-installation, in build order. Draft: the owner has not approved the split.
+
+[[entry]]
+id = 1
+type = "story"
+title = "An administrator starts the server and signs in"
+description = "One command starts steadyinvest with PostgreSQL. The first administrator is created, signs in and reads the empty application in English or French."
+verify = "On a machine with Docker only, the owner starts the server, creates the first administrator with the code from the log, and signs in."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14"]
+invariants = ["INV-4", "INV-8", "INV-9", "INV-11"]
+after = []
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-1, AD-7, AD-14, AD-15, AD-16, AD-17, AD-20)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "An administrator manages members and e-mail"
+description = "An administrator creates and closes accounts with three access levels, helps a member who lost a password, and checks that e-mails leave."
+verify = "The owner creates one account for each level, signs in with each, and receives a test e-mail through their own SMTP server."
+covers = ["E02-REQ-15", "E02-REQ-16", "E02-REQ-17", "E02-REQ-18", "E02-REQ-19", "E02-REQ-20", "E02-REQ-21", "E02-REQ-22", "E02-REQ-23", "E02-REQ-24"]
+invariants = ["INV-4", "INV-8", "INV-9"]
+after = [1]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-14, AD-16, AD-17)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "An administrator restores a backup"
+description = "The server saves the database each night and before each change of its structure. One command restores a backup on an empty machine."
+verify = "The owner copies a backup to an empty installation, restores it and signs in with their usual account."
+covers = ["E02-REQ-25", "E02-REQ-26", "E02-REQ-27", "E02-REQ-28", "E02-REQ-29", "E02-REQ-30"]
+invariants = ["INV-9"]
+after = [1]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-17, AD-18)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "A version tag publishes the image and the manuals"
+description = "A version tag produces the public Docker image and a GitHub release with the two manuals as PDFs. The administrator manual is enough to install, secure and restore steadyinvest."
+verify = "With the administrator manual alone, the owner installs the pre-release from Docker Hub, adds a member and restores a backup."
+covers = ["E02-REQ-31", "E02-REQ-32", "E02-REQ-33", "E02-REQ-34", "E02-REQ-35"]
+invariants = ["INV-9", "INV-11"]
+after = [1, 2, 3]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-17, AD-18, AD-20)"]
+refine = true

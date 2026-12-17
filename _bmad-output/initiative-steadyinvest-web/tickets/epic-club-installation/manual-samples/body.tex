@@ -1,0 +1,26 @@
+\chapterhead{3}{Restore a backup}
+Restore a backup when the server has moved to a new machine, or when an update has failed. The restore replaces all data in the installation.
+
+\section*{Before you start}
+You need the backup file and the settings file of the installation. The backup does not contain the EODHD key or the SMTP password.
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{File} & \textbf{Where to find it}\\
+\midrule
+Backup & The backup folder that you chose during the installation\\
+Settings & The \texttt{.env} file beside \texttt{compose.yaml}\\
+\bottomrule
+\end{tabularx}
+
+\section*{Restore the data}
+\begin{enumerate}[leftmargin=*]
+\item Stop the server.
+\item Run the restore command with the name of the backup file:
+\begin{command}docker compose run --rm server restore backup-2027-03-14.dump\end{command}
+\item Start the server, then sign in with an account from the backup.
+\end{enumerate}
+
+\begin{notice}{Check the date first}
+Everything entered after the date of the backup is lost. The command shows this date and asks for a confirmation.
+\end{notice}
