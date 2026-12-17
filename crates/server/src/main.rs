@@ -112,8 +112,7 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
         }
         store => store?,
     };
-    let services =
-        Services::new(store, Arc::new(SystemClock))?.with_smtp_password(settings.smtp_password);
+    let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?;
     let address = settings.public_address;
     if let Some(code) = services.setup_code().await? {
         // A warning, so that a quieter log still shows it.
@@ -156,7 +155,7 @@ async fn reset_password(settings: Result<Settings, Vec<String>>, name: &str) -> 
     };
     let reset = async {
         let store = Store::beside(&settings.database).await?;
-        let services = Services::new(store, Arc::new(SystemClock))?;
+        let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?;
         match services.reset_administrator(name).await {
             Err(Refusal::UnknownMember | Refusal::InvalidName { .. }) => {
                 let known = services.administrators().await?;

@@ -40,7 +40,12 @@ impl Got {
 impl Installation {
     async fn at(address: &'static str) -> Self {
         let db = TestDatabase::create().await;
-        let services = Services::new(db.store().await, Arc::new(SystemClock)).unwrap();
+        let services = Services::new(
+            db.store().await,
+            Arc::new(SystemClock),
+            db.private_folder.clone(),
+        )
+        .unwrap();
         let code = services.setup_code().await.unwrap().unwrap().shown();
         let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/web");
         let app = app(services, PublicAddress::parse(address).unwrap(), &web);

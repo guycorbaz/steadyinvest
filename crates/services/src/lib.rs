@@ -6,6 +6,7 @@ mod clock;
 mod mail;
 mod members;
 mod secret;
+mod secrets;
 mod texts;
 
 pub use access::{AccessLevel, Caller, Permission};
@@ -16,6 +17,8 @@ pub use members::{ListedMember, NewAccount};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{Access, Store, StoreError};
 
+use secrets::SmtpSecret;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
@@ -63,8 +66,10 @@ pub enum Refusal {
     InvalidAddress,
     #[error("no e-mail settings")]
     NoMailSettings,
-    #[error("no SMTP password in the settings of the server")]
+    #[error("no password for this SMTP server and user")]
     NoMailPassword,
+    #[error("the private folder of the server cannot be used: {0}")]
+    PrivateFolder(String),
     #[error(transparent)]
     Mail(#[from] MailError),
     #[error(transparent)]
@@ -84,30 +89,30 @@ pub struct Services {
     /// Those who may wait for a slot. Beyond them the answer is "busy" at once, so that a flood of
     /// attempts neither piles up nor fills the database.
     sign_in_queue: Arc<Semaphore>,
-    /// From the settings of the server, never from the database.
-    smtp_password: Option<Arc<str>>,
+    /// Never in the database.
+    smtp_secret: SmtpSecret,
+    one_mail_change: Arc<Semaphore>,
 }
 
 /// About half a second of work.
 const SIGN_IN_QUEUE: usize = 20;
 
 impl Services {
-    pub fn new(store: Store, clock: Arc<dyn Clock>) -> Result<Self, Refusal> {
+    /// The private folder belongs to the server alone. It holds the SMTP password.
+    pub fn new(
+        store: Store,
+        clock: Arc<dyn Clock>,
+        private_folder: PathBuf,
+    ) -> Result<Self, Refusal> {
         Ok(Self {
             store,
             clock,
             setup_code: Arc::new(SetupCode::random()?),
             password_slots: Arc::new(Semaphore::new(2)),
             sign_in_queue: Arc::new(Semaphore::new(SIGN_IN_QUEUE)),
-            smtp_password: None,
+            smtp_secret: SmtpSecret::new(private_folder),
+            one_mail_change: Arc::new(Semaphore::new(1)),
         })
-    }
-
-    pub fn with_smtp_password(self, password: Option<String>) -> Self {
-        Self {
-            smtp_password: password.map(Arc::from),
-            ..self
-        }
     }
 
     pub async fn database_answers(&self) -> bool {

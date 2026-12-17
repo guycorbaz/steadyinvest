@@ -54,7 +54,7 @@ One person installs, secures and restores steadyinvest with the administrator ma
 - **E02-REQ-19 — Last administrator:** IF a change would leave no active administrator, THEN the server shall refuse it.
 - **E02-REQ-20 — Lost password:** WHEN an administrator resets a password, the server shall give a temporary one that the member must replace at sign-in.
 - **E02-REQ-21 — Locked-out administrator:** The server image shall contain a command that resets an administrator's password from the machine.
-- **E02-REQ-22 — E-mail settings:** The administrator shall set the SMTP server, port, encryption, user and sender, while the password stays outside the database.
+- **E02-REQ-22 — E-mail settings:** The administrator shall set the SMTP server, port, encryption, user, password and sender on one page. The server shall keep the password outside the database and never show it.
 - **E02-REQ-23 — Test e-mail:** WHEN an administrator asks for a test e-mail, the server shall send it and show the result.
 - **E02-REQ-24 — E-mail failure:** IF the SMTP server refuses the message, THEN the server shall show the reason without the password.
 - **E02-REQ-25 — Nightly backup:** The server shall write one backup of the database each night and keep the last 30 nightly ones.

@@ -16,7 +16,7 @@ http=http://localhost:$STEADYINVEST_PORT
 https=https://localhost:$https_port
 export STEADYINVEST_PUBLIC_ADDRESS=$http
 unset STEADYINVEST_DATABASE_PASSWORD
-export STEADYINVEST_SMTP_PASSWORD=smtp-only-for-this-test-5b2c
+export SMTP_PASSWORD=smtp-only-for-this-test-5b2c
 
 compose() { docker compose --env-file /dev/null -p "$project" "${compose_files[@]}" "$@"; }
 compose_files=(-f compose.yaml)
@@ -74,7 +74,7 @@ browse "$http" first-day
   openssl req -newkey rsa:2048 -nodes -keyout key.pem -out request.pem -subj "/CN=mailbox"
   openssl x509 -req -in request.pem -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 \
     -out cert.pem -extfile <(echo "subjectAltName=DNS:mailbox")
-  echo "club:$STEADYINVEST_SMTP_PASSWORD" >users
+  echo "club:$SMTP_PASSWORD" >users
   cat >authority.yaml <<END
 services:
   server:
@@ -93,7 +93,12 @@ browse "$http" members
 echo "A copy of the database holds no SMTP password"
 dump=$(compose exec -T database pg_dump -U steadyinvest steadyinvest) || fail "no dump"
 [[ $dump == *"club@example.org"* ]] || fail "this check sees no e-mail settings"
-[[ $dump != *"$STEADYINVEST_SMTP_PASSWORD"* ]] || fail "SMTP password in the database"
+[[ $dump != *"$SMTP_PASSWORD"* ]] || fail "SMTP password in the database"
+
+echo "The SMTP password is in a file that only the server reads"
+kept=$(compose exec -T server sh -c 'stat -c %a:%u "$0" && cat "$0"' \
+  /var/lib/steadyinvest/smtp-password.json) || fail "no password file"
+[[ $kept == "600:10001"* && $kept == *"$SMTP_PASSWORD"* ]] || fail "password file"
 
 echo "The server stops cleanly, even with an unfinished request"
 exec 3<>"/dev/tcp/127.0.0.1/$STEADYINVEST_PORT"
@@ -141,7 +146,7 @@ echo "No password is in the logs"
 all=$first_log$(logs)
 [[ $all == *"first administrator created"* ]] || fail "this check sees no log"
 [[ $all != *"$good"* ]] || fail "database password in the log"
-[[ $all != *"$STEADYINVEST_SMTP_PASSWORD"* ]] || fail "SMTP password in the log"
+[[ $all != *"$SMTP_PASSWORD"* ]] || fail "SMTP password in the log"
 [[ $all != *"$TEMPORARY_PASSWORD"* ]] || fail "temporary password in the log"
 [[ $all != *@example.org* ]] || fail "e-mail address in the log"
 [[ ${all,,} != *"correct horse"* ]] || fail "member password in the log"

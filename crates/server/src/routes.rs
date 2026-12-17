@@ -457,6 +457,8 @@ struct SaveMail {
     encryption: String,
     user: String,
     sender: String,
+    #[serde(default)]
+    password: String,
 }
 
 async fn save_mail(
@@ -476,7 +478,7 @@ async fn save_mail(
     };
     shared
         .services
-        .save_mail_settings(&caller, settings)
+        .save_mail_settings(&caller, settings, Some(sent.password))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

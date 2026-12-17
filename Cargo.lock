@@ -2288,6 +2288,7 @@ dependencies = [
  "fluent-syntax",
  "getrandom 0.4.4",
  "jiff",
+ "serde_json",
  "sha2",
  "steadyinvest-core",
  "steadyinvest-mail",

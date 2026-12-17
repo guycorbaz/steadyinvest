@@ -88,5 +88,7 @@ export type MailSettings = {
 };
 export const readMail = () =>
 	ask<{ settings: MailSettings | null; password_set: boolean }>('GET', 'mail');
-export const saveMail = (settings: MailSettings) => ask<void>('PUT', 'mail', settings);
+/** With an empty password, the saved one stays. */
+export const saveMail = (settings: MailSettings & { password: string }) =>
+	ask<void>('PUT', 'mail', settings);
 export const sendTestMail = (to: string) => ask<void>('POST', 'mail/test', { to });

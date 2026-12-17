@@ -31,7 +31,8 @@ services:
       STEADYINVEST_PUBLIC_ADDRESS: ${STEADYINVEST_PUBLIC_ADDRESS:-http://localhost:${STEADYINVEST_PORT:-8080}}
       STEADYINVEST_DATABASE_HOST: database
       STEADYINVEST_DATABASE_PASSWORD: ${STEADYINVEST_DATABASE_PASSWORD:-}
-      STEADYINVEST_SMTP_PASSWORD: ${STEADYINVEST_SMTP_PASSWORD:-}
+    volumes:
+      - private:/var/lib/steadyinvest
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -49,3 +50,5 @@ services:
 
 volumes:
   database:
+  # The SMTP password, which is neither in the database nor in its backups.
+  private:

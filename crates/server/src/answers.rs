@@ -66,6 +66,10 @@ impl From<Refusal> for Answer {
             Refusal::InvalidAddress => bad("invalid_address"),
             Refusal::NoMailSettings => bad("no_mail_settings"),
             Refusal::NoMailPassword => bad("no_mail_password"),
+            Refusal::PrivateFolder(e) => {
+                tracing::error!(error = %e, "the private folder cannot be used");
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "private_folder")
+            }
             Refusal::Mail(e) => {
                 // The reason may hold an e-mail address: it goes to the administrator, not to the log.
                 tracing::warn!(fault = ?e.fault, "an e-mail did not leave");

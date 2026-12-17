@@ -14,6 +14,7 @@
 	let port = $state('587');
 	let encryption = $state('starttls');
 	let user = $state('');
+	let password = $state('');
 	let sender = $state('');
 	let to = $state('');
 
@@ -29,7 +30,9 @@
 
 	async function save() {
 		if (Number(port) < 1 || Number(port) > 65535) throw new Refusal('invalid_server');
-		await saveMail({ host, port: Number(port), encryption, user, sender });
+		await saveMail({ host, port: Number(port), encryption, user, sender, password });
+		password = '';
+		passwordSet = user.trim() !== '';
 	}
 
 	onMount(async () => {
@@ -69,8 +72,17 @@
 				autocomplete="off"
 				autocapitalize="none"
 			/>
+			{#if user.trim()}
+				<Field
+					label={t('mail-password')}
+					hint={passwordSet ? t('mail-password-kept') : t('mail-password-hint')}
+					bind:value={password}
+					required={!passwordSet}
+					type="password"
+					autocomplete="new-password"
+				/>
+			{/if}
 			<Field label={t('mail-sender')} bind:value={sender} autocomplete="off" autocapitalize="none" />
-			<p class="text-sm">{passwordSet ? t('mail-password-set') : t('mail-password-missing')}</p>
 		</Form>
 	</section>
 

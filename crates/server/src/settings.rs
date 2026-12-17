@@ -1,4 +1,4 @@
-//! Settings, read from the environment. Secrets and network settings never go to the database.
+//! Settings, read from the environment. They never go to the database.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -11,8 +11,8 @@ pub struct Settings {
     pub public_address: PublicAddress,
     pub listen: SocketAddr,
     pub web_folder: PathBuf,
-    /// Asked for only when the SMTP server wants a sign-in.
-    pub smtp_password: Option<String>,
+    /// For the SMTP password, which an administrator types in the application.
+    pub private_folder: PathBuf,
 }
 
 /// The address members type in their browser, as `scheme://host[:port]`.
@@ -92,10 +92,6 @@ impl Settings {
                 String::new()
             }
         };
-        let smtp_password = secret("SMTP_PASSWORD").unwrap_or_else(|problem| {
-            problems.push(problem);
-            None
-        });
 
         let mut invalid = |name: &str, expected: &str| {
             problems.push(format!("{PREFIX}{name} is not valid: expected {expected}"));
@@ -137,7 +133,9 @@ impl Settings {
                 public_address,
                 listen,
                 web_folder: value("WEB_FOLDER").unwrap_or("web".to_string()).into(),
-                smtp_password,
+                private_folder: value("PRIVATE_FOLDER")
+                    .unwrap_or("private".to_string())
+                    .into(),
             }),
             _ => Err(problems),
         }
@@ -188,7 +186,6 @@ mod tests {
             ("LISTEN", "nonsense"),
             ("PUBLIC_ADDRESS", "localhost:8080"),
             ("DATABASE_PASSWORD_FILE", "/does/not/exist"),
-            ("SMTP_PASSWORD_FILE", "/does/not/exist"),
         ] {
             let mut pairs = vec![(name, wrong)];
             pairs.extend(GOOD);
