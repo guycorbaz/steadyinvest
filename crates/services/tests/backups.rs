@@ -169,7 +169,12 @@ async fn a_run_of_a_wrong_clock_in_the_future_stops_nothing() {
         "INSERT INTO backup_runs VALUES (gen_random_uuid(), 'nightly', '2136-01-01', 'x', NULL)",
     )
     .await;
+    for day in 1..=30 {
+        let name = format!("steadyinvest-213601{day:02}-020000-nightly.backup");
+        std::fs::write(db.folder.join(name), "x").unwrap();
+    }
     assert!(services.backup_state(&anna).await.unwrap().last.is_none());
-    assert!(services.nightly_backup().await.unwrap().is_some());
+    let written = services.nightly_backup().await.unwrap().unwrap();
+    assert!(db.folder.join(written.name).exists());
     db.remove().await;
 }

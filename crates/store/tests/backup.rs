@@ -341,3 +341,13 @@ async fn an_update_that_changes_nothing_leaves_no_backup() {
     assert_eq!(backups.present_structure().await.unwrap(), Some(before));
     db.remove().await;
 }
+
+/// `Store::open` removes the backup of an update that failed: it relies on this.
+#[test]
+fn each_migration_is_one_transaction() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!text.contains("no-transaction"));
+    }
+}

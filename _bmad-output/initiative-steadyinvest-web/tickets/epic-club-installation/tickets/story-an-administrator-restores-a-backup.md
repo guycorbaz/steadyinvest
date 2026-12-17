@@ -79,3 +79,4 @@ Verify: The owner copies a backup to an empty installation, restores it and sign
 - Decision: 2026-12-17, the backup folder is for steadyinvest alone. It is given to the server's user only when that user cannot write in it.
 - Known limit: the database is for steadyinvest alone. Extensions or schemas that someone adds to it can make a restore fail; the present data then stay.
 - To do in story 4: the administrator manual holds all that these notes leave to it.
+- Known limit: if the table of the migrations itself is damaged, the restore command stops before its questions. The way out is a new database volume, then the restore. The administrator manual says so.

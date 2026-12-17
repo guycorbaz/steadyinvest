@@ -277,9 +277,11 @@ impl Backups {
         Ok(found)
     }
 
-    /// Remove the oldest files of this kind, so that `keep` remain.
-    pub async fn trim(&self, kind: Kind, keep: usize) -> Result<(), BackupError> {
-        let files = self.list().await?.into_iter().filter(|f| f.kind == kind);
+    /// Remove the oldest files of the kind of `latest`, so that `keep` remain with it. Files that a
+    /// wrong clock dated later do not count: they must not push this one out.
+    pub async fn trim(&self, latest: &BackupFile, keep: usize) -> Result<(), BackupError> {
+        let files = self.list().await?.into_iter();
+        let files = files.filter(|f| f.kind == latest.kind && f.at <= latest.at);
         for old in files.skip(keep) {
             tokio::fs::remove_file(self.folder.join(old.name)).await?;
         }

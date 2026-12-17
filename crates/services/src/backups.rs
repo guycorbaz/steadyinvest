@@ -118,7 +118,7 @@ impl Services {
             .map_err(|e| Refusal::Internal(e.to_string()))?;
         let file = self.run_backup(Kind::Nightly).await?;
         // The new one is safe: the oldest may go.
-        self.backups()?.trim(Kind::Nightly, NIGHTLY_KEPT).await?;
+        self.backups()?.trim(&file, NIGHTLY_KEPT).await?;
         Ok(Some(file))
     }
 

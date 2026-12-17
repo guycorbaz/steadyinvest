@@ -128,7 +128,8 @@ impl Store {
         };
         if let Err(e) = MIGRATIONS.run(&mut owner).await {
             // Docker starts the server again and again. A backup of a database that did not change
-            // at all is not needed, and one for each start would fill the disk.
+            // at all is not needed, and one for each start would fill the disk. Each migration is one
+            // transaction: the same structure means the same data.
             if let (Some(file), Ok(now)) = (&backup, structure(&mut owner).await)
                 && now == present
             {
