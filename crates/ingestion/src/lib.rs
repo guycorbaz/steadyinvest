@@ -23,7 +23,7 @@ pub use fetch::{
     fetch_fx_rate, fetch_price, min_request_interval, supports,
 };
 pub use interim::{InterimPeriod, NoTrailingEps, PeriodCheck, ToCheck, TrailingEps};
-pub use pace::{EODHD_PAUSE, PaceClock, Pacer, TokioClock};
+pub use pace::{EODHD_PAUSE, PaceClock, Pacer, TokioClock, watch_departures};
 pub use provider::{DatedClose, MarketDataProvider};
 pub use subunit::{is_subunit_listing, subunit_major};
 

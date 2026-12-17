@@ -91,6 +91,9 @@ pub enum Refusal {
     ProviderRefused(ProviderRefusal),
     #[error("the data provider does not answer")]
     ProviderUnreachable,
+    /// The fetches of other members came first, and the limit of a request passed in line.
+    #[error("other fetches from the data provider are under way")]
+    ProviderBusy,
     #[error("the answer of the data provider cannot be used")]
     ProviderAnswer,
     #[error("no fetch brought this security")]

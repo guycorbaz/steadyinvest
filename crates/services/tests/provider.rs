@@ -316,3 +316,18 @@ async fn a_read_only_member_cannot_fetch_or_change_the_watchlist() {
     assert_eq!(history.unwrap().len(), 1);
     here.db.remove().await;
 }
+
+/// A fetch that waits in line past the limit of a request says so: EODHD did answer the others.
+#[tokio::test]
+async fn a_fetch_that_waits_in_line_past_the_limit_is_told_apart() {
+    let here = here().await.with_key().await;
+    here.services.look_up(&here.anna, "NESN.SW").await.unwrap();
+    let requests = here.eodhd.seen().len();
+    here.pace.stick(); // the line ahead never moves
+    tokio::time::pause(); // the limit of the fetch passes at once
+    let refused = here.services.look_up(&here.anna, "NESN.SW").await;
+    tokio::time::resume();
+    assert!(matches!(refused, Err(Refusal::ProviderBusy)), "{refused:?}");
+    assert_eq!(here.eodhd.seen().len(), requests, "no request left");
+    here.db.remove().await;
+}

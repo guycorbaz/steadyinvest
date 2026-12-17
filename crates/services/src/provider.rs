@@ -1,7 +1,11 @@
 //! The data provider: its key, the fetch of a company and the watchlist (E03-REQ-01 to 15).
 
 use crate::{Caller, Permission, Refusal, Services};
-use steadyinvest_ingestion::{FetchedFinancials, IngestionError, ProviderError, fetch_canonical};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use steadyinvest_ingestion::{
+    FetchedFinancials, IngestionError, ProviderError, fetch_canonical, watch_departures,
+};
 use steadyinvest_store::{Fact, NewFact, Profile, WatchChange, WatchLine};
 
 /// A key holds letters, digits, dots, hyphens and underscores: it goes into a request address.
@@ -184,18 +188,27 @@ impl Services {
         let symbol = checked_ticker(ticker)?;
         let key = self.provider_key.read()?.ok_or(Refusal::NoProviderKey)?;
         // Within the server's own limit for a request: past it, the member gets a reason, not a
-        // bare time-out. A request cut here still counts for the pause.
+        // bare time-out. A request cut here still counts for the pause. Whether one request of
+        // THIS fetch had left tells a queue of other fetches from a provider that is slow.
+        let departed = Arc::new(AtomicBool::new(false));
         let fetching = fetch_canonical(&self.eodhd, &symbol, Some(&key));
-        let fetched = tokio::time::timeout(FETCH_WAIT, fetching)
-            .await
-            .map_err(|_| {
-                tracing::warn!(
-                    ticker = symbol,
-                    "a fetch from the data provider took too long"
-                );
-                Refusal::ProviderUnreachable
-            })?
-            .map_err(|e| refusal(&e, &key, &symbol))?;
+        let fetched =
+            tokio::time::timeout(FETCH_WAIT, watch_departures(departed.clone(), fetching))
+                .await
+                .map_err(|_| {
+                    let departed = departed.load(Ordering::SeqCst);
+                    tracing::warn!(
+                        ticker = symbol,
+                        departed,
+                        "a fetch from the data provider took too long"
+                    );
+                    if departed {
+                        Refusal::ProviderUnreachable
+                    } else {
+                        Refusal::ProviderBusy
+                    }
+                })?
+                .map_err(|e| refusal(&e, &key, &symbol))?;
         let profile = Profile {
             name: fetched.company.name.clone(),
             exchange: fetched.company.exchange.clone(),

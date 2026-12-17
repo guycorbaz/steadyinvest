@@ -76,6 +76,7 @@ impl From<Refusal> for Answer {
             Refusal::ProviderUnreachable => {
                 Self::new(StatusCode::BAD_GATEWAY, "provider_unreachable")
             }
+            Refusal::ProviderBusy => Self::new(StatusCode::SERVICE_UNAVAILABLE, "provider_busy"),
             Refusal::ProviderAnswer => Self::new(StatusCode::BAD_GATEWAY, "provider_answer"),
             Refusal::UnknownSecurity => Self::new(StatusCode::NOT_FOUND, "unknown_security"),
             Refusal::BackupRunning => Self::new(StatusCode::CONFLICT, "backup_running"),

@@ -26,7 +26,7 @@ unic-langid = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["time", "net"] }
+tokio = { workspace = true, features = ["time", "net", "test-util"] }
 axum = { workspace = true }
 rust_decimal = { workspace = true }
 tracing-subscriber = { workspace = true }

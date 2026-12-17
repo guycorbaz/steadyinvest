@@ -193,5 +193,6 @@ error-provider-refused = { $reason ->
        *[limit] The EODHD account has reached its usage limit. Try again later.
     }
 error-provider-unreachable = EODHD does not answer. Try again in a moment.
+error-provider-busy = Other fetches from EODHD are under way. Try again in a moment.
 error-provider-answer = The answer of EODHD cannot be read. The log of the server gives the reason.
 error-unknown-security = Fetch this company first.

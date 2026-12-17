@@ -7,11 +7,24 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The pause between two EODHD requests: at least one second (epic Notes, owner 2026-12-17).
 pub const EODHD_PAUSE: Duration = Duration::from_secs(1);
+
+tokio::task_local! {
+    /// Set once a request of the work under [`watch_departures`] has left the line.
+    static DEPARTED: Arc<AtomicBool>;
+}
+
+/// Run `work`, and tell through `departed` whether one of ITS requests has left the line: a
+/// caller that gives up can then say whether it waited in line or for the provider. The flag
+/// belongs to this work alone, never to the requests of others.
+pub async fn watch_departures<F: Future>(departed: Arc<AtomicBool>, work: F) -> F::Output {
+    DEPARTED.scope(departed, work).await
+}
 
 /// The time of the pacer: real for the server, set by a test.
 pub trait PaceClock: Send + Sync {
@@ -92,6 +105,7 @@ impl Pacer {
             clock: self.clock.as_ref(),
             last: &self.last,
         };
+        let _ = DEPARTED.try_with(|d| d.store(true, Ordering::SeqCst));
         request.await
     }
 }
@@ -182,6 +196,22 @@ mod tests {
             let (_, started, _) = pair[1];
             assert!(started >= ended + EODHD_PAUSE, "{seen:?}");
         }
+    }
+
+    /// Only the work's own requests mark it as departed, not those of a member ahead in line.
+    #[tokio::test]
+    async fn a_work_is_departed_once_its_own_request_leaves() {
+        let clock = SetClock::new();
+        let pacer = Pacer::new(EODHD_PAUSE, clock);
+        let (ahead, mine) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        watch_departures(ahead.clone(), pacer.paced(async {})).await;
+        assert!(ahead.load(Ordering::SeqCst));
+        assert!(!mine.load(Ordering::SeqCst));
+        watch_departures(mine.clone(), pacer.paced(async {})).await;
+        assert!(mine.load(Ordering::SeqCst));
     }
 
     /// A request dropped half-way still counts: the provider may have seen it.

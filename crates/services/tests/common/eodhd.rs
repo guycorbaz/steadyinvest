@@ -23,6 +23,8 @@ pub const KEY: &str = "TestKey.0123456789abcdef";
 pub struct SetPaceClock {
     start: Instant,
     offset: Mutex<Duration>,
+    /// Once set, a wait in line never ends.
+    stuck: std::sync::atomic::AtomicBool,
 }
 
 impl SetPaceClock {
@@ -30,7 +32,13 @@ impl SetPaceClock {
         Arc::new(Self {
             start: Instant::now(),
             offset: Mutex::default(),
+            stuck: Default::default(),
         })
+    }
+
+    /// Every later wait in line never ends.
+    pub fn stick(&self) {
+        self.stuck.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn at(&self) -> Duration {
@@ -44,6 +52,9 @@ impl PaceClock for SetPaceClock {
     }
 
     fn sleep(&self, wait: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        if self.stuck.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(std::future::pending());
+        }
         *self.offset.lock().unwrap() += wait;
         Box::pin(tokio::task::yield_now())
     }
@@ -192,6 +203,7 @@ pub struct Here {
     pub services: Services,
     pub clock: Arc<SetClock>,
     pub eodhd: Eodhd,
+    pub pace: Arc<SetPaceClock>,
     pub anna: Caller,
 }
 
@@ -200,7 +212,7 @@ pub async fn here() -> Here {
     let (db, services, clock) = installation().await;
     let pace = SetPaceClock::new();
     let eodhd = Eodhd::start(pace.clone()).await;
-    let services = services.with_eodhd_at(&eodhd.address, pace);
+    let services = services.with_eodhd_at(&eodhd.address, pace.clone());
     let anna = caller(&services, &set_up(&services).await).await;
     eodhd.serve(
         "NESN.SW",
@@ -212,6 +224,7 @@ pub async fn here() -> Here {
         services,
         clock,
         eodhd,
+        pace,
         anna,
     }
 }

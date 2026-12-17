@@ -192,5 +192,6 @@ error-provider-refused = { $reason ->
        *[limit] Le compte EODHD a atteint sa limite d'utilisation. Réessayez plus tard.
     }
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
+error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.
 error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.
 error-unknown-security = Cherchez d'abord cette société.
