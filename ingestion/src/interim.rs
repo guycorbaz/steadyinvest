@@ -6,7 +6,7 @@
 //! - the periods of its fiscal year add up to the yearly sales and net profit
 //!   ([`PeriodCheck::Confirmed`]); or
 //! - its year is not published yet, and the same period of the last confirmed year ends in the same
-//!   month and has the same length ([`PeriodCheck::SameRhythm`]).
+//!   month (give or take the days of a 52/53-week year) and has the same length ([`PeriodCheck::SameRhythm`]).
 //!
 //! In a year not published yet, amounts added up since the start of the year (or the whole year in its
 //! last row) would look like a quarter: a period far above what the same period of the last confirmed
@@ -151,25 +151,33 @@ fn mostly_other_currency(periods: &[&ReportedPeriod], year: &ReportedPeriod) -> 
 
 /// One period of the last confirmed year, and the sales of that year before it.
 struct KnownPeriod {
-    month: i8,
+    end: Date,
     months: u32,
     sales: Decimal,
     sales_before: Decimal,
 }
 
-/// Whether `sales` is nearer to the total since the start of the year than to one period, given what
-/// the year already holds (`before`) and the weight the same period had in the last confirmed year —
-/// so that fast growth alone raises nothing. What cannot be told counts as cumulative.
+/// Whether `sales` look added up since the start of the year: nearer to such a total than to one
+/// period, both by the same period of the last confirmed year and by that period's weight applied to
+/// what this year already holds (`before`). Either test alone refuses sound companies: the first on
+/// steady growth, the second after a weak first quarter. A quarter that jumps far above both (NVIDIA
+/// in 2023) cannot be told from a total: it is refused until its year is published.
 fn looks_cumulative(sales: Decimal, before: Decimal, known: &KnownPeriod) -> bool {
     if before.is_zero() && known.sales_before.is_zero() {
         return false; // The first period of the year: alone or added up, it is the same amount.
     }
-    let limit = known
+    let half = Decimal::new(5, 1);
+    let by_last_year = known
+        .sales_before
+        .checked_mul(half)
+        .and_then(|h| h.checked_add(known.sales));
+    let by_this_year = known
         .sales
         .checked_div(known.sales_before)
-        .and_then(|weight| weight.checked_add(Decimal::new(5, 1)))
+        .and_then(|weight| weight.checked_add(half))
         .and_then(|weight| weight.checked_mul(before));
-    limit.is_none_or(|limit| sales > limit)
+    let above = |limit: Option<Decimal>| limit.is_none_or(|l| sales > l);
+    above(by_last_year) && above(by_this_year)
 }
 
 /// Measure every interim period that ends after the first yearly statement, oldest first.
@@ -214,10 +222,10 @@ pub fn measure_periods(
             let months = months_between(start, p.end);
             let known = rhythm
                 .iter()
-                .find(|k| k.month == p.end.month() && k.months == months);
+                .find(|k| months_between(k.end, p.end).is_multiple_of(12) && k.months == months);
             let check = if confirmed {
                 rhythm.push(KnownPeriod {
-                    month: p.end.month(),
+                    end: p.end,
                     months,
                     sales: p.sales,
                     sales_before: before.unwrap_or_default(),
@@ -600,6 +608,41 @@ mod tests {
             row((2026, 6, 30), 3_900, 400, 100),
         ]);
         assert_eq!(eps(&y, &i), Ok(Decimal::from(9)));
+    }
+
+    #[test]
+    fn a_seasonal_quarter_after_a_weak_one_is_not_a_total() {
+        let yearly = [
+            row((2024, 9, 30), 3_551, 400, 100),
+            row((2025, 9, 30), 3_551, 400, 100),
+        ];
+        let interim = [
+            row((2024, 12, 31), 527, 10, 100),
+            row((2025, 3, 31), 1_532, 250, 100),
+            row((2025, 6, 30), 1_119, 150, 100),
+            row((2025, 9, 30), 373, -10, 100),
+            row((2025, 12, 31), 410, 10, 100),
+            row((2026, 3, 31), 1_525, 250, 100),
+        ];
+        assert_eq!(eps(&yearly, &interim), Ok(Decimal::from(4)));
+    }
+
+    #[test]
+    fn a_quarter_of_a_52_53_week_year_may_end_in_another_month() {
+        let yearly = [
+            row((2024, 12, 31), 4_000, 400, 100),
+            row((2025, 12, 31), 4_000, 400, 100),
+        ];
+        let interim = [
+            row((2025, 3, 28), 1_000, 100, 100),
+            row((2025, 6, 27), 1_000, 100, 100),
+            row((2025, 9, 26), 1_000, 100, 100),
+            row((2025, 12, 31), 1_000, 100, 100),
+            row((2026, 4, 3), 1_000, 100, 100),
+        ];
+        let periods = measure_periods(&yearly, &interim);
+        assert_eq!(periods[4].check, PeriodCheck::SameRhythm);
+        assert_eq!(eps(&yearly, &interim), Ok(Decimal::from(4)));
     }
 
     #[test]
