@@ -76,3 +76,8 @@ Verify: On a machine with Docker only, the owner starts the server, creates the 
 - Assumption: A session ends after 30 days without use.
 - Assumption: A password has at least 12 characters and no other rule.
 - PostgreSQL comes with the compose file. The installation can point to another PostgreSQL 18 server through its settings.
+- Choice made during the work: the administrator has one database password. The application role gets a random one at each start, kept in memory only.
+- Choice made during the work: a change is accepted only from the configured public address. On another address, the page names the right one.
+- Choice made during the work: the server reads no forwarded header, because nothing needs the visitor's address yet.
+- Known limit: someone on the network can block a name for 15 minutes with ten wrong passwords. Sessions already open continue.
+- Known limit: with another PostgreSQL than the supplied one, the database user must be allowed to create roles.

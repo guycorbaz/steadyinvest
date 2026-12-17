@@ -93,7 +93,8 @@ async fn log_request(request: Request, next: Next) -> Response {
         let response = next.run(request).await;
         let status = response.status().as_u16();
         let ms = start.elapsed().as_millis();
-        if path == "/health" && status == 200 {
+        // Files and health checks would hide the commands.
+        if !path.starts_with("/app/") && status < 500 {
             tracing::debug!(%method, path, status, ms, "answered");
         } else {
             tracing::info!(%method, path, status, ms, "answered");

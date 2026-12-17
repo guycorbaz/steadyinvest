@@ -1,0 +1,37 @@
+# steadyinvest with its database.
+#
+#   cp .env.example .env      then choose the database password in .env
+#   docker compose up -d
+#   docker compose logs server      shows the setup code of the first administrator
+#
+# The page answers on this machine only. For other machines, put a reverse proxy such as Traefik
+# in front, and write its address in STEADYINVEST_PUBLIC_ADDRESS.
+
+name: steadyinvest
+
+services:
+  server:
+    image: gcorbaz/steadyinvest:${STEADYINVEST_VERSION:-latest}
+    restart: unless-stopped
+    depends_on: [database]
+    ports:
+      - "127.0.0.1:${STEADYINVEST_PORT:-8080}:8080"
+    environment:
+      STEADYINVEST_PUBLIC_ADDRESS: ${STEADYINVEST_PUBLIC_ADDRESS:-http://localhost:${STEADYINVEST_PORT:-8080}}
+      STEADYINVEST_DATABASE_HOST: database
+      STEADYINVEST_DATABASE_PASSWORD: ${STEADYINVEST_DATABASE_PASSWORD:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  database:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: steadyinvest
+      POSTGRES_PASSWORD: ${STEADYINVEST_DATABASE_PASSWORD:-}
+    volumes:
+      - database:/var/lib/postgresql
+
+volumes:
+  database:

@@ -20,6 +20,7 @@ allow = [
     "CC0-1.0",
     "CDLA-Permissive-2.0",            # Mozilla webpki cert bundle (webpki-roots/-root-certs) — Story 3.1 TLS; permissive data license, GPL-compatible
     "Unlicense",                      # public-domain dedication, GPL-compatible
+    "Zlib",                           # permissive, GPL-compatible (foldhash, through sqlx)
 ]
 
 [bans]

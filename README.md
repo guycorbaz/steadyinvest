@@ -10,9 +10,18 @@ Selection Guide (SSG) — the formulas, which are not protectable — with its o
 
 ## Status
 
-There is nothing to run yet. The repository holds the parts that the web version keeps: the
-calculation, the data contract, the reading of market data and the PDF. The server, the pages and the
-Docker image follow.
+The server starts, creates its first administrator and signs members in, in English or French. Studies
+and the portfolio are not there yet. No image is published: build it from this repository.
+
+```sh
+cd docker
+cp .env.example .env          # then choose the database password in .env
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+docker compose logs server    # shows the setup code of the first administrator
+```
+
+Then open <http://localhost:8080>. The server speaks HTTP and answers on this machine only; a reverse
+proxy such as Traefik makes it reachable from other machines and can add HTTPS.
 
 - [Plan of the web version](_bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md)
 - [Owner decisions](_bmad-output/initiative-steadyinvest-web/owner-decisions.md)
@@ -30,12 +39,19 @@ keeps its code and its guides; its planning documents stay in
 | `contract` | Versioned data contract, independent of storage and transport |
 | `ingestion` | Market data providers and normalization (accounting standards, splits, fiscal periods, currency) |
 | `report` | PDF output, readable in grayscale |
+| `store` | PostgreSQL storage, the only crate with SQL |
+| `services` | Use cases and permissions, shared by every entry point |
+| `server` | HTTP, sign-in and the files of the web application |
+
+`web/` holds the web application (SvelteKit), `locales/` its texts in English and French, and `docker/`
+the image and the compose file.
 
 ## Build and test
 
 ```sh
+just test-db     # starts the PostgreSQL server of the tests in Docker
 cargo test --all
-just ci          # format, clippy, tests and license audit, as in CI
+just ci          # everything the CI checks, including the image
 ```
 
 Linux is the verified platform. The build needs a C compiler (TLS library) and the

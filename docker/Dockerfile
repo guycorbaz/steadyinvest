@@ -1,0 +1,28 @@
+# The steadyinvest image: the server and the files of the web application.
+# Build from the root of the repository: docker build -f docker/Dockerfile .
+
+FROM rust:1.96-trixie AS server
+WORKDIR /src
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates crates
+RUN cargo build --release --locked -p steadyinvest-server
+
+FROM node:24-trixie-slim AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY locales ../locales
+COPY web ./
+RUN npm run build
+
+FROM debian:trixie-slim
+RUN useradd --system --uid 10001 --no-create-home steadyinvest
+COPY --from=server /src/target/release/steadyinvest-server /usr/local/bin/
+COPY --from=web /src/web/build /usr/share/steadyinvest/web
+COPY LICENSE /usr/share/steadyinvest/
+ENV STEADYINVEST_WEB_FOLDER=/usr/share/steadyinvest/web
+USER steadyinvest
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --start-interval=2s \
+    CMD ["steadyinvest-server", "health"]
+ENTRYPOINT ["steadyinvest-server"]
