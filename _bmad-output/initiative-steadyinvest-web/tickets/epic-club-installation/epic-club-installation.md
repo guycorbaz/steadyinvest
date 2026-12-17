@@ -10,7 +10,7 @@ sources:
   - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
 companions:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -57,7 +57,7 @@ One person installs, secures and restores steadyinvest with the administrator ma
 - **E02-REQ-22 — E-mail settings:** The administrator shall set the SMTP server, port, encryption, user and sender, while the password stays outside the database.
 - **E02-REQ-23 — Test e-mail:** WHEN an administrator asks for a test e-mail, the server shall send it and show the result.
 - **E02-REQ-24 — E-mail failure:** IF the SMTP server refuses the message, THEN the server shall show the reason without the password.
-- **E02-REQ-25 — Nightly backup:** The server shall write one backup of the database each night and keep the last 30.
+- **E02-REQ-25 — Nightly backup:** The server shall write one backup of the database each night and keep the last 30 nightly ones.
 - **E02-REQ-26 — Backup before update:** WHEN a new version changes the database, the server shall write a backup before the change.
 - **E02-REQ-27 — Failed backup:** IF the backup before an update fails, THEN the server shall leave the database unchanged and stop with the reason.
 - **E02-REQ-28 — Restore:** WHEN an administrator runs the restore command on a confirmed backup, the server shall replace all data with that backup.
@@ -68,14 +68,17 @@ One person installs, secures and restores steadyinvest with the administrator ma
 - **E02-REQ-33 — Pre-release:** WHEN the tag is a pre-release, the CI shall leave the image tag `latest` unchanged.
 - **E02-REQ-34 — Manuals:** WHEN the CI publishes a version, it shall attach the administrator and user manuals to the GitHub release as PDFs.
 - **E02-REQ-35 — Manual content:** The administrator manual shall cover installation, HTTPS proxy, accounts, e-mail, backup, restore and update.
+- **E02-REQ-36 — Backup on demand:** WHEN an administrator asks for a backup, the server shall write one at once and never remove it by itself.
+- **E02-REQ-37 — Download:** WHEN an administrator asks for a listed backup, the web application shall download that file.
+- **E02-REQ-38 — First language:** The web application shall use English until a member chooses French.
 
 ## Story Coverage Matrix
 
 | Story | Slice | Requirements | Invariants |
 | --- | --- | --- | --- |
-| **S1** | An administrator starts the server and signs in | E02-REQ-01 to 14 | INV-4, INV-8, INV-9, INV-11 |
+| **S1** | An administrator starts the server and signs in | E02-REQ-01 to 14, 38 | INV-4, INV-8, INV-9, INV-11 |
 | **S2** | An administrator manages members and e-mail | E02-REQ-15 to 24 | INV-4, INV-8, INV-9 |
-| **S3** | An administrator restores a backup | E02-REQ-25 to 30 | INV-9 |
+| **S3** | An administrator restores a backup | E02-REQ-25 to 30, 36, 37 | INV-9 |
 | **S4** | A version tag publishes the image and the manuals | E02-REQ-31 to 35 | INV-9, INV-11 |
 
 ## Done when
@@ -104,6 +107,7 @@ One person installs, secures and restores steadyinvest with the administrator ma
 
 - Decision: 2026-12-17, the manuals use the same LaTeX style as the Kesh manuals (owner).
 - Decision: 2026-12-17, an administrator gives a temporary password to a member who lost theirs; no link by e-mail (owner).
-- Proposed: no separate product document for this epic. The owner's decisions, the study and the shared architecture settle its rules.
-- Proposed: a short design document for the screens before the shared studies epic, because sign-in and settings need only simple forms.
+- Decision: 2026-12-17, the owner approved the four stories. Claude merges its own pull requests when the CI is green and an independent review leaves no important defect.
+- Decision: 2026-12-17, no separate product document for this epic. The owner's decisions, the study and the shared architecture settle its rules.
+- Proposed, not decided: a short design document for the screens before the shared studies epic, because sign-in and settings need only simple forms.
 - Step for a person: the steadyinvest repository has no Docker Hub secrets yet. Story 4 needs them.

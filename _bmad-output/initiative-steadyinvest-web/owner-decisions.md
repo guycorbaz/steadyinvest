@@ -15,6 +15,7 @@ Authority for this initiative. Where a study report differs, this file wins.
 - Full CI chain; images published to Docker Hub; manual PDFs attached to every GitHub release.
 - Market data from EODHD for now. SMTP is configurable.
 - A member who lost their password gets a temporary one from an administrator, without e-mail (2026-12-17).
+- An administrator can make a backup outside the schedule and download it (2026-12-17).
 
 ## Data and judgments
 - Prices and company data update automatically. Judgments never do.

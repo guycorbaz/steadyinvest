@@ -7,7 +7,7 @@ covers: [E02-REQ-31, E02-REQ-32, E02-REQ-33, E02-REQ-34, E02-REQ-35]
 invariants: [INV-9, INV-11]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md]
 after: [1, 2, 3]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---

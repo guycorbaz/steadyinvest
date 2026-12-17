@@ -1,4 +1,4 @@
-# Stories of epic-club-installation, in build order. Draft: the owner has not approved the split.
+# Stories of epic-club-installation, in build order. The owner approved them on 2026-12-17.
 
 [[entry]]
 id = 1
@@ -6,7 +6,7 @@ type = "story"
 title = "An administrator starts the server and signs in"
 description = "One command starts steadyinvest with PostgreSQL. The first administrator is created, signs in and reads the empty application in English or French."
 verify = "On a machine with Docker only, the owner starts the server, creates the first administrator with the code from the log, and signs in."
-covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14"]
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14", "E02-REQ-38"]
 invariants = ["INV-4", "INV-8", "INV-9", "INV-11"]
 after = []
 hitl = false
@@ -32,9 +32,9 @@ refine = true
 id = 3
 type = "story"
 title = "An administrator restores a backup"
-description = "The server saves the database each night and before each change of its structure. One command restores a backup on an empty machine."
+description = "The server saves the database each night and before each change of its structure. An administrator can also make and download one at any time. One command restores a backup on an empty machine."
 verify = "The owner copies a backup to an empty installation, restores it and signs in with their usual account."
-covers = ["E02-REQ-25", "E02-REQ-26", "E02-REQ-27", "E02-REQ-28", "E02-REQ-29", "E02-REQ-30"]
+covers = ["E02-REQ-25", "E02-REQ-26", "E02-REQ-27", "E02-REQ-28", "E02-REQ-29", "E02-REQ-30", "E02-REQ-36", "E02-REQ-37"]
 invariants = ["INV-9"]
 after = [1]
 hitl = false

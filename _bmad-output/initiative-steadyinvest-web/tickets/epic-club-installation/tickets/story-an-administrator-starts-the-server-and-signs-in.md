@@ -3,11 +3,11 @@ id: 1
 type: story
 title: "An administrator starts the server and signs in"
 parent: epic-club-installation
-covers: [E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14]
+covers: [E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14, E02-REQ-38]
 invariants: [INV-4, INV-8, INV-9, INV-11]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md]
 after: []
-refined: false
+refined: true
 hitl: false
 risk: high
 ---
@@ -34,6 +34,7 @@ One command starts steadyinvest with PostgreSQL. The first administrator is crea
 - **E02-REQ-12 — Language:** WHEN a member chooses English or French, the web application shall show every screen in that language from then on.
 - **E02-REQ-13 — Wording check:** IF a text misses in one language, has different parameters or gives advice, THEN the CI shall fail.
 - **E02-REQ-14 — Health:** WHEN asked for its health, the server shall report its version and whether the database answers.
+- **E02-REQ-38 — First language:** The web application shall use English until a member chooses French.
 
 ## Invariants & Boundaries
 
@@ -57,6 +58,7 @@ One command starts steadyinvest with PostgreSQL. The first administrator is crea
 | E02-REQ-10 | Old session cookie after sign-out | Refused | Negative test |
 | E02-REQ-11 | Change request with another origin | Refused; nothing changes | Negative test |
 | E02-REQ-12 | Member chooses French, signs out and in again | Every screen is in French | Browser test |
+| E02-REQ-38 | First start; sign-in page with a French browser | English, with the choice of French | Browser test |
 | E02-REQ-13 | A text removed from one language; a banned advice verb | The check fails for each | Negative test |
 
 Verify: On a machine with Docker only, the owner starts the server, creates the first administrator with the code from the log, and signs in.
@@ -69,7 +71,8 @@ Verify: On a machine with Docker only, the owner starts the server, creates the 
 
 ## Notes
 
-- Decision proposed: the first-administrator page asks for a code from the server log. Otherwise, the first person on the network to open the page could take the installation.
+- Assumption: The owner answered "in English" for this story. It is read as English first, with French still offered, as decided on 2026-12-16.
+- Decision: 2026-12-17, the owner approved the code: the first-administrator page asks for a code from the server log. Otherwise, the first person on the network to open the page could take the installation.
 - Assumption: A session ends after 30 days without use.
 - Assumption: A password has at least 12 characters and no other rule.
 - PostgreSQL comes with the compose file. The installation can point to another PostgreSQL 18 server through its settings.
