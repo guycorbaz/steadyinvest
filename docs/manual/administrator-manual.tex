@@ -120,7 +120,7 @@ COMPOSE_PROJECT_NAME=steadyinvest-trial
 STEADYINVEST_PORT=8090
 \end{lstlisting}
 
-The database is then in the Docker volume \texttt{steadyinvest-trial\_database}. This is a good way to practise a restore.
+The database is then in the Docker volume \texttt{steadyinvest-trial\_database}. This is a good way to practise a restore. In one browser, signing in to one installation through \texttt{localhost} signs you out of the other.
 
 \section{Access from other machines}\label{proxy}
 
@@ -180,7 +180,7 @@ networks:
     external: true
 \end{lstlisting}
 
-Set \texttt{STEADYINVEST\_PUBLIC\_ADDRESS} to the address of the rule, with \texttt{https://} if Traefik adds HTTPS and \texttt{http://} if it does not. Then run \sicommand{docker compose up -d}. Compose reads the second file by itself.
+Set \texttt{STEADYINVEST\_PUBLIC\_ADDRESS} to the address of the rule, with \texttt{https://} if Traefik adds HTTPS and \texttt{http://} if it does not. Then run \sicommand{docker compose up -d}. Compose reads the second file by itself. If two installations share one Traefik, replace \texttt{steadyinvest} by another name in the last two labels of the second one.
 
 The spaces at the start of each line matter in this file. Some PDF readers drop them when you copy: compare the result with the page.
 
@@ -373,7 +373,7 @@ Nothing changes when the command refuses, and it gives the reason.
 
 \subsection{When the database is beyond repair}
 
-This is the last resort: it \textbf{deletes the present database}. Use it only when the table above does not help and \sicommand{docker compose logs database} speaks of damaged data, such as an invalid page. First make sure that the folder \sipath{backups} holds a recent file, and copy it to another place. Then start with an empty database:
+This is the last resort: it \textbf{deletes the present database}. Use it only when the table above does not help and \sicommand{docker compose logs database} speaks of damaged data, such as an invalid page. First make sure that the folder \sipath{backups} holds a recent file, and copy it to another place. Then start with an empty database. In a second installation, replace \texttt{steadyinvest\_database} by the volume name of section~\ref{second}: the name below is that of the first one.
 
 \begin{lstlisting}
 docker compose down

@@ -42,8 +42,13 @@ jobs:
           fi
           # Never replace what someone may have installed. When only the last job failed, "Re-run
           # failed jobs" goes on with the tested image and does not come here.
-          if docker manifest inspect "gcorbaz/steadyinvest:$version" >/dev/null 2>&1 ||
-            gh release view "v$version" >/dev/null 2>&1; then
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 \
+            "https://hub.docker.com/v2/repositories/gcorbaz/steadyinvest/tags/$version")
+          if [ "$code" != 200 ] && [ "$code" != 404 ]; then
+            echo "::error::Docker Hub does not say whether $version exists (answer $code)"
+            exit 1
+          fi
+          if [ "$code" = 200 ] || gh release view "v$version" >/dev/null 2>&1; then
             echo "::error::$version is already published: choose a new version"
             exit 1
           fi
@@ -76,8 +81,9 @@ jobs:
           # `latest` must not go back when an older version gets a correction.
           latest=false
           if [[ $VERSION != *-* ]]; then
-            published=$(gh release list --exclude-pre-releases --limit 500 --json tagName -q '.[].tagName')
-            highest=$(printf '%s\n' "$published" "v$VERSION" | grep -E '^v[0-9.]+$' | sort -V | tail -1)
+            # The tags and not the releases: another version may be on its way at this moment.
+            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" -q '.[].name')
+            highest=$(printf '%s\n' "$published" "v$VERSION" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
             if [ "$highest" = "v$VERSION" ]; then latest=true; fi
           fi
           echo "LATEST=$latest" >>"$GITHUB_ENV"
