@@ -25,6 +25,7 @@ use crate::adapters::common::{
     year_of_date_key,
 };
 use crate::error::ProviderError;
+use crate::interim::{InterimPeriod, ReportedPeriod, measure_periods, trailing_eps};
 use crate::provider::{DatedClose, MarketDataProvider, RawFetch};
 
 const DEFAULT_BASE_URL: &str = "https://eodhd.com/api";
@@ -228,10 +229,10 @@ fn map_fetch(
     let dated = latest_eod_close_rebased(prices, &split_history);
     let latest_price = dated.as_ref().map(|d| d.close);
     let latest_session_date = dated.and_then(|d| d.session_date);
-    // Issue #113: the trailing-twelve-months EPS (the current-P/E denominator) — EODHD's own TTM
-    // figure `Highlights.EarningsShare` (verified = the sum of the last 4 reported quarters, and it
-    // skips the not-yet-reported current quarter). A present market fact, not an annual figure.
-    let ttm_eps = dec(fundamentals.pointer("/Highlights/EarningsShare"));
+    // Issue #113: the trailing earnings per share, from measured interim periods (AD-4) — never
+    // `Highlights.EarningsShare`, whose period and currency EODHD does not state, nor `epsActual`.
+    let interim = interim_periods(fundamentals);
+    let trailing_eps = trailing_eps(&interim, statement_currency(fundamentals).as_deref());
     // Issue #98 (FR48): the company's sector — `General::Sector`, already in the fundamentals
     // response (no extra call). Trimmed; an empty/absent field is an honest `None`.
     let sector = fundamentals
@@ -244,7 +245,8 @@ fn map_fetch(
         financials,
         latest_price,
         latest_session_date,
-        ttm_eps,
+        trailing_eps,
+        interim,
         sector,
     })
 }
@@ -358,11 +360,7 @@ pub fn map_eodhd(
     // labelled CHF; without the field, the listing currency as before. Prices stay in the listing
     // currency (the `/eod` series).
     let stmt_amount = |row: Option<&Value>, d: Option<Decimal>| {
-        let row_currency = row
-            .and_then(|r| r.get("currency_symbol"))
-            .and_then(Value::as_str)
-            .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_alphabetic()))
-            .map(str::to_ascii_uppercase);
+        let row_currency = row.and_then(row_currency);
         d.map(|value| RawAmount {
             value,
             currency: row_currency.unwrap_or_else(|| currency.clone()),
@@ -558,20 +556,68 @@ fn reported_diluted_eps(
     if inc_date != bal_date {
         return None;
     }
-    let inc = Some(inc);
-    let to_common = field_dec(inc, "netIncomeApplicableToCommonShares")
+    let to_common = profit_to_common(inc)?;
+    let shares = field_dec(Some(bal), "commonStockSharesOutstanding")?;
+    if shares <= Decimal::ZERO {
+        return None;
+    }
+    to_common.checked_div(shares).map(|d| d.round_dp(4))
+}
+
+/// The profit of the common shareholders of one statement row (see [`reported_diluted_eps`]).
+fn profit_to_common(income_row: &Value) -> Option<Decimal> {
+    let inc = Some(income_row);
+    field_dec(inc, "netIncomeApplicableToCommonShares")
         .or_else(|| field_dec(inc, "incomeNetApplicableToCommonShares"))
         .or_else(|| {
             field_dec(inc, "preferredStockAndOtherAdjustments")
                 .is_none_or(|p| p.is_zero())
                 .then(|| field_dec(inc, "netIncome"))
                 .flatten()
-        })?;
-    let shares = field_dec(Some(bal), "commonStockSharesOutstanding")?;
-    if shares <= Decimal::ZERO {
-        return None;
-    }
-    to_common.checked_div(shares).map(|d| d.round_dp(4))
+        })
+}
+
+/// The currency a statement row states (`currency_symbol`), `None` when it states none.
+fn row_currency(row: &Value) -> Option<String> {
+    row.get("currency_symbol")
+        .and_then(Value::as_str)
+        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map(str::to_ascii_uppercase)
+}
+
+/// The published periods of one statement map (`yearly` or `quarterly`): EODHD keeps empty rows for
+/// the quarters a half-yearly company does not publish, so a row without sales or profit is skipped.
+fn reported_periods(fundamentals: &Value, map: &str) -> Vec<ReportedPeriod> {
+    let income = obj(fundamentals.pointer(&format!("/Financials/Income_Statement/{map}")));
+    let balance = obj(fundamentals.pointer(&format!("/Financials/Balance_Sheet/{map}")));
+    income
+        .iter()
+        .filter_map(|(key, row)| {
+            Some(ReportedPeriod {
+                end: Date::strptime("%Y-%m-%d", key.get(0..10)?).ok()?,
+                sales: field_dec(Some(row), "totalRevenue")?,
+                net_profit: profit_to_common(row)?,
+                shares: field_dec(balance.get(key), "commonStockSharesOutstanding"),
+                currency: row_currency(row),
+            })
+        })
+        .collect()
+}
+
+/// The interim periods with their measured length (AD-4).
+fn interim_periods(fundamentals: &Value) -> Vec<InterimPeriod> {
+    measure_periods(
+        &reported_periods(fundamentals, "yearly"),
+        &reported_periods(fundamentals, "quarterly"),
+    )
+}
+
+/// The currency of the latest yearly statement.
+fn statement_currency(fundamentals: &Value) -> Option<String> {
+    reported_periods(fundamentals, "yearly")
+        .into_iter()
+        .max_by_key(|p| p.end)?
+        .currency
 }
 
 /// `totalStockholderEquity / commonStockSharesOutstanding` when both are present and shares ≠ 0.
@@ -640,6 +686,42 @@ mod tests {
     /// A fixed fetch day — never the wall clock in a test.
     fn day() -> Date {
         jiff::civil::date(2026, 9, 25)
+    }
+
+    /// AD-4 on LVMH's served shape: « quarterly » rows that are half-years, empty quarters between
+    /// them, a row with no currency, and a wrong provider figure beside them.
+    #[test]
+    fn half_yearly_statements_give_the_real_last_twelve_months() {
+        let inc = |sales: &str, net: &str| json!({ "totalRevenue": sales, "netIncome": net, "currency_symbol": "EUR" });
+        let shares = |n: &str| json!({ "commonStockSharesOutstanding": n });
+        let empty = json!({ "totalRevenue": null, "netIncome": null, "currency_symbol": "EUR" });
+        let fundamentals = json!({
+            "Highlights": { "EarningsShare": "49.92" },
+            "Financials": {
+                "Income_Statement": {
+                    "yearly": {
+                        "2024-12-31": inc("84683000000", "12550000000"),
+                        "2025-12-31": inc("80807000000", "10878000000"),
+                    },
+                    "quarterly": {
+                        "2025-03-31": empty,
+                        "2025-06-30": inc("39810000000", "5698000000"),
+                        "2025-12-31": inc("40997000000", "5180000000"),
+                        "2026-06-30": { "totalRevenue": "38644000000", "netIncome": "5697000000" },
+                    },
+                },
+                "Balance_Sheet": { "quarterly": {
+                    "2025-06-30": shares("498738112"),
+                    "2025-12-31": shares("497976118"),
+                    "2026-06-30": shares("494957592"),
+                } },
+            },
+        });
+        let periods = interim_periods(&fundamentals);
+        assert!(periods.iter().all(|p| p.months == 6), "{periods:?}");
+        let eps = trailing_eps(&periods, statement_currency(&fundamentals).as_deref()).unwrap();
+        assert_eq!(eps.value.round_dp(2), Decimal::new(2198, 2));
+        assert_eq!(eps.currency, "EUR");
     }
 
     #[test]
@@ -1230,8 +1312,6 @@ mod tests {
     /// ([`map_fetch`]) and the real conversion ([`crate::fetch_canonical`]):
     /// - `General.CurrencyCode` is `GBX`: the `/eod` bars are in pence (close 4483.5 on
     ///   2026-10-02) → divided by 100, the listing becomes `GBP`, the record keeps `GBX`;
-    /// - `Highlights.EarningsShare` 2.18 is in POUNDS: the response's own `PERatio` 20.5665 is
-    ///   44.835 GBP ÷ 2.18 (in pence it would read 2056.65) → never divided;
     /// - the statements state `currency_symbol` EUR (Unilever reports in euros): a third currency,
     ///   neither the listing's pence nor its pounds — left as served, they raise the existing
     ///   mixed-currency path (`currency_mismatch`, `reported_currencies` → the named warning
@@ -1263,7 +1343,7 @@ mod tests {
         let provider = Provider::Fake(
             FakeProvider::returning_with_price(Ok(raw.financials), raw.latest_price)
                 .with_session_date(raw.latest_session_date.as_deref())
-                .with_ttm_eps(raw.ttm_eps)
+                .with_trailing_eps(raw.trailing_eps)
                 .with_sector(raw.sector.as_deref()),
         );
         let fetched = fetch_canonical(&provider, "ULVR.LSE", Some("k"))
@@ -1286,13 +1366,11 @@ mod tests {
         assert_eq!(y26.high_price, Some(d("47.265")));
         assert_eq!(y26.low_price, Some(d("44.6325")));
 
-        // The TTM EPS is a fundamental in pounds: unchanged, and the current P/E it gives is
-        // EODHD's own `PERatio` 20.5665 of the same response.
-        assert_eq!(fetched.ttm_eps, Some(d("2.18")));
+        // The extract holds no interim statement: no trailing earnings per share, with the reason —
+        // and EODHD's own 2.18, whose currency it does not state, is not taken instead.
         assert_eq!(
-            (d("44.835") / d("2.18")).round_dp(4),
-            d("20.5665"),
-            "price in GBP ÷ TTM EPS = the served PERatio"
+            fetched.trailing_eps,
+            Err(crate::interim::NoTrailingEps::NotServed)
         );
 
         // The statements stay in EUR, never divided nor relabelled: 2024 sales as served, the EPS

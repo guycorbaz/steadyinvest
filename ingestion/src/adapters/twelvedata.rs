@@ -93,7 +93,8 @@ impl MarketDataProvider for TwelveDataProvider {
             latest_price,
             latest_session_date,
             // Issue #113: Twelve Data's fundamentals are None by design (Story 7.4) — no TTM EPS either.
-            ttm_eps: None,
+            trailing_eps: Err(crate::interim::NoTrailingEps::NotServed),
+            interim: Vec::new(),
             // Twelve Data's fundamentals here are price-derived — no company sector (issue #98).
             sector: None,
         })

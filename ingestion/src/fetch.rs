@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use steadyinvest_core::normalize::{CanonicalFinancials, RawFinancials, normalize};
 
 use crate::error::{IngestionError, ProviderError};
+use crate::interim::{InterimPeriod, NoTrailingEps, TrailingEps};
 use crate::provider::{DatedClose, MarketDataProvider, RawFetch};
 
 /// The normalized result of a fetch plus the **dependency digest** (#21): a SHA-256 over the
@@ -40,9 +41,12 @@ pub struct FetchedFinancials {
     /// Issue #72: the trading-session date of `latest_price` (see [`RawFetch::latest_session_date`]),
     /// threaded to `cache_close` so the confront trajectory is keyed by the real session date.
     pub latest_session_date: Option<String>,
-    /// Trailing-twelve-months EPS (Issue #113) — the current-P/E denominator. A present market fact
-    /// (like `latest_price`), excluded from `digest` (a moving figure must not churn the hash).
-    pub ttm_eps: Option<Decimal>,
+    /// Earnings per share of the last twelve months (issue #113), a present market fact with its period
+    /// and currency — or the reason there is none. Calculated from the interim net profit and shares
+    /// ([`crate::interim`]), never read from the provider's own trailing figure.
+    pub trailing_eps: Result<TrailingEps, NoTrailingEps>,
+    /// The interim periods with their measured length and check, oldest first.
+    pub interim: Vec<InterimPeriod>,
     /// The company's sector (issue #98, FR48 — provider-reported, `None` when not exposed).
     /// Excluded from `digest` like the other non-annual facts; the app fills only the void
     /// (a manual sector always wins).
@@ -168,7 +172,8 @@ pub async fn fetch_canonical(
         mut financials,
         mut latest_price,
         latest_session_date,
-        ttm_eps,
+        trailing_eps,
+        interim,
         sector,
     } = provider.fetch_fundamentals(ticker, api_key).await?;
     // Owner decision 2026-10-01: a listing in hundredths (GBX…) has its PRICES converted to the
@@ -186,7 +191,8 @@ pub async fn fetch_canonical(
         digest,
         latest_price,
         latest_session_date,
-        ttm_eps,
+        trailing_eps,
+        interim,
         sector,
     })
 }
@@ -319,8 +325,8 @@ pub struct FakeProvider {
     /// The canned trading-session date of `fx_rate` (issue #90 part 3) — drives the session-dated
     /// `fx_rates` tests, mirroring `latest_session_date`. `None` = an undated quote.
     fx_session_date: Option<String>,
-    /// The canned trailing-twelve-months EPS (Issue #113) — drives current-P/E tests.
-    ttm_eps: Option<Decimal>,
+    /// The canned trailing earnings per share (issue #113).
+    trailing_eps: Result<TrailingEps, NoTrailingEps>,
     /// The canned company sector (issue #98) — drives the provider-fill tests.
     sector: Option<String>,
 }
@@ -334,7 +340,7 @@ impl FakeProvider {
             latest_session_date: None,
             fx_rate: None,
             fx_session_date: None,
-            ttm_eps: None,
+            trailing_eps: Err(NoTrailingEps::NotServed),
             sector: None,
         }
     }
@@ -350,7 +356,7 @@ impl FakeProvider {
             latest_session_date: None,
             fx_rate: None,
             fx_session_date: None,
-            ttm_eps: None,
+            trailing_eps: Err(NoTrailingEps::NotServed),
             sector: None,
         }
     }
@@ -376,9 +382,9 @@ impl FakeProvider {
         self
     }
 
-    /// Give the fake a canned TTM EPS (Issue #113 — drives current-P/E tests). Builder-style.
-    pub fn with_ttm_eps(mut self, ttm_eps: Option<Decimal>) -> Self {
-        self.ttm_eps = ttm_eps;
+    /// Give the fake canned trailing earnings per share (issue #113). Builder-style.
+    pub fn with_trailing_eps(mut self, trailing_eps: Result<TrailingEps, NoTrailingEps>) -> Self {
+        self.trailing_eps = trailing_eps;
         self
     }
 
@@ -399,7 +405,8 @@ impl MarketDataProvider for FakeProvider {
             financials,
             latest_price: self.latest_price,
             latest_session_date: self.latest_session_date.clone(),
-            ttm_eps: self.ttm_eps,
+            trailing_eps: self.trailing_eps.clone(),
+            interim: Vec::new(),
             sector: self.sector.clone(),
         })
     }
@@ -687,9 +694,15 @@ mod tests {
     #[tokio::test]
     async fn a_pence_listing_reaches_the_app_in_pounds_with_its_record() {
         let d = |s: &str| Decimal::from_str_exact(s).unwrap();
+        let trailing = TrailingEps {
+            value: d("0.47"),
+            currency: "GBP".to_string(),
+            period_start: jiff::civil::date(2025, 6, 30),
+            period_end: jiff::civil::date(2026, 6, 30),
+        };
         let provider = Provider::Fake(
             FakeProvider::returning_with_price(Ok(london("GBX")), Some(d("1250.5")))
-                .with_ttm_eps(Some(d("0.47"))),
+                .with_trailing_eps(Ok(trailing.clone())),
         );
         let fetched = fetch_canonical(&provider, "ULVR.LSE", Some("k"))
             .await
@@ -698,8 +711,8 @@ mod tests {
         assert_eq!(fetched.listing_subunit.as_deref(), Some("GBX"));
         assert_eq!(fetched.latest_price, Some(d("12.505")));
         assert_eq!(
-            fetched.ttm_eps,
-            Some(d("0.47")),
+            fetched.trailing_eps,
+            Ok(trailing),
             "a fundamental: never divided"
         );
         let y = &fetched.canonical.years[0];
