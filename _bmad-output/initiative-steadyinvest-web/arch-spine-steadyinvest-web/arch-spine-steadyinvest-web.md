@@ -121,6 +121,7 @@ flowchart TD
 - **Binds:** automatic data, shared portfolio, warnings and reviews
 - **Prevents:** a coding error that breaks INV-1.
 - **Rule:** The job connects with its own PostgreSQL role. That role has no write permission on studies, group records or proposals.
+- **Rule:** At each start, the server creates or updates this role with a new random password that it keeps in memory only. A new table is protected history until `store` lists it as changeable.
 - **Rule:** The application role has no UPDATE or DELETE permission on history tables (INV-4). A test checks both roles at every build.
 
 ### AD-8 — Lock and version on every study write
@@ -228,7 +229,7 @@ Versions read on the official registries on 2026-12-16. They have not been built
 
 | Name | Version |
 |---|---|
-| Rust | 1.96 pinned today; 1.100.1 is current |
+| Rust | 1.96 |
 | axum, tower-http | 0.8.9, 0.7.1 |
 | sqlx | 0.9.1 |
 | rustls with aws-lc-rs | 0.23.49 |
@@ -240,7 +241,7 @@ Versions read on the official registries on 2026-12-16. They have not been built
 | utoipa (API description) | 6.0.0 |
 | PostgreSQL | 18.7, supported until November 2030 |
 | SvelteKit, Svelte, adapter-static | 3.5.3, 5.61.1, 4.0.1 |
-| Vite, Tailwind CSS, TypeScript | 8.4.4, 4.3.5, 7.0.2 |
+| Vite, Tailwind CSS, TypeScript | 8.4.4, 4.3.5, 6 (SvelteKit does not accept 7.0) |
 | Playwright, Vitest | 1.66.0, 5.1.2 |
 | Node.js (build only) | 24 LTS |
 

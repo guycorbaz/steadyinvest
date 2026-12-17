@@ -1,0 +1,307 @@
+//! The addresses of the server: `/health`, the web application's commands under `/app`, and its
+//! files everywhere else.
+
+use crate::answers::Answer;
+use crate::settings::PublicAddress;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Request, State};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, COOKIE, ORIGIN, REFERRER_POLICY, SET_COOKIE,
+    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{AppendHeaders, IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use steadyinvest_services::{Caller, Language, Member, Services, Session};
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::timeout::TimeoutLayer;
+use tracing::Instrument;
+use uuid::Uuid;
+
+const SESSION_COOKIE: &str = "steadyinvest_session";
+/// The server decides when a session ends; browsers keep the cookie at most 400 days.
+const COOKIE_SECONDS: u32 = 400 * 24 * 60 * 60;
+
+#[derive(Clone)]
+struct Shared {
+    services: Services,
+    address: Arc<PublicAddress>,
+}
+
+type Reply<T> = Result<T, Answer>;
+
+/// Longer than any command takes: only a stalled request meets it.
+const REQUEST_WAIT: Duration = Duration::from_secs(30);
+/// What the log keeps of an address.
+const LOGGED_PATH: usize = 120;
+
+/// The whole server.
+pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Router {
+    let shared = Shared {
+        services,
+        address: Arc::new(address),
+    };
+    let commands = Router::new()
+        .route("/state", get(state))
+        .route("/setup", post(set_up))
+        .route("/sign-in", post(sign_in))
+        .route("/sign-out", post(sign_out))
+        .route("/language", put(set_language))
+        .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
+        .method_not_allowed_fallback(async || {
+            Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
+        })
+        .layer(middleware::from_fn_with_state(shared.clone(), same_site))
+        .layer(header(CACHE_CONTROL, "no-store"));
+
+    // Every page of the application is one file; unknown addresses show it too.
+    let page = ServeFile::new(web_folder.join("index.html"));
+    let files = Router::new()
+        // The parts of the application: a missing one is missing, not a page.
+        .nest_service("/_app", ServeDir::new(web_folder.join("_app")))
+        .fallback_service(ServeDir::new(web_folder).fallback(page))
+        .layer(middleware::from_fn(file_cache));
+
+    Router::new()
+        .route("/health", get(health))
+        .nest("/app", commands)
+        .merge(files)
+        .layer(header(X_CONTENT_TYPE_OPTIONS, "nosniff"))
+        .layer(header(X_FRAME_OPTIONS, "DENY"))
+        .layer(header(REFERRER_POLICY, "same-origin"))
+        // The page itself carries the rules for scripts and styles.
+        .layer(header(CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_WAIT,
+        ))
+        .layer(middleware::from_fn(log_request))
+        .with_state(shared)
+}
+
+fn header(
+    name: axum::http::HeaderName,
+    value: &'static str,
+) -> SetResponseHeaderLayer<HeaderValue> {
+    SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value))
+}
+
+/// One line for each request, with an identifier that the refusals logged on the way carry too.
+async fn log_request(request: Request, next: Next) -> Response {
+    let id = Uuid::now_v7();
+    let method = request.method().clone();
+    let path: String = request.uri().path().chars().take(LOGGED_PATH).collect();
+    let span = tracing::info_span!("request", %id);
+    async move {
+        let start = Instant::now();
+        let response = next.run(request).await;
+        let status = response.status().as_u16();
+        let ms = start.elapsed().as_millis();
+        // Files and health checks would hide the commands.
+        if !path.starts_with("/app/") && status < 500 {
+            tracing::debug!(%method, path, status, ms, "answered");
+        } else {
+            tracing::info!(%method, path, status, ms, "answered");
+        }
+        response
+    }
+    .instrument(span)
+    .await
+}
+
+/// File names that carry a hash of their content never change; the others are asked for again.
+async fn file_cache(request: Request, next: Next) -> Response {
+    let hashed = request.uri().path().starts_with("/_app/immutable/");
+    let mut response = next.run(request).await;
+    let is_page = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .is_some_and(|t| t.as_bytes().starts_with(b"text/html"));
+    let value = if hashed && !is_page && response.status().is_success() {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static(value));
+    response
+}
+
+/// E02-REQ-11 — a change must come from a page of this installation. Browsers name the origin of
+/// every such request themselves; a page cannot forge it.
+async fn same_site(State(shared): State<Shared>, request: Request, next: Next) -> Response {
+    if request.method().is_safe() {
+        return next.run(request).await;
+    }
+    let origin = request.headers().get(ORIGIN).map(HeaderValue::as_bytes);
+    if origin == Some(shared.address.origin().as_bytes()) {
+        return next.run(request).await;
+    }
+    Answer::new(StatusCode::FORBIDDEN, "other_address")
+        .with(json!({ "address": shared.address.origin() }))
+        .into_response()
+}
+
+/// Whether the database answers, and which version this is.
+async fn health(State(shared): State<Shared>) -> impl IntoResponse {
+    let answers = shared.services.database_answers().await;
+    let status = if answers {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    let database = if answers { "ok" } else { "unreachable" };
+    let body = json!({ "version": env!("CARGO_PKG_VERSION"), "database": database });
+    (
+        status,
+        AppendHeaders([(CACHE_CONTROL, "no-store")]),
+        Json(body),
+    )
+}
+
+fn token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, _)| *name == SESSION_COOKIE)
+        .map(|(_, value)| value)
+}
+
+/// `Secure` only where members arrive by HTTPS: browsers refuse such a cookie on plain HTTP.
+fn cookie(shared: &Shared, value: &str, seconds: u32) -> AppendHeaders<[(HeaderName, String); 1]> {
+    let secure = if shared.address.is_https() {
+        "; Secure"
+    } else {
+        ""
+    };
+    AppendHeaders([(
+        SET_COOKIE,
+        format!(
+            "{SESSION_COOKIE}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax{secure}"
+        ),
+    )])
+}
+
+type HeaderName = axum::http::HeaderName;
+
+async fn caller(shared: &Shared, headers: &HeaderMap) -> Reply<Caller> {
+    match token(headers) {
+        Some(token) => shared.services.session(token).await?,
+        None => None,
+    }
+    .ok_or_else(Answer::not_signed_in)
+}
+
+fn member_json(member: &Member) -> Value {
+    json!({
+        "name": member.name,
+        "access_level": member.access_level.code(),
+        "language": member.language.code(),
+    })
+}
+
+fn signed_in(shared: &Shared, session: &Session) -> impl IntoResponse + use<> {
+    (
+        cookie(shared, &session.token, COOKIE_SECONDS),
+        Json(json!({ "member": member_json(&session.member) })),
+    )
+}
+
+fn body<T>(body: Result<Json<T>, JsonRejection>) -> Reply<T> {
+    body.map(|Json(b)| b).map_err(|_| Answer::invalid_request())
+}
+
+fn language(code: &str) -> Reply<Language> {
+    Language::from_code(code).ok_or_else(Answer::invalid_request)
+}
+
+/// What the web application needs to choose its first page.
+async fn state(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let member = match token(&headers) {
+        Some(token) => shared.services.session(token).await?,
+        None => None,
+    }
+    .map(|Caller::Member(m)| member_json(&m));
+    let needs_setup = member.is_none() && shared.services.needs_setup().await?;
+    Ok(Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "needs_setup": needs_setup,
+        "member": member,
+    })))
+}
+
+#[derive(Deserialize)]
+struct SetUp {
+    code: String,
+    name: String,
+    password: String,
+    language: String,
+}
+
+async fn set_up(
+    State(shared): State<Shared>,
+    sent: Result<Json<SetUp>, JsonRejection>,
+) -> Reply<impl IntoResponse> {
+    let sent = body(sent)?;
+    let session = shared
+        .services
+        .set_up(
+            &sent.code,
+            &sent.name,
+            sent.password,
+            language(&sent.language)?,
+        )
+        .await?;
+    tracing::info!(member = %session.member.id, "first administrator created");
+    Ok(signed_in(&shared, &session))
+}
+
+#[derive(Deserialize)]
+struct SignIn {
+    name: String,
+    password: String,
+}
+
+async fn sign_in(
+    State(shared): State<Shared>,
+    sent: Result<Json<SignIn>, JsonRejection>,
+) -> Reply<impl IntoResponse> {
+    let sent = body(sent)?;
+    let session = shared.services.sign_in(&sent.name, sent.password).await?;
+    Ok(signed_in(&shared, &session))
+}
+
+async fn sign_out(State(shared): State<Shared>, headers: HeaderMap) -> Reply<impl IntoResponse> {
+    if let Some(token) = token(&headers) {
+        shared.services.sign_out(token).await?;
+    }
+    Ok((cookie(&shared, "", 0), StatusCode::NO_CONTENT))
+}
+
+#[derive(Deserialize)]
+struct SetLanguage {
+    language: String,
+}
+
+async fn set_language(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SetLanguage>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let chosen = language(&body(sent)?.language)?;
+    shared.services.set_language(&caller, chosen).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

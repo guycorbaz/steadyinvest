@@ -1,0 +1,13 @@
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!LICENSE
+!crates
+!locales
+!web
+web/node_modules
+web/.svelte-kit
+web/build
+web/test-results
+web/playwright-report

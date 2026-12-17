@@ -1,0 +1,26 @@
+[package]
+name = "steadyinvest-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "PostgreSQL storage. The only crate that contains SQL."
+
+[features]
+# A throwaway database for the tests of the crates above.
+testing = []
+
+[dependencies]
+getrandom = { workspace = true }
+jiff = { workspace = true }
+jiff-sqlx = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+steadyinvest-store = { path = ".", features = ["testing"] }   # the tests of this crate use it too
+tokio = { workspace = true }

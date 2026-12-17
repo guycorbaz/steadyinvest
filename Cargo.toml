@@ -5,7 +5,7 @@
 
 [workspace]
 resolver = "2"
-members = ["core", "contract", "ingestion", "report"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,10 +17,12 @@ repository = "https://github.com/guycorbaz/steadyinvest"
 
 [workspace.dependencies]
 # ── Internal crates (version pinned so they are not wildcard deps) ──
-steadyinvest-core = { path = "core", version = "0.1.0" }
-steadyinvest-contract = { path = "contract", version = "0.1.0" }
-steadyinvest-ingestion = { path = "ingestion", version = "0.1.0" }
-steadyinvest-report = { path = "report", version = "0.1.0" }
+steadyinvest-core = { path = "crates/core", version = "0.1.0" }
+steadyinvest-contract = { path = "crates/contract", version = "0.1.0" }
+steadyinvest-ingestion = { path = "crates/ingestion", version = "0.1.0" }
+steadyinvest-report = { path = "crates/report", version = "0.1.0" }
+steadyinvest-store = { path = "crates/store", version = "0.1.0" }
+steadyinvest-services = { path = "crates/services", version = "0.1.0" }
 
 # ── External (pinned) ──
 rust_decimal = { version = "1.42", features = ["maths"] }     # exact decimal + powd/exp/ln (no f64)
@@ -38,7 +40,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 proptest = "1"
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
 # Dates and the machine's local time zone. `tz-system` finds the local zone, `tzdb-zoneinfo` reads the
 # system's zone database, `tzdb-bundle-platform` embeds one only where the system has none (Windows).
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
@@ -46,6 +48,19 @@ sha2 = "0.11"
 # Write-only PDF backend (`report` crate): low-level PDF byte writer, pure-Rust, few leaf deps, no PDF
 # parser → no untrusted-parse advisory.
 pdf-writer = "0.12"
+# The web server.
+axum = "0.8.9"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["fs", "set-header", "timeout"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# PostgreSQL without TLS: the database is on the private network of the installation.
+sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+jiff-sqlx = { version = "1.0", features = ["postgres"] }
+argon2 = "0.6"
+getrandom = "0.4"
+# Reads the message catalogue in the tests that compare both languages.
+fluent-syntax = "0.12"
 
 [profile.release]
 lto = "thin"

@@ -1,0 +1,79 @@
+//! Refusals as the web application reads them: a code and its values, never a sentence.
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde_json::{Value, json};
+use steadyinvest_services::Refusal;
+
+pub(crate) struct Answer {
+    status: StatusCode,
+    code: &'static str,
+    params: Value,
+}
+
+impl Answer {
+    pub(crate) fn new(status: StatusCode, code: &'static str) -> Self {
+        Self {
+            status,
+            code,
+            params: json!({}),
+        }
+    }
+
+    pub(crate) fn with(self, params: Value) -> Self {
+        Self { params, ..self }
+    }
+
+    pub(crate) fn not_signed_in() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "not_signed_in")
+    }
+
+    pub(crate) fn invalid_request() -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "invalid_request")
+    }
+}
+
+impl From<Refusal> for Answer {
+    fn from(refusal: Refusal) -> Self {
+        let bad = |code| Self::new(StatusCode::UNPROCESSABLE_ENTITY, code);
+        match refusal {
+            Refusal::WrongSignIn => Self::new(StatusCode::UNAUTHORIZED, "wrong_sign_in"),
+            Refusal::TooManyAttempts { minutes } => {
+                Self::new(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts")
+                    .with(json!({ "minutes": minutes }))
+            }
+            Refusal::Busy => Self::new(StatusCode::SERVICE_UNAVAILABLE, "busy"),
+            Refusal::WrongSetupCode => Self::new(StatusCode::FORBIDDEN, "wrong_setup_code"),
+            Refusal::AlreadySetUp => Self::new(StatusCode::CONFLICT, "already_set_up"),
+            Refusal::InvalidName { max } => bad("invalid_name").with(json!({ "max": max })),
+            Refusal::PasswordTooShort { min } => {
+                bad("password_too_short").with(json!({ "min": min }))
+            }
+            Refusal::PasswordTooLong { max } => {
+                bad("password_too_long").with(json!({ "max": max }))
+            }
+            Refusal::NotAllowed => Self::new(StatusCode::FORBIDDEN, "not_allowed"),
+            // The detail is for the log. The browser learns only that the server failed.
+            Refusal::Store(e) if e.is_unreachable() => {
+                tracing::error!(error = %e, "the database does not answer");
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, "database_unreachable")
+            }
+            Refusal::Store(e) => {
+                tracing::error!(error = %e, "request failed");
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+            }
+            Refusal::Internal(e) => {
+                tracing::error!(error = %e, "request failed");
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+            }
+        }
+    }
+}
+
+impl IntoResponse for Answer {
+    fn into_response(self) -> Response {
+        let body = json!({ "code": self.code, "params": self.params });
+        (self.status, Json(body)).into_response()
+    }
+}

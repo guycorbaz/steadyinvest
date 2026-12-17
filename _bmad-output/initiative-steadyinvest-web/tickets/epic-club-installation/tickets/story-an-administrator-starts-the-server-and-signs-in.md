@@ -71,8 +71,20 @@ Verify: On a machine with Docker only, the owner starts the server, creates the 
 
 ## Notes
 
-- Assumption: The owner answered "in English" for this story. It is read as English first, with French still offered, as decided on 2026-12-16.
+- Decision: 2026-12-17, English is the default language and each member can choose French (owner).
 - Decision: 2026-12-17, the owner approved the code: the first-administrator page asks for a code from the server log. Otherwise, the first person on the network to open the page could take the installation.
 - Assumption: A session ends after 30 days without use.
 - Assumption: A password has at least 12 characters and no other rule.
 - PostgreSQL comes with the compose file. The installation can point to another PostgreSQL 18 server through its settings.
+- Choice made during the work: the administrator has one database password. The application role gets a random one at each start, kept in memory only.
+- Choice made during the work: a change is accepted only from the configured public address. On another address, the page names the right one.
+- Choice made during the work: the server reads no forwarded header, because nothing needs the visitor's address yet.
+- Known limit: someone on the network can block a name for 15 minutes with ten wrong passwords. Sessions already open continue.
+- Known limit: with another PostgreSQL than the supplied one, the database user must be allowed to create roles.
+- Choice made after the review: at most 20 sign-ins wait at once; the next ones are told to try again. A flood of names can no longer block the server for minutes, though members may then see "try again" while it lasts.
+- Choice made after the review: a language chosen on the sign-in page becomes the member's choice.
+- Choice made after the review: the advice check also refuses imperatives and other forms, such as "achetez" or "consider".
+- Known limit: one server for each database. A second one replaces the password of the application role, and the first then fails on new connections.
+- Known limit: with a missing setting, Docker restarts the server again and again; each start names the setting.
+- Known limit: the server closes its database to other roles of the same PostgreSQL. With a shared PostgreSQL, a separate backup role needs its own right to connect.
+- Known limit: the language chosen on the sign-in page goes to whoever signs in next on that page.

@@ -61,6 +61,8 @@ Verify: The owner copies a backup to an empty installation, restores it and sign
 
 ## Notes
 
+- Decision: 2026-12-17, the administrator is responsible for copying the backups to a safe place. The manual says so; the server has no function for it (owner).
+- Assumption: The backup folder is beside the compose file by default, so that a nightly copy of the container folder includes it.
 - Decision: 2026-12-17, an administrator can make a backup outside the schedule and download it (owner).
 - Known limit: a backup holds all data of the group, and plain HTTP sends it unencrypted. The administrator manual says so.
 - Assumption: Requested backups are deleted on the machine, not in the web application.

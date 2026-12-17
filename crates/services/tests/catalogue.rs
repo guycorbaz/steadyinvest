@@ -1,0 +1,217 @@
+//! E02-REQ-13 — the message catalogue: the same texts with the same values in both languages, and no
+//! advice to buy or sell in either.
+
+use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use steadyinvest_core::method::{BANNED_VERBS_EN, BANNED_VERBS_FR, contains_word};
+
+/// The starts of words that advise, in every form of the verb. The lists of `core` hold whole words,
+/// mostly infinitives; a page speaks to its reader with "achetez" or "consider".
+const ADVICE_EN: [&str; 8] = [
+    "buy",
+    "sell",
+    "recommend",
+    "suggest",
+    "advis",
+    "consider",
+    "should",
+    "ought",
+];
+const ADVICE_FR: [&str; 13] = [
+    "achet",
+    "achèt",
+    "vend",
+    "conserv",
+    "gard",
+    "recommand",
+    "suggèr",
+    "suggér",
+    "conseil",
+    "acqu",
+    "devri",
+    "devra",
+    "invest",
+];
+/// Orders given to an investor, as whole words or short phrases.
+const ORDERS_EN: [&str; 4] = ["avoid", "take profits", "take your profits", "keep this"];
+const ORDERS_FR: [&str; 8] = [
+    "allégez",
+    "renforcez",
+    "évitez",
+    "cédez",
+    "liquidez",
+    "prenez vos bénéfices",
+    "signal d'achat",
+    "signal de vente",
+];
+/// Words that start like one of them and advise nothing.
+const NEUTRAL: [&str; 8] = [
+    "advisor",
+    "advisors",
+    "conseiller",
+    "conseillers",
+    "vendredi",
+    "considerable",
+    "acquis",
+    "investissement",
+];
+
+/// Each text of one file, with the values it takes and its plain words.
+type Texts = BTreeMap<String, (BTreeSet<String>, String)>;
+
+fn read_inline(inline: &InlineExpression<&str>, values: &mut BTreeSet<String>, words: &mut String) {
+    match inline {
+        InlineExpression::VariableReference { id } => {
+            values.insert(id.name.to_string());
+        }
+        InlineExpression::StringLiteral { value } => words.push_str(value),
+        InlineExpression::Placeable { expression } => read_expression(expression, values, words),
+        InlineExpression::FunctionReference { arguments, .. } => {
+            for argument in &arguments.positional {
+                read_inline(argument, values, words);
+            }
+        }
+        InlineExpression::NumberLiteral { .. }
+        | InlineExpression::MessageReference { .. }
+        | InlineExpression::TermReference { .. } => {}
+    }
+}
+
+fn read_expression(
+    expression: &Expression<&str>,
+    values: &mut BTreeSet<String>,
+    words: &mut String,
+) {
+    match expression {
+        Expression::Inline(inline) => read_inline(inline, values, words),
+        Expression::Select { selector, variants } => {
+            read_inline(selector, values, words);
+            for variant in variants {
+                words.push(' ');
+                read_pattern(&variant.value, values, words);
+            }
+        }
+    }
+}
+
+fn read_pattern(pattern: &Pattern<&str>, values: &mut BTreeSet<String>, words: &mut String) {
+    for element in &pattern.elements {
+        match element {
+            PatternElement::TextElement { value } => words.push_str(value),
+            PatternElement::Placeable { expression } => read_expression(expression, values, words),
+        }
+    }
+}
+
+fn texts(source: &str) -> Texts {
+    let resource = fluent_syntax::parser::parse(source).expect("the file reads as Fluent");
+    let mut texts = Texts::new();
+    for entry in resource.body {
+        let (id, pattern, attributes) = match entry {
+            Entry::Message(m) => (m.id.name.to_string(), m.value, m.attributes),
+            Entry::Term(t) => (format!("-{}", t.id.name), Some(t.value), t.attributes),
+            _ => continue,
+        };
+        assert!(attributes.is_empty(), "{id}: attributes are not checked");
+        let (mut values, mut words) = (BTreeSet::new(), String::new());
+        read_pattern(
+            &pattern.unwrap_or_else(|| panic!("{id} has no text")),
+            &mut values,
+            &mut words,
+        );
+        let twice = texts.insert(id.clone(), (values, words));
+        assert!(twice.is_none(), "{id} is there twice");
+    }
+    texts
+}
+
+fn problems(english: &Texts, french: &Texts) -> Vec<String> {
+    let mut found = Vec::new();
+    for id in english.keys().chain(french.keys()).collect::<BTreeSet<_>>() {
+        match (english.get(id), french.get(id)) {
+            (Some((en, _)), Some((fr, _))) if en != fr => {
+                found.push(format!("{id}: values {en:?} and {fr:?}"));
+            }
+            (Some(_), Some(_)) => {}
+            (None, _) => found.push(format!("{id}: missing in English")),
+            (_, None) => found.push(format!("{id}: missing in French")),
+        }
+    }
+    for (texts, banned, orders, starts) in [
+        (
+            english,
+            &BANNED_VERBS_EN[..],
+            &ORDERS_EN[..],
+            &ADVICE_EN[..],
+        ),
+        (french, &BANNED_VERBS_FR[..], &ORDERS_FR[..], &ADVICE_FR[..]),
+    ] {
+        for (id, (_, words)) in texts {
+            for verb in banned
+                .iter()
+                .chain(orders)
+                .filter(|v| contains_word(words, v))
+            {
+                found.push(format!("{id}: \"{verb}\" reads as advice"));
+            }
+            let lower = words.to_lowercase();
+            for word in lower.split(|c: char| !c.is_alphanumeric()) {
+                let advises = starts.iter().any(|s| word.starts_with(s));
+                if advises && !banned.contains(&word) && !NEUTRAL.contains(&word) {
+                    found.push(format!("{id}: \"{word}\" reads as advice"));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn both_languages_hold_the_same_neutral_texts() {
+    let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    let files = |language: &str| -> BTreeSet<String> {
+        std::fs::read_dir(locales.join(language))
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect()
+    };
+    assert_eq!(files("en"), files("fr"));
+    assert!(!files("en").is_empty());
+    for file in files("en") {
+        let read = |language: &str| {
+            texts(&std::fs::read_to_string(locales.join(language).join(&file)).unwrap())
+        };
+        let found = problems(&read("en"), &read("fr"));
+        assert!(found.is_empty(), "{file}: {found:#?}");
+    }
+}
+
+#[test]
+fn each_kind_of_problem_is_found() {
+    let check = |en: &str, fr: &str| problems(&texts(en), &texts(fr));
+    assert!(check("a = One { $n }\n", "a = Un { $n }\n").is_empty());
+    assert_eq!(check("a = One\nb = Two\n", "a = Un\n").len(), 1);
+    assert_eq!(check("a = One\n", "a = Un\nb = Deux\n").len(), 1);
+    assert_eq!(check("a = One { $n }\n", "a = Un { $m }\n").len(), 1);
+    assert_eq!(check("a = Buy now\n", "a = Maintenant\n").len(), 1);
+    assert_eq!(check("a = Now\n", "a = Il faut vendre\n").len(), 2);
+    for advice in [
+        "Achetez maintenant",
+        "Vendez ce titre",
+        "Conservez vos actions",
+        "Nous recommandons ce titre",
+        "Vous devriez attendre",
+        "Évitez ce titre",
+        "Signal de vente",
+    ] {
+        let found = check("a = Text\n", &format!("a = {advice}\n"));
+        assert_eq!(found.len(), 1, "{advice}: {found:?}");
+    }
+    for advice in ["Buying is wise", "Consider it", "We recommended it"] {
+        let found = check(&format!("a = {advice}\n"), "a = Texte\n");
+        assert_eq!(found.len(), 1, "{advice}: {found:?}");
+    }
+    let plural = "a = { $n ->\n    [one] Buy it\n   *[other] Wait\n }\n";
+    assert_eq!(check(plural, "a = { $n }\n").len(), 1, "inside a variant");
+}
