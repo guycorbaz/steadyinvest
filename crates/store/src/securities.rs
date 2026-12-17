@@ -274,6 +274,29 @@ impl Store {
         Ok(WatchChange::Done)
     }
 
+    /// Who added a security to the watchlist or removed it there, oldest first: the member's
+    /// name, `follow` or `remove`, and the moment.
+    pub async fn watchlist_history(
+        &self,
+        symbol: &str,
+    ) -> Result<Vec<(String, String, Timestamp)>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT m.name, e.kind, e.happened_at FROM watchlist_events e \
+             JOIN securities s ON s.id = e.security_id JOIN members m ON m.id = e.member_id \
+             WHERE s.symbol = $1 ORDER BY e.happened_at, e.id",
+        )
+        .bind(symbol)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                let at: jiff_sqlx::Timestamp = r.try_get("happened_at")?;
+                Ok((r.try_get("name")?, r.try_get("kind")?, at.to_jiff()))
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
+    }
+
     /// The securities whose latest watchlist record adds them, by symbol (E03-REQ-12, E03-REQ-13).
     pub async fn watchlist(&self) -> Result<Vec<WatchLine>, StoreError> {
         let rows = sqlx::query(

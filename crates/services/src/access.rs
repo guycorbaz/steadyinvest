@@ -30,20 +30,26 @@ impl AccessLevel {
 pub enum Permission {
     /// A member's own settings, such as the language.
     OwnSettings,
+    /// Reading the studies and the watchlist.
+    ReadStudies,
+    /// Fetching a company from the provider, and the watchlist's changes.
+    FollowSecurities,
     /// Buying, selling, deposits: the portfolio uses it.
     RecordTrades,
     ManageMembers,
     ManageMail,
     ManageBackups,
+    /// The key of the data provider.
+    ManageProvider,
 }
 
 impl Permission {
     /// The lowest level that holds this permission.
     fn needs(self) -> AccessLevel {
         match self {
-            Self::OwnSettings => AccessLevel::ReadOnly,
-            Self::RecordTrades => AccessLevel::Studies,
-            Self::ManageMembers | Self::ManageMail | Self::ManageBackups => {
+            Self::OwnSettings | Self::ReadStudies => AccessLevel::ReadOnly,
+            Self::RecordTrades | Self::FollowSecurities => AccessLevel::Studies,
+            Self::ManageMembers | Self::ManageMail | Self::ManageBackups | Self::ManageProvider => {
                 AccessLevel::Administrator
             }
         }
@@ -93,10 +99,13 @@ mod tests {
         use AccessLevel::{Administrator, ReadOnly, Studies};
         for (permission, levels) in [
             (Permission::OwnSettings, &AccessLevel::ALL[..]),
+            (Permission::ReadStudies, &AccessLevel::ALL[..]),
             (Permission::RecordTrades, &[Studies, Administrator]),
+            (Permission::FollowSecurities, &[Studies, Administrator]),
             (Permission::ManageMembers, &[Administrator]),
             (Permission::ManageMail, &[Administrator]),
             (Permission::ManageBackups, &[Administrator]),
+            (Permission::ManageProvider, &[Administrator]),
         ] {
             for level in [ReadOnly, Studies, Administrator] {
                 assert_eq!(may(level, false, permission), levels.contains(&level));

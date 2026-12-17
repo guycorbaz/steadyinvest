@@ -6,6 +6,7 @@ mod backups;
 mod clock;
 mod mail;
 mod members;
+mod provider;
 mod secret;
 mod secrets;
 mod texts;
@@ -16,14 +17,19 @@ pub use backups::{BackupState, NIGHTLY_KEPT};
 pub use clock::{Clock, SystemClock};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
+pub use provider::{Company, ProviderRefusal, ProviderState};
+pub use steadyinvest_ingestion::{EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
-    Access, BackupError, BackupFile, BackupRun, Backups, Kind, Store, StoreError,
+    Access, BackupError, BackupFile, BackupRun, Backups, Fact, Kind, Price, Profile, Store,
+    StoreError, WatchLine,
 };
 
-use secrets::SmtpSecret;
+use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use steadyinvest_ingestion::adapters::eodhd::EodhdProvider;
+use steadyinvest_ingestion::{Pacer, Provider};
 use tokio::sync::Semaphore;
 
 /// Why a command was refused. The web application holds the sentence of each code.
@@ -72,6 +78,23 @@ pub enum Refusal {
     NoMailSettings,
     #[error("no password for this SMTP server and user")]
     NoMailPassword,
+    #[error("the key of the data provider holds other characters")]
+    InvalidProviderKey,
+    #[error("no key of the data provider")]
+    NoProviderKey,
+    #[error("not a ticker with its exchange suffix")]
+    InvalidTicker,
+    #[error("the data provider does not know this ticker")]
+    UnknownTicker,
+    /// Its details are in the log, without the key.
+    #[error("the data provider refuses the request")]
+    ProviderRefused(ProviderRefusal),
+    #[error("the data provider does not answer")]
+    ProviderUnreachable,
+    #[error("the answer of the data provider cannot be used")]
+    ProviderAnswer,
+    #[error("no fetch brought this security")]
+    UnknownSecurity,
     #[error("the private folder of the server cannot be used: {0}")]
     PrivateFolder(String),
     #[error("a backup is running")]
@@ -101,7 +124,10 @@ pub struct Services {
     sign_in_queue: Arc<Semaphore>,
     /// Never in the database.
     smtp_secret: SmtpSecret,
-    one_mail_change: Arc<Semaphore>,
+    provider_key: ProviderKey,
+    one_secret_change: Arc<Semaphore>,
+    /// Every EODHD request of the server, in one line (E03-REQ-08).
+    eodhd: Arc<Provider>,
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
     last_run: Arc<Mutex<Option<BackupRun>>>,
@@ -111,20 +137,25 @@ pub struct Services {
 const SIGN_IN_QUEUE: usize = 20;
 
 impl Services {
-    /// The private folder belongs to the server alone. It holds the SMTP password.
+    /// The private folder belongs to the server alone. It holds the SMTP password and the key of
+    /// the data provider.
     pub fn new(
         store: Store,
         clock: Arc<dyn Clock>,
         private_folder: PathBuf,
     ) -> Result<Self, Refusal> {
+        // Before any HTTPS request to the provider.
+        steadyinvest_ingestion::install_crypto_provider();
         Ok(Self {
             store,
             clock,
             setup_code: Arc::new(SetupCode::random()?),
             password_slots: Arc::new(Semaphore::new(2)),
             sign_in_queue: Arc::new(Semaphore::new(SIGN_IN_QUEUE)),
-            smtp_secret: SmtpSecret::new(private_folder),
-            one_mail_change: Arc::new(Semaphore::new(1)),
+            smtp_secret: SmtpSecret::new(private_folder.clone()),
+            provider_key: ProviderKey::new(private_folder),
+            one_secret_change: Arc::new(Semaphore::new(1)),
+            eodhd: Arc::new(Provider::Eodhd(EodhdProvider::new())),
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),
             last_run: Arc::default(),
@@ -134,6 +165,16 @@ impl Services {
     pub fn with_backups(self, backups: Backups) -> Self {
         Self {
             backups: Some(backups),
+            ..self
+        }
+    }
+
+    /// EODHD at another address, with a pacer on another clock: for the tests.
+    pub fn with_eodhd_at(self, address: &str, clock: Arc<dyn PaceClock>) -> Self {
+        let pacer = Arc::new(Pacer::new(EODHD_PAUSE, clock));
+        let eodhd = EodhdProvider::with_base_url(address).with_pacer(pacer);
+        Self {
+            eodhd: Arc::new(Provider::Eodhd(eodhd)),
             ..self
         }
     }

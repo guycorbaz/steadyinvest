@@ -1,6 +1,8 @@
 //! An installation with a set clock, for the tests of the use cases.
 #![allow(dead_code)] // each test file uses a part of it
 
+pub mod eodhd;
+
 use jiff::{SignedDuration, Timestamp};
 use std::sync::{Arc, Mutex};
 use steadyinvest_services::{AccessLevel, Caller, Clock, Language, Refusal, Services};

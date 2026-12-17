@@ -2287,18 +2287,22 @@ name = "steadyinvest-services"
 version = "0.1.0-rc.1"
 dependencies = [
  "argon2",
+ "axum",
  "fluent-bundle",
  "fluent-syntax",
  "getrandom 0.4.4",
  "jiff",
+ "rust_decimal",
  "serde_json",
  "sha2",
  "steadyinvest-core",
+ "steadyinvest-ingestion",
  "steadyinvest-mail",
  "steadyinvest-store",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "unic-langid",
  "uuid",
 ]
