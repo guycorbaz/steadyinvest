@@ -58,10 +58,12 @@ test('each level signs in, and only an administrator sees accounts and settings'
 		const links = page.getByRole('navigation').getByRole('link');
 		const manages = level === 'administrator';
 		await expect(links).toHaveText(
-			manages ? ['Accounts', 'E-mail', 'Backups', 'My account'] : ['My account']
+			manages
+				? ['Watchlist', 'Accounts', 'E-mail', 'Backups', 'Data provider', 'My account']
+				: ['Watchlist', 'My account']
 		);
 		if (!manages) {
-			for (const path of ['/accounts', '/mail', '/backups']) {
+			for (const path of ['/accounts', '/mail', '/backups', '/provider']) {
 				await page.goto(path);
 				await expect(page.getByRole('alert')).toHaveText('Your access level does not allow this.');
 				await expect(page.getByRole('button')).toHaveText(['Sign out']);

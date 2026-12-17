@@ -56,7 +56,7 @@ tower-http = { version = "0.7.1", features = ["fs", "set-header", "timeout"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # PostgreSQL without TLS: the database is on the private network of the installation.
-sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "rust_decimal", "uuid"] }
 jiff-sqlx = { version = "1.0", features = ["postgres"] }
 argon2 = "0.6"
 getrandom = "0.4"

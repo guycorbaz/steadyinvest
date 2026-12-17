@@ -107,7 +107,7 @@ impl Services {
     ) -> Result<(), Refusal> {
         let author = caller.allowed(Permission::ManageMail)?.id;
         let settings = settings.checked()?;
-        let _one = self.one_mail_change.acquire().await;
+        let _one = self.one_secret_change.acquire().await;
         let prepared = match password.filter(|p| !p.is_empty()) {
             _ if settings.user.is_none() => None,
             Some(password) => Some(self.smtp_secret.prepare(&settings, &password)?),

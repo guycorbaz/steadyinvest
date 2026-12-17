@@ -9,6 +9,7 @@ mod mail;
 mod members;
 mod rights;
 mod runs;
+mod securities;
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -17,6 +18,7 @@ pub use backup::{BackupError, BackupFile, Backups, Content, Kind};
 pub use mail::MailSettings;
 pub use members::Change;
 pub use runs::BackupRun;
+pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 
 use jiff::Timestamp;
 use sqlx::migrate::Migrator;

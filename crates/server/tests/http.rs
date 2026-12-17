@@ -257,6 +257,8 @@ async fn the_application_is_served_at_every_other_address() {
 /// Every command, with the lowest level that may call it. None: before signing in.
 fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static str>)> {
     let admin = Some("administrator");
+    let studies = Some("studies");
+    let ticker = json!({ "ticker": "NESN.SW" });
     let one = |rest: &str| format!("/app/members/{member}/{rest}");
     let app = |path: &str| format!("/app/{path}");
     let mail = json!({ "host": "mail", "port": 25, "encryption": "none", "user": "",
@@ -309,6 +311,12 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({}),
             admin,
         ),
+        ("GET", app("provider"), json!({}), admin),
+        ("PUT", app("provider"), json!({ "key": "Key123" }), admin),
+        ("POST", app("securities/fetch"), ticker.clone(), studies),
+        ("GET", app("watchlist"), json!({}), Some("read_only")),
+        ("POST", app("watchlist"), ticker.clone(), studies),
+        ("POST", app("watchlist/remove"), ticker, studies),
     ]
 }
 
@@ -366,6 +374,14 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
             }
         }
     }
+    // The read-only member, whose password is now their own.
+    for (method, path, body, level) in commands(&ids[0]) {
+        if level == Some("studies") {
+            let got = here.send(method, &path, &sessions[0], body).await;
+            assert_eq!(got.status, StatusCode::FORBIDDEN, "{method} {path}");
+            assert_eq!(got.body["code"], "not_allowed", "{method} {path}");
+        }
+    }
     for (method, path, body, level) in commands(&ids[0]) {
         if level.is_some() {
             let got = here.send(method, &path, "", body).await;
@@ -378,6 +394,10 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
         mail.body,
         json!({ "settings": null, "password_set": false })
     );
+    let provider = here.get("/app/provider", &admin).await;
+    assert_eq!(provider.body, json!({ "key_saved": false }));
+    let watchlist = here.get("/app/watchlist", &admin).await;
+    assert_eq!(watchlist.body, json!({ "securities": [] }));
     here.db.remove().await;
 }
 
@@ -480,5 +500,49 @@ async fn an_administrator_makes_and_downloads_a_backup() {
         let got = here.get(&format!("/app/backups/{other}"), &admin).await;
         assert!(got.status.is_client_error(), "{other}");
     }
+    here.db.remove().await;
+}
+
+/// E03-REQ-01, 02 and 07 — the key is saved and never shown; without it, a fetch says why.
+#[tokio::test]
+async fn an_administrator_saves_the_provider_key_which_is_never_shown() {
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let ticker = json!({ "ticker": "NESN.SW" });
+    let got = here
+        .send("POST", "/app/securities/fetch", &admin, ticker)
+        .await;
+    assert_eq!(got.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(got.body, json!({ "code": "no_provider_key", "params": {} }));
+    let got = here
+        .send("PUT", "/app/provider", &admin, json!({ "key": "a&b" }))
+        .await;
+    assert_eq!(got.body["code"], "invalid_provider_key");
+    let key = "Key.0123456789";
+    let got = here
+        .send("PUT", "/app/provider", &admin, json!({ "key": key }))
+        .await;
+    assert_eq!(got.status, StatusCode::NO_CONTENT);
+    let got = here.get("/app/provider", &admin).await;
+    assert_eq!(got.body, json!({ "key_saved": true }));
+    let got = here
+        .send(
+            "POST",
+            "/app/watchlist",
+            &admin,
+            json!({ "ticker": "NESN" }),
+        )
+        .await;
+    assert_eq!(got.body["code"], "invalid_ticker");
+    let got = here
+        .send(
+            "POST",
+            "/app/watchlist",
+            &admin,
+            json!({ "ticker": "NESN.SW" }),
+        )
+        .await;
+    assert_eq!(got.status, StatusCode::NOT_FOUND);
+    assert_eq!(got.body["code"], "unknown_security");
     here.db.remove().await;
 }

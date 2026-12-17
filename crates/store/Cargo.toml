@@ -17,6 +17,7 @@ testing = []
 getrandom = { workspace = true }
 jiff = { workspace = true }
 jiff-sqlx = { workspace = true }
+rust_decimal = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }

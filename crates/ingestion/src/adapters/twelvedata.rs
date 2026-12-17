@@ -97,6 +97,7 @@ impl MarketDataProvider for TwelveDataProvider {
             interim: Vec::new(),
             // Twelve Data's fundamentals here are price-derived — no company sector (issue #98).
             sector: None,
+            company: crate::provider::Company::default(),
         })
     }
 

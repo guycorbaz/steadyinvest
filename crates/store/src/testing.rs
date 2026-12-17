@@ -145,6 +145,17 @@ impl Store {
             .rows_affected())
     }
 
+    /// The columns of type `real` or `double precision`, as `table.column`.
+    pub async fn float_columns(&self) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT (table_name || '.' || column_name)::text FROM information_schema.columns \
+             WHERE table_schema = 'public' AND data_type IN ('real', 'double precision') ORDER BY 1",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .expect("read the columns")
+    }
+
     /// The tables on which the application role holds a right.
     pub async fn tables_with_right(&self, right: &str) -> Vec<String> {
         sqlx::query_scalar(

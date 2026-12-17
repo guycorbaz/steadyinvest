@@ -280,6 +280,16 @@ services:
 
 If the file has a \texttt{server} part already, add the new lines to that part. Then run \sicommand{docker compose up -d}. steadyinvest now trusts the authorities of this file only. If it must also trust the public ones, add their certificates to the same file.
 
+\section{Data provider}
+
+steadyinvest reads statements and prices from EODHD with the key of your EODHD account. Open \textbf{Data provider} in the menu, type the key and choose \textbf{Save the key}. The page never shows it again; it says only that a key is saved. Type another key to replace it.
+
+The server sends one request to EODHD at a time, with a pause of at least one second between two, so that the account never sees a burst of requests. A fetch of a company takes three requests.
+
+\begin{caution}
+The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_private}, like the SMTP password. No backup contains it, and the log never shows it.
+\end{caution}
+
 \section{Backups}
 
 \subsection{What the server does}
@@ -294,7 +304,7 @@ If the file has a \texttt{server} part already, add the new lines to that part. 
 The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. If you chose another folder with \texttt{STEADYINVEST\_BACKUPS}, use that one in all commands of this manual. You can also download each file from the page.
 
 \begin{caution}
-A backup contains all data of the group. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env} nor the SMTP password.
+A backup contains all data of the group. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env}, nor the SMTP password, nor the EODHD key.
 \end{caution}
 
 \subsection{Copy the backups to another place}\label{copies}
@@ -367,7 +377,7 @@ docker compose run --rm server restore FILE
 docker compose up -d
 \end{lstlisting}
 
-Do not create a first administrator: the accounts of the backup come back. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page: no backup contains it.
+Do not create a first administrator: the accounts of the backup come back. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page, and the EODHD key on the \textbf{Data provider} page: no backup contains them.
 
 \subsection{When a restore is refused}
 
@@ -456,7 +466,7 @@ The first command shows whether both parts run. The second one shows the log, wh
 \end{xltabular}
 
 \begin{danger}
-\texttt{docker compose down --volumes} deletes the database and the SMTP password. Never add \texttt{--volumes} to stop steadyinvest.
+\texttt{docker compose down --volumes} deletes the database, the SMTP password and the EODHD key. Never add \texttt{--volumes} to stop steadyinvest.
 \end{danger}
 
 \siversionnote

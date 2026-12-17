@@ -10,6 +10,7 @@ publish = false
 description = "Use cases and permissions, shared by every entry point."
 
 [dependencies]
+steadyinvest-ingestion = { workspace = true }
 steadyinvest-mail = { workspace = true }
 steadyinvest-store = { workspace = true }
 argon2 = { workspace = true }
@@ -19,13 +20,16 @@ jiff = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing = { workspace = true }
 unic-langid = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time", "net", "test-util"] }
+axum = { workspace = true }
+rust_decimal = { workspace = true }
+tracing-subscriber = { workspace = true }
 steadyinvest-store = { workspace = true, features = ["testing"] }
 steadyinvest-mail = { workspace = true, features = ["testing"] }
 steadyinvest-core = { workspace = true }

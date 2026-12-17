@@ -331,7 +331,18 @@ async fn an_update_that_changes_nothing_leaves_no_backup() {
     let db = TestDatabase::create().await;
     let before = latest_structure() - 1;
     db.migrate_up_to(before).await;
-    db.run_as_owner("CREATE TABLE backup_runs (a int)").await; // in the way of the migration
+    // A table of the last migration, in its way.
+    let last =
+        std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .max()
+            .unwrap();
+    let text = std::fs::read_to_string(last).unwrap();
+    let (_, rest) = text.split_once("CREATE TABLE ").unwrap();
+    let table = rest.split_whitespace().next().unwrap();
+    db.run_as_owner(&format!("CREATE TABLE {table} (a int)"))
+        .await;
     let backups = db.backups();
     for _ in 0..2 {
         let refused = Store::open(&db.access, &backups, Timestamp::now()).await;

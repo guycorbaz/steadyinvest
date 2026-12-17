@@ -19,6 +19,8 @@ export STEADYINVEST_BACKUPS=$files/backups
 export DOWNLOADS=$files/downloads
 unset STEADYINVEST_DATABASE_PASSWORD
 export SMTP_PASSWORD=smtp-only-for-this-test-5b2c
+# Never a real key: no step of this test asks EODHD anything.
+export PROVIDER_KEY=TestKey.only-for-this-test-9c4e
 
 compose() { docker compose --env-file /dev/null -p "$project" "${compose_files[@]}" "$@"; }
 compose_files=(-f compose.yaml)
@@ -102,6 +104,9 @@ docker run -d --name "$mailbox" --network "${project}_default" --network-alias m
 echo "The administrator manages accounts and e-mail, and each level sees its own actions"
 browse "$http" members
 
+echo "An administrator saves the EODHD key, which no page shows again"
+browse "$http" provider
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do
@@ -163,11 +168,17 @@ echo "A copy of the database holds no SMTP password"
 dump=$(compose exec -T database pg_dump -U steadyinvest steadyinvest) || fail "no dump"
 [[ $dump == *"club@example.org"* ]] || fail "this check sees no e-mail settings"
 [[ $dump != *"$SMTP_PASSWORD"* ]] || fail "SMTP password in the database"
+[[ $dump != *"$PROVIDER_KEY"* ]] || fail "EODHD key in the database"
 
 echo "The SMTP password is in a file that only the server reads"
 kept=$(compose exec -T server sh -c 'stat -c %a:%u "$0" && cat "$0"' \
   /var/lib/steadyinvest/smtp-password.json) || fail "no password file"
 [[ $kept == "600:10001"* && $kept == *"$SMTP_PASSWORD"* ]] || fail "password file"
+
+echo "The EODHD key is in a file that only the server reads"
+kept=$(compose exec -T server sh -c 'stat -c %a:%u "$0" && cat "$0"' \
+  /var/lib/steadyinvest/eodhd-key.json) || fail "no key file"
+[[ $kept == "600:10001"* && $kept == *"$PROVIDER_KEY"* ]] || fail "key file"
 
 echo "The server stops cleanly, even with an unfinished request"
 exec 3<>"/dev/tcp/127.0.0.1/$STEADYINVEST_PORT"
@@ -227,6 +238,8 @@ echo "No password is in the logs"
 [[ $all == *"first administrator created"* ]] || fail "this check sees no log"
 [[ $all != *"$good"* ]] || fail "database password in the log"
 [[ $all != *"$SMTP_PASSWORD"* ]] || fail "SMTP password in the log"
+[[ $all != *"$PROVIDER_KEY"* ]] || fail "EODHD key in the log"
+[[ $all == *"the key of the data provider is saved"* ]] || fail "this check sees no saved key"
 [[ $all != *"$TEMPORARY_PASSWORD"* ]] || fail "temporary password in the log"
 [[ $all != *@example.org* ]] || fail "e-mail address in the log"
 [[ ${all,,} != *"correct horse"* ]] || fail "member password in the log"

@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, Language, MailSettings, Member, Refusal, Services, Session,
+    AccessLevel, Caller, Language, MailSettings, Member, Profile, Refusal, Services, Session,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -66,6 +66,10 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/mail/test", post(send_test_mail))
         .route("/backups", get(backups).post(request_backup))
         .route("/backups/{name}", get(download_backup))
+        .route("/provider", get(provider).put(save_provider_key))
+        .route("/securities/fetch", post(look_up))
+        .route("/watchlist", get(watchlist).post(follow))
+        .route("/watchlist/remove", post(stop_following))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
         .method_not_allowed_fallback(async || {
             Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
@@ -559,4 +563,106 @@ async fn download_backup(
         response.headers_mut().insert(CONTENT_DISPOSITION, value);
     }
     Ok(response)
+}
+
+async fn provider(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let state = shared.services.provider_state(&caller)?;
+    Ok(Json(json!({ "key_saved": state.key_saved })))
+}
+
+#[derive(Deserialize)]
+struct SaveProviderKey {
+    key: String,
+}
+
+async fn save_provider_key(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SaveProviderKey>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .save_provider_key(&caller, &sent.key)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Ticker {
+    ticker: String,
+}
+
+fn profile_json(profile: &Profile) -> Value {
+    json!({
+        "name": profile.name,
+        "exchange": profile.exchange,
+        "quote_currency": profile.quote_currency,
+        "statement_currency": profile.statement_currency,
+    })
+}
+
+async fn look_up(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<Ticker>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let company = shared
+        .services
+        .look_up(&caller, &body(sent)?.ticker)
+        .await?;
+    let mut answer = profile_json(&company.profile);
+    answer["symbol"] = json!(company.symbol);
+    Ok(Json(answer))
+}
+
+async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let lines: Vec<Value> = shared
+        .services
+        .watchlist(&caller)
+        .await?
+        .into_iter()
+        .map(|line| {
+            // Decimals travel as strings (AD-10); no validation yet, so no zone.
+            let price = line.price.map(|p| {
+                json!({ "value": p.value.to_string(), "currency": p.currency, "date": p.session_date })
+            });
+            json!({
+                "symbol": line.symbol,
+                "company": line.profile.as_ref().map(profile_json),
+                "price": price,
+                "zone": null,
+                "followed_by": line.followed_by,
+                "followed_at": line.followed_at.to_string(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "securities": lines })))
+}
+
+async fn follow(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<Ticker>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared.services.follow(&caller, &body(sent)?.ticker).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn stop_following(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<Ticker>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared
+        .services
+        .stop_following(&caller, &body(sent)?.ticker)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

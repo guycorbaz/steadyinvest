@@ -47,6 +47,15 @@ pub struct RawFetch {
     /// The company's sector (issue #98, FR48 — EODHD `General::Sector`; `None` when the provider
     /// does not expose one). A company fact, not an annual figure — it rides beside the price.
     pub sector: Option<String>,
+    /// The company's name and exchange (E03-REQ-05), as the provider names them.
+    pub company: Company,
+}
+
+/// The company behind a symbol, as the provider names it; `None` when it does not.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Company {
+    pub name: Option<String>,
+    pub exchange: Option<String>,
 }
 
 /// A source of raw annual fundamentals + prices for a security.
