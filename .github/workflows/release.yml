@@ -1,0 +1,105 @@
+# A tag such as v1.2.0 publishes the image on Docker Hub and a GitHub release with the manuals. A tag
+# such as v1.2.0-rc.1 is a pre-release: it never moves the image tag `latest`.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: This version can be published
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      # A missing secret shows now, not after all checks.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: &docker-hub
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Cargo.toml says $version, the tag says $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::This commit is not on main"
+            exit 1
+          fi
+          # Never replace what someone may have installed. When only the last job failed, "Re-run
+          # failed jobs" goes on with the tested image and does not come here.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 \
+            "https://hub.docker.com/v2/repositories/gcorbaz/steadyinvest/tags/$version")
+          if [ "$code" != 200 ] && [ "$code" != 404 ]; then
+            echo "::error::Docker Hub does not say whether $version exists (answer $code)"
+            exit 1
+          fi
+          if [ "$code" = 200 ] || gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::$version is already published: choose a new version"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: [version, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: image }
+      - uses: actions/download-artifact@v8
+        with: { name: manuals, path: manuals }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: *docker-hub
+      - name: Is it the highest final version?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # `latest` must not go back when an older version gets a correction.
+          latest=false
+          if [[ $VERSION != *-* ]]; then
+            # The tags and not the releases: another version may be on its way at this moment.
+            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" -q '.[].name')
+            highest=$(printf '%s\n' "$published" "v$VERSION" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            if [ "$highest" = "v$VERSION" ]; then latest=true; fi
+          fi
+          echo "LATEST=$latest" >>"$GITHUB_ENV"
+      - name: Publish the image that the checks tested
+        run: |
+          docker load <image.tar.gz
+          docker tag gcorbaz/steadyinvest:test "gcorbaz/steadyinvest:$VERSION"
+          docker push "gcorbaz/steadyinvest:$VERSION"
+          if [ "$LATEST" = true ]; then
+            docker tag gcorbaz/steadyinvest:test gcorbaz/steadyinvest:latest
+            docker push gcorbaz/steadyinvest:latest
+          fi
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--title "steadyinvest $VERSION" --generate-notes --verify-tag --latest="$LATEST")
+          if [[ $VERSION == *-* ]]; then options+=(--prerelease); fi
+          gh release create "v$VERSION" "${options[@]}" manuals/*.pdf docker/compose.yaml docker/env.example

@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
+publish = false
 description = "The steadyinvest server: HTTP, sign-in and the web application."
 
 [dependencies]

@@ -1,6 +1,6 @@
 # steadyinvest with its database.
 #
-#   cp .env.example .env      then choose the database password in .env
+#   cp env.example .env      then choose the database password in .env
 #   docker compose up -d      (from the repository: add -f compose.yaml -f compose.build.yaml)
 #   docker compose logs server      shows the setup code of the first administrator
 #

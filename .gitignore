@@ -15,7 +15,6 @@
 # ── Secrets / local config (never here) ─
 .env
 .env.*
-!.env.example
 *.key
 *.pem
 secrets/
@@ -47,4 +46,5 @@ Thumbs.db
 __pycache__/
 .claude/.story-automator-active
 /docker/backups/
+/docs/manual/build/
 /private/

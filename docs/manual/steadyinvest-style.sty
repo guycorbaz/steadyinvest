@@ -1,0 +1,371 @@
+%% Style of the steadyinvest manuals: the one of the Kesh manuals, with another name. XeLaTeX only.
+
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{steadyinvest-style}[2026/12/17 Style of the steadyinvest manuals]
+
+%% Packages
+
+\RequirePackage{fontspec}
+\RequirePackage{xcolor}
+\RequirePackage{geometry}
+\RequirePackage{titlesec}
+\RequirePackage{titletoc}
+\RequirePackage{fancyhdr}
+\RequirePackage{tcolorbox}
+\RequirePackage{enumitem}
+\RequirePackage{microtype}
+\RequirePackage{parskip}
+\RequirePackage{booktabs}
+\RequirePackage{tabularx}
+\RequirePackage{xltabular}
+\RequirePackage{array}
+\RequirePackage{colortbl}
+\RequirePackage{hyperref}
+\RequirePackage{graphicx}
+\RequirePackage{listings}
+\RequirePackage{setspace}
+\RequirePackage{afterpage}
+\RequirePackage{needspace}
+
+\RequirePackage[strict]{changepage}
+
+\tcbuselibrary{skins,breakable,raster}
+
+%% Product. `build.sh` writes version.tex.
+
+\input{version}
+\newcommand{\siAuthor}{The steadyinvest project}
+\newcommand{\siWebsite}{https://github.com/guycorbaz/steadyinvest}
+
+
+\definecolor{siPrimary}{HTML}{1E40AF}
+\definecolor{siPrimaryLight}{HTML}{3B82F6}
+\definecolor{siSuccess}{HTML}{16A34A}
+\definecolor{siError}{HTML}{DC2626}
+\definecolor{siWarning}{HTML}{D97706}
+\definecolor{siWarningText}{HTML}{B45309}
+\definecolor{siInfo}{HTML}{0EA5E9}
+\definecolor{siText}{HTML}{1E293B}
+\definecolor{siTextMuted}{HTML}{64748B}
+\definecolor{siBorder}{HTML}{E2E8F0}
+\definecolor{siSurface}{HTML}{FFFFFF}
+\definecolor{siSurfaceAlt}{HTML}{F8FAFC}
+\definecolor{siCode}{HTML}{0F172A}
+\definecolor{siCodeText}{HTML}{E2E8F0}
+
+%% Fonts of TeX Live
+
+\setmainfont{TeX Gyre Heros}[Scale=1.0]
+\setsansfont{TeX Gyre Heros}[Scale=1.0]
+
+% Without ligatures: a command must survive copy and paste.
+\setmonofont{TeX Gyre Cursor}[Scale=0.92, Ligatures=NoCommon]
+
+
+\geometry{
+    a4paper,
+    top=2.5cm,
+    bottom=2.8cm,
+    left=2.6cm,
+    right=2.6cm,
+    headheight=14pt,
+    headsep=0.8cm,
+    footskip=1.2cm
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{6em}
+\setlength{\parskip}{0.6em plus 0.2em minus 0.1em}
+
+\onehalfspacing
+
+
+\titleformat{\section}
+    {\sffamily\Huge\bfseries\color{siPrimary}}
+    {\thesection}{1em}{}
+    [\vspace{-0.3em}\color{siBorder}\rule{\linewidth}{0.5pt}]
+
+\titleformat{\subsection}
+    {\sffamily\LARGE\bfseries\color{siPrimary}}
+    {\thesubsection}{0.8em}{}
+
+\titleformat{\subsubsection}
+    {\sffamily\Large\bfseries\color{siText}}
+    {\thesubsubsection}{0.6em}{}
+
+\titleformat{\paragraph}[runin]
+    {\sffamily\large\bfseries\color{siPrimaryLight}}
+    {}{0em}{}
+    [\hspace{0.3em}]
+
+\titlespacing*{\section}{0pt}{2.2em}{0.8em}
+\titlespacing*{\subsection}{0pt}{1.6em}{0.5em}
+\titlespacing*{\subsubsection}{0pt}{1.2em}{0.3em}
+
+
+\titlecontents{section}[0em]
+    {\addvspace{0.6em}\sffamily\bfseries\color{siPrimary}}
+    {\contentslabel{1.4em}}{}
+    {\hfill\contentspage}
+\titlecontents{subsection}[1.8em]
+    {\addvspace{0.2em}\sffamily\color{siText}}
+    {\contentslabel{2.2em}}{}
+    {\hfill\contentspage}
+\titlecontents{subsubsection}[4em]
+    {\sffamily\small\color{siTextMuted}}
+    {\contentslabel{2.8em}}{}
+    {\hfill\contentspage}
+
+%% Headers and footers
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancyhead[L]{\sffamily\small\color{siTextMuted}\nouppercase{\leftmark}}
+\fancyhead[R]{\sffamily\small\color{siTextMuted}steadyinvest \siVersion}
+
+\fancyfoot[C]{%
+    \sffamily\small\color{siTextMuted}\thepage%
+}
+\fancyfoot[L]{\sffamily\footnotesize\color{siTextMuted}\textcopyright\ \siAuthor}
+\fancyfoot[R]{\sffamily\footnotesize\color{siTextMuted}\siReleaseDate}
+
+\fancypagestyle{plain}{%
+    \fancyhf{}%
+    \renewcommand{\headrulewidth}{0pt}%
+    \renewcommand{\footrulewidth}{0pt}%
+    \fancyfoot[C]{\sffamily\small\color{siTextMuted}\thepage}%
+}
+
+\renewcommand{\sectionmark}[1]{\markboth{#1}{}}
+
+
+\hypersetup{
+    colorlinks   = true,
+    linkcolor    = siPrimary,
+    urlcolor     = siPrimaryLight,
+    citecolor    = siPrimary,
+    filecolor    = siPrimary,
+    pdftitle     = {steadyinvest manual},
+    pdfauthor    = {\siAuthor},
+    pdfsubject   = {steadyinvest \siVersion},
+    pdfkeywords  = {steadyinvest, investment club, stock study},
+    bookmarksopen = true,
+    bookmarksnumbered = true
+}
+
+
+\lstdefinestyle{steadyinvest}{
+    backgroundcolor   = \color{siCode},
+    basicstyle        = \ttfamily\small\color{siCodeText},
+    breaklines        = true,
+    breakatwhitespace = true,
+    captionpos        = b,
+    keepspaces        = true,
+    showspaces        = false,
+    showstringspaces  = false,
+    showtabs          = false,
+    tabsize           = 2,
+    frame             = single,
+    rulecolor         = \color{siCode},
+    framerule         = 0pt,
+    framesep          = 6pt,
+    xleftmargin       = 14pt,
+    xrightmargin      = 6pt,
+    aboveskip         = 1em,
+    belowskip         = 1em,
+    keywordstyle      = \color{siInfo}\bfseries,
+    commentstyle      = \color{siTextMuted}\itshape,
+    stringstyle       = \color{siSuccess},
+    columns           = fullflexible,
+    upquote           = true
+}
+\lstset{style=steadyinvest}
+
+
+\newtcolorbox{note}[1][]{%
+    enhanced,
+    breakable,
+    colback=siInfo!8,
+    colframe=siInfo,
+    boxrule=0pt,
+    leftrule=4pt,
+    arc=2pt,
+    fonttitle=\sffamily\bfseries,
+    coltitle=siInfo,
+    title=Note,
+    attach boxed title to top left={xshift=10pt, yshift=-2pt},
+    boxed title style={colback=white, colframe=siInfo},
+    top=14pt,
+    bottom=6pt,
+    left=8pt,
+    right=8pt,
+    #1
+}
+
+\newtcolorbox{tip}[1][]{%
+    enhanced,
+    breakable,
+    colback=siSuccess!8,
+    colframe=siSuccess,
+    boxrule=0pt,
+    leftrule=4pt,
+    arc=2pt,
+    fonttitle=\sffamily\bfseries,
+    coltitle=siSuccess,
+    title=Tip,
+    attach boxed title to top left={xshift=10pt, yshift=-2pt},
+    boxed title style={colback=white, colframe=siSuccess},
+    top=14pt,
+    bottom=6pt,
+    left=8pt,
+    right=8pt,
+    #1
+}
+
+\newtcolorbox{caution}[1][]{%
+    enhanced,
+    breakable,
+    colback=siWarning!8,
+    colframe=siWarning,
+    boxrule=0pt,
+    leftrule=4pt,
+    arc=2pt,
+    fonttitle=\sffamily\bfseries,
+    coltitle=siWarningText,
+    title=Caution,
+    attach boxed title to top left={xshift=10pt, yshift=-2pt},
+    boxed title style={colback=white, colframe=siWarning},
+    top=14pt,
+    bottom=6pt,
+    left=8pt,
+    right=8pt,
+    #1
+}
+
+\newtcolorbox{danger}[1][]{%
+    enhanced,
+    breakable,
+    colback=siError!8,
+    colframe=siError,
+    boxrule=0pt,
+    leftrule=4pt,
+    arc=2pt,
+    fonttitle=\sffamily\bfseries,
+    coltitle=siError,
+    title=Danger,
+    attach boxed title to top left={xshift=10pt, yshift=-2pt},
+    boxed title style={colback=white, colframe=siError},
+    top=14pt,
+    bottom=6pt,
+    left=8pt,
+    right=8pt,
+    #1
+}
+
+
+\setlist[itemize,1]{
+    label=\color{siPrimaryLight}\textbullet,
+    leftmargin=*,
+    topsep=0.4em,
+    itemsep=0.2em,
+    parsep=0pt
+}
+\setlist[itemize,2]{
+    label=\color{siPrimaryLight}--,
+    leftmargin=*,
+    topsep=0.2em,
+    itemsep=0.1em,
+    parsep=0pt
+}
+\setlist[enumerate,1]{
+    label=\color{siPrimary}\bfseries\arabic*.,
+    leftmargin=*,
+    topsep=0.4em,
+    itemsep=0.2em,
+    parsep=0pt
+}
+
+%% Tables
+
+\renewcommand{\arraystretch}{1.4}
+\setlength{\arrayrulewidth}{0.4pt}
+\arrayrulecolor{siBorder}
+
+\newcommand{\sitableheader}[1]{%
+    {\color{siPrimary}\sffamily\bfseries #1}%
+}
+
+%% Commands and paths in the text
+
+\newcommand{\sicommand}[1]{%
+    \colorbox{siSurfaceAlt}{\color{siPrimary}\ttfamily\small #1}%
+}
+
+\newcommand{\sipath}[1]{%
+    \textcolor{siPrimaryLight}{\ttfamily\small #1}%
+}
+
+\RequirePackage{tikz}
+
+
+\newcommand{\sicover}[3]{%
+    % #1 = title, #2 = subtitle, #3 = kind
+    \begin{titlepage}
+        \pagecolor{siPrimary}\afterpage{\nopagecolor}
+        \color{white}
+        \vspace*{2cm}
+        \begin{center}
+            \begin{tcolorbox}[%
+                enhanced, colback=white, colframe=white,
+                width=8cm, height=3cm,
+                boxsep=0pt, boxrule=0pt, arc=8pt,
+                halign=center, valign=center%
+            ]
+                \textbf{\color{siPrimary}\Huge\sffamily steadyinvest}
+            \end{tcolorbox}
+
+            \vspace{2cm}
+
+            {\sffamily\Large\color{white}#3}
+
+            \vspace{0.5cm}
+
+            {\sffamily\fontsize{36pt}{42pt}\selectfont\bfseries\color{white} #1\par}
+
+            \vspace{0.8cm}
+
+            {\sffamily\Large\color{white}#2\par}
+
+            \vfill
+
+            \begin{tcolorbox}[%
+                enhanced, colback=white!10!siPrimary, colframe=white,
+                width=10cm, boxsep=8pt, boxrule=1pt, arc=4pt%
+            ]
+                \begin{center}
+                    {\sffamily\large\color{white} Version \textbf{\siVersion} \quad\textbar\quad \siReleaseDate}
+                \end{center}
+            \end{tcolorbox}
+
+            \vspace{1cm}
+
+            {\sffamily\small\color{white}\siWebsite}
+        \end{center}
+    \end{titlepage}
+}
+
+%% Note at the end of a manual
+
+\newcommand{\siversionnote}{%
+    \begin{note}
+        This manual describes steadyinvest \textbf{\siVersion}, of \siReleaseDate. Each release comes with its own manuals: \siWebsite/releases.
+
+        When the manual and the software disagree, please open an issue on GitHub.
+    \end{note}
+}
+
+
+\endinput

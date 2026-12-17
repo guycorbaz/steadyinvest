@@ -1,0 +1,448 @@
+\documentclass[a4paper,11pt,oneside]{article}
+\usepackage{steadyinvest-style}
+\hypersetup{pdftitle={steadyinvest administrator manual}}
+
+\begin{document}
+
+\sicover{Administrator manual}{Install, secure, back up and update steadyinvest}{For the person who runs the server}
+
+\tableofcontents
+\clearpage
+
+\section{Before you start}
+
+steadyinvest is a web application for an investment club or a single person. Each group has its own installation, on a machine that the group controls. Docker runs two parts: the server and its PostgreSQL database.
+
+\begin{danger}
+One machine holds one installation, unless you follow section~\ref{second}. A second folder with the same files is not a second installation: it takes over the containers and the database of the first.
+\end{danger}
+
+\subsection{What you need}
+
+\begin{itemize}
+    \item A 64-bit Intel or AMD machine with Linux.
+    \item Docker Engine with the Compose plugin, version 2.24 or later. \sicommand{docker compose version} shows it.
+    \item The right to run \sicommand{docker} commands and \sicommand{sudo}.
+    \item For e-mail, an SMTP server that accepts messages from this machine. It is optional.
+\end{itemize}
+
+\subsection{What steadyinvest does not do}
+
+\begin{itemize}
+    \item It does not add HTTPS. A reverse proxy does, see section~\ref{proxy}.
+    \item It does not copy its backups to another place. You do, see section~\ref{copies}.
+\end{itemize}
+
+\begin{caution}
+steadyinvest is made for a private network. Do not open it to the whole Internet.
+\end{caution}
+
+\section{Installation}
+
+\subsection{Get the files}
+
+\begin{enumerate}
+    \item Create a folder for the installation:
+\end{enumerate}
+
+\begin{lstlisting}
+mkdir steadyinvest
+cd steadyinvest
+\end{lstlisting}
+
+\begin{enumerate}[resume]
+    \item From \url{https://github.com/guycorbaz/steadyinvest/releases}, download \sipath{compose.yaml} and \sipath{env.example} of the version you want into this folder.
+    \item Turn the example into your settings file, which only you can read:
+\end{enumerate}
+
+\begin{lstlisting}
+mv env.example .env
+chmod 600 .env
+\end{lstlisting}
+
+\subsection{Choose the settings}
+
+Open \sipath{.env} in a text editor and set at least the first two lines of this table.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.9cm}X@{}}
+    \toprule
+    \sitableheader{Setting} & \sitableheader{Meaning} \\
+    \midrule
+    \endhead
+    \ttfamily\small STEADYINVEST\_VERSION & The version to run, for example \siVersion. Without it, Docker takes the latest final version. \\
+    \ttfamily\small STEADYINVEST\_DATABASE\_PASSWORD & Required. Choose a long one. The database keeps the password of its first start. \\
+    \ttfamily\small STEADYINVEST\_PUBLIC\_ADDRESS & The address that members type, without a path. Without it: \texttt{http://localhost:8080}. \\
+    \ttfamily\small STEADYINVEST\_PORT & The port on this machine. Without it: 8080. \\
+    \ttfamily\small STEADYINVEST\_BACKUPS & The folder of the backups. Without it: \texttt{backups} beside \texttt{compose.yaml}. \\
+    \bottomrule
+\end{xltabular}
+
+Put a password that contains \texttt{\$} or \texttt{\#} between single quotes.
+
+\begin{caution}
+The backups do not contain the passwords of \sipath{.env}. Keep a copy of this file in a safe place, such as a password manager.
+\end{caution}
+
+\subsection{Start}
+
+\begin{lstlisting}
+docker compose up -d
+docker compose logs server
+\end{lstlisting}
+
+The first start takes about a minute. The log then shows the \textbf{setup code}, four groups of five characters. If the log only says that the server waits for the database, run the second command again. If you stop the server before you use the code, the next log shows a new one.
+
+\subsection{Create the first administrator}
+
+\begin{enumerate}
+    \item Open the address of steadyinvest in a browser. On the machine itself, it is\\ \texttt{http://localhost:8080}.
+    \item Type the setup code, your name and a password of at least 12 characters.
+    \item Choose \textbf{Create the account}.
+\end{enumerate}
+
+The setup code works once. Later accounts are created in the application, see section~\ref{accounts}.
+
+\begin{note}
+The server accepts changes only from the address in \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}. If the page asks you to open another address, correct this setting and run \sicommand{docker compose up -d} again.
+\end{note}
+
+\begin{note}
+If the machine has no screen, set up the proxy of section~\ref{proxy} first. Then open the address of the proxy.
+\end{note}
+
+\subsection{A second installation on the same machine}\label{second}
+
+Put it in a folder of its own. In its \sipath{.env}, before the first start, write a name that no other installation has, and a free port:
+
+\begin{lstlisting}
+COMPOSE_PROJECT_NAME=steadyinvest-trial
+STEADYINVEST_PORT=8090
+\end{lstlisting}
+
+The database is then in the Docker volume \texttt{steadyinvest-trial\_database}. This is a good way to practise a restore. In one browser, signing in to one installation through \texttt{localhost} signs you out of the other.
+
+\section{Access from other machines}\label{proxy}
+
+steadyinvest answers only on the machine it runs on. A reverse proxy makes it available to the others and adds HTTPS.
+
+\begin{danger}
+With plain HTTP, passwords and backups cross the network in clear text. Anyone who can listen on this network can read them. Use HTTPS whenever you can get a certificate.
+\end{danger}
+
+\subsection{A proxy on the same machine}
+
+Any proxy that forwards to \texttt{127.0.0.1:8080} works. With Caddy on a private network, the \sipath{Caddyfile} is:
+
+\begin{lstlisting}
+invest.home.arpa {
+    tls internal
+    reverse_proxy 127.0.0.1:8080
+}
+\end{lstlisting}
+
+Two steps remain for each device of the members:
+
+\begin{itemize}
+    \item The name must lead to this machine, through the DNS server of your network or the router.
+    \item The device must trust the certificate authority that Caddy has created. Install the file \sipath{root.crt}, which is in the data folder of Caddy under \sipath{pki/authorities/local}. Until then, the browser shows a warning.
+\end{itemize}
+
+If you own a public domain name, you can have a certificate that every device trusts already. On a private network, the proxy must prove the ownership through DNS: look for ``DNS challenge'' in its documentation. You do not have to open a port to the Internet for this.
+
+In \sipath{.env}, write the address that members type:
+
+\begin{lstlisting}
+STEADYINVEST_PUBLIC_ADDRESS=https://invest.home.arpa
+\end{lstlisting}
+
+Then apply the setting:
+
+\begin{lstlisting}
+docker compose up -d
+\end{lstlisting}
+
+\subsection{Traefik in a container}
+
+A proxy in a container cannot reach \texttt{127.0.0.1:8080}. It must share a Docker network with steadyinvest. In this example, that network is called \texttt{proxy} and exists already. Create the file \sipath{compose.override.yaml} beside \sipath{compose.yaml}:
+
+\begin{lstlisting}
+services:
+  server:
+    networks: [default, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+      traefik.http.routers.steadyinvest.rule: Host(`invest.home.arpa`)
+      traefik.http.services.steadyinvest.loadbalancer.server.port: "8080"
+networks:
+  proxy:
+    external: true
+\end{lstlisting}
+
+Set \texttt{STEADYINVEST\_PUBLIC\_ADDRESS} to the address of the rule, with \texttt{https://} if Traefik adds HTTPS and \texttt{http://} if it does not. Then run \sicommand{docker compose up -d}. Compose reads the second file by itself. If two installations share one Traefik, replace \texttt{steadyinvest} by another name in the last two labels of the second one.
+
+The spaces at the start of each line matter in this file. Some PDF readers drop them when you copy: compare the result with the page.
+
+\section{Accounts}\label{accounts}
+
+Every member has an account. Open \textbf{Accounts} in the menu.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+    \toprule
+    \sitableheader{Access level} & \sitableheader{What it allows} \\
+    \midrule
+    \endhead
+    Read-only & Sees everything, changes nothing. \\
+    Studies & Also works on studies and records trades. \\
+    Administrator & Also manages accounts, e-mail and backups. \\
+    \bottomrule
+\end{xltabular}
+
+\subsection{Add a member}
+
+\begin{enumerate}
+    \item Type the name, choose the access level and choose \textbf{Create the account}.
+    \item The page shows a temporary password, once. Give it to the member in person or by telephone.
+    \item At the first sign-in, the member chooses their own password.
+\end{enumerate}
+
+\begin{note}
+A temporary password does not expire. If a member does not use it soon, give another one.
+\end{note}
+
+\subsection{Change an access level}
+
+Choose the new level beside the name, then choose \textbf{Save}.
+
+\subsection{Help a member who lost the password}
+
+Choose \textbf{Give a temporary password} beside the name. The previous password stops working and the sessions of this member end.
+
+\subsection{Close an account}
+
+Choose \textbf{Close} beside the name. Closing is final: the name stays on past records, and no new account can take it. The only administrator cannot be closed or lose that level.
+
+\subsection{When no administrator can sign in}
+
+On the machine, with the name of an administrator in place of \texttt{NAME}:
+
+\begin{lstlisting}
+docker compose exec server steadyinvest-server reset-password NAME
+\end{lstlisting}
+
+The command shows a temporary password. With a wrong name, it lists the administrators.
+
+\section{E-mail}
+
+steadyinvest sends its messages through your own SMTP server. You can use the application without it.
+
+\begin{enumerate}
+    \item Open \textbf{E-mail} in the menu. Type the server, the port, the encryption, the user, the password and the sender address, then choose \textbf{Save}. Leave the user empty if the server asks for no sign-in: the password field then disappears.
+    \item Type your own address under \textbf{Test e-mail} and choose \textbf{Send a test e-mail}.
+\end{enumerate}
+
+The page never shows the password again. Leave its field empty to keep the saved one. If you change the server, the port, the encryption or the user, type the password again.
+
+When the test fails, the page gives the reason. When it succeeds and nothing arrives, look among the spam.
+
+\begin{caution}
+The server keeps the SMTP password in a file of the Docker volume \texttt{steadyinvest\_private}, which is not encrypted. Anyone who controls Docker on the machine can read it. Use an SMTP account that serves steadyinvest only.
+\end{caution}
+
+\subsection{An SMTP server with a private certificate}
+
+If your own authority signed the certificate of the SMTP server, the test says that the issuer is unknown. Put the certificate of the authority, in PEM format, beside \sipath{compose.yaml} as \sipath{authority.pem}. The server must be able to read it: \sicommand{chmod 644 authority.pem}. Add this to \sipath{compose.override.yaml}:
+
+\begin{lstlisting}
+services:
+  server:
+    environment:
+      SSL_CERT_FILE: /authority.pem
+    volumes:
+      - ./authority.pem:/authority.pem:ro
+\end{lstlisting}
+
+If the file has a \texttt{server} part already, add the new lines to that part. Then run \sicommand{docker compose up -d}. steadyinvest now trusts the authorities of this file only. If it must also trust the public ones, add their certificates to the same file.
+
+\section{Backups}
+
+\subsection{What the server does}
+
+\begin{itemize}
+    \item Each night, at 02:00 universal time, it saves the whole database and keeps the last 30 nights. If the machine was off at that time, it does so at the next start.
+    \item Before a new version changes the database, it saves the database first. If that fails, the database stays as it is and the server stops.
+    \item \textbf{Backups} in the menu shows the date and result of the last backup. Look at it from time to time.
+    \item \textbf{Back up now} writes one more backup. The server never removes it, nor those made before an update or a restore.
+\end{itemize}
+
+The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. If you chose another folder with \texttt{STEADYINVEST\_BACKUPS}, use that one in all commands of this manual. You can also download each file from the page.
+
+\begin{caution}
+A backup contains all data of the group. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env} nor the SMTP password.
+\end{caution}
+
+\subsection{Copy the backups to another place}\label{copies}
+
+Backups on the same disk do not help when that disk fails. \textbf{You are responsible for copying them to another machine}, for example with the nightly copy that you have already. The simplest way is to copy the whole folder of the installation. It contains \sipath{backups}, \sipath{.env}, \sipath{compose.yaml} and, if you made them, \sipath{compose.override.yaml} and \sipath{authority.pem}. Copy the settings of your proxy too.
+
+\begin{itemize}
+    \item Only root and the user 10001 can read the files. The copy job must run as root.
+    \item Do not rely on a copy of the database volume. Files copied while PostgreSQL runs may be unusable. The files in \sipath{backups} are always complete.
+    \item To free space, remove old files from the folder on the machine.
+\end{itemize}
+
+The folder must serve steadyinvest only. If the server cannot write in it, the folder becomes the property of the user 10001 at the next start.
+
+\section{Restore}\label{restore}
+
+A restore replaces \textbf{all} data by those of one backup, accounts and passwords included. The server saves the present data first.
+
+\begin{danger}
+Restore only files that come from your own group. A forged file could run commands in the database.
+\end{danger}
+
+\subsection{On the same machine}
+
+\begin{enumerate}
+    \item List the backups and choose one:
+\end{enumerate}
+
+\begin{lstlisting}
+sudo ls -l backups
+\end{lstlisting}
+
+\begin{enumerate}[resume]
+    \item Stop the server, then restore the file, with its name in place of \texttt{FILE}:
+\end{enumerate}
+
+\begin{lstlisting}
+docker compose stop server
+docker compose run --rm server restore FILE
+\end{lstlisting}
+
+\begin{enumerate}[resume]
+    \item Check the date that the command shows and type \texttt{RESTORE}.
+    \item Start the server again:
+\end{enumerate}
+
+\begin{lstlisting}
+docker compose up -d
+\end{lstlisting}
+
+If the command says ``Permission denied'', you probably copied the file into the folder yourself. Give it to the server, then restore again:
+
+\begin{lstlisting}
+sudo chown -R 10001 backups
+\end{lstlisting}
+
+Everybody signs in again after a restore. Do not start the server while the command works. If the backup holds other e-mail settings than today, type the SMTP password again on the \textbf{E-mail} page.
+
+\subsection{On a new machine}
+
+\begin{enumerate}
+    \item Put \sipath{compose.yaml}, \sipath{.env} and the other files that you copied in a new folder.
+    \item Create the folder \sipath{backups} there and copy the backup into it.
+    \item Make the file readable for the server and restore it:
+\end{enumerate}
+
+\begin{lstlisting}
+sudo chown -R 10001 backups
+docker compose run --rm server restore FILE
+docker compose up -d
+\end{lstlisting}
+
+Do not create a first administrator: the accounts of the backup come back. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page: no backup contains it.
+
+\subsection{When a restore is refused}
+
+Nothing changes when the command refuses, and it gives the reason.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}X@{}}
+    \toprule
+    \sitableheader{Reason} & \sitableheader{What to do} \\
+    \midrule
+    \endhead
+    The file is damaged & Take another backup, or copy the file again. \\
+    The backup comes from a newer version & Set \texttt{STEADYINVEST\_VERSION} to that version or a later one, then try again. \\
+    A server uses the database & Run \sicommand{docker compose stop server} first. \\
+    The present data cannot be saved first & The backup folder is full, or the database is damaged. Correct this if you can. Otherwise type \texttt{WITHOUT COPY}: the present data are then lost. \\
+    The password is refused & \sipath{.env} does not hold the password of this database. Correct it. \\
+    Permission denied & Run \sicommand{sudo chown -R 10001 backups}. \\
+    \bottomrule
+\end{xltabular}
+
+\subsection{When the database is beyond repair}
+
+This is the last resort: it \textbf{deletes the present database}. Use it only when the table above does not help and \sicommand{docker compose logs database} speaks of damaged data, such as an invalid page. First make sure that the folder \sipath{backups} holds a recent file, and copy it to another place. Then start with an empty database. In a second installation, replace \texttt{steadyinvest\_database} by the volume name of section~\ref{second}: the name below is that of the first one.
+
+\begin{lstlisting}
+docker compose down
+docker volume rm steadyinvest_database
+docker compose run --rm server restore FILE
+docker compose up -d
+\end{lstlisting}
+
+\section{Update}
+
+\begin{enumerate}
+    \item Read the notes of the new version at \url{https://github.com/guycorbaz/steadyinvest/releases}.
+    \item Rename your \sipath{compose.yaml} to \sipath{compose.old.yaml}, and download the one of the new version. Your own changes stay in \sipath{.env} and \sipath{compose.override.yaml}.
+    \item Write the new version as \texttt{STEADYINVEST\_VERSION} in \sipath{.env}, then run:
+\end{enumerate}
+
+\begin{lstlisting}
+docker compose pull
+docker compose up -d
+\end{lstlisting}
+
+The server saves the database before it changes it. The version is at the bottom of each page.
+
+\subsection{Return to the previous version}
+
+First try without a restore. It loses nothing:
+
+\begin{enumerate}
+    \item Put \sipath{compose.old.yaml} back as \sipath{compose.yaml}, and write the previous version in \sipath{.env}.
+    \item Run \sicommand{docker compose up -d}, wait a minute and run \sicommand{docker compose logs server}.
+\end{enumerate}
+
+If the server is ready, you are done. If the log says that a migration \texttt{was previously applied but is missing}, the newer version changed the database, and the older one cannot use it. Then only the backup made before that update helps:
+
+\begin{enumerate}
+    \item Find the file whose name ends in \texttt{before-update.backup} \textbf{and bears the date of this update}. The date and time are in the name, in universal time.
+    \item Restore it as in section~\ref{restore}, with the previous version still in \sipath{.env}.
+\end{enumerate}
+
+\begin{caution}
+This restore removes what members entered since the update. An older file would remove more: if none bears the date of the update, do not restore. The data that you replace are kept in a file whose name ends in \texttt{before-restore.backup}.
+\end{caution}
+
+\section{When something does not work}
+
+\begin{lstlisting}
+docker compose ps
+docker compose logs server
+\end{lstlisting}
+
+The first command shows whether both parts run. The second one shows the log, which contains no password.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.2cm}X@{}}
+    \toprule
+    \sitableheader{What you see} & \sitableheader{What to do} \\
+    \midrule
+    \endhead
+    The log says that a setting is missing or not valid & Correct it in \sipath{.env}, then \sicommand{docker compose up -d}. \\
+    PostgreSQL refuses the password & The database keeps the password of its first start. Write that one in \sipath{.env}. \\
+    The page asks to open another address & Correct \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}. It must be the address in the browser. \\
+    The port is already in use & Choose another \texttt{STEADYINVEST\_PORT}. \\
+    The last backup failed & Read the reason on the page. Most often, the disk is full or the folder cannot be written. \\
+    \bottomrule
+\end{xltabular}
+
+\begin{danger}
+\texttt{docker compose down --volumes} deletes the database and the SMTP password. Never add \texttt{--volumes} to stop steadyinvest.
+\end{danger}
+
+\siversionnote
+
+\end{document}

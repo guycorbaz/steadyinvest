@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
+publish = false
 description = "Pure, deterministic SSG calculation engine (no I/O, UI, SQL, or network)."
 
 [dependencies]

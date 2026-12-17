@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
+publish = false
 description = "PostgreSQL storage. The only crate that contains SQL."
 
 [features]

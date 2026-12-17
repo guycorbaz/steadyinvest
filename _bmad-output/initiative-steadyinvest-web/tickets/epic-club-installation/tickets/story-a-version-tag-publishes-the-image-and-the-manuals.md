@@ -57,3 +57,7 @@ Verify: With the administrator manual alone, the owner installs the pre-release 
 - Step for a person: the owner approves the first public pre-release, because a published image can be copied by anyone.
 - Assumption: The image is built for 64-bit Intel and AMD machines only, as for Kesh.
 - The user manual starts with sign-in, language and password. Each later epic adds its own chapters.
+- Decision: 2026-12-17, the version in `Cargo.toml` and the tag are the same, pre-release part included. A different tag stops the release.
+- Decision: 2026-12-17, the release publishes the very image that the checks tested. The compose file and the example of the settings are attached to the GitHub release beside the manuals.
+- Done: 2026-12-17, each command of the administrator manual ran on an empty Docker machine, except `docker compose pull`, which needs a published image.
+- Decision: 2026-12-17, a version that is on Docker Hub or GitHub already is never replaced, a tag must point to a commit of main, and `latest` follows the highest final version only.
