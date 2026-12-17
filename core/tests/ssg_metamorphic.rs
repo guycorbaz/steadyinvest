@@ -8,7 +8,7 @@
 //! quotient `(k·a)/(k·b)` is the same real number as `a/b` — asserted with **zero
 //! tolerance**. Price-dimensioned outputs scale by exactly k only when every division on
 //! their path terminates: the scale test constructs the forecast range as `3 × t` (option
-//! (c)) so the §4 thirds terminate, keeps all 5 window years usable so the §2/§3 means
+//! (c)) so the §4 zone limits terminate, keeps all 5 window years usable so the §2/§3 means
 //! divide by 5, and the §5 horizon mean divides by 5 — all terminating, hence `assert_eq!`.
 
 use proptest::collection::vec;
@@ -420,7 +420,7 @@ proptest! {
             })
             .collect();
 
-        // Terminating-thirds construction: forecast_high = pe × eps (exact product), option
+        // Terminating construction: forecast_high = pe × eps (exact product), option
         // (c) low = high − 3·t (> 0 assumed) ⇒ third = t exactly, in BOTH worlds.
         let forecast_high = Decimal::from(high_pe_int) * eps_estimate;
         let forecast_low = forecast_high - Decimal::from(3u32) * range_third;
@@ -505,7 +505,7 @@ proptest! {
             (Some(s), Some(b)) => {
                 prop_assert_eq!(s.forecast_low, b.forecast_low * k);
                 prop_assert_eq!(s.buy_top, b.buy_top * k,
-                    "thirds terminate by construction, so zone bounds scale exactly (k = {})", k);
+                    "zone limits terminate by construction, so zone bounds scale exactly (k = {})", k);
                 prop_assert_eq!(s.neutral_top, b.neutral_top * k);
                 prop_assert_eq!(s.forecast_high, b.forecast_high * k);
             }

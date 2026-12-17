@@ -29,9 +29,14 @@ fn low_candidates(
             return None;
         }
         let yield_fraction = yield_pct.checked_div(Decimal::ONE_HUNDRED)?;
-        judgment
-            .present_full_year_dividend?
-            .checked_div(yield_fraction)
+        // Ten decimals: the yield is itself a rounded division, and a low of 10.07 + 2e-27 would put
+        // a price of 10.07 below it, « to review » instead of at the low.
+        Some(
+            judgment
+                .present_full_year_dividend?
+                .checked_div(yield_fraction)?
+                .round_dp(10),
+        )
     });
     ForecastLowCandidates {
         avg_low_pe_times_eps: judgment

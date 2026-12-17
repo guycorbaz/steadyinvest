@@ -190,8 +190,10 @@ Normative details *(absorbed at ssg-1.1.0)*:
   the low side.
 - **Price position** *(from ssg-1.4.0)*: below the forecast low ⇒ **forecast to review**; above the
   forecast high ⇒ **beyond the Sell zone**; else in range. In the first two cases **no criterion is
-  met**: the U/D and Buy-zone criteria are unmet, and the two others are withheld when they would
-  have been met.
+  met**: the U/D and Buy-zone criteria are unmet, and the two others are **withheld** when they would
+  have been met — a state of its own, not « unknown », since their figures are known. Each side needs
+  only its own forecast price. In a degenerate range no price is beyond the forecast high.
+- **The dividend-supported low is rounded to 10 decimals**, so that a price equal to it is at the low.
 - **Degenerate range (`forecast_high ≤ forecast_low`) ⇒ zones and U/D unknown**, never inverted
   bands. A range so small the zones collapse at `Decimal`'s 28-digit precision limit is likewise
   treated as degenerate (strict zone ordering by construction, NFR-C3).

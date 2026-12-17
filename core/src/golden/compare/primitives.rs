@@ -55,6 +55,7 @@ pub(super) fn criterion_str(fact: CriterionFact) -> &'static str {
         CriterionFact::Met => "met",
         CriterionFact::Unmet => "unmet",
         CriterionFact::UnmetByInsufficiency => "unmet_by_insufficiency",
+        CriterionFact::WithheldOutsideRange => "withheld_outside_range",
     }
 }
 
@@ -96,6 +97,7 @@ pub(super) fn expected_criterion(fact: ExpectedCriterion) -> CriterionFact {
         ExpectedCriterion::Met => CriterionFact::Met,
         ExpectedCriterion::Unmet => CriterionFact::Unmet,
         ExpectedCriterion::UnmetByInsufficiency => CriterionFact::UnmetByInsufficiency,
+        ExpectedCriterion::WithheldOutsideRange => CriterionFact::WithheldOutsideRange,
     }
 }
 

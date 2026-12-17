@@ -314,6 +314,7 @@ pub fn verdict_record(
         CriterionFact::Met => FrozenCriterion::Met,
         CriterionFact::Unmet => FrozenCriterion::Unmet,
         CriterionFact::UnmetByInsufficiency => FrozenCriterion::UnmetByInsufficiency,
+        CriterionFact::WithheldOutsideRange => FrozenCriterion::WithheldOutsideRange,
     };
     FrozenVerdict {
         frozen_at: now.clone(),

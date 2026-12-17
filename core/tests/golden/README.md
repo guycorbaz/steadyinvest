@@ -58,13 +58,13 @@ tables) and `expected.normalize_findings`. Everything else is required.
   `null` ⇔ actual `None`, in both directions.
 - **Derived numerics**: `|actual − expected| ≤ 0.005 × |expected|` (±0.5%, relative to the
   EXPECTED value — an expected of exactly `0` therefore demands exact equality). Write
-  expected values at 6–10+ significant digits; the §4 zone thirds truncate at 28 digits,
+  expected values at 6–10+ significant digits; a non-terminating division is cut at 28 digits,
   ~24 orders of magnitude inside the tolerance — do not chase 28-digit strings.
 
 ## Adding a golden
 
 1. Construct the inputs so the interesting boundary is **exact by construction**
-   (terminating decimals; ranges divisible by 3 where a zone edge must land cleanly;
+   (terminating decimals; zone edges are a quarter of the range from each end;
    exact powers where a CAGR or an annualised rate must be a round number).
 2. Hand-compute every expected value at full precision; cross-check each against a second
    derivation; record both in `meta.provenance`.

@@ -682,6 +682,8 @@ pub enum ExpectedCriterion {
     Unmet,
     /// Mirrors `CriterionFact::UnmetByInsufficiency`.
     UnmetByInsufficiency,
+    /// Mirrors `CriterionFact::WithheldOutsideRange`.
+    WithheldOutsideRange,
 }
 
 /// Expected verdict facts.
