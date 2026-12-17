@@ -3,7 +3,6 @@
 //! `busy_timeout` of up to 5 s, which must not stall the stdio transport).
 
 use crate::tools::{self, CallEnv, INSTRUCTIONS};
-use chrono::{SecondsFormat, Utc};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
     Implementation, InitializeResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
@@ -37,7 +36,11 @@ pub fn tools_list() -> Vec<Tool> {
 }
 
 fn now() -> Timestamp {
-    Timestamp(Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true))
+    Timestamp(
+        jiff::Timestamp::now()
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+            .to_string(),
+    )
 }
 
 impl ServerHandler for SteadyMcp {

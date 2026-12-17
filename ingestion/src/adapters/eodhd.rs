@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Datelike, NaiveDate};
+use jiff::{ZonedDateTime, civil::Date};
 use reqwest::Client;
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -99,7 +99,7 @@ impl MarketDataProvider for EodhdProvider {
             &fundamentals,
             &prices,
             &splits,
-            chrono::Local::now().fixed_offset(),
+            &ZonedDateTime::now(),
             ticker,
         )
     }
@@ -129,7 +129,7 @@ impl MarketDataProvider for EodhdProvider {
         let splits = get_json(&self.http, &splits_url, ticker)
             .await
             .map_err(split_history_failure)?;
-        latest_close_in_todays_shares(&prices, &splits, chrono::Local::now().fixed_offset())
+        latest_close_in_todays_shares(&prices, &splits, &ZonedDateTime::now())
     }
 
     async fn fetch_fx_rate(
@@ -199,7 +199,7 @@ fn latest_eod_close_rebased(prices: &Value, splits: &[DatedSplit]) -> Option<Dat
 fn latest_close_in_todays_shares(
     prices: &Value,
     splits: &Value,
-    now: chrono::DateTime<chrono::FixedOffset>,
+    now: &ZonedDateTime,
 ) -> Result<Option<DatedClose>, ProviderError> {
     let history = map_split_history(splits, fetch_day_at(now)).map_err(split_history_failure)?;
     Ok(latest_eod_close_rebased(prices, &history))
@@ -212,7 +212,7 @@ fn map_fetch(
     fundamentals: &Value,
     prices: &Value,
     splits: &Value,
-    now: chrono::DateTime<chrono::FixedOffset>,
+    now: &ZonedDateTime,
     ticker: &str,
 ) -> Result<RawFetch, ProviderError> {
     let fetch_day = fetch_day_at(now);
@@ -270,8 +270,8 @@ fn map_fetch(
 /// behind — a split effective on Monday, fetched on Monday before its bar, would be refused (the
 /// G1 H case « a past split after the last bar applies »), and the early case above is accepted
 /// all the same (last bar the eve + 1 = the split day).
-fn fetch_day_at(now: chrono::DateTime<chrono::FixedOffset>) -> NaiveDate {
-    now.date_naive()
+fn fetch_day_at(now: &ZonedDateTime) -> Date {
+    now.date()
 }
 
 /// PURE: EODHD's FX pair symbol (Story 6.5, FR28) — the concatenated pair on the virtual FOREX
@@ -299,7 +299,7 @@ pub fn map_eodhd(
     fundamentals: &Value,
     prices: &Value,
     splits: &Value,
-    fetch_day: NaiveDate,
+    fetch_day: Date,
     ticker: &str,
 ) -> Result<RawFinancials, ProviderError> {
     let currency = fundamentals
@@ -318,9 +318,9 @@ pub fn map_eodhd(
     // statement of the year's sales and EPS). G3: never the balance sheet's or cash flow's dates as
     // well — one stray date there would cut a phantom boundary into a fiscal year and leave it a
     // few days of prices. `Earnings.Annual` is no longer read: its `epsActual` is the ADJUSTED EPS.
-    let fiscal_ends: Vec<NaiveDate> = income
+    let fiscal_ends: Vec<Date> = income
         .keys()
-        .filter_map(|key| NaiveDate::parse_from_str(key.get(0..10)?, "%Y-%m-%d").ok())
+        .filter_map(|key| Date::strptime("%Y-%m-%d", key.get(0..10)?).ok())
         .collect();
     let calendar = FiscalCalendar::new(&fiscal_ends, bar_date_span(Some(prices), "date"));
 
@@ -442,7 +442,7 @@ fn split_history_failure(cause: ProviderError) -> ProviderError {
 ///   it would rebase EVERY served bar, today's included, by a split that has not happened. The
 ///   bound is the FETCH DAY, not the last bar: a split effective today (or after a lagging last
 ///   bar) is real and must stay applied — the last-bar bound would refuse exactly that case.
-fn map_split_history(body: &Value, fetch_day: NaiveDate) -> Result<Vec<DatedSplit>, ProviderError> {
+fn map_split_history(body: &Value, fetch_day: Date) -> Result<Vec<DatedSplit>, ProviderError> {
     let Some(rows) = body.as_array() else {
         return Err(ProviderError::Parse {
             detail: cap_detail(&format!("split history is not a list: {body}")),
@@ -481,7 +481,7 @@ fn map_split_history(body: &Value, fetch_day: NaiveDate) -> Result<Vec<DatedSpli
 }
 
 /// `YYYY-MM-DD` of a calendar date — the form the split and bar dates share.
-fn iso_date(day: NaiveDate) -> String {
+fn iso_date(day: Date) -> String {
     format!("{:04}-{:02}-{:02}", day.year(), day.month(), day.day())
 }
 
@@ -496,7 +496,7 @@ fn is_iso_date(s: &str) -> bool {
         });
     shaped
         && match (s[0..4].parse(), s[5..7].parse(), s[8..10].parse()) {
-            (Ok(y), Ok(m), Ok(d)) => NaiveDate::from_ymd_opt(y, m, d).is_some(),
+            (Ok(y), Ok(m), Ok(d)) => Date::new(y, m, d).is_ok(),
             _ => false,
         }
 }
@@ -638,8 +638,8 @@ mod tests {
     use serde_json::json;
 
     /// A fixed fetch day — never the wall clock in a test.
-    fn day() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 25).unwrap()
+    fn day() -> Date {
+        jiff::civil::date(2026, 9, 25)
     }
 
     #[test]
@@ -1036,7 +1036,7 @@ mod tests {
     /// future-dated split history is the named split-history failure — never the raw close.
     #[test]
     fn the_holdings_price_is_rebased_and_refused_without_a_readable_split_history() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-09-25T12:00:00+02:00").unwrap();
+        let now: &ZonedDateTime = &"2026-09-25T12:00:00+02:00[+02:00]".parse().unwrap();
         let prices = json!([{ "date": "2026-09-24", "close": "401.5" }]);
         let splits = json!([{ "date": "2026-09-25", "split": "4.000000/1.000000" }]);
         let got = latest_close_in_todays_shares(&prices, &splits, now).unwrap();
@@ -1065,14 +1065,11 @@ mod tests {
     /// dated tomorrow is still refused, named.
     #[test]
     fn a_split_dated_today_is_accepted_just_after_local_midnight() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-09-26T00:30:00+02:00").unwrap();
-        assert_eq!(
-            fetch_day_at(now),
-            NaiveDate::from_ymd_opt(2026, 9, 26).unwrap()
-        );
+        let now: &ZonedDateTime = &"2026-09-26T00:30:00+02:00[+02:00]".parse().unwrap();
+        assert_eq!(fetch_day_at(now), jiff::civil::date(2026, 9, 26));
         assert_ne!(
             fetch_day_at(now),
-            now.naive_utc().date(),
+            now.with_time_zone(jiff::tz::TimeZone::UTC).date(),
             "the UTC date is still the 25th"
         );
         let fundamentals = json!({ "General": { "CurrencyCode": "CHF" } });
@@ -1257,7 +1254,7 @@ mod tests {
             "../../tests/fixtures/eodhd-eod-ULVR-real.json"
         ))
         .unwrap();
-        let now = chrono::DateTime::parse_from_rfc3339("2026-10-03T12:00:00+02:00").unwrap();
+        let now: &ZonedDateTime = &"2026-10-03T12:00:00+02:00[+02:00]".parse().unwrap();
         let raw = map_fetch(&fundamentals, &prices, &json!([]), now, "ULVR.LSE").expect("maps");
         // The adapter serves the listing as EODHD names it — the conversion is not its job.
         assert_eq!(raw.financials.native_currency, "GBX");

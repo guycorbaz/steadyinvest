@@ -13,15 +13,15 @@ steadyinvest-contract = { workspace = true }
 steadyinvest-core = { workspace = true }       # Story 3.1: ingestion calls core::normalize
 rust_decimal = { workspace = true }            # RawAmount/RawYear values are exact Decimal
 reqwest = { workspace = true }
-rustls = { workspace = true }                  # install the ring CryptoProvider (rustls-no-provider)
+rustls = { workspace = true }                  # install the aws-lc-rs CryptoProvider (rustls-no-provider)
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }              # parse provider JSON responses
 sha2 = { workspace = true }                    # provider dependency digest (provenance, #21)
 thiserror = { workspace = true }
 # G1 H review: the fetch day (UTC) that bounds an EODHD split history — a split dated after it is
-# refused, never applied to today's bars. Same workspace entry as `app` (no new crate in the lock).
-chrono = { workspace = true }
+# refused, never applied to today's bars. Same workspace entry as `app`.
+jiff = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

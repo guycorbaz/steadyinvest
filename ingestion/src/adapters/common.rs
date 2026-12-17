@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use chrono::{Datelike, NaiveDate};
+use jiff::{ToSpan, civil::Date};
 
 use reqwest::Client;
 use rust_decimal::Decimal;
@@ -221,15 +221,12 @@ pub(crate) fn reduce_high_low_fiscal(
 }
 
 /// The calendar day of a bar's date key (`"YYYY-MM-DD"`, optionally followed by a time).
-fn bar_day(date: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(date.get(0..10)?, "%Y-%m-%d").ok()
+fn bar_day(date: &str) -> Option<Date> {
+    Date::strptime("%Y-%m-%d", date.get(0..10)?).ok()
 }
 
 /// The earliest and latest readable bar days, `None` without any.
-pub(crate) fn bar_date_span(
-    bars: Option<&Value>,
-    date_field: &str,
-) -> Option<(NaiveDate, NaiveDate)> {
+pub(crate) fn bar_date_span(bars: Option<&Value>, date_field: &str) -> Option<(Date, Date)> {
     let days = bars?.as_array()?.iter().filter_map(|bar| {
         bar.get(date_field)
             .and_then(Value::as_str)
@@ -243,10 +240,10 @@ pub(crate) fn bar_date_span(
 
 /// The longest period two consecutive reported ends may span and still be ONE reported period:
 /// 18 months (the longest transition year, UK accounts), with room for a 52/53-week year's drift.
-const LONGEST_REPORTED_PERIOD_DAYS: i64 = 560;
+const LONGEST_REPORTED_PERIOD_DAYS: i32 = 560;
 
 /// Two reported fiscal-year ends this close are one end served twice (see [`FiscalCalendar::new`]).
-const NEAR_DUPLICATE_END_DAYS: i64 = 14;
+const NEAR_DUPLICATE_END_DAYS: i32 = 14;
 
 /// A company's fiscal calendar, read off the fiscal-year end dates its statements report.
 ///
@@ -280,27 +277,24 @@ const NEAR_DUPLICATE_END_DAYS: i64 = 14;
 /// year: the reduction is exactly the calendar one.
 pub(crate) struct FiscalCalendar {
     /// Ascending, distinct boundaries, each with whether its period is its label year's.
-    boundaries: Vec<(NaiveDate, bool)>,
+    boundaries: Vec<(Date, bool)>,
 }
 
 impl FiscalCalendar {
     /// `None` when no fiscal end is known (the caller then keeps the calendar years). `span` is the
     /// first and last bar day: the projection reaches just past them both ways.
-    pub(crate) fn new(
-        fiscal_ends: &[NaiveDate],
-        span: Option<(NaiveDate, NaiveDate)>,
-    ) -> Option<Self> {
-        let year = chrono::Months::new(12);
-        let mut ends: Vec<NaiveDate> = fiscal_ends.to_vec();
+    pub(crate) fn new(fiscal_ends: &[Date], span: Option<(Date, Date)>) -> Option<Self> {
+        let year = 1.year();
+        let mut ends: Vec<Date> = fiscal_ends.to_vec();
         ends.sort();
         ends.dedup();
         // Two reported ends within a fortnight are ONE fiscal-year end served twice (a restated
         // row, a provider quirk on either side of New Year): the later one stands, and no period of
         // a few days is cut between them — it would take the whole year's prices with it.
-        let mut kept: Vec<NaiveDate> = Vec::with_capacity(ends.len());
+        let mut kept: Vec<Date> = Vec::with_capacity(ends.len());
         for end in ends {
             if let Some(prev) = kept.last_mut()
-                && (end - *prev).num_days() <= NEAR_DUPLICATE_END_DAYS
+                && (end - *prev).get_days() <= NEAR_DUPLICATE_END_DAYS
             {
                 *prev = end;
             } else {
@@ -309,17 +303,17 @@ impl FiscalCalendar {
         }
         let ends = kept;
         let (&first, &last) = (ends.first()?, ends.last()?);
-        let mut all: Vec<NaiveDate> = Vec::with_capacity(ends.len() + 8);
+        let mut all: Vec<Date> = Vec::with_capacity(ends.len() + 8);
         // Gaps: from each reported end, one year at a time while the next reported end is more than
         // a year and a half away (a missing statement leaves ~24 months; a transition year of up
         // to 18 months is one reported period, never cut). Counted in DAYS, not calendar months:
-        // 2020-06-30 + 18 months is 2021-12-30 for chrono, which would cut the 18-month
+        // 2020-06-30 + 18 months is 2021-12-30 in month arithmetic, which would cut the 18-month
         // transition year ending 2021-12-31.
         for pair in ends.windows(2) {
             let mut cursor = pair[0];
             all.push(cursor);
-            while let Some(next) = cursor.checked_add_months(year) {
-                if (pair[1] - cursor).num_days() <= LONGEST_REPORTED_PERIOD_DAYS {
+            while let Ok(next) = cursor.checked_add(year) {
+                if (pair[1] - cursor).get_days() <= LONGEST_REPORTED_PERIOD_DAYS {
                     break;
                 }
                 all.push(next);
@@ -331,7 +325,7 @@ impl FiscalCalendar {
             // Back: boundaries while they are still on or after the first bar (each such bar then
             // finds a boundary at or after it).
             let mut cursor = first;
-            while let Some(prev) = cursor.checked_sub_months(year) {
+            while let Ok(prev) = cursor.checked_sub(year) {
                 if prev < first_bar {
                     break;
                 }
@@ -341,7 +335,7 @@ impl FiscalCalendar {
             // Forward: until a boundary reaches the last bar (the fiscal year in progress).
             let mut cursor = last;
             while cursor < last_bar {
-                let Some(next) = cursor.checked_add_months(year) else {
+                let Ok(next) = cursor.checked_add(year) else {
                     break;
                 };
                 all.push(next);
@@ -365,7 +359,7 @@ impl FiscalCalendar {
 
     /// The fiscal year (its label) whose period holds `day`: the label of the first boundary on or
     /// after it — `None` past the last boundary, or in an earlier period of a doubled label year.
-    pub(crate) fn fiscal_year_of(&self, day: NaiveDate) -> Option<i32> {
+    pub(crate) fn fiscal_year_of(&self, day: Date) -> Option<i32> {
         let i = self.boundaries.partition_point(|(end, _)| *end < day);
         let (end, is_the_years) = self.boundaries.get(i)?;
         is_the_years.then_some(fiscal_label(*end))
@@ -374,13 +368,13 @@ impl FiscalCalendar {
     /// The length in whole months of the period ending at `end` (a boundary of this calendar):
     /// from the previous boundary, rounded — a 52- or 53-week year is 12, a six-month stub 6, a
     /// 14-month transition year 14. `None` when `end` is not a boundary or has none before it.
-    pub(crate) fn period_months(&self, end: NaiveDate) -> Option<u32> {
+    pub(crate) fn period_months(&self, end: Date) -> Option<u32> {
         let i = self
             .boundaries
             .binary_search_by(|(b, _)| b.cmp(&end))
             .ok()?;
         let (prev, _) = self.boundaries.get(i.checked_sub(1)?)?;
-        let days = (end - *prev).num_days();
+        let days = (end - *prev).get_days();
         u32::try_from((days * 12 + 182) / 365).ok()
     }
 }
@@ -389,11 +383,11 @@ impl FiscalCalendar {
 /// in — except a 52/53-week year ending in the FIRST WEEK of January, which is the previous year's
 /// (a « Saturday nearest 31 December » year ended 2021-01-02 is the company's fiscal 2020). The
 /// same first-week rule as [`fiscal_year_end_month`], so a label and its month never disagree.
-pub(crate) fn fiscal_label(end: NaiveDate) -> i32 {
+pub(crate) fn fiscal_label(end: Date) -> i32 {
     if end.month() == 1 && end.day() <= 7 {
-        end.year() - 1
+        i32::from(end.year()) - 1
     } else {
-        end.year()
+        i32::from(end.year())
     }
 }
 
@@ -401,7 +395,7 @@ pub(crate) fn fiscal_label(end: NaiveDate) -> i32 {
 /// year of a key that is not a plain date ([`year_of_date_key`], the pre-1.2.0 rule).
 pub(crate) fn fiscal_label_of_key(key: &str) -> Option<i32> {
     key.get(0..10)
-        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .and_then(|d| Date::strptime("%Y-%m-%d", d).ok())
         .map(fiscal_label)
         .or_else(|| year_of_date_key(key))
 }
@@ -411,15 +405,12 @@ pub(crate) fn fiscal_label_of_key(key: &str) -> Option<i32> {
 /// next month (a « Saturday nearest 31 December » year ended 2026-01-03) — a day in the first week
 /// counts as the previous month's end, so such a company never reads as changing its year end
 /// (the `fiscal_period_misalignment` check compares these months).
-pub(crate) fn fiscal_year_end_month(end: NaiveDate) -> u32 {
+pub(crate) fn fiscal_year_end_month(end: Date) -> u32 {
+    let month = end.month().unsigned_abs().into();
     if end.day() <= 7 {
-        if end.month() == 1 {
-            12
-        } else {
-            end.month() - 1
-        }
+        if month == 1 { 12 } else { month - 1 }
     } else {
-        end.month()
+        month
     }
 }
 
@@ -660,15 +651,15 @@ mod tests {
         assert!(reduce_high_low(Some(&json!({})), "date").0.is_empty());
     }
 
-    fn ymd(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    fn ymd(s: &str) -> Date {
+        Date::strptime("%Y-%m-%d", s).unwrap()
     }
 
     /// The fiscal reduction over the calendar of `ends` spanning the bars, as `map_eodhd` builds it.
     fn fiscal_reduce(
         bars: &Value,
         splits: &[DatedSplit],
-        ends: &[NaiveDate],
+        ends: &[Date],
     ) -> (BTreeMap<i32, Decimal>, BTreeMap<i32, Decimal>) {
         let calendar = FiscalCalendar::new(ends, bar_date_span(Some(bars), "date"));
         reduce_high_low_fiscal(Some(bars), "date", splits, calendar.as_ref())
@@ -855,7 +846,7 @@ mod tests {
     }
 
     /// G3 re-review: an 18-month transition year from a 30-day month end (2020-06-30 → 2021-12-31)
-    /// is one period — chrono's month arithmetic (2021-12-30) no longer cuts it.
+    /// is one period — month arithmetic (2021-12-30) no longer cuts it.
     #[test]
     fn an_eighteen_month_transition_from_a_thirty_day_month_is_one_period() {
         let ends = [ymd("2019-06-30"), ymd("2020-06-30"), ymd("2021-12-31")];
