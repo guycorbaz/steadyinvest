@@ -7,7 +7,9 @@
 //! guard (`current > 0` from the gate, `forecast_high > 0` checked here).
 
 use super::growth::{latest_usable, project};
-use super::types::{JudgmentInputs, ReturnOutputs, RiskRewardOutputs, ValuationOutputs};
+use super::types::{
+    JudgmentInputs, MarketObservations, ReturnOutputs, RiskRewardOutputs, ValuationOutputs,
+};
 use crate::method::FORECAST_HORIZON_YEARS;
 use crate::normalize::CanonicalFinancials;
 use rust_decimal::{Decimal, MathematicalOps};
@@ -42,6 +44,7 @@ pub(super) fn compute(
     valuation: &ValuationOutputs,
     risk_reward: &RiskRewardOutputs,
     judgment: &JudgmentInputs,
+    observations: &MarketObservations,
 ) -> ReturnOutputs {
     let unknown = ReturnOutputs {
         present_yield_pct: None,
@@ -52,7 +55,7 @@ pub(super) fn compute(
         projected_annualized_appreciation_pct: None,
         projected_total_annualized_return_pct: None,
     };
-    let Some(current) = judgment.current_price else {
+    let Some(current) = observations.current_price else {
         return unknown;
     };
     if current <= Decimal::ZERO {

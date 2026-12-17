@@ -1,8 +1,8 @@
 //! Throwaway visual-check harness (issue #105): render a representative study to a PDF on disk so it
 //! can be eyeballed / converted to an image. Not part of the build's tests.
 use steadyinvest_contract::{
-    Cell, Coverage, ForecastLowOption, Freshness, Judgment, Money, Provenance, Review, Source,
-    Study, Timestamp, YearData,
+    Cell, Coverage, ForecastLowOption, Freshness, Judgment, MarketFacts, Money, PriceFact,
+    PriceOrigin, Provenance, Review, Source, Study, Timestamp, YearData,
 };
 use uuid::Uuid;
 
@@ -44,7 +44,6 @@ fn year(y: i32, sales: &str, eps: &str, hi: &str, lo: &str) -> YearData {
 fn main() {
     let judgment = Judgment {
         ai_placed: Default::default(),
-        current_price_origin: None,
         estimated_high_eps: Some(money("9")),
         estimated_low_eps: Some(money("5")),
         projected_sales_growth_pct: None,
@@ -53,9 +52,22 @@ fn main() {
         judged_avg_low_pe: Some(money("10")),
         forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
         recent_severe_low: None,
-        current_price: Some(money("92")),
         present_full_year_dividend: Some(money("2")),
-        ttm_eps: None,
+    };
+    let facts = MarketFacts {
+        price: Some(PriceFact {
+            value: money("92"),
+            currency: "CHF".to_string(),
+            provider: None,
+            origin: PriceOrigin {
+                source: Source::Manual,
+                at: Timestamp("2026-03-09T09:30:00Z".to_string()),
+                session_date: None,
+                freshness: Freshness::Current,
+                aged: false,
+            },
+        }),
+        trailing_eps: None,
     };
     let mut s = Study::new(
         Uuid::from_u128(0x56),
@@ -79,9 +91,12 @@ fn main() {
         year(2024, "391035000000", "6.08", "260.10", "164.08"),
         year(2025, "416161000000", "7.47", "288.62", "169.21"),
     ];
-    let bytes =
-        steadyinvest_report::render_study_pdf(&s, steadyinvest_report::NumberStyle::default())
-            .expect("renders");
+    let bytes = steadyinvest_report::render_study_pdf(
+        &s,
+        &facts,
+        steadyinvest_report::NumberStyle::default(),
+    )
+    .expect("renders");
     let path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "/tmp/study.pdf".into());

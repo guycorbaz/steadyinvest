@@ -57,6 +57,7 @@ pub enum PeriodCheck {
 /// A period with its measured length.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterimPeriod {
+    /// Its first day: the day after the previous period.
     pub start: Date,
     pub end: Date,
     pub months: u32,
@@ -161,7 +162,7 @@ pub fn measure_periods(
                 PeriodCheck::ToCheck(ToCheck::UnknownRhythm)
             };
             out.push(InterimPeriod {
-                start,
+                start: start.tomorrow().unwrap_or(start),
                 end: p.end,
                 months,
                 sales: p.sales,
@@ -283,7 +284,7 @@ mod tests {
         );
         let eps = trailing_eps(&periods, Some("EUR")).unwrap();
         assert_eq!(eps.value.round_dp(1), Decimal::new(220, 1), "not 49.92");
-        assert_eq!(eps.period_start, date(2025, 6, 30));
+        assert_eq!(eps.period_start, date(2025, 7, 1));
         assert_eq!(eps.period_end, date(2026, 6, 30));
         assert_eq!(eps.currency, "EUR");
     }

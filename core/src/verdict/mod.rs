@@ -35,7 +35,7 @@ pub use gates::{GateState, GatedInput, InputGates, OpenGate, YearGates};
 use crate::method_version::METHOD_VERSION;
 use crate::normalize::CanonicalFinancials;
 use crate::ssg::VerdictFacts;
-use crate::ssg::{self, JudgmentInputs, QuarterlyObservations, SsgOutputs};
+use crate::ssg::{self, JudgmentInputs, MarketObservations, SsgOutputs};
 use digest::inputs_digest;
 
 /// The integrity-**Full** verdict (invariant 2a): the facts rest on all-validated-and-fresh
@@ -212,7 +212,7 @@ impl StudySnapshot {
     pub fn new(
         financials: &CanonicalFinancials,
         judgment: &JudgmentInputs,
-        observations: &QuarterlyObservations,
+        observations: &MarketObservations,
         gates: InputGates,
     ) -> StudySnapshot {
         let inputs_hash = inputs_digest(financials, judgment, observations);
@@ -314,7 +314,7 @@ mod tests {
         StudySnapshot::new(
             &financials(usable_years),
             &JudgmentInputs::empty(),
-            &QuarterlyObservations::empty(),
+            &MarketObservations::empty(),
             gates,
         )
     }
@@ -465,29 +465,38 @@ mod tests {
 
     #[test]
     fn digest_is_deterministic_and_value_sensitive() {
-        let j_a = JudgmentInputs {
+        let o_a = MarketObservations {
             current_price: Some(Decimal::new(250, 1)), // 25.0
-            ..JudgmentInputs::empty()
+            ..MarketObservations::empty()
         };
-        let j_b = JudgmentInputs {
+        let o_b = MarketObservations {
             current_price: Some(Decimal::new(25, 0)), // 25 — value-equal, different scale
-            ..JudgmentInputs::empty()
+            ..MarketObservations::empty()
         };
-        let j_c = JudgmentInputs {
+        let o_c = MarketObservations {
             current_price: Some(Decimal::new(26, 0)), // different value
-            ..JudgmentInputs::empty()
+            ..MarketObservations::empty()
         };
         let f = financials(5);
-        let obs = QuarterlyObservations::empty();
+        let j = JudgmentInputs::empty();
+        let o_ttm = MarketObservations {
+            ttm_eps: Some(Decimal::new(16, 1)),
+            ..o_a.clone()
+        };
         assert_eq!(
-            inputs_digest(&f, &j_a, &obs),
-            inputs_digest(&f, &j_b, &obs),
+            inputs_digest(&f, &j, &o_a),
+            inputs_digest(&f, &j, &o_b),
             "value-equal inputs must digest equal (Decimal::normalize before encoding)"
         );
         assert_ne!(
-            inputs_digest(&f, &j_a, &obs),
-            inputs_digest(&f, &j_c, &obs),
+            inputs_digest(&f, &j, &o_a),
+            inputs_digest(&f, &j, &o_c),
             "a changed load-bearing value must change the digest (ADD9 orphaning)"
+        );
+        assert_ne!(
+            inputs_digest(&f, &j, &o_a),
+            inputs_digest(&f, &j, &o_ttm),
+            "the trailing EPS is an input too"
         );
     }
 

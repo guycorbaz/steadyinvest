@@ -127,25 +127,19 @@ fn judgment() -> impl Strategy<Value = Judgment> {
         forecast_low_option(),
         proptest::option::of(money()),
         proptest::option::of(money()),
-        proptest::option::of(money()),
     )
         .prop_map(
-            |(hi, lo, sales_growth, eps_growth, php, plp, opt, severe_low, cur, dividend)| {
-                Judgment {
-                    ai_placed: Default::default(),
-                    current_price_origin: None,
-                    estimated_high_eps: hi,
-                    estimated_low_eps: lo,
-                    projected_sales_growth_pct: sales_growth,
-                    projected_eps_growth_pct: eps_growth,
-                    judged_avg_high_pe: php,
-                    judged_avg_low_pe: plp,
-                    forecast_low_option: opt,
-                    recent_severe_low: severe_low,
-                    current_price: cur,
-                    present_full_year_dividend: dividend,
-                    ttm_eps: None,
-                }
+            |(hi, lo, sales_growth, eps_growth, php, plp, opt, severe_low, dividend)| Judgment {
+                ai_placed: Default::default(),
+                estimated_high_eps: hi,
+                estimated_low_eps: lo,
+                projected_sales_growth_pct: sales_growth,
+                projected_eps_growth_pct: eps_growth,
+                judged_avg_high_pe: php,
+                judged_avg_low_pe: plp,
+                forecast_low_option: opt,
+                recent_severe_low: severe_low,
+                present_full_year_dividend: dividend,
             },
         )
 }

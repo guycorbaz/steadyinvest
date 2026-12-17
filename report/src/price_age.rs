@@ -20,9 +20,7 @@
 //!   date up to and including today — a Friday close is 1 trading day old on the Monday, 2 on the
 //!   Tuesday;
 //! - it is **aged** when that age exceeds the horizon;
-//! - a present price with **no recorded origin** (written before origins were recorded) — or with
-//!   an origin whose **date cannot be read** ([`price_date_known`]), treated the same way — has an
-//!   **unknown date** ([`PriceAge::UnknownDate`]): it counts as stale (the verdict gate
+//! - a price whose origin's **date cannot be read** ([`price_date_known`]) has an **unknown date** ([`PriceAge::UnknownDate`]): it counts as stale (the verdict gate
 //!   `form::price_to_gate_state`), named « date inconnue » apart from « périmé »; writing a price
 //!   again — retyped or fetched — records a readable origin and makes it fresh
 //!   ([`same_price_renews`]);
@@ -34,7 +32,7 @@
 //! counts as one trading day older than it is, so with the default horizon it is « périmé » until
 //! the next close is fetched.
 
-use steadyinvest_contract::{Judgment, PriceOrigin, Source, Study, Timestamp};
+use steadyinvest_contract::{MarketFacts, PriceOrigin, Source, Timestamp};
 
 /// The default horizon in trading days (PRD Appendix A: « older than one trading day »).
 pub const DEFAULT_PRICE_STALE_AFTER_TRADING_DAYS: u32 = 1;
@@ -216,7 +214,7 @@ pub fn price_day(origin: &PriceOrigin, zone: DayZone) -> Option<Day> {
 
 /// Can the date this origin stands for be read at all ([`price_day`])? An unreadable one (a
 /// malformed stamp or session date, or a `Derived` origin a price never has) is an **unknown
-/// date**, exactly like a missing origin: stale, « date inconnue » (owner decision C, Guy
+/// date**: stale, « date inconnue » (owner decision C, Guy
 /// 2026-10-03). Readability is a property of the stamp, not of the zone — read in UTC here.
 pub fn price_date_known(origin: &PriceOrigin) -> bool {
     price_day(origin, DayZone::UTC).is_some()
@@ -243,21 +241,18 @@ pub enum PriceAge {
     Fresh,
     /// Past the horizon on this read (« périmé »).
     Aged,
-    /// No recorded origin — written before origins were recorded — or an origin whose date cannot
-    /// be read ([`price_date_known`]): its date is unknown, and it counts as stale
+    /// An origin whose date cannot be read ([`price_date_known`]): its date is unknown, and it counts as stale
     /// (« date inconnue »), distinct from « périmé ».
     UnknownDate,
 }
 
-/// The [`PriceAge`] of `judgment`'s current price — THE one reading the verdict gate
+/// The [`PriceAge`] of the current price of `facts` — THE one reading the verdict gate
 /// (`form::price_to_gate_state`), its open-gate label, the traceability, the PDF and the MCP use.
-pub fn current_price_age(judgment: &Judgment) -> Option<PriceAge> {
-    judgment.current_price?;
-    Some(match &judgment.current_price_origin {
-        None => PriceAge::UnknownDate,
-        Some(o) if !price_date_known(o) => PriceAge::UnknownDate,
-        Some(o) if o.aged => PriceAge::Aged,
-        Some(_) => PriceAge::Fresh,
+pub fn current_price_age(facts: &MarketFacts) -> Option<PriceAge> {
+    facts.price.as_ref().map(|p| match &p.origin {
+        o if !price_date_known(o) => PriceAge::UnknownDate,
+        o if o.aged => PriceAge::Aged,
+        _ => PriceAge::Fresh,
     })
 }
 
@@ -266,8 +261,7 @@ pub fn current_price_age(judgment: &Judgment) -> Option<PriceAge> {
 /// — the age computation's own reading), so a confirmed price becomes fresh again: the owner
 /// retyping the same value on a later day, or a fetch on a later day bringing the same quote
 /// without a session date. The same day — or the same provider session — stays a no-op (no undo
-/// step, no history entry). An unknown recorded date — no origin, or one whose date cannot be
-/// read (stale either way) — always renews when the write's own date is readable: the write
+/// step, no history entry). No recorded price, or one whose date cannot be read (stale) — always renews when the write's own date is readable: the write
 /// records a readable origin (owner decision C, 2026-10-03).
 pub fn same_price_renews(
     recorded: Option<&PriceOrigin>,
@@ -283,16 +277,14 @@ pub fn same_price_renews(
     }
 }
 
-/// Mark the read copy of `study` with the age rule: [`PriceOrigin::aged`] set when the current
+/// Mark the read copy of the market `facts` with the age rule: [`PriceOrigin::aged`] set when the current
 /// price is older than the horizon, cleared otherwise. Never persisted (the contract skips the
 /// field) — call it on what is READ for display, on every read (the setting and today move).
-pub fn apply_price_age(study: &mut Study, today: Option<Day>, horizon: u32, zone: DayZone) {
-    let present = study.judgment.current_price.is_some();
-    // No origin, no mark: a price with no recorded origin is [`PriceAge::UnknownDate`], read by
-    // the verdict gate itself (`form::price_to_gate_state`).
-    // An unreadable date is never called aged either: it is [`PriceAge::UnknownDate`] too.
-    if let Some(origin) = study.judgment.current_price_origin.as_mut() {
-        origin.aged = present && today.is_some_and(|t| price_is_aged(origin, t, horizon, zone));
+pub fn apply_price_age(facts: &mut MarketFacts, today: Option<Day>, horizon: u32, zone: DayZone) {
+    // An unreadable date is never called aged: it is [`PriceAge::UnknownDate`], read by the
+    // verdict gate itself (`form::price_to_gate_state`).
+    if let Some(price) = facts.price.as_mut() {
+        price.origin.aged = today.is_some_and(|t| price_is_aged(&price.origin, t, horizon, zone));
     }
 }
 
@@ -315,6 +307,7 @@ pub fn horizon_or_default(stored: Option<&str>) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::form::tests::{full_facts, full_study};
     use steadyinvest_contract::Freshness;
 
     const UTC: DayZone = DayZone::UTC;
@@ -444,11 +437,11 @@ mod tests {
         assert!(!price_is_aged(&o, day("2030-01-01"), 1, UTC));
     }
 
-    // Owner decision C (Guy 2026-10-03): an origin whose date cannot be read is treated like a
-    // missing origin — an unknown date, stale (« date inconnue »), not « périmé ».
+    // Owner decision C (Guy 2026-10-03): an origin whose date cannot be read is an unknown date,
+    // stale (« date inconnue »), not « périmé ».
     #[test]
     fn an_unreadable_origin_date_is_an_unknown_date() {
-        let mut study = crate::form::tests::full_study();
+        let mut facts = full_facts();
         for unreadable in [
             origin(Source::Manual, "garbage", None),
             origin(Source::Provider, "2026-13-45T10:00:00Z", None),
@@ -457,26 +450,19 @@ mod tests {
         ] {
             assert!(!price_date_known(&unreadable), "{unreadable:?}");
             assert_eq!(price_date_shown(&unreadable, UTC), None);
-            study.judgment.current_price_origin = Some(unreadable);
-            apply_price_age(&mut study, Some(day("2026-10-06")), 1, UTC);
+            facts.price.as_mut().unwrap().origin = unreadable;
+            apply_price_age(&mut facts, Some(day("2026-10-06")), 1, UTC);
+            assert_eq!(current_price_age(&facts), Some(PriceAge::UnknownDate));
+            // The verdict gate counts it stale.
             assert_eq!(
-                current_price_age(&study.judgment),
-                Some(PriceAge::UnknownDate)
-            );
-            // The verdict gate counts it stale, like a price with no origin.
-            assert_eq!(
-                crate::form::price_to_gate_state(
-                    study.judgment.current_price,
-                    study.judgment.current_price_origin.as_ref()
-                ),
+                crate::form::price_to_gate_state(facts.price.as_ref()),
                 steadyinvest_core::verdict::GateState::Stale
             );
         }
         // A readable origin of the same day is fresh.
-        study.judgment.current_price_origin =
-            Some(origin(Source::Manual, "2026-10-06T10:00:00Z", None));
-        apply_price_age(&mut study, Some(day("2026-10-06")), 1, UTC);
-        assert_eq!(current_price_age(&study.judgment), Some(PriceAge::Fresh));
+        facts.price.as_mut().unwrap().origin = origin(Source::Manual, "2026-10-06T10:00:00Z", None);
+        apply_price_age(&mut facts, Some(day("2026-10-06")), 1, UTC);
+        assert_eq!(current_price_age(&facts), Some(PriceAge::Fresh));
     }
 
     // Owner decision D (Guy 2026-10-03): the date shown for an origin is the day the age counts
@@ -515,48 +501,36 @@ mod tests {
     #[test]
     fn apply_marks_the_read_copy_and_clears_it_again() {
         use steadyinvest_core::verdict::Verdict;
-        let mut study = crate::form::tests::full_study();
-        assert!(matches!(
-            crate::form::build_snapshot(&study).unwrap().verdict(),
-            Verdict::Full(_)
-        ));
-        study.judgment.current_price_origin =
-            Some(origin(Source::Manual, "2026-10-01T10:00:00Z", None));
-        let aged = |s: &Study| {
-            s.judgment
-                .current_price_origin
-                .as_ref()
-                .is_some_and(|o| o.aged)
-        };
-        apply_price_age(&mut study, Some(day("2026-10-06")), 1, UTC);
-        assert!(aged(&study));
-        assert!(
-            study
-                .judgment
-                .current_price_origin
-                .as_ref()
+        let study = full_study();
+        let mut facts = full_facts();
+        let verdict = |f: &MarketFacts| {
+            crate::form::build_snapshot(&study, f)
                 .unwrap()
-                .is_stale()
-        );
+                .verdict()
+                .clone()
+        };
+        assert!(matches!(verdict(&facts), Verdict::Full(_)));
+        facts.price.as_mut().unwrap().origin = origin(Source::Manual, "2026-10-01T10:00:00Z", None);
+        let aged = |f: &MarketFacts| f.price.as_ref().is_some_and(|p| p.origin.aged);
+        apply_price_age(&mut facts, Some(day("2026-10-06")), 1, UTC);
+        assert!(aged(&facts));
+        assert!(facts.price.as_ref().unwrap().origin.is_stale());
         // The verdict degrades like for a failed refresh.
-        assert!(matches!(
-            crate::form::build_snapshot(&study).unwrap().verdict(),
-            Verdict::Provisional(_)
-        ));
-        // The mark never reaches the serialized study.
-        let json = steadyinvest_contract::to_export_json(&study);
+        assert!(matches!(verdict(&facts), Verdict::Provisional(_)));
+        // The mark never reaches the serialized facts.
+        let json = serde_json::to_string(&facts).unwrap();
         assert!(!json.contains("aged"), "{json}");
         // The owner widens the horizon: the next read un-ages it.
-        apply_price_age(&mut study, Some(day("2026-10-06")), 5, UTC);
-        assert!(!aged(&study));
+        apply_price_age(&mut facts, Some(day("2026-10-06")), 5, UTC);
+        assert!(!aged(&facts));
         // No today (an unreadable clock) → never aged.
-        apply_price_age(&mut study, Some(day("2026-10-06")), 1, UTC);
-        apply_price_age(&mut study, None, 1, UTC);
-        assert!(!aged(&study));
-        // No price → nothing to age, whatever the origin says.
-        study.judgment.current_price = None;
-        apply_price_age(&mut study, Some(day("2026-10-06")), 1, UTC);
-        assert!(!aged(&study));
+        apply_price_age(&mut facts, Some(day("2026-10-06")), 1, UTC);
+        apply_price_age(&mut facts, None, 1, UTC);
+        assert!(!aged(&facts));
+        // No price → nothing to age.
+        facts.price = None;
+        apply_price_age(&mut facts, Some(day("2026-10-06")), 1, UTC);
+        assert_eq!(facts, MarketFacts::default());
     }
 
     #[test]
@@ -588,9 +562,9 @@ mod tests {
         ));
         // A typed confirmation today renews yesterday's close.
         assert!(same_price_renews(Some(&session_tue), &typed_thu, UTC));
-        // Unknown origin (date unknown, so stale — decision C): any write renews, recording one.
+        // No price recorded yet: any write renews.
         assert!(same_price_renews(None, &typed_thu, UTC));
-        // An unreadable recorded date is an unknown date (stale), like no origin: a write renews.
+        // An unreadable recorded date is an unknown date (stale): a write renews.
         let garbage = origin(Source::Manual, "garbage", None);
         assert!(same_price_renews(Some(&garbage), &typed_thu, UTC));
         // A write whose own date cannot be read never renews.
@@ -654,31 +628,16 @@ mod tests {
         ));
     }
 
-    // Owner decision C (Guy 2026-10-03): a present price with no recorded origin has an unknown
-    // date — stale, named apart from « périmé »; no price is the missing-input path.
     #[test]
-    fn a_price_without_origin_has_an_unknown_date() {
-        let mut study = crate::form::tests::full_study();
-        study.judgment.current_price_origin = None;
-        apply_price_age(&mut study, Some(day("2026-10-06")), 1, UTC);
-        assert_eq!(
-            current_price_age(&study.judgment),
-            Some(PriceAge::UnknownDate)
-        );
-        study.judgment.current_price_origin =
-            Some(origin(Source::Manual, "2026-10-06T10:00:00Z", None));
-        apply_price_age(&mut study, Some(day("2026-10-06")), 1, UTC);
-        assert_eq!(current_price_age(&study.judgment), Some(PriceAge::Fresh));
-        apply_price_age(&mut study, Some(day("2026-10-08")), 1, UTC);
-        assert_eq!(current_price_age(&study.judgment), Some(PriceAge::Aged));
-        study.judgment.current_price = None;
-        assert_eq!(current_price_age(&study.judgment), None);
-        study.judgment.current_price_origin = None;
-        assert_eq!(
-            current_price_age(&study.judgment),
-            None,
-            "no price: missing"
-        );
+    fn a_price_is_fresh_then_aged_and_no_price_has_no_age() {
+        let mut facts = full_facts();
+        facts.price.as_mut().unwrap().origin = origin(Source::Manual, "2026-10-06T10:00:00Z", None);
+        apply_price_age(&mut facts, Some(day("2026-10-06")), 1, UTC);
+        assert_eq!(current_price_age(&facts), Some(PriceAge::Fresh));
+        apply_price_age(&mut facts, Some(day("2026-10-08")), 1, UTC);
+        assert_eq!(current_price_age(&facts), Some(PriceAge::Aged));
+        facts.price = None;
+        assert_eq!(current_price_age(&facts), None, "no price: missing");
     }
 
     #[test]

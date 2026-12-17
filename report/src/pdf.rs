@@ -19,7 +19,7 @@
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
-use steadyinvest_contract::Study;
+use steadyinvest_contract::{MarketFacts, PriceFact, Study};
 use steadyinvest_core::method::{FORECAST_HORIZON_YEARS, USABLE_YEARS_FLOOR};
 use steadyinvest_core::normalize::{CanonicalYear, NormalizeError};
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
@@ -224,8 +224,12 @@ pub(crate) fn judged(figure: &str) -> String {
 /// « 1 234,5 » under [`NumberStyle::Comma`], « 128.9 » and « 1,234.5 » under
 /// [`NumberStyle::Point`]), as the app shows it; the comparison / review / quick-screen reports
 /// receive their strings already spelled by the app.
-pub fn render_study_pdf(study: &Study, numbers: NumberStyle) -> Result<Vec<u8>, ReportError> {
-    render_study_pdf_with(study, numbers, &StudyPdfExtras::default())
+pub fn render_study_pdf(
+    study: &Study,
+    facts: &MarketFacts,
+    numbers: NumberStyle,
+) -> Result<Vec<u8>, ReportError> {
+    render_study_pdf_with(study, facts, numbers, &StudyPdfExtras::default())
 }
 
 /// What the app adds to the study PDF that the report crate does not word itself (FR7, Guy's
@@ -260,14 +264,16 @@ impl Default for StudyPdfExtras<'_> {
 /// [`render_study_pdf`] with the app's [`StudyPdfExtras`]; without them it is byte-identical.
 pub fn render_study_pdf_with(
     study: &Study,
+    facts: &MarketFacts,
     numbers: NumberStyle,
     extras: &StudyPdfExtras<'_>,
 ) -> Result<Vec<u8>, ReportError> {
     let nf = numbers;
-    let frame = crate::form::build_frame(study).map_err(ReportError::Normalize)?;
+    let frame = crate::form::build_frame(study, facts).map_err(ReportError::Normalize)?;
     let outputs = frame.snapshot.outputs();
     let judgment = &study.judgment;
-    let current_price = judgment.current_price.map(|m| m.as_decimal());
+    let price = crate::form::usable_price(study, facts);
+    let current_price = price.map(|p| p.value.as_decimal());
     let zones = extras.zones;
 
     let mut doc = Doc::new();
@@ -441,7 +447,7 @@ pub fn render_study_pdf_with(
 
     // ── §3 Price / earnings history — the form's columns A–H over the window, totals, averages,
     //    the average and current P/E. ──
-    price_earnings_section(&mut doc, &frame, study, nf, current_price, extras.day_zone);
+    price_earnings_section(&mut doc, &frame, study, nf, price, extras.day_zone);
     doc.gap(6.0);
 
     // ── §4 Risk & reward — the form's A–E with every intermediate figure ──
@@ -664,7 +670,7 @@ pub fn render_study_pdf_with(
 
     // Story 8.8 (spec §7): the frozen verdict, and the current one beside it when they differ.
     if let Some(frozen) = &study.frozen_verdict {
-        frozen_block(&mut doc, study, &frame, frozen, nf, zones, extras.day_zone);
+        frozen_block(&mut doc, study, facts, &frame, frozen, nf, extras);
     }
 
     // ── Annexe — every historical figure (the form plots them; the table keeps the exact values) ──
@@ -754,7 +760,7 @@ fn price_earnings_section(
     frame: &crate::form::StudyFrame,
     study: &Study,
     nf: NumberStyle,
-    current_price: Option<Decimal>,
+    price: Option<&PriceFact>,
     zone: crate::price_age::DayZone,
 ) {
     let outputs = frame.snapshot.outputs();
@@ -892,13 +898,13 @@ fn price_earnings_section(
     ));
     notes.line(&format!(
             "Cours actuel : {}   ·   plus haut de l'année en cours : {}   ·   plus bas de l'année en cours : {}",
-            nf.money(current_price),
+            nf.money(price.map(|p| p.value.as_decimal())),
             EM_DASH,
             EM_DASH,
         ));
     // FR11 (Guy's on-screen test, deferred from #274): the price's origin, as the traceability
-    // states it — only when recorded (an older study prints nothing more: the pins hold).
-    if let Some(origin) = price_origin_line(study, zone) {
+    // states it.
+    if let Some(origin) = price.map(|p| price_origin_line(p, zone)) {
         notes.small_line(&origin);
     }
     // PR #291 review: a listing the provider quotes in hundredths (GBX…) names its conversion
@@ -1305,18 +1311,20 @@ fn verdict_label(verdict: &steadyinvest_core::verdict::Verdict) -> &'static str 
 fn frozen_block(
     doc: &mut Doc,
     study: &Study,
+    facts: &MarketFacts,
     frame: &crate::form::StudyFrame,
     frozen: &steadyinvest_contract::FrozenVerdict,
     nf: NumberStyle,
-    zones: ZoneNouns,
-    day_zone: crate::price_age::DayZone,
+    extras: &StudyPdfExtras<'_>,
 ) {
+    let (zones, day_zone) = (extras.zones, extras.day_zone);
     use steadyinvest_contract::{FrozenCriterion, FrozenVerdict, FrozenZone};
     // The freeze's day in the owner's zone (owner decision, Guy 2026-10-03), as on the screen.
     let jj_mm_aaaa =
         |t: &steadyinvest_contract::Timestamp| day_zone.shown(t, crate::price_age::Day::jj_mm_aaaa);
     let current = crate::form::verdict_record(
         study,
+        facts,
         frame,
         &steadyinvest_contract::Timestamp(String::new()),
     );
@@ -1437,7 +1445,7 @@ fn frozen_block(
         "{method_mark}{FROZEN_ROW_METHOD} : {} -> {}",
         frozen.method_version, current.method_version
     ));
-    let cause = crate::frozen::causes(study, frozen, &current, &changed, None, &|t| {
+    let cause = crate::frozen::causes(study, facts, frozen, &current, &changed, None, &|t| {
         crate::frozen::day_month(t, day_zone)
     })
     .replace('→', "->");
@@ -1446,32 +1454,22 @@ fn frozen_block(
 
 /// FR11 (2026-10-01): « Origine du cours actuel : fournisseur, séance du JJ/MM/AAAA » (or the fetch
 /// date), « manuel, saisi le … », « — périmé » after a failed refresh or past the age horizon
-/// (FR23 — the caller renders a study read through `price_age::apply_price_age`); « non
-/// enregistrée — date inconnue » for a price with no recorded origin, « fournisseur — date
+/// (FR23 — the caller renders facts read through `price_age::apply_price_age`); « fournisseur — date
 /// inconnue » / « manuel — date inconnue » for an origin whose date cannot be read (owner decision
 /// C, Guy 2026-10-03: its date is unknown, the verdict provisional). The date shown is the day the
 /// age counts from, in `zone` (owner decision D: the local day — `price_age::price_date_shown`);
-/// a session date is shown as given. `None` without a current price.
-fn price_origin_line(study: &Study, zone: crate::price_age::DayZone) -> Option<String> {
+/// a session date is shown as given.
+fn price_origin_line(price: &PriceFact, zone: crate::price_age::DayZone) -> String {
     use steadyinvest_contract::Source;
-    study.judgment.current_price?;
-    let unrecorded = || {
-        Some(format!(
-            "{PRICE_ORIGIN} {PRICE_ORIGIN_UNRECORDED}{PRICE_DATE_UNKNOWN}"
-        ))
-    };
-    let Some(o) = study.judgment.current_price_origin.as_ref() else {
-        return unrecorded();
-    };
+    let unrecorded = || format!("{PRICE_ORIGIN} {PRICE_ORIGIN_UNRECORDED}{PRICE_DATE_UNKNOWN}");
+    let o = &price.origin;
     let Some(shown) = crate::price_age::price_date_shown(o, zone) else {
-        // The date cannot be read: an unknown date, like a missing origin — its source still named.
+        // The date cannot be read: an unknown date — its source still named.
         return match o.source {
-            Source::Provider => Some(format!(
-                "{PRICE_ORIGIN} {PRICE_BY_PROVIDER}{PRICE_DATE_UNKNOWN}"
-            )),
-            Source::Manual => Some(format!(
-                "{PRICE_ORIGIN} {PRICE_BY_OWNER}{PRICE_DATE_UNKNOWN}"
-            )),
+            Source::Provider => {
+                format!("{PRICE_ORIGIN} {PRICE_BY_PROVIDER}{PRICE_DATE_UNKNOWN}")
+            }
+            Source::Manual => format!("{PRICE_ORIGIN} {PRICE_BY_OWNER}{PRICE_DATE_UNKNOWN}"),
             // A price is never derived — never passed off as typed either.
             Source::Derived => unrecorded(),
         };
@@ -1483,7 +1481,7 @@ fn price_origin_line(study: &Study, zone: crate::price_age::DayZone) -> Option<S
         (Source::Derived, _) => return unrecorded(),
     };
     let stale = if o.is_stale() { PRICE_STALE } else { "" };
-    Some(format!("{PRICE_ORIGIN} {what}{stale}"))
+    format!("{PRICE_ORIGIN} {what}{stale}")
 }
 /// Owner decision 2026-10-01 (PR #291): the line naming a listing the provider quotes in a
 /// currency's hundredths — its fetched prices were divided by 100 into the major currency. ONE
@@ -3746,9 +3744,10 @@ fn winansi_byte(c: char) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::form::tests::price_fact;
     use steadyinvest_contract::{
-        Cell, Coverage, ForecastLowOption, Freshness, Judgment, Money, Provenance, Review, Source,
-        Study, Timestamp, YearData,
+        Cell, Coverage, ForecastLowOption, Freshness, Judgment, Money, PriceOrigin, Provenance,
+        Review, Source, Study, Timestamp, YearData,
     };
     use uuid::Uuid;
 
@@ -3790,7 +3789,6 @@ mod tests {
     fn demo_study() -> Study {
         let judgment = Judgment {
             ai_placed: Default::default(),
-            current_price_origin: None,
             estimated_high_eps: Some(money_of("9")),
             estimated_low_eps: Some(money_of("4")),
             projected_sales_growth_pct: None,
@@ -3799,9 +3797,7 @@ mod tests {
             judged_avg_low_pe: Some(money_of("10")),
             forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
-            current_price: Some(money_of("80")),
             present_full_year_dividend: Some(money_of("2")),
-            ttm_eps: None,
         };
         let mut s = Study::new(
             Uuid::from_u128(0x5_6),
@@ -3815,9 +3811,34 @@ mod tests {
         s
     }
 
+    /// The demo's facts: a price of 80 CHF typed on the study's creation day, no trailing EPS.
+    fn demo_facts() -> MarketFacts {
+        facts_at("80")
+    }
+
+    fn facts_at(price: &str) -> MarketFacts {
+        MarketFacts {
+            price: Some(price_fact(price, "CHF")),
+            trailing_eps: None,
+        }
+    }
+
+    /// [`demo_facts`] with another origin of the price.
+    fn facts_from(source: Source, at: &str, session: Option<&str>) -> MarketFacts {
+        let mut facts = demo_facts();
+        facts.price.as_mut().unwrap().origin = PriceOrigin {
+            source,
+            at: Timestamp(at.to_string()),
+            session_date: session.map(str::to_string),
+            freshness: Freshness::Current,
+            aged: false,
+        };
+        facts
+    }
+
     #[test]
     fn renders_a_nonempty_well_formed_pdf() {
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point)
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point)
             .expect("a normalizing study renders");
         assert!(
             bytes.starts_with(b"%PDF-"),
@@ -3881,8 +3902,8 @@ mod tests {
     fn output_is_deterministic_same_study_same_bytes() {
         // No timestamp / file-id / randomness — a fixture renders byte-identically (testable, and
         // friendly to content-hash dedup).
-        let a = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
-        let b = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let a = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
+        let b = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         assert_eq!(a, b, "the same study must render identical bytes");
     }
 
@@ -3899,8 +3920,8 @@ mod tests {
             ai_origin: None,
         });
         assert_eq!(
-            render_study_pdf(&noted, NumberStyle::Point).unwrap(),
-            render_study_pdf(&plain, NumberStyle::Point).unwrap()
+            render_study_pdf(&noted, &demo_facts(), NumberStyle::Point).unwrap(),
+            render_study_pdf(&plain, &demo_facts(), NumberStyle::Point).unwrap()
         );
     }
 
@@ -3911,8 +3932,8 @@ mod tests {
         // `ReportError::Normalize` path — exercised by `core`'s own normalize tests.)
         let mut s = demo_study();
         s.years.clear();
-        let bytes =
-            render_study_pdf(&s, NumberStyle::Point).expect("a degenerate study still renders");
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point)
+            .expect("a degenerate study still renders");
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(
             bytes.windows(5).any(|w| w == b"%%EOF"),
@@ -4006,16 +4027,19 @@ mod tests {
 
     #[test]
     fn the_study_pdf_follows_the_number_format_and_stays_deterministic() {
-        let mut s = demo_study();
-        s.judgment.current_price = Some(money_of("77.94"));
-        let comma = render_study_pdf(&s, NumberStyle::Comma).unwrap();
-        let point = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let s = demo_study();
+        let facts = facts_at("77.94");
+        let comma = render_study_pdf(&s, &facts, NumberStyle::Comma).unwrap();
+        let point = render_study_pdf(&s, &facts, NumberStyle::Point).unwrap();
         assert!(contains(&comma, "Cours actuel : 77,94"));
         assert!(!contains(&comma, "77.94"));
         assert!(contains(&point, "Cours actuel : 77.94"));
         assert!(!contains(&point, "77,94"));
         assert_ne!(comma, point);
-        assert_eq!(comma, render_study_pdf(&s, NumberStyle::Comma).unwrap());
+        assert_eq!(
+            comma,
+            render_study_pdf(&s, &facts, NumberStyle::Comma).unwrap()
+        );
     }
 
     /// A token-wise neutrality check mirroring the app posture gate: split on non-alphanumerics and
@@ -4086,7 +4110,8 @@ mod tests {
         // never hit the `4+2i / 5+2i` ref allocation across pages).
         let mut s = demo_study();
         s.years = (1970..=2025).map(|y| year(y, "5")).collect(); // 56 years → overflows one A4 page
-        let bytes = render_study_pdf(&s, NumberStyle::Point).expect("a long study renders");
+        let bytes =
+            render_study_pdf(&s, &demo_facts(), NumberStyle::Point).expect("a long study renders");
         assert!(bytes.starts_with(b"%PDF-") && bytes.windows(5).any(|w| w == b"%%EOF"));
         // The page tree's /Count must exceed 1 and the xref must stay well-formed.
         let count_pos = bytes
@@ -4107,7 +4132,8 @@ mod tests {
         // header on each continuation page (fidelity — a headerless continuation is confusing).
         let mut s = demo_study();
         s.years = (1900..=2025).map(|y| year(y, "5")).collect(); // 126 years → §1 spans several pages
-        let bytes = render_study_pdf(&s, NumberStyle::Point).expect("a long study renders");
+        let bytes =
+            render_study_pdf(&s, &demo_facts(), NumberStyle::Point).expect("a long study renders");
         // "Cours haut" is a §1-only header cell (WinAnsi = ASCII, so a contiguous byte run). One
         // occurrence per page the table touches → ≥ 2 proves the header was replayed.
         let header = b"Cours haut";
@@ -4250,7 +4276,7 @@ mod tests {
     fn a_judged_value_is_marked_and_coloured_and_its_note_printed() {
         // Owner decision (Guy, 2026-09-26): « PER haut moyen jugé 18* », the note on each page
         // that carries a sigil, the judged colour switched on and back to black.
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         let pages = page_streams(&bytes);
         let p2 = shown_text(&pages[1]);
         assert!(shows(
@@ -4275,11 +4301,11 @@ mod tests {
         bare.judgment.judged_avg_low_pe = None;
         bare.judgment.estimated_high_eps = None;
         bare.judgment.estimated_low_eps = None;
-        let bytes = render_study_pdf(&bare, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&bare, &demo_facts(), NumberStyle::Point).unwrap();
         assert!(!contains(&page_streams(&bytes)[1], JUDGED_NOTE));
         let mut s = demo_study();
         s.judgment.projected_eps_growth_pct = Some(money_of("12.5"));
-        let bytes = render_study_pdf(&s, NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Comma).unwrap();
         let p1 = page_streams(&bytes)[0].clone();
         assert!(shows(
             &shown_text(&p1),
@@ -4289,7 +4315,7 @@ mod tests {
         assert_eq!(page_streams(&bytes).len(), 3, "the note fits page 1");
         // A derived high EPS (no direct entry) is a result: printed unmarked.
         s.judgment.estimated_high_eps = None;
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         let p2 = shown_text(&page_streams(&bytes)[1]);
         assert!(shows(&p2, "× BPA estimé haut 9.01 ="), "derived, unmarked");
         // The markers take no room and never print.
@@ -4301,7 +4327,7 @@ mod tests {
     #[test]
     fn an_ai_origin_figure_carries_its_dagger_and_the_note_only_then() {
         // Story 8.5b (UX 8.0 §7, FR17): a raw figure an AI proposed and the owner validated.
-        let plain = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let plain = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         let all = page_streams(&plain);
         assert!(
             all.iter().all(|p| !contains(p, AI_NOTE)),
@@ -4317,7 +4343,7 @@ mod tests {
             validated_at: steadyinvest_contract::Timestamp("2026-09-28T10:00:00Z".into()),
         });
         let high = row.high_price.value.expect("a high price");
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         let pages = page_streams(&bytes);
         let with_note: Vec<usize> = (0..pages.len())
             .filter(|i| contains(&pages[*i], AI_NOTE))
@@ -4353,7 +4379,7 @@ mod tests {
         s.judgment.ai_placed.judged_avg_high_pe = origin();
         s.judgment.ai_placed.forecast_low_option = origin();
         let pe = s.judgment.judged_avg_high_pe.expect("a judged high P/E");
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         let pages = page_streams(&bytes);
         let p2 = shown_text(&pages[1]);
         let figure = NumberStyle::Point.num(Some(pe.as_decimal()));
@@ -4373,7 +4399,7 @@ mod tests {
         let mut g = demo_study();
         g.judgment.projected_eps_growth_pct = Some(money_of("12.5"));
         g.judgment.ai_placed.projected_eps_growth_pct = origin();
-        let bytes = render_study_pdf(&g, NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&g, &demo_facts(), NumberStyle::Comma).unwrap();
         let p1 = page_streams(&bytes)[0].clone();
         assert!(shows(
             &shown_text(&p1),
@@ -4382,7 +4408,7 @@ mod tests {
         assert!(contains(&p1, AI_NOTE), "the note on page 1");
         assert_eq!(page_streams(&bytes).len(), 3, "both notes fit page 1");
         // A pending draft (no `ai_placed`) prints nothing: the demo stays byte-identical.
-        let plain = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let plain = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         assert!(page_streams(&plain).iter().all(|p| !contains(p, AI_NOTE)));
     }
 
@@ -4398,22 +4424,15 @@ mod tests {
     #[test]
     fn a_frozen_verdict_prints_its_block_and_its_difference() {
         let mut study = demo_study();
-        // Only a full verdict freezes: the price needs a recorded origin (decision C, 2026-10-03).
-        study.judgment.current_price_origin = Some(steadyinvest_contract::PriceOrigin {
-            source: steadyinvest_contract::Source::Manual,
-            at: Timestamp("2026-09-30T09:00:00Z".to_string()),
-            session_date: None,
-            freshness: steadyinvest_contract::Freshness::Current,
-            aged: false,
-        });
-        let frame = crate::form::build_frame(&study).unwrap();
+        let frame = crate::form::build_frame(&study, &demo_facts()).unwrap();
         let mut frozen = crate::form::verdict_record(
             &study,
+            &demo_facts(),
             &frame,
             &steadyinvest_contract::Timestamp("2026-09-30T10:00:00Z".to_string()),
         );
         study.frozen_verdict = Some(frozen.clone());
-        let same = render_study_pdf(&study, NumberStyle::Comma).unwrap();
+        let same = render_study_pdf(&study, &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(contains(&same, "Verdict figé le 30/09/2026"));
         assert!(
             !contains(&same, FROZEN_DIFFERS),
@@ -4421,7 +4440,7 @@ mod tests {
         );
         frozen.method_version = "ssg-1.1.0".to_string();
         study.frozen_verdict = Some(frozen);
-        let differs = render_study_pdf(&study, NumberStyle::Comma).unwrap();
+        let differs = render_study_pdf(&study, &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(contains(&differs, FROZEN_DIFFERS));
         assert!(contains(&differs, "Méthode : ssg-1.1.0 -> "));
         assert!(contains(&differs, "changement de méthode (ssg-1.1.0 -> "));
@@ -4434,7 +4453,7 @@ mod tests {
         let key = frozen.inputs.keys().next().unwrap().clone();
         frozen.inputs.insert(key, "999".to_string());
         study.frozen_verdict = Some(frozen);
-        let edited = render_study_pdf(&study, NumberStyle::Comma).unwrap();
+        let edited = render_study_pdf(&study, &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(contains(&edited, "• Entrées : 1 modifiée(s)"));
     }
 
@@ -4444,9 +4463,10 @@ mod tests {
     #[test]
     fn the_zone_nouns_follow_the_active_label_set() {
         let mut study = demo_study();
-        let frame = crate::form::build_frame(&study).unwrap();
+        let frame = crate::form::build_frame(&study, &demo_facts()).unwrap();
         study.frozen_verdict = Some(crate::form::verdict_record(
             &study,
+            &demo_facts(),
             &frame,
             &steadyinvest_contract::Timestamp("2026-09-30T10:00:00Z".to_string()),
         ));
@@ -4460,7 +4480,8 @@ mod tests {
                 zones,
                 ..StudyPdfExtras::default()
             };
-            let bytes = render_study_pdf_with(&study, NumberStyle::Comma, &extras).unwrap();
+            let bytes =
+                render_study_pdf_with(&study, &demo_facts(), NumberStyle::Comma, &extras).unwrap();
             for noun in [zones.low, zones.middle, zones.high] {
                 // The zoning line and the bar both name every zone.
                 assert!(occurrences(&bytes, noun) >= 2, "{noun}");
@@ -4485,9 +4506,10 @@ mod tests {
         }
         // Without the app the PDF speaks the neutral set, byte for byte.
         assert_eq!(
-            render_study_pdf(&study, NumberStyle::Comma).unwrap(),
+            render_study_pdf(&study, &demo_facts(), NumberStyle::Comma).unwrap(),
             render_study_pdf_with(
                 &study,
+                &demo_facts(),
                 NumberStyle::Comma,
                 &StudyPdfExtras {
                     zones: ZoneNouns::NEUTRAL,
@@ -4506,7 +4528,8 @@ mod tests {
             quality_flags: Some("PER haut jugé au-dessus de 25 · ratio hausse / baisse sous 3"),
             ..StudyPdfExtras::default()
         };
-        let with = render_study_pdf_with(&demo_study(), NumberStyle::Comma, &extras).unwrap();
+        let with = render_study_pdf_with(&demo_study(), &demo_facts(), NumberStyle::Comma, &extras)
+            .unwrap();
         assert!(contains(
             &with,
             "Signaux de qualité : PER haut jugé au-dessus de 25 · ratio hausse / baisse sous 3"
@@ -4516,8 +4539,9 @@ mod tests {
             ..StudyPdfExtras::default()
         };
         assert_eq!(
-            render_study_pdf_with(&demo_study(), NumberStyle::Comma, &blank).unwrap(),
-            render_study_pdf(&demo_study(), NumberStyle::Comma).unwrap(),
+            render_study_pdf_with(&demo_study(), &demo_facts(), NumberStyle::Comma, &blank)
+                .unwrap(),
+            render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Comma).unwrap(),
             "a blank line prints nothing"
         );
     }
@@ -4526,9 +4550,12 @@ mod tests {
     fn a_study_without_ai_origin_renders_byte_identical_to_main() {
         // Story 8.5b G3 F4: pinned from `main` (0e9bcca's base) — the « † » path adds nothing to a
         // study that carries no AI origin.
-        let point = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
-        let comma = render_study_pdf(&demo_study(), NumberStyle::Comma).unwrap();
-        // Owner decision C (2026-10-03): this fixture's price has no recorded origin, so the PDF
+        // The pinned fixture's price has no date that can be read (the line « non enregistrée »):
+        // every fact is dated now, so a derived origin — which a price never has — stands for it.
+        let facts = facts_from(Source::Derived, "", None);
+        let point = render_study_pdf(&demo_study(), &facts, NumberStyle::Point).unwrap();
+        let comma = render_study_pdf(&demo_study(), &facts, NumberStyle::Comma).unwrap();
+        // Owner decision C (2026-10-03): this fixture's price has no origin date, so the PDF
         // now prints « Origine du cours actuel : non enregistrée — date inconnue » — re-pinned
         // (22307 → 22498 bytes), still with no AI origin.
         assert_eq!((point.len(), fnv64(&point)), (22498, 0x5017_7d2d_77e3_cf1f));
@@ -4580,7 +4607,7 @@ mod tests {
         let mut s = demo_study();
         let name = "W".repeat(48);
         s.company_name = Some(name.clone());
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         let room = (PAGE_W - 2.0 * MARGIN) / 3.0 - 2.0 * CELL_PAD;
         let fitted = fit(&name, room, FONT);
         assert!(fitted.ends_with('…') && text_width(&fitted, FONT) <= room);
@@ -4590,7 +4617,7 @@ mod tests {
         );
         assert!(!contains(&bytes, &name), "never the whole over-wide name");
         // A name that fits is written whole, no spurious ellipsis.
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         assert!(contains(&bytes, "NESN"));
     }
 
@@ -4631,9 +4658,9 @@ mod tests {
         let mut s = demo_study();
         // Owner decision (2026-09-26): the annexe states sales in millions — 31 234 567,89 M.
         s.years[0].sales = cell("31234567890123");
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         assert!(contains(&bytes, "31,234,567.89"));
-        let bytes = render_study_pdf(&s, NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(contains(&bytes, "31\u{00A0}234\u{00A0}567,89"));
     }
 
@@ -4751,14 +4778,14 @@ mod tests {
         // never the undefined-ratio reason, which does not apply.
         let mut s = demo_study();
         s.years[4].dividend_per_share = None;
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         assert!(contains(&bytes, TOTAL_UNKNOWN_YEAR));
         assert!(!contains(&bytes, TOTAL_UNDEFINED));
         assert!(
             !contains(&bytes, "160.0 %") && !contains(&bytes, "160 %"),
             "no partial G total (4 × 40 %)"
         );
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         assert!(
             !contains(&bytes, TOTAL_UNKNOWN_YEAR),
             "no note when all is known"
@@ -4775,7 +4802,7 @@ mod tests {
         // are undefined — not « missing ». The note names that cause, not a missing figure.
         let mut s = demo_study();
         s.years[2].eps = cell("-1");
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         assert!(contains(&bytes, TOTAL_UNDEFINED));
         assert!(
             !contains(&bytes, TOTAL_UNKNOWN_YEAR),
@@ -4807,7 +4834,7 @@ mod tests {
         let mut s = demo_study();
         s.years[3].eps = cell("-1");
         s.years[4].eps = cell("-2");
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         assert!(contains(&bytes, &format!("{GUIDES_FROM} 2023")));
         assert!(contains(
             &bytes,
@@ -4817,12 +4844,12 @@ mod tests {
 
     #[test]
     fn the_section_2_average_says_how_many_years_it_covers() {
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         assert!(contains(&bytes, AVG_FIVE));
         assert!(!contains(&bytes, AVG_FEWER_NOTE));
         let mut s = demo_study();
         s.years.truncate(3);
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         assert!(
             !contains(&bytes, AVG_FIVE),
             "never « Moy. 5 ans » over three years"
@@ -4889,7 +4916,7 @@ mod tests {
         // demo: judged low P/E 10 × est. low EPS 4 = 40; the five lows are 50; no severe low
         // entered; dividend 2 ÷ average high yield 4 % (2 ÷ 50) = 50.
         for nf in [NumberStyle::Point, NumberStyle::Comma] {
-            let bytes = render_study_pdf(&demo_study(), nf).unwrap();
+            let bytes = render_study_pdf(&demo_study(), &demo_facts(), nf).unwrap();
             // G1 final (L6): the yield keeps its decimal place, as on the screen (« 4,0 % »).
             let yield_4 = nf.spell(rust_decimal::Decimal::new(40, 1));
             let bytes = shown_text(&bytes);
@@ -4908,8 +4935,8 @@ mod tests {
         // A fractional candidate is spelled per format (G1 I review).
         let mut s = demo_study();
         s.judgment.judged_avg_low_pe = Some(money_of("10.5"));
-        let comma = shown_text(&render_study_pdf(&s, NumberStyle::Comma).unwrap());
-        let point = shown_text(&render_study_pdf(&s, NumberStyle::Point).unwrap());
+        let comma = shown_text(&render_study_pdf(&s, &demo_facts(), NumberStyle::Comma).unwrap());
+        let point = shown_text(&render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap());
         assert!(shows(
             &comma,
             "(a) PER bas moyen jugé 10,5* × BPA estimé bas 4* = 42"
@@ -4934,7 +4961,7 @@ mod tests {
 
     #[test]
     fn the_study_is_the_forms_two_pages_then_the_annexe() {
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         let pages = page_streams(&bytes);
         assert_eq!(pages.len(), 3, "page 1, page 2, annexe");
         assert!(contains(
@@ -4985,7 +5012,7 @@ mod tests {
         assert_eq!(years.last(), Some(&(2025 + h)));
         // Every year of the axis is labelled once, on one baseline, left to right, one year's
         // width apart — the forecast years included.
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         let placed = placed_text(&page_streams(&bytes)[0]);
         let labels: Vec<(f32, f32)> = (2021..=2025 + h)
             .map(|y| {
@@ -5093,7 +5120,7 @@ mod tests {
     #[test]
     fn the_chart_fills_the_page_it_lands_on() {
         // A break before the plot measures its height on the NEW page, not the old remainder.
-        let frame = crate::form::build_frame(&demo_study()).unwrap();
+        let frame = crate::form::build_frame(&demo_study(), &demo_facts()).unwrap();
         let mut doc = Doc::new();
         doc.y = PAGE_H - BOTTOM - 120.0;
         doc.growth_chart(&frame, NumberStyle::Comma);
@@ -5110,7 +5137,7 @@ mod tests {
     fn the_quarterly_box_is_drawn_below_the_plot() {
         // Owner decision 7: the box leaves the plot — no opaque white fill is painted on page 1
         // (the zone bar's greys are on page 2; `1 g` is the white fill the box used to paint).
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         let pages = page_streams(&bytes);
         assert!(
             !contains(&pages[0], "\n1 g\n"),
@@ -5183,7 +5210,8 @@ mod tests {
         // The 200-char ticker must be truncated before it is written into the content stream.
         let mut s = demo_study();
         s.security_ticker = "Z".repeat(200);
-        let bytes = render_study_pdf(&s, NumberStyle::Point).expect("the study still renders");
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point)
+            .expect("the study still renders");
         assert!(
             !bytes.windows(200).any(|w| w.iter().all(|b| *b == b'Z')),
             "the over-long ticker must be truncated, never written to the page in full"
@@ -5194,7 +5222,7 @@ mod tests {
     fn carries_no_naic_wordmark() {
         // The faithful layout must NOT embed NAIC marks/verbatim prose (open-source constraint). The
         // text is WinAnsi-encoded in the content streams; assert the wordmarks never appear.
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         for mark in [
             b"NAIC".as_slice(),
             b"Stock Selection Guide".as_slice(),
@@ -5212,9 +5240,8 @@ mod tests {
     #[test]
     fn an_absent_current_price_is_said_absent_never_out_of_range() {
         // M1: the demo's zoning holds (40 … 162), the price is removed.
-        let mut s = demo_study();
-        s.judgment.current_price = None;
-        let bytes = render_study_pdf(&s, NumberStyle::Comma).unwrap();
+        let s = demo_study();
+        let bytes = render_study_pdf(&s, &MarketFacts::default(), NumberStyle::Comma).unwrap();
         assert!(contains(&bytes, PRICE_ABSENT));
         assert!(!contains(&bytes, "hors de la plage"));
         assert!(!contains(&bytes, BELOW_RANGE) && !contains(&bytes, ABOVE_RANGE));
@@ -5247,9 +5274,8 @@ mod tests {
     #[test]
     fn a_price_outside_the_zoning_is_named_and_marked_outside() {
         // L9: below the forecast low (40) and above the forecast high (162).
-        let mut s = demo_study();
-        s.judgment.current_price = Some(money_of("10"));
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let s = demo_study();
+        let bytes = render_study_pdf(&s, &facts_at("10"), NumberStyle::Point).unwrap();
         assert!(contains(
             &bytes,
             &format!("Le cours actuel 10 se situe : {BELOW_RANGE}")
@@ -5258,8 +5284,7 @@ mod tests {
             &bytes,
             &format!("{CURRENT_PRICE} 10 — {MARKER_BELOW}")
         ));
-        s.judgment.current_price = Some(money_of("500"));
-        let bytes = render_study_pdf(&s, NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&s, &facts_at("500"), NumberStyle::Point).unwrap();
         assert!(contains(
             &bytes,
             &format!("Le cours actuel 500 se situe : {ABOVE_RANGE}")
@@ -5269,7 +5294,7 @@ mod tests {
             &format!("{CURRENT_PRICE} 500 — {MARKER_ABOVE}")
         ));
         // Inside: the plain caption, no « outside » word.
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Point).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Point).unwrap();
         assert!(contains(&bytes, &format!("{CURRENT_PRICE} 80")));
         assert!(!contains(&bytes, MARKER_BELOW) && !contains(&bytes, MARKER_ABOVE));
     }
@@ -5370,14 +5395,14 @@ mod tests {
             y.sales.provenance.hash_of_dependencies =
                 format!("{}:x", if i % 2 == 0 { "eodhd" } else { "yahoo" });
         }
-        let bytes = render_study_pdf(&s, NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(contains(&bytes, AND_MANUAL));
     }
 
     #[test]
     fn the_header_date_is_labelled_as_the_creation_date() {
         // L11: the date shown is the study's creation, labelled as the screen labels it.
-        let bytes = render_study_pdf(&demo_study(), NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&demo_study(), &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(contains(&bytes, CREATED_ON));
         assert!(contains(&bytes, "2026-03-09"));
     }
@@ -5404,7 +5429,8 @@ mod tests {
         // L10, end to end: §3 started where its heading and a few rows fit (the heading's own reserve)
         // but not the whole section — the section moves whole, nothing of it stays behind.
         let study = demo_study();
-        let frame = crate::form::build_frame(&study).unwrap();
+        let facts = demo_facts();
+        let frame = crate::form::build_frame(&study, &demo_facts()).unwrap();
         let mut doc = Doc::new();
         doc.y = PAGE_H - BOTTOM - (HEAD_FONT + 5.0 * LINE_H + 20.0);
         price_earnings_section(
@@ -5412,7 +5438,7 @@ mod tests {
             &frame,
             &study,
             NumberStyle::Point,
-            Some(Decimal::from(80)),
+            facts.price.as_ref(),
             crate::price_age::DayZone::UTC,
         );
         let pages = page_streams(&doc.finish());
@@ -5429,71 +5455,49 @@ mod tests {
         }
     }
 
-    // FR11 (2026-10-01): the price's origin under « Cours actuel »; an unrecorded one says the
-    // date is unknown (decision C, 2026-10-03).
+    // FR11 (2026-10-01): the price's origin under « Cours actuel »; one whose date cannot be read
+    // says the date is unknown (decision C, 2026-10-03).
     #[test]
-    fn the_price_origin_is_printed_when_recorded() {
-        use steadyinvest_contract::{Freshness, PriceOrigin, Source, Timestamp};
-        let mut study = demo_study();
-        study.judgment.current_price_origin = Some(PriceOrigin {
-            source: Source::Provider,
-            at: Timestamp("2026-10-01T09:00:00Z".to_string()),
-            session_date: Some("2026-09-30".to_string()),
-            freshness: Freshness::Stale,
-            aged: false,
-        });
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
-        assert!(contains(
-            &bytes,
-            "Origine du cours actuel : fournisseur, séance du 30/09/2026 — périmé"
-        ));
-        study.judgment.current_price_origin = Some(PriceOrigin {
-            source: Source::Manual,
-            at: Timestamp("2026-10-01T09:00:00Z".to_string()),
-            session_date: None,
-            freshness: Freshness::Current,
-            aged: false,
-        });
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
-        assert!(contains(
-            &bytes,
-            "Origine du cours actuel : manuel, saisi le 01/10/2026"
-        ));
-        // Owner decision C (2026-10-03): no recorded origin — the date is said unknown.
-        study.judgment.current_price_origin = None;
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
-        assert!(contains(
-            &bytes,
-            "Origine du cours actuel : non enregistrée — date inconnue"
-        ));
-        // An origin whose date cannot be read: an unknown date too, its source still named.
-        study.judgment.current_price_origin = Some(PriceOrigin {
-            source: Source::Manual,
-            at: Timestamp("garbage".to_string()),
-            session_date: None,
-            freshness: Freshness::Current,
-            aged: false,
-        });
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
-        assert!(contains(
-            &bytes,
-            "Origine du cours actuel : manuel — date inconnue"
-        ));
-        study.judgment.current_price_origin = Some(PriceOrigin {
-            source: Source::Provider,
-            at: Timestamp("2026-10-01T09:00:00Z".to_string()),
-            session_date: Some("not-a-date".to_string()),
-            freshness: Freshness::Current,
-            aged: false,
-        });
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
-        assert!(contains(
-            &bytes,
-            "Origine du cours actuel : fournisseur — date inconnue"
-        ));
+    fn the_price_origin_is_printed() {
+        let study = demo_study();
+        let mut stale = facts_from(Source::Provider, "2026-10-01T09:00:00Z", Some("2026-09-30"));
+        stale.price.as_mut().unwrap().origin.freshness = Freshness::Stale;
+        for (facts, line) in [
+            (stale, "fournisseur, séance du 30/09/2026 — périmé"),
+            (
+                facts_from(Source::Manual, "2026-10-01T09:00:00Z", None),
+                "manuel, saisi le 01/10/2026",
+            ),
+            // An origin whose date cannot be read: an unknown date, its source still named.
+            (
+                facts_from(Source::Manual, "garbage", None),
+                "manuel — date inconnue",
+            ),
+            (
+                facts_from(Source::Provider, "2026-10-01T09:00:00Z", Some("not-a-date")),
+                "fournisseur — date inconnue",
+            ),
+        ] {
+            let bytes = render_study_pdf(&study, &facts, NumberStyle::Comma).unwrap();
+            assert!(
+                contains(&bytes, &format!("Origine du cours actuel : {line}")),
+                "{line}"
+            );
+        }
         // No current price at all: no origin line (the missing-input path).
-        study.judgment.current_price = None;
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&study, &MarketFacts::default(), NumberStyle::Comma).unwrap();
+        assert!(!contains(&bytes, "Origine du cours actuel"));
+    }
+
+    #[test]
+    fn a_price_in_another_currency_is_never_printed_as_the_studys() {
+        let facts = MarketFacts {
+            price: Some(price_fact("77.94", "USD")),
+            trailing_eps: None,
+        };
+        let bytes = render_study_pdf(&demo_study(), &facts, NumberStyle::Comma).unwrap();
+        assert!(!contains(&bytes, "77,94"));
+        assert!(contains(&bytes, PRICE_ABSENT));
         assert!(!contains(&bytes, "Origine du cours actuel"));
     }
 
@@ -5502,49 +5506,29 @@ mod tests {
     #[test]
     fn the_price_origin_date_is_shown_in_the_given_zone() {
         use crate::price_age::DayZone;
-        use steadyinvest_contract::{Freshness, PriceOrigin, Source, Timestamp};
-        let mut study = demo_study();
-        let render = |study: &Study, secs: i32| {
+        let render = |facts: &MarketFacts, secs: i32| {
             let extras = StudyPdfExtras {
                 day_zone: DayZone::FixedSecondsEast(secs),
                 ..StudyPdfExtras::default()
             };
-            render_study_pdf_with(study, NumberStyle::Comma, &extras).unwrap()
+            render_study_pdf_with(&demo_study(), facts, NumberStyle::Comma, &extras).unwrap()
         };
         // Typed at 00:30 in Zurich on 2 October (22:30 UTC on 1 October).
-        study.judgment.current_price_origin = Some(PriceOrigin {
-            source: Source::Manual,
-            at: Timestamp("2026-10-01T22:30:00Z".to_string()),
-            session_date: None,
-            freshness: Freshness::Current,
-            aged: false,
-        });
-        let zurich = render(&study, 2 * 3600);
+        let typed = facts_from(Source::Manual, "2026-10-01T22:30:00Z", None);
+        let zurich = render(&typed, 2 * 3600);
         assert!(contains(&zurich, "manuel, saisi le 02/10/2026"));
         assert!(!contains(&zurich, "01/10/2026"));
-        assert!(contains(&render(&study, 0), "manuel, saisi le 01/10/2026"));
+        assert!(contains(&render(&typed, 0), "manuel, saisi le 01/10/2026"));
         // Fetched without a session date at 02:00 UTC = 22:00 the evening before in New York.
-        study.judgment.current_price_origin = Some(PriceOrigin {
-            source: Source::Provider,
-            at: Timestamp("2026-10-02T02:00:00Z".to_string()),
-            session_date: None,
-            freshness: Freshness::Current,
-            aged: false,
-        });
+        let fetched = facts_from(Source::Provider, "2026-10-02T02:00:00Z", None);
         assert!(contains(
-            &render(&study, -4 * 3600),
+            &render(&fetched, -4 * 3600),
             "fournisseur, récupéré le 01/10/2026"
         ));
         // A session date is the provider's date: shown as given, whatever the zone.
-        study.judgment.current_price_origin = Some(PriceOrigin {
-            source: Source::Provider,
-            at: Timestamp("2026-10-02T23:30:00Z".to_string()),
-            session_date: Some("2026-10-02".to_string()),
-            freshness: Freshness::Current,
-            aged: false,
-        });
+        let close = facts_from(Source::Provider, "2026-10-02T23:30:00Z", Some("2026-10-02"));
         assert!(contains(
-            &render(&study, 2 * 3600),
+            &render(&close, 2 * 3600),
             "fournisseur, séance du 02/10/2026"
         ));
     }
@@ -5554,11 +5538,11 @@ mod tests {
     fn a_listing_converted_from_hundredths_is_named() {
         let mut study = demo_study();
         let line = "Cotation du fournisseur en GBX (centièmes) : cours récupérés convertis en";
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&study, &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(!contains(&bytes, line), "nothing converted, nothing named");
         study.native_currency = "GBP".to_string();
         study.listing_subunit = Some("GBX".to_string());
-        let bytes = render_study_pdf(&study, NumberStyle::Comma).unwrap();
+        let bytes = render_study_pdf(&study, &demo_facts(), NumberStyle::Comma).unwrap();
         assert!(contains(&bytes, &format!("{line} GBP (÷ 100)")));
         assert_eq!(listing_subunit_note(Some(" "), "GBP"), None);
         assert_eq!(listing_subunit_note(None, "GBP"), None);

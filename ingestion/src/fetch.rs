@@ -5,6 +5,9 @@
 
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
+use steadyinvest_contract::{
+    Freshness, MarketFacts, Money, PriceFact, PriceOrigin, Source, Timestamp, TrailingEpsFact,
+};
 use steadyinvest_core::normalize::{CanonicalFinancials, RawFinancials, normalize};
 
 use crate::error::{IngestionError, ProviderError};
@@ -15,12 +18,14 @@ use crate::provider::{DatedClose, MarketDataProvider, RawFetch};
 /// provider + ticker + the value-normalized canonical decimals. The app stamps this into each
 /// provider cell's `provenance.hash_of_dependencies`, replacing the manual `"manual"` placeholder.
 ///
-/// `latest_price` (Story 4.4) is the present market price (the latest `/eod` close), used to fill
-/// `judgment.current_price` so the §4 zone recomputes — it is **not** part of the canonical calc and
+/// `latest_price` (Story 4.4) is the present market price (the latest `/eod` close), a market fact
+/// beside the judgments ([`Self::market_facts`]) — it is **not** part of the canonical calc and
 /// is deliberately **excluded** from `digest` (a moving close must not churn the dependency hash).
 #[derive(Debug, Clone)]
 pub struct FetchedFinancials {
     pub canonical: CanonicalFinancials,
+    /// The provider's stable tag ([`Provider::tag`]).
+    pub provider: &'static str,
     /// The provider's listing currency of the symbol (EODHD `General.CurrencyCode`) — what the
     /// prices are quoted in; checked against the study's currency before anything is applied
     /// (FR5 / FR10, project review 2026-10-01). `normalize` does not carry it. For a listing in a
@@ -51,6 +56,35 @@ pub struct FetchedFinancials {
     /// Excluded from `digest` like the other non-annual facts; the app fills only the void
     /// (a manual sector always wins).
     pub sector: Option<String>,
+}
+
+impl FetchedFinancials {
+    /// The market facts of this fetch, described: session or period, currency and provider
+    /// (E01-REQ-03). `at` is the caller's clock. An absent price or trailing EPS stays absent.
+    pub fn market_facts(&self, at: &Timestamp) -> MarketFacts {
+        MarketFacts {
+            price: self.latest_price.map(|value| PriceFact {
+                value: Money::from(value),
+                currency: self.native_currency.clone(),
+                provider: Some(self.provider.to_string()),
+                origin: PriceOrigin {
+                    source: Source::Provider,
+                    at: at.clone(),
+                    session_date: self.latest_session_date.clone(),
+                    freshness: Freshness::Current,
+                    aged: false,
+                },
+            }),
+            trailing_eps: self.trailing_eps.as_ref().ok().map(|eps| TrailingEpsFact {
+                value: Money::from(eps.value),
+                currency: eps.currency.clone(),
+                provider: self.provider.to_string(),
+                period_start: eps.period_start.to_string(),
+                period_end: eps.period_end.to_string(),
+                at: at.clone(),
+            }),
+        }
+    }
 }
 
 /// Which field a fetch serves (Story 6.9, FR26) — the fallback chain is configured PER field
@@ -185,6 +219,7 @@ pub async fn fetch_canonical(
     let digest = dependency_digest(provider.tag(), ticker, &canonical);
     Ok(FetchedFinancials {
         canonical,
+        provider: provider.tag(),
         native_currency,
         listing_subunit,
         reported_currencies,
@@ -697,7 +732,7 @@ mod tests {
         let trailing = TrailingEps {
             value: d("0.47"),
             currency: "GBP".to_string(),
-            period_start: jiff::civil::date(2025, 6, 30),
+            period_start: jiff::civil::date(2025, 7, 1),
             period_end: jiff::civil::date(2026, 6, 30),
         };
         let provider = Provider::Fake(
@@ -710,6 +745,23 @@ mod tests {
         assert_eq!(fetched.native_currency, "GBP");
         assert_eq!(fetched.listing_subunit.as_deref(), Some("GBX"));
         assert_eq!(fetched.latest_price, Some(d("12.505")));
+        let facts = fetched.market_facts(&Timestamp("2026-10-03T10:00:00Z".to_string()));
+        let price = facts.price.expect("a price");
+        assert_eq!(
+            (price.value, price.currency.as_str()),
+            (Money::from(d("12.505")), "GBP"),
+            "in pounds, like its currency"
+        );
+        assert_eq!(price.provider.as_deref(), Some("fake"));
+        let eps = facts.trailing_eps.expect("a trailing EPS");
+        assert_eq!(
+            (eps.period_start.as_str(), eps.period_end.as_str()),
+            ("2025-07-01", "2026-06-30")
+        );
+        assert_eq!(
+            (eps.currency.as_str(), eps.provider.as_str()),
+            ("GBP", "fake")
+        );
         assert_eq!(
             fetched.trailing_eps,
             Ok(trailing),

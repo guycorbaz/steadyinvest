@@ -9,17 +9,18 @@
 //!   else stale ⇒ `Stale`; else `ValidatedFresh` (precedence missing > not-validated > stale);
 //! - judgment inputs: present ⇒ `ValidatedFresh`, absent ⇒ `Missing` — judgments are the
 //!   user's own current assertion and carry no review state in contract v1 (issue #14);
+//! - the current price is a market fact beside the study, gated with the judgment inputs;
 //! - per-year gates only for usable years (§4: every load-bearing cell value present).
 
 use proptest::prelude::*;
 use rust_decimal::Decimal;
 use steadyinvest_contract::{
-    Cell, Coverage, Freshness, Judgment, Money, Provenance, Review, Source, Study, Timestamp,
-    YearData,
+    Cell, Coverage, Freshness, Judgment, MarketFacts, Money, PriceFact, PriceOrigin, Provenance,
+    Review, Source, Study, Timestamp, YearData,
 };
 use steadyinvest_core::method::{LOAD_BEARING_JUDGMENT_INPUTS, LOAD_BEARING_YEAR_FIELDS};
 use steadyinvest_core::normalize::{RawAmount, RawFinancials, RawYear, normalize};
-use steadyinvest_core::ssg::{ForecastLowOption, JudgmentInputs, QuarterlyObservations};
+use steadyinvest_core::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
 use steadyinvest_core::verdict::{
     GateState, GatedInput, InputGates, StudySnapshot, Verdict, YearGates,
 };
@@ -93,7 +94,6 @@ fn all_green_study() -> Study {
         .collect();
     study.judgment = Judgment {
         ai_placed: Default::default(),
-        current_price_origin: None,
         estimated_high_eps: Some(money("2.00")),
         estimated_low_eps: Some(money("1.50")),
         // The four fields added to `contract::Judgment` in Story 2.2 (issue #14). This glue
@@ -106,11 +106,28 @@ fn all_green_study() -> Study {
         judged_avg_low_pe: Some(money("10")),
         forecast_low_option: study.judgment.forecast_low_option,
         recent_severe_low: None,
-        current_price: Some(money("25")),
         present_full_year_dividend: None,
-        ttm_eps: None,
     };
     study
+}
+
+/// The market facts beside the study: a price of 25, no trailing EPS.
+fn price_facts() -> MarketFacts {
+    MarketFacts {
+        price: Some(PriceFact {
+            value: money("25"),
+            currency: "USD".to_string(),
+            provider: None,
+            origin: PriceOrigin {
+                source: Source::Manual,
+                at: Timestamp("2026-06-12T00:00:00Z".to_string()),
+                session_date: None,
+                freshness: Freshness::Current,
+                aged: false,
+            },
+        }),
+        trailing_eps: None,
+    }
 }
 
 // ── The Epic-2-preview glue: contract vocabulary → core vocabulary ──
@@ -142,7 +159,7 @@ fn year_is_usable(year: &YearData) -> bool {
 /// The §5 gates of a study: the load-bearing fields of the USABLE years (the caller's
 /// scoping duty documented on `InputGates`) + the five judgment inputs
 /// (present ⇒ validated-and-fresh, absent ⇒ missing — issue #14).
-fn study_gates(study: &Study) -> InputGates {
+fn study_gates(study: &Study, facts: &MarketFacts) -> InputGates {
     let year_gates = study
         .years
         .iter()
@@ -164,7 +181,7 @@ fn study_gates(study: &Study) -> InputGates {
         judgment_gate(j.estimated_low_eps.is_some()),
         judgment_gate(j.judged_avg_high_pe.is_some()),
         judgment_gate(j.judged_avg_low_pe.is_some()),
-        judgment_gate(j.current_price.is_some()),
+        judgment_gate(facts.price.is_some()),
     ];
     InputGates::new(year_gates, judgment_gates)
 }
@@ -202,7 +219,6 @@ fn judgment_inputs(judgment: &Judgment) -> JudgmentInputs {
         estimated_low_eps: judgment.estimated_low_eps.map(Money::as_decimal),
         judged_avg_high_pe: judgment.judged_avg_high_pe.map(Money::as_decimal),
         judged_avg_low_pe: judgment.judged_avg_low_pe.map(Money::as_decimal),
-        current_price: judgment.current_price.map(Money::as_decimal),
         forecast_low_option: match judgment.forecast_low_option {
             steadyinvest_contract::ForecastLowOption::AvgLowPeTimesEps => {
                 ForecastLowOption::AvgLowPeTimesEps
@@ -225,12 +241,20 @@ fn judgment_inputs(judgment: &Judgment) -> JudgmentInputs {
 /// post-mutation frames go through exactly this function — "same coherence frame" is
 /// structural, not a convention.
 fn snapshot_of(study: &Study) -> StudySnapshot {
+    snapshot_with(study, &price_facts())
+}
+
+/// [`snapshot_of`] with explicit market facts.
+fn snapshot_with(study: &Study, facts: &MarketFacts) -> StudySnapshot {
     let financials = normalize(raw_from_study(study)).expect("fixture must normalize");
     StudySnapshot::new(
         &financials,
         &judgment_inputs(&study.judgment),
-        &QuarterlyObservations::empty(),
-        study_gates(study),
+        &MarketObservations {
+            current_price: facts.price.as_ref().map(|p| p.value.as_decimal()),
+            ..MarketObservations::empty()
+        },
+        study_gates(study, facts),
     )
 }
 
@@ -305,9 +329,7 @@ fn mutating_one_load_bearing_cell_degrades_verdict_in_the_same_frame() {
 /// A withdrawn judgment input is MISSING (§5) ⇒ the verdict is Withheld and names it.
 #[test]
 fn withdrawing_a_judgment_input_withholds_the_verdict() {
-    let mut study = all_green_study();
-    study.judgment.current_price = None;
-    let snap = snapshot_of(&study);
+    let snap = snapshot_with(&all_green_study(), &MarketFacts::default());
     let Verdict::Withheld(degraded) = snap.verdict() else {
         panic!(
             "a missing load-bearing judgment input must withhold the verdict, got {:?}",
@@ -538,6 +560,7 @@ proptest! {
         prop_assert!(matches!(before.verdict(), Verdict::Full(_)));
 
         let mut edited_study = study.clone();
+        let mut facts = price_facts();
         let expected: steadyinvest_core::verdict::OpenGate;
         if slot < 20 {
             let (year_idx, field_idx) = (slot / 4, slot % 4);
@@ -562,14 +585,13 @@ proptest! {
             };
         } else {
             let j = &mut edited_study.judgment;
-            let field = match slot - 20 {
-                0 => &mut j.estimated_high_eps,
-                1 => &mut j.estimated_low_eps,
-                2 => &mut j.judged_avg_high_pe,
-                3 => &mut j.judged_avg_low_pe,
-                _ => &mut j.current_price,
-            };
-            *field = None;
+            match slot - 20 {
+                0 => j.estimated_high_eps = None,
+                1 => j.estimated_low_eps = None,
+                2 => j.judged_avg_high_pe = None,
+                3 => j.judged_avg_low_pe = None,
+                _ => facts.price = None,
+            }
             expected = steadyinvest_core::verdict::OpenGate {
                 input: GatedInput::JudgmentInput {
                     name: LOAD_BEARING_JUDGMENT_INPUTS[slot - 20],
@@ -578,7 +600,7 @@ proptest! {
             };
         }
 
-        let after = snapshot_of(&edited_study);
+        let after = snapshot_with(&edited_study, &facts);
         prop_assert!(
             !matches!(after.verdict(), Verdict::Full(_)),
             "invariant 2b violated for {expected:?}: verdict stayed Full after the mutation"

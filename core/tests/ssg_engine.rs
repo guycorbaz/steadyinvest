@@ -13,8 +13,8 @@ use steadyinvest_core::normalize::{
     CanonicalFinancials, PlausibilityKey, RawAmount, RawYear, normalize,
 };
 use steadyinvest_core::ssg::{
-    CalcFinding, CriterionFact, ForecastLowOption, JudgmentInputs, QualityFlagKey,
-    QuarterlyObservations, UpsideDownside, Zone, compute,
+    CalcFinding, CriterionFact, ForecastLowOption, JudgmentInputs, MarketObservations,
+    QualityFlagKey, UpsideDownside, Zone, compute,
 };
 
 fn d(s: &str) -> Decimal {
@@ -95,14 +95,14 @@ fn tutorial_judgment() -> JudgmentInputs {
     j.judged_avg_high_pe = Some(d("18"));
     j.judged_avg_low_pe = Some(d("9"));
     j.forecast_low_option = ForecastLowOption::AvgLowPeTimesEps;
-    j.current_price = Some(d("18"));
     j.present_full_year_dividend = Some(d("0.45"));
     j
 }
 
-fn tutorial_observations() -> QuarterlyObservations {
-    let mut o = QuarterlyObservations::empty();
-    o.ttm_quarterly_eps = Some([d("0.40"), d("0.40"), d("0.40"), d("0.40")]); // TTM = 1.60
+fn tutorial_observations() -> MarketObservations {
+    let mut o = MarketObservations::empty();
+    o.current_price = Some(d("18"));
+    o.ttm_eps = Some(d("1.60"));
     o.latest_quarter_sales = Some(d("400"));
     o.year_ago_quarter_sales = Some(d("320")); // +25%
     o.latest_quarter_eps = Some(d("0.40"));
@@ -256,7 +256,7 @@ fn worked_example_section_3_valuation() {
         Some(d("12.2102")),
         "(10 + 11 + 12.1 + 13.31 + 14.641) / 5 = 61.051 / 5"
     );
-    assert_eq!(v.ttm_eps, Some(d("1.60")), "Σ of the 4 quarterly EPS");
+    assert_eq!(v.ttm_eps, Some(d("1.60")), "as observed");
     assert_eq!(v.current_pe, Some(d("11.25")), "18 / 1.60");
     assert_eq!(v.relative_value_pct, Some(d("75")), "11.25 / 15 × 100");
 }
@@ -450,11 +450,11 @@ fn worked_example_flags_findings_confidence_verdict() {
 #[test]
 fn s9_ud_denominator_nonpositive_is_undefined_not_a_number() {
     let financials = tutorial_financials();
-    let observations = tutorial_observations();
+    let judgment = tutorial_judgment();
 
-    let mut at_low = tutorial_judgment();
+    let mut at_low = tutorial_observations();
     at_low.current_price = Some(d("12.6")); // == forecast_low
-    let out = compute(&financials, &at_low, &observations);
+    let out = compute(&financials, &judgment, &at_low);
     assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Undefined);
     assert!(
         out.findings.is_empty(),
@@ -473,9 +473,9 @@ fn s9_ud_denominator_nonpositive_is_undefined_not_a_number() {
         out.quality_flags
     );
 
-    let mut below_low = tutorial_judgment();
+    let mut below_low = tutorial_observations();
     below_low.current_price = Some(d("12.5")); // < forecast_low
-    let out = compute(&financials, &below_low, &observations);
+    let out = compute(&financials, &judgment, &below_low);
     assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Undefined);
     assert!(
         out.findings.contains(&CalcFinding {
@@ -505,9 +505,9 @@ fn s9_ud_denominator_nonpositive_is_undefined_not_a_number() {
 /// being one.
 #[test]
 fn undefined_ud_at_the_forecast_low_completes_a_candidate_verdict() {
-    let mut at_low = tutorial_judgment();
+    let mut at_low = tutorial_observations();
     at_low.current_price = Some(d("12.6"));
-    let out = compute(&tutorial_financials(), &at_low, &tutorial_observations());
+    let out = compute(&tutorial_financials(), &tutorial_judgment(), &at_low);
     assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Undefined);
     let v = &out.verdict_facts;
     assert_eq!(v.present_price_zone, Some(Zone::Buy));
@@ -522,9 +522,9 @@ fn undefined_ud_at_the_forecast_low_completes_a_candidate_verdict() {
 /// ssg-1.3.0 rule is about the undefined ratio only.
 #[test]
 fn unknown_ud_still_withholds_the_criterion() {
-    let mut judgment = tutorial_judgment();
-    judgment.current_price = None;
-    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let mut observations = tutorial_observations();
+    observations.current_price = None;
+    let out = compute(&tutorial_financials(), &tutorial_judgment(), &observations);
     assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Unknown);
     assert_eq!(
         out.verdict_facts.ud_at_or_above_target,
@@ -593,12 +593,12 @@ fn s9_cagr_degenerate_bases_are_unknown_and_raise_no_flag() {
 #[test]
 fn s9_nonpositive_ttm_eps_makes_current_pe_and_relative_value_unknown() {
     let mut observations = tutorial_observations();
-    observations.ttm_quarterly_eps = Some([d("-1.00"), d("0.20"), d("0.20"), d("0.20")]); // −0.40
+    observations.ttm_eps = Some(d("-0.40"));
     let out = compute(&tutorial_financials(), &tutorial_judgment(), &observations);
     assert_eq!(
         out.valuation.ttm_eps,
         Some(d("-0.40")),
-        "the sum itself is reported"
+        "the value itself is reported"
     );
     assert_eq!(
         out.valuation.current_pe, None,
@@ -766,9 +766,9 @@ fn degenerate_forecast_range_yields_no_zones_and_unknown_ud() {
 /// AC 6 gate (recorded interpretation): `current_price ≤ 0` ⇒ every §5 output unknown.
 #[test]
 fn nonpositive_current_price_makes_all_section_5_outputs_unknown() {
-    let mut judgment = tutorial_judgment();
-    judgment.current_price = Some(d("0"));
-    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let mut observations = tutorial_observations();
+    observations.current_price = Some(d("0"));
+    let out = compute(&tutorial_financials(), &tutorial_judgment(), &observations);
     let r = &out.returns;
     assert_eq!(
         (
@@ -788,9 +788,9 @@ fn nonpositive_current_price_makes_all_section_5_outputs_unknown() {
 /// constraint binds only the LOW side).
 #[test]
 fn present_price_above_forecast_high_has_no_zone() {
-    let mut judgment = tutorial_judgment();
-    judgment.current_price = Some(d("50")); // > forecast high 44.78976
-    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let mut observations = tutorial_observations();
+    observations.current_price = Some(d("50")); // > forecast high 44.78976
+    let out = compute(&tutorial_financials(), &tutorial_judgment(), &observations);
     assert_eq!(out.risk_reward.present_price_zone, None);
     assert!(
         !out.findings
@@ -843,12 +843,12 @@ fn boundary_projected_high_pe_flags_are_strict() {
 #[test]
 fn boundary_ud_target_and_extreme() {
     let financials = tutorial_financials();
-    let observations = tutorial_observations();
+    let judgment = tutorial_judgment();
     // forecast_low = 12.6, forecast_high = 44.78976 (range 32.18976).
     let with_price = |price: &str| {
-        let mut j = tutorial_judgment();
-        j.current_price = Some(d(price));
-        compute(&financials, &j, &observations)
+        let mut o = tutorial_observations();
+        o.current_price = Some(d(price));
+        compute(&financials, &judgment, &o)
     };
     // U/D = 3 exactly: (44.78976 − c) / (c − 12.6) = 3 ⇒ c = (44.78976 + 3×12.6)/4 = 20.64744.
     let out = with_price("20.64744");
@@ -892,10 +892,9 @@ fn boundary_ud_target_and_extreme() {
 #[test]
 fn boundary_relative_value_ceiling_is_ge_for_flag_and_lt_for_criterion() {
     let financials = tutorial_financials();
-    let observations = tutorial_observations(); // TTM 1.6, avg P/E 15
-    let mut judgment = tutorial_judgment();
-    judgment.current_price = Some(d("24")); // current P/E 15 ⇒ relative value exactly 100
-    let out = compute(&financials, &judgment, &observations);
+    let mut observations = tutorial_observations();
+    observations.current_price = Some(d("24")); // current P/E 15 ⇒ relative value exactly 100
+    let out = compute(&financials, &tutorial_judgment(), &observations);
     assert_eq!(out.valuation.relative_value_pct, Some(d("100")));
     assert!(
         out.quality_flags
@@ -943,11 +942,10 @@ fn boundary_roe_low_is_strict_below_10() {
 #[test]
 fn boundary_appreciation_criterion_is_ge_100() {
     let financials = tutorial_financials();
-    let observations = tutorial_observations();
-    let mut judgment = tutorial_judgment();
+    let mut observations = tutorial_observations();
     // forecast high 44.78976; appreciation exactly 100% needs current = high/2 = 22.39488.
-    judgment.current_price = Some(d("22.39488"));
-    let out = compute(&financials, &judgment, &observations);
+    observations.current_price = Some(d("22.39488"));
+    let out = compute(&financials, &tutorial_judgment(), &observations);
     assert_eq!(out.returns.projected_appreciation_pct, Some(d("100")));
     assert_eq!(
         out.verdict_facts.appreciation_at_or_above_double,

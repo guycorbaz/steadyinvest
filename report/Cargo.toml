@@ -21,3 +21,4 @@ jiff = { workspace = true }
 
 [dev-dependencies]
 uuid = { workspace = true }   # fixture study ids in the renderer tests
+serde_json = { workspace = true }   # the stored study stays byte-identical under a new price (tests)
