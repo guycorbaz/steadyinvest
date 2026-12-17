@@ -86,3 +86,5 @@ Verify: On a machine with Docker only, the owner starts the server, creates the 
 - Choice made after the review: the advice check also refuses imperatives and other forms, such as "achetez" or "consider".
 - Known limit: one server for each database. A second one replaces the password of the application role, and the first then fails on new connections.
 - Known limit: with a missing setting, Docker restarts the server again and again; each start names the setting.
+- Known limit: the server closes its database to other roles of the same PostgreSQL. With a shared PostgreSQL, a separate backup role needs its own right to connect.
+- Known limit: the language chosen on the sign-in page goes to whoever signs in next on that page.

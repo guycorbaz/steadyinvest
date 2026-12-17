@@ -70,9 +70,34 @@ async fn open(access: &Access) -> Result<Store, StoreError> {
     }
 }
 
+/// Ends when Docker or the keyboard asks the server to stop.
+fn stop_request() -> std::io::Result<impl Future<Output = ()>> {
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        tracing::info!("stopping on request");
+    })
+}
+
 async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let version = env!("CARGO_PKG_VERSION");
-    let store = match open(&settings.database).await {
+    let mut stop_request = Box::pin(stop_request()?);
+    let opened = tokio::select! {
+        opened = open(&settings.database) => opened,
+        () = &mut stop_request => return Ok(()),
+    };
+    let store = match opened {
+        Err(e) if e.is_unreachable() => {
+            return Err(format!(
+                "no database answers at {}:{}, the address of STEADYINVEST_DATABASE_HOST ({e})",
+                settings.database.host, settings.database.port
+            )
+            .into());
+        }
         Err(e) if e.is_wrong_access() => {
             return Err(format!(
                 "PostgreSQL refuses STEADYINVEST_DATABASE_PASSWORD or STEADYINVEST_DATABASE_USER. \
@@ -95,15 +120,9 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind(settings.listen).await?;
     tracing::info!(version, listen = %settings.listen, "the server is ready");
     let app = steadyinvest_server::app(services, address, &settings.web_folder);
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
     let (stopping, stop) = tokio::sync::oneshot::channel();
     let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
-        tokio::select! {
-            _ = terminate.recv() => {}
-            _ = interrupt.recv() => {}
-        }
-        tracing::info!("stopping on request");
+        stop_request.await;
         let _ = stopping.send(());
     });
     tokio::select! {
