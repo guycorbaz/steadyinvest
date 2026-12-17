@@ -539,6 +539,9 @@ pub struct ExpectedValuation {
     /// Expected `valuation.avg_high_yield_pct`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub avg_high_yield_pct: Option<Decimal>,
+    /// Expected `valuation.highest_yield_pct`.
+    #[serde(deserialize_with = "nullable_decimal")]
+    pub highest_yield_pct: Option<Decimal>,
     /// Expected `valuation.avg_low_price`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub avg_low_price: Option<Decimal>,
@@ -585,6 +588,18 @@ pub enum ExpectedZone {
     Sell,
 }
 
+/// Expected place of the price against the forecast range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpectedPricePosition {
+    /// Mirrors `PricePosition::ForecastToReview`.
+    ForecastToReview,
+    /// Mirrors `PricePosition::InRange`.
+    InRange,
+    /// Mirrors `PricePosition::BeyondSellZone`.
+    BeyondSellZone,
+}
+
 /// Expected U/D state: a measured ratio (tolerance-compared), or one of the two exact
 /// non-numeric states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -592,7 +607,7 @@ pub enum ExpectedZone {
 pub enum ExpectedUpsideDownside {
     /// A measured ratio (tolerance-compared).
     Ratio(#[serde(deserialize_with = "decimal")] Decimal),
-    /// Mirrors `UpsideDownside::Undefined` (denominator ≤ 0).
+    /// Mirrors `UpsideDownside::Undefined` (the price is the forecast low).
     Undefined,
     /// Mirrors `UpsideDownside::Unknown` (missing input / degenerate range).
     Unknown,
@@ -614,6 +629,9 @@ pub struct ExpectedRiskReward {
     /// Expected `risk_reward.present_price_zone`.
     #[serde(deserialize_with = "nullable")]
     pub present_price_zone: Option<ExpectedZone>,
+    /// Expected `risk_reward.price_position`.
+    #[serde(deserialize_with = "nullable")]
+    pub price_position: Option<ExpectedPricePosition>,
     /// Expected `risk_reward.upside_downside`.
     pub upside_downside: ExpectedUpsideDownside,
 }

@@ -84,7 +84,7 @@ fn check_all_over_the_real_bundle_reports_in_input_order_and_isolates_failures()
     // Mixed bundle: a stale-method study appended at the end fails alone.
     let stale = tampered(
         G01,
-        "\"method_version\": \"ssg-1.3.0\"",
+        "\"method_version\": \"ssg-1.4.0\"",
         "\"method_version\": \"ssg-0.9.9\"",
     );
     studies.push(serde_json::from_str(&stale).expect("stale variant parses"));
@@ -257,7 +257,7 @@ fn expected_null_zones_against_computed_bounds_is_a_structural_deviation() {
     assert_eq!(deviation.path, "risk_reward.zones");
     assert_eq!(deviation.expected, "null");
     assert!(
-        deviation.actual.starts_with('[') && deviation.actual.contains("23.32992"),
+        deviation.actual.starts_with('[') && deviation.actual.contains("20.64744"),
         "actual renders the computed bounds: {}",
         deviation.actual
     );

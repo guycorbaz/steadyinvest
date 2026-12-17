@@ -19,8 +19,15 @@ pub const USABLE_YEARS_FLOOR: u32 = 5;
 /// Default forecast horizon, in years (spec §1/§4/§5).
 pub const FORECAST_HORIZON_YEARS: u32 = 5;
 
-/// Number of price zones (Buy / Neutral / Sell): equal thirds of the forecast range (spec §4).
+/// Number of price zones (Buy / Neutral / Sell) of the forecast range (spec §4).
 pub const ZONE_COUNT: u32 = 3;
+
+/// Share of the forecast range taken by the Buy zone at its bottom and by the Sell zone at its top:
+/// 25 %, the Neutral zone holding the 50 % between them (Handbook p. 51; owner decision 2026-12-16).
+/// Equal thirds until `ssg-1.3.0`, as printed on the 1996 form.
+pub fn outer_zone_share() -> Decimal {
+    Decimal::new(25, 2)
+}
 
 /// Per-year load-bearing fields — a year is "usable" iff all are present (FR8/FR12, spec §4/§5).
 pub const LOAD_BEARING_YEAR_FIELDS: [&str; 4] = ["sales", "eps", "high_price", "low_price"];
@@ -40,12 +47,19 @@ pub const LOAD_BEARING_JUDGMENT_INPUTS: [&str; 5] = [
 pub fn ud_target() -> Decimal {
     Decimal::new(30, 1)
 }
-/// Whether an UNDEFINED U/D ratio (spec §9: current price ≤ forecast low — no downside left, the
+/// Whether an UNDEFINED U/D ratio (spec §9: current price = forecast low — no downside left, the
 /// upside unbounded) meets the « U/D ≥ 3 » verdict criterion. `true` since `ssg-1.3.0` (owner
-/// decision, Guy 2026-10-03: ∞ ≥ 3 — a price at or below the forecast low is deep in the buy
-/// range); under `ssg-1.2.0` and before, the criterion was withheld (unmet by insufficiency). An
+/// decision, Guy 2026-10-03: ∞ ≥ 3), and only at equality since `ssg-1.4.0`: below the forecast
+/// low the forecast itself is to review ([`PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA`]); under `ssg-1.2.0` and before, the criterion was withheld (unmet by insufficiency). An
 /// UNKNOWN ratio (missing inputs) stays withheld. Fingerprinted: the verdict rule is the method.
 pub const UD_UNDEFINED_MEETS_TARGET: bool = true;
+/// A price outside the forecast range meets no favourable criterion (Handbook p. 52: « your forecast
+/// prices are wrong »; owner decision 2026-12-16, reversing decision H of 2026-10-01 for a price
+/// BELOW the forecast low). Fingerprinted: the verdict rule is the method.
+pub const PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA: bool = true;
+/// The yield that divides the present dividend for forecast-low option (d): the highest of the §3
+/// window (Handbook p. 50). It was the average until `ssg-1.3.0`.
+pub const DIVIDEND_SUPPORTED_YIELD: &str = "highest";
 /// Upside/downside ratio above which the high/low choices should be reconsidered (15.0).
 pub fn ud_extreme() -> Decimal {
     Decimal::new(150, 1)
@@ -205,6 +219,13 @@ pub fn method_fingerprint() -> String {
     p.push(format!("usable_years_floor={USABLE_YEARS_FLOOR}"));
     p.push(format!("forecast_horizon_years={FORECAST_HORIZON_YEARS}"));
     p.push(format!("zone_count={ZONE_COUNT}"));
+    p.push(format!("outer_zone_share={}", d(outer_zone_share())));
+    p.push(format!(
+        "price_outside_range_withholds_criteria={PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA}"
+    ));
+    p.push(format!(
+        "dividend_supported_yield={DIVIDEND_SUPPORTED_YIELD}"
+    ));
     p.push(format!(
         "load_bearing_year={}",
         LOAD_BEARING_YEAR_FIELDS.join("|")
@@ -265,7 +286,7 @@ mod tests {
     /// assertion prints the new value).
     #[test]
     fn method_fingerprint_is_pinned_to_version() {
-        const EXPECTED: &str = "a49be9fdd03eea8ec761ed3725af3fb8193a32c53376daa4381c78e23a814fa7";
+        const EXPECTED: &str = "bbe2e0df6d1a0248310c35c02528761beb63003089c6e6154d59a6d8265c63e9";
         assert_eq!(
             method_fingerprint(),
             EXPECTED,
@@ -340,8 +361,9 @@ mod tests {
     }
 
     #[test]
-    fn zone_count_is_thirds() {
+    fn zones_are_a_quarter_a_half_and_a_quarter() {
         assert_eq!(ZONE_COUNT, 3);
+        assert_eq!(outer_zone_share(), Decimal::new(25, 2));
     }
 
     #[test]

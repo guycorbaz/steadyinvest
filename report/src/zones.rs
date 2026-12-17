@@ -11,11 +11,11 @@
 /// sentence lowers them (« dans la zone basse »).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZoneNouns {
-    /// The lower third (`buy` key, `[forecast_low, buy_top]`).
+    /// The lowest quarter (`buy` key, `[forecast_low, buy_top]`).
     pub low: &'static str,
-    /// The middle third (`neutral` key, `(buy_top, neutral_top]`).
+    /// The middle half (`neutral` key, `(buy_top, neutral_top]`).
     pub middle: &'static str,
-    /// The upper third (`sell` key, `(neutral_top, forecast_high]`).
+    /// The highest quarter (`sell` key, `(neutral_top, forecast_high]`).
     pub high: &'static str,
 }
 

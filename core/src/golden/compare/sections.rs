@@ -11,11 +11,11 @@ use super::primitives::{
 };
 use crate::golden::schema::{
     ExpectedCalcFinding, ExpectedGrowth, ExpectedManagement, ExpectedNormalizeFinding,
-    ExpectedOutputs, ExpectedReturns, ExpectedRiskReward, ExpectedUpsideDownside,
-    ExpectedValuation, ExpectedVerdictFacts,
+    ExpectedOutputs, ExpectedPricePosition, ExpectedReturns, ExpectedRiskReward,
+    ExpectedUpsideDownside, ExpectedValuation, ExpectedVerdictFacts,
 };
 use crate::normalize::Finding;
-use crate::ssg::{CalcFinding, SsgOutputs, UpsideDownside};
+use crate::ssg::{CalcFinding, PricePosition, SsgOutputs, UpsideDownside};
 
 pub(super) fn compare_outputs(
     expected: &ExpectedOutputs,
@@ -200,6 +200,12 @@ fn compare_valuation(
         deviations,
     );
     compare_numeric(
+        "valuation.highest_yield_pct",
+        expected.highest_yield_pct,
+        v.highest_yield_pct,
+        deviations,
+    );
+    compare_numeric(
         "valuation.avg_low_price",
         expected.avg_low_price,
         v.avg_low_price,
@@ -331,6 +337,25 @@ fn compare_risk_reward(
         "risk_reward.present_price_zone",
         opt_zone(expected.present_price_zone.map(expected_zone)),
         opt_zone(r.present_price_zone),
+        deviations,
+    );
+    let position = |p: PricePosition| match p {
+        PricePosition::ForecastToReview => "forecast_to_review",
+        PricePosition::InRange => "in_range",
+        PricePosition::BeyondSellZone => "beyond_sell_zone",
+    };
+    let expected_position = |p: ExpectedPricePosition| match p {
+        ExpectedPricePosition::ForecastToReview => "forecast_to_review",
+        ExpectedPricePosition::InRange => "in_range",
+        ExpectedPricePosition::BeyondSellZone => "beyond_sell_zone",
+    };
+    compare_exact(
+        "risk_reward.price_position",
+        expected
+            .price_position
+            .map_or("null", expected_position)
+            .to_string(),
+        r.price_position.map_or("null", position).to_string(),
         deviations,
     );
     match (expected.upside_downside, r.upside_downside) {
