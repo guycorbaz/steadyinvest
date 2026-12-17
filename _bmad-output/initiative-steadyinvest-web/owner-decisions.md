@@ -27,7 +27,7 @@ Authority for this initiative. Where a study report differs, this file wins.
 - Projections extend the trend line of past earnings, drawn on the logarithmic chart so that it aligns with the earlier values. They start neither from the last fiscal year alone nor from the last twelve months.
 - steadyinvest proposes a default projection, calculated by least squares on the logarithms of past earnings.
 - The fit uses at most the last ten years, or all available years when there are fewer.
-- A warning, never a block, appears when the proposed growth exceeds 20 % a year or when earnings are too irregular for the line.
+- A warning, never a block, appears when the proposed growth exceeds 20 % a year or when earnings are too irregular for the line. Too irregular means a typical spread above 25 % around the line (2026-12-17).
 - The dividend-supported low uses the highest yield of the period, not the average of the high yields.
 
 ## Review rhythm

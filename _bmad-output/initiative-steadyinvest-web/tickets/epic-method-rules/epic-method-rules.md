@@ -82,7 +82,7 @@ A member gets zones, projections and forecast prices that match the Handbook and
 
 ## Notes
 
-- Assumption: The "too irregular" threshold is a typical spread (standard deviation on logarithms) above 25 %. On the twelve test securities it flags LVMH, ABB, SAP, Novartis and Samsung, between 29 % and 49 %. The others lie between 10 % and 25 %. The owner confirms.
+- Decision: 2026-12-17, the owner approved the four stories and a warning above a 25 % spread. The spread is `exp(σ) − 1`, with σ the population standard deviation on logarithms. On the twelve test securities it flags LVMH, ABB, SAP, Novartis and Samsung, between 29 % and 49 %. The others lie between 10 % and 25 %.
 - Assumption: The displayed historical growth rate is the rate of the fitted line, and no longer the rate between the first and last year.
 - Assumption: Sales use the same least-squares default as earnings.
 - Decision: 2026-12-16, removing the desktop application is a story of its own, because a large deletion hides method changes in the same review.

@@ -319,7 +319,6 @@ erDiagram
 
 | Decision | Owner | Revisit when |
 |---|---|---|
-| Threshold for "too irregular" earnings | method rules | the epic is refined, with real securities |
 | Pass or fail limits for "to check" interim periods | method rules | the epic is refined |
 | LaTeX template, from two or three samples | club installation | the epic is refined |
 | Password recovery, with or without e-mail | club installation | the epic is refined |
