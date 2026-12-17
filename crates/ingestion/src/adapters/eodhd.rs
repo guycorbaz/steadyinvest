@@ -102,7 +102,8 @@ impl MarketDataProvider for EodhdProvider {
         // (a 403 plan without `/splits`, a 429, a network cut), never passed off as a fundamentals
         // or prices failure. The three requests share this job's single pacing slot (the worker's
         // `pace` + one quota retry, both keyed off `ProviderError::root_cause`).
-        let splits = self.get(&splits_url, ticker)
+        let splits = self
+            .get(&splits_url, ticker)
             .await
             .map_err(split_history_failure)?;
         // G1 H review: the fetch day bounds the split history (a split dated after it is refused).
@@ -139,7 +140,8 @@ impl MarketDataProvider for EodhdProvider {
             "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
             self.base_url
         );
-        let splits = self.get(&splits_url, ticker)
+        let splits = self
+            .get(&splits_url, ticker)
             .await
             .map_err(split_history_failure)?;
         latest_close_in_todays_shares(&prices, &splits, &ZonedDateTime::now())
