@@ -1,4 +1,4 @@
-//! The single `Study → core` construction path (relocated here in Story 5.6 from `app`).
+//! The single `Study → core` construction path.
 //!
 //! This module owns the `contract` → `core` mapping and the ONE construction of a coherent engine
 //! frame: `contract::Study` → [`RawFinancials`] → [`normalize`] → [`CanonicalFinancials`];
@@ -6,13 +6,10 @@
 //! freshness` plus the judgment inputs; then [`StudySnapshot::new`] **once** — so the outputs and the
 //! verdict are born in one coherent frame (the Story-2.6/2.7 invariant).
 //!
-//! It lives in `report` (not `core`, which deliberately does NOT depend on `contract`; not `app`,
-//! which is the UI) because both the **live form** (`app`) and the **PDF** (`report`) need exactly
-//! this construction — and `app` already depends on `report`. `app::viewmodel::engine` re-exports
-//! these so every existing call-site keeps resolving unchanged, and there remains a SINGLE
-//! `build_frame`: the PDF's computed figures cannot drift from the on-screen form's.
+//! It lives in `report` (not `core`, which deliberately does NOT depend on `contract`) so that every
+//! consumer shares a SINGLE `build_frame`: the PDF's computed figures cannot drift from the pages'.
 //!
-//! Recorded interpretations (unchanged from the original `app` home):
+//! Recorded interpretations:
 //! - **`judgment_to_gate_state`**: a present judgment value is `ValidatedFresh` (the user's own typed
 //!   number, not provider data awaiting sign-off); `None` → `Missing`.
 //!   Exception (2026-10-01): the current price goes through **`price_to_gate_state`** — a fetched

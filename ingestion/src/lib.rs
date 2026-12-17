@@ -5,8 +5,8 @@
 //! (or latest price); [`fetch_canonical`]
 //! routes it through `core::normalize` (Epic 1, unchanged) into [`CanonicalFinancials`] plus a
 //! dependency digest. The raw ↔ `contract::Cell` stamping (provenance, source, freshness) is the
-//! caller's job (`app`), which owns the `Clock` and the journal `logical_version`. Keys are
-//! injected by `app` — never read here.
+//! caller's job, which owns the `Clock` and the journal `logical_version`. Keys are
+//! injected by the caller — never read here.
 
 pub mod adapters;
 pub mod error;

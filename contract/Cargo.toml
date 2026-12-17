@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Versioned serde data contract (decoupled from Slint and SQLite)."
+description = "Versioned serde data contract (decoupled from storage and transport)."
 
 [dependencies]
 serde = { workspace = true }

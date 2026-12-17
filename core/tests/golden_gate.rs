@@ -8,10 +8,6 @@
 //! fixtures directories — proving the gate cannot pass silently: a tampered categorical, a
 //! numeric just beyond (and just inside) the ±0.5% tolerance, a stale `method_version`, a
 //! typo'd field, an omitted required field, and the `null` ⇔ `None` rule in both directions.
-//!
-//! The drift test (AC 7, ADD12) asserts `app/assets/golden/` carries a byte-identical copy
-//! of every fixture (READMEs excluded — they intentionally differ): the Story-2.13 "verify
-//! engine" screen reads those assets and calls the same `check`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -23,10 +19,6 @@ const MIN_GOLDEN_FIXTURES: usize = 10;
 
 fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
-}
-
-fn assets_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/assets/golden")
 }
 
 /// Every `*.json` in `dir`, keyed by file name, with its raw bytes. Sorted (BTreeMap) so
@@ -251,28 +243,4 @@ fn control_null_none_rule_both_directions() {
         .unwrap_or_else(|| panic!("missing deviation: {:?}", report.deviations));
     assert_eq!(deviation.expected, "25");
     assert_eq!(deviation.actual, "null");
-}
-
-// ── AC 7: app-asset drift test (ADD12) ──
-
-/// `app/assets/golden/*.json` must be the same SET of files as `core/tests/golden/*.json`,
-/// each pair byte-identical (READMEs excluded - they intentionally differ). The source of
-/// truth is `core/tests/golden/`; regenerate by plain copy.
-#[test]
-fn app_assets_carry_a_byte_identical_copy_of_every_golden() {
-    let source = json_files(&fixtures_dir());
-    let assets = json_files(&assets_dir());
-    assert_eq!(
-        source.keys().collect::<Vec<_>>(),
-        assets.keys().collect::<Vec<_>>(),
-        "app/assets/golden must carry exactly the fixture set of core/tests/golden \
-         (source of truth: core/tests/golden; regenerate by copying)"
-    );
-    for (name, bytes) in &source {
-        assert_eq!(
-            bytes, &assets[name],
-            "asset copy of {name} drifted from the source fixture - re-copy from \
-             core/tests/golden/"
-        );
-    }
 }

@@ -390,8 +390,6 @@ Golden-fixture policy *(absorbed at ssg-1.1.0)*:
   and `normalize_findings` are **optional** (omitted = not asserted). Every other expected field is
   presence-enforced: an **omitted** required field is a parse error; an explicit **`null`** means
   "expected unknown".
-- App-bundled goldens (`app/assets/golden/`) are a **byte-identical full copy** of the CI fixtures,
-  enforced by a drift test (distinct *role*, not distinct content).
 
 > **Normative comparators.** The operators in the threshold tables below and in §2 are **normative** —
 > the engine must use exactly the stated comparator (`>`, `≥`, `<`, `≤`). The `core` constants pin the
