@@ -17,11 +17,13 @@
 	});
 
 	const links = $derived([
+		{ href: '/watchlist', text: t('menu-watchlist') },
 		...(session.installation?.member?.access_level === 'administrator'
 			? [
 					{ href: '/accounts', text: t('menu-accounts') },
 					{ href: '/mail', text: t('menu-mail') },
-					{ href: '/backups', text: t('menu-backups') }
+					{ href: '/backups', text: t('menu-backups') },
+					{ href: '/provider', text: t('menu-provider') }
 				]
 			: []),
 		{ href: '/account', text: t('menu-own-account') }

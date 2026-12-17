@@ -102,3 +102,30 @@ export type BackupState = {
 export const readBackups = () => ask<BackupState>('GET', 'backups');
 export const requestBackup = () => ask<{ name: string }>('POST', 'backups');
 export const backupAddress = (name: string) => `/app/backups/${encodeURIComponent(name)}`;
+
+/** Of the key, only whether one is saved. */
+export const readProvider = () => ask<{ key_saved: boolean }>('GET', 'provider');
+export const saveProviderKey = (key: string) => ask<void>('PUT', 'provider', { key });
+
+/** A company as the provider names it; `null` for what it does not say. */
+export type Company = {
+	name: string | null;
+	exchange: string | null;
+	quote_currency: string;
+	statement_currency: string | null;
+};
+/** Decimals travel as strings: the browser calculates nothing. */
+export type WatchedSecurity = {
+	symbol: string;
+	company: Company | null;
+	price: { value: string; currency: string; date: string } | null;
+	zone: string | null;
+	followed_by: string;
+	followed_at: string;
+};
+export const lookUp = (ticker: string) =>
+	ask<Company & { symbol: string }>('POST', 'securities/fetch', { ticker });
+export const readWatchlist = () => ask<{ securities: WatchedSecurity[] }>('GET', 'watchlist');
+export const follow = (ticker: string) => ask<void>('POST', 'watchlist', { ticker });
+export const stopFollowing = (ticker: string) =>
+	ask<void>('POST', 'watchlist/remove', { ticker });

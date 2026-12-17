@@ -39,6 +39,8 @@ menu = Menu
 menu-accounts = Comptes
 menu-mail = E-mail
 menu-backups = Sauvegardes
+menu-provider = Fournisseur de données
+menu-watchlist = Liste de suivi
 menu-own-account = Mon compte
 
 password-new = Nouveau mot de passe
@@ -83,7 +85,7 @@ backups-made = La sauvegarde est faite.
 backups-download = Télécharger
 backups-download-of = Télécharger la sauvegarde du { $date }
 backups-size = { $size } ko
-backups-private = Une sauvegarde contient toutes les données du groupe, sans les mots de passe des réglages du serveur.
+backups-private = Une sauvegarde contient toutes les données du groupe, sans les mots de passe ni la clé des réglages du serveur.
 backups-kind-nightly = nocturne
 backups-kind-requested = à la demande
 backups-kind-before-update = avant une mise à jour
@@ -113,6 +115,37 @@ mail-test-sent = Le serveur SMTP a accepté l'e-mail. Regardez dans la boîte de
 mail-test-subject = E-mail de test de steadyinvest
 mail-test-body = Bonjour { $name }, ce test montre que steadyinvest peut envoyer des e-mails avec les réglages actuels.
 
+provider-title = Fournisseur de données
+provider-explanation = steadyinvest lit les comptes et les cours chez EODHD avec la clé de votre compte EODHD. Le serveur envoie une demande à la fois, avec une pause entre deux.
+provider-key = Clé EODHD
+provider-key-hint = Elle n'est plus jamais affichée, et aucune sauvegarde ne la contient.
+provider-key-saved = Une clé est enregistrée. Tapez-en une autre pour la remplacer.
+provider-key-none = Aucune clé n'est encore enregistrée.
+provider-save = Enregistrer la clé
+provider-saved = La clé est enregistrée.
+
+watchlist-title = Liste de suivi
+watchlist-ticker = Symbole avec le suffixe de sa bourse
+watchlist-ticker-hint = Par exemple NESN.SW ou AAPL.US.
+watchlist-look-up = Chercher la société
+watchlist-symbol = Symbole
+watchlist-exchange = Bourse
+watchlist-quote-currency = Monnaie de cotation
+watchlist-statement-currency = Monnaie des comptes
+watchlist-unknown = —
+watchlist-follow = Ajouter à la liste de suivi
+watchlist-followed = { $symbol } est dans la liste de suivi.
+watchlist-empty = Aucun titre n'est encore dans la liste de suivi.
+watchlist-security = Titre
+watchlist-price = Cours
+watchlist-price-date = Date du cours
+watchlist-zone = Zone de la dernière validation
+watchlist-added = Ajouté
+watchlist-added-by = Par { $name }, { $date }
+watchlist-remove = Retirer
+watchlist-remove-of = Retirer { $symbol } de la liste de suivi
+watchlist-removed = { $symbol } n'est plus dans la liste de suivi. Une étude de ce titre reste telle quelle.
+
 error-wrong-sign-in = Le nom ou le mot de passe est incorrect.
 error-too-many-attempts = Trop d'essais pour ce nom. Réessayez dans { $minutes } minutes.
 error-busy = Beaucoup de personnes se connectent en ce moment. Réessayez dans quelques secondes.
@@ -141,7 +174,7 @@ error-invalid-server = Le serveur doit avoir un nom ou une adresse sans espace, 
 error-invalid-address = Ce n'est pas une adresse e-mail.
 error-no-mail-settings = Enregistrez d'abord les réglages de l'e-mail.
 error-no-mail-password = Saisissez le mot de passe de cet utilisateur. Un autre serveur, port, chiffrement ou utilisateur le demande de nouveau.
-error-private-folder = Le serveur ne peut pas utiliser son dossier privé, qui contient le mot de passe SMTP. Son journal en donne la raison.
+error-private-folder = Le serveur ne peut pas utiliser son dossier privé, qui contient le mot de passe SMTP et la clé EODHD. Son journal en donne la raison.
 error-backup-running = Une sauvegarde est en cours. Réessayez dans un instant.
 error-unknown-backup = Cette sauvegarde n'est plus là. Rechargez la page.
 error-backup-failed = La sauvegarde a échoué. Raison : { $reason }
@@ -149,3 +182,15 @@ error-mail-unreachable = Le serveur SMTP ne répond pas. Vérifiez son nom, le p
 error-mail-encryption = Pas de connexion chiffrée avec le serveur SMTP. Vérifiez le chiffrement et le port. Raison : { $reason }
 error-mail-sign-in = Le serveur SMTP refuse l'utilisateur ou le mot de passe. Raison : { $reason }
 error-mail-refused = Le serveur SMTP refuse le message. Raison : { $reason }
+error-invalid-provider-key = Tapez la clé telle qu'EODHD la donne : lettres, chiffres, points, traits d'union et soulignés, 200 caractères au plus.
+error-no-provider-key = Aucune clé EODHD n'est enregistrée. Un administrateur la tape sur la page Fournisseur de données.
+error-invalid-ticker = Tapez le symbole avec le suffixe de sa bourse, comme NESN.SW ou AAPL.US.
+error-unknown-ticker = EODHD ne connaît pas ce symbole. Vérifiez le suffixe de la bourse.
+error-provider-refused = { $reason ->
+        [key] EODHD refuse la clé enregistrée. Un administrateur la vérifie sur la page Fournisseur de données.
+        [plan] EODHD refuse cette demande : l'abonnement du compte EODHD ne la comprend pas.
+       *[limit] Le compte EODHD a atteint sa limite d'utilisation. Réessayez plus tard.
+    }
+error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
+error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.
+error-unknown-security = Cherchez d'abord cette société.

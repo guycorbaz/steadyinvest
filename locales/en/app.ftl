@@ -40,6 +40,8 @@ menu = Menu
 menu-accounts = Accounts
 menu-mail = E-mail
 menu-backups = Backups
+menu-provider = Data provider
+menu-watchlist = Watchlist
 menu-own-account = My account
 
 password-new = New password
@@ -84,7 +86,7 @@ backups-made = The backup is written.
 backups-download = Download
 backups-download-of = Download the backup of { $date }
 backups-size = { $size } kB
-backups-private = A backup contains all data of the group, without the passwords of the server's settings.
+backups-private = A backup contains all data of the group, without the passwords and the key of the server's settings.
 backups-kind-nightly = nightly
 backups-kind-requested = on demand
 backups-kind-before-update = before an update
@@ -114,6 +116,37 @@ mail-test-sent = The SMTP server accepted the e-mail. Look in the mailbox, and a
 mail-test-subject = Test e-mail from steadyinvest
 mail-test-body = Hello { $name }, this test shows that steadyinvest can send e-mail with the present settings.
 
+provider-title = Data provider
+provider-explanation = steadyinvest fetches statements and prices from EODHD with the key of your EODHD account. The server sends one request at a time, with a pause between two.
+provider-key = EODHD key
+provider-key-hint = It is never shown again, and no backup contains it.
+provider-key-saved = A key is saved. Type another one to replace it.
+provider-key-none = No key is saved yet.
+provider-save = Save the key
+provider-saved = The key is saved.
+
+watchlist-title = Watchlist
+watchlist-ticker = Ticker with its exchange suffix
+watchlist-ticker-hint = For example NESN.SW or AAPL.US.
+watchlist-look-up = Fetch the company
+watchlist-symbol = Ticker
+watchlist-exchange = Exchange
+watchlist-quote-currency = Quote currency
+watchlist-statement-currency = Statement currency
+watchlist-unknown = —
+watchlist-follow = Add to the watchlist
+watchlist-followed = { $symbol } is on the watchlist.
+watchlist-empty = No security is on the watchlist yet.
+watchlist-security = Security
+watchlist-price = Price
+watchlist-price-date = Date of the price
+watchlist-zone = Zone of the last validation
+watchlist-added = Added
+watchlist-added-by = By { $name }, { $date }
+watchlist-remove = Remove
+watchlist-remove-of = Remove { $symbol } from the watchlist
+watchlist-removed = { $symbol } is no longer on the watchlist. A study of it stays as it is.
+
 error-wrong-sign-in = The name or the password is wrong.
 error-too-many-attempts = Too many attempts for this name. Try again in { $minutes } minutes.
 error-busy = Many people are signing in at this moment. Try again in a few seconds.
@@ -142,7 +175,7 @@ error-invalid-server = The server needs a name or an address without spaces, and
 error-invalid-address = This is not an e-mail address.
 error-no-mail-settings = Save the e-mail settings first.
 error-no-mail-password = Type the password of this user. Another server, port, encryption or user needs it again.
-error-private-folder = The server cannot use its private folder, where it keeps the SMTP password. Its log gives the reason.
+error-private-folder = The server cannot use its private folder, where it keeps the SMTP password and the EODHD key. Its log gives the reason.
 error-backup-running = A backup is under way. Try again in a moment.
 error-unknown-backup = This backup is not there any more. Reload the page.
 error-backup-failed = The backup failed. Reason: { $reason }
@@ -150,3 +183,15 @@ error-mail-unreachable = The SMTP server does not answer. Check its name, the po
 error-mail-encryption = No encrypted connection with the SMTP server. Check the encryption and the port. Reason: { $reason }
 error-mail-sign-in = The SMTP server refuses the user or the password. Reason: { $reason }
 error-mail-refused = The SMTP server refuses the message. Reason: { $reason }
+error-invalid-provider-key = Type the key as EODHD gives it: letters, digits, dots, hyphens and underscores, at most 200 characters.
+error-no-provider-key = No EODHD key is saved. An administrator types it on the Data provider page.
+error-invalid-ticker = Type the ticker with its exchange suffix, such as NESN.SW or AAPL.US.
+error-unknown-ticker = EODHD does not know this ticker. Check the exchange suffix.
+error-provider-refused = { $reason ->
+        [key] EODHD refuses the saved key. An administrator checks it on the Data provider page.
+        [plan] EODHD refuses this request: the plan of the EODHD account does not include it.
+       *[limit] The EODHD account has reached its usage limit. Try again later.
+    }
+error-provider-unreachable = EODHD does not answer. Try again in a moment.
+error-provider-answer = The answer of EODHD cannot be read. The log of the server gives the reason.
+error-unknown-security = Fetch this company first.

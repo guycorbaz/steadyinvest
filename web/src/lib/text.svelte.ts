@@ -63,3 +63,12 @@ export function moment(at: string): string {
 	});
 	return format.format(new Date(at));
 }
+
+/** A day without time, such as a trading session (`2026-12-17`), in the language of the reader. */
+export function day(date: string): string {
+	const format = new Intl.DateTimeFormat(current === 'en' ? 'en-GB' : 'fr-CH', {
+		dateStyle: 'long',
+		timeZone: 'UTC'
+	});
+	return format.format(new Date(`${date}T00:00:00Z`));
+}
