@@ -8,7 +8,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0-rc.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.100"          # MSRV — edition 2024 needs ≥1.85; pinned deps need a recent stable
@@ -17,13 +17,13 @@ repository = "https://github.com/guycorbaz/steadyinvest"
 
 [workspace.dependencies]
 # ── Internal crates (version pinned so they are not wildcard deps) ──
-steadyinvest-core = { path = "crates/core", version = "0.1.0" }
-steadyinvest-contract = { path = "crates/contract", version = "0.1.0" }
-steadyinvest-ingestion = { path = "crates/ingestion", version = "0.1.0" }
-steadyinvest-report = { path = "crates/report", version = "0.1.0" }
-steadyinvest-mail = { path = "crates/mail", version = "0.1.0" }
-steadyinvest-store = { path = "crates/store", version = "0.1.0" }
-steadyinvest-services = { path = "crates/services", version = "0.1.0" }
+steadyinvest-core = { path = "crates/core" }
+steadyinvest-contract = { path = "crates/contract" }
+steadyinvest-ingestion = { path = "crates/ingestion" }
+steadyinvest-report = { path = "crates/report" }
+steadyinvest-mail = { path = "crates/mail" }
+steadyinvest-store = { path = "crates/store" }
+steadyinvest-services = { path = "crates/services" }
 
 # ── External (pinned) ──
 rust_decimal = { version = "1.43", features = ["maths"] }     # exact decimal + powd/exp/ln (no f64)

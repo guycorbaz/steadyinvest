@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
+publish = false
 description = "UI-independent PDF/print of the faithful, neutral, grayscale-safe SSG form."
 
 [dependencies]

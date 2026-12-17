@@ -10,8 +10,12 @@ Selection Guide (SSG) — the formulas, which are not protectable — with its o
 
 ## Status
 
-The server starts, creates its first administrator and signs members in, in English or French. Studies
-and the portfolio are not there yet. No image is published: build it from this repository.
+The server can be installed: accounts, e-mail and backups work, in English and French. Studies and the
+portfolio are not there yet. Each
+[release](https://github.com/guycorbaz/steadyinvest/releases) holds the compose file and two manuals as
+PDFs; the administrator manual explains the installation.
+
+To build the image from this repository instead:
 
 ```sh
 cd docker
@@ -20,9 +24,7 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 docker compose logs server    # shows the setup code of the first administrator
 ```
 
-Then open <http://localhost:8080>. The server speaks HTTP and answers on this machine only; a reverse
-proxy such as Traefik makes it reachable from other machines and can add HTTPS. The comments of
-[`docker/compose.yaml`](docker/compose.yaml) say how to connect it.
+Then open <http://localhost:8080>.
 
 - [Plan of the web version](_bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md)
 - [Owner decisions](_bmad-output/initiative-steadyinvest-web/owner-decisions.md)
@@ -65,6 +67,13 @@ Linux is the verified platform. The build needs a C compiler (TLS library) and t
 |---|---|
 | [docs/method/ssg-method-spec-v1.md](docs/method/ssg-method-spec-v1.md) | The SSG method as implemented |
 | [docs/review-checklist.md](docs/review-checklist.md) | Development rules |
+| [docs/manual](docs/manual) | LaTeX sources of the administrator and user manuals; `docs/manual/build.sh <version>` builds the PDFs |
+
+## Release
+
+Write the version in `Cargo.toml`, merge, and push the tag `v<version>` of that commit. The CI then runs
+every check, publishes the tested image on Docker Hub and creates the GitHub release with the manuals.
+A version such as `1.2.0-rc.1` is a pre-release and does not move the image tag `latest`.
 
 ## License
 

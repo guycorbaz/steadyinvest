@@ -1,0 +1,71 @@
+# A tag such as v1.2.0 publishes the image on Docker Hub and a GitHub release with the manuals. A tag
+# such as v1.2.0-rc.1 is a pre-release: it never moves the image tag `latest`.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: The tag is the version of the program
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Cargo.toml says $version, the tag says $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: [version, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: image }
+      - uses: actions/download-artifact@v8
+        with: { name: manuals, path: manuals }
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish the image that the checks tested
+        run: |
+          docker load <image.tar.gz
+          docker tag gcorbaz/steadyinvest:test "gcorbaz/steadyinvest:$VERSION"
+          docker push "gcorbaz/steadyinvest:$VERSION"
+          if [[ $VERSION != *-* ]]; then
+            docker tag gcorbaz/steadyinvest:test gcorbaz/steadyinvest:latest
+            docker push gcorbaz/steadyinvest:latest
+          fi
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp docker/.env.example env.example   # GitHub changes names that begin with a dot
+          options=(--title "steadyinvest $VERSION" --generate-notes --verify-tag)
+          if [[ $VERSION == *-* ]]; then options+=(--prerelease --latest=false); fi
+          gh release create "v$VERSION" "${options[@]}" manuals/*.pdf docker/compose.yaml env.example

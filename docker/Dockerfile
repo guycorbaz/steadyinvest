@@ -17,6 +17,8 @@ COPY web ./
 RUN npm run build
 
 FROM debian:trixie-slim
+LABEL org.opencontainers.image.source=https://github.com/guycorbaz/steadyinvest \
+    org.opencontainers.image.licenses=GPL-3.0-or-later
 # The certificates let the server check the data provider and the SMTP server.
 # The PostgreSQL tools make and restore the backups: they must not be older than the database, and
 # Debian's own are.

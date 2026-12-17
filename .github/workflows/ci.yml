@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # `release.yml` runs these checks and publishes what they built.
+  workflow_call:
 
 permissions:
   contents: read
@@ -108,6 +110,30 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: docker/test-image.sh test
+      # A release publishes this very image, not a second build.
+      - if: github.ref_type == 'tag'
+        run: docker save gcorbaz/steadyinvest:test | gzip >image.tar.gz
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+  manuals:
+    name: Manuals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install LaTeX
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends latexmk
+          texlive-xetex texlive-latex-extra texlive-fonts-recommended fonts-texgyre poppler-utils
+      - run: docs/manual/build.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manuals
+          path: docs/manual/build/steadyinvest-*.pdf
 
   license-audit:
     name: License audit (cargo-deny)

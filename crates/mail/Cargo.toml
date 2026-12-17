@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
+publish = false
 description = "Sending e-mail through the SMTP server of the group."
 
 [dependencies]
