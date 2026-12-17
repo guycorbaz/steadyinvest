@@ -39,6 +39,10 @@ impl SmtpSecret {
         self.folder.join("smtp-password.json")
     }
 
+    fn unfinished(&self) -> PathBuf {
+        self.folder.join("smtp-password.new")
+    }
+
     /// None when no password was typed for these settings.
     pub(crate) fn read(&self, settings: &MailSettings) -> Result<Option<String>, Refusal> {
         let text = match fs::read(self.file()) {
@@ -57,7 +61,7 @@ impl SmtpSecret {
         password: &str,
     ) -> Result<Prepared, Refusal> {
         let content = json!({ "for": purpose(settings), "password": password }).to_string();
-        let new = self.folder.join("smtp-password.new");
+        let new = self.unfinished();
         let write = || {
             remove(&new)?; // what an interrupted change left, with its rights
             let mut options = OpenOptions::new();
@@ -75,7 +79,9 @@ impl SmtpSecret {
     }
 
     pub(crate) fn forget(&self) -> Result<(), Refusal> {
-        remove(&self.file()).map_err(refused)
+        remove(&self.unfinished())
+            .and_then(|()| remove(&self.file()))
+            .map_err(refused)
     }
 }
 
