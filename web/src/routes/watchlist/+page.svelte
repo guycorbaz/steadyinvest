@@ -22,6 +22,7 @@
 
 	/** A failure keeps the ticker in its field (E03-REQ-07). */
 	async function lookUp() {
+		done = null;
 		found = null;
 		found = await server.lookUp(ticker);
 	}
@@ -105,7 +106,9 @@
 						<th scope="col" class="px-3 py-2">{t('watchlist-price-date')}</th>
 						<th scope="col" class="px-3 py-2">{t('watchlist-zone')}</th>
 						<th scope="col" class="px-3 py-2">{t('watchlist-added')}</th>
-						{#if changes}<td></td>{/if}
+						{#if changes}
+							<th scope="col" class="px-3 py-2"><span class="sr-only">{t('watchlist-remove')}</span></th>
+						{/if}
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
