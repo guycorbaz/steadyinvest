@@ -66,6 +66,18 @@ impl From<Refusal> for Answer {
             Refusal::InvalidAddress => bad("invalid_address"),
             Refusal::NoMailSettings => bad("no_mail_settings"),
             Refusal::NoMailPassword => bad("no_mail_password"),
+            Refusal::InvalidProviderKey => bad("invalid_provider_key"),
+            Refusal::NoProviderKey => bad("no_provider_key"),
+            Refusal::InvalidTicker => bad("invalid_ticker"),
+            Refusal::UnknownTicker => Self::new(StatusCode::NOT_FOUND, "unknown_ticker"),
+            Refusal::ProviderRefused(reason) => {
+                bad("provider_refused").with(json!({ "reason": reason.code() }))
+            }
+            Refusal::ProviderUnreachable => {
+                Self::new(StatusCode::BAD_GATEWAY, "provider_unreachable")
+            }
+            Refusal::ProviderAnswer => Self::new(StatusCode::BAD_GATEWAY, "provider_answer"),
+            Refusal::UnknownSecurity => Self::new(StatusCode::NOT_FOUND, "unknown_security"),
             Refusal::BackupRunning => Self::new(StatusCode::CONFLICT, "backup_running"),
             Refusal::UnknownBackup => Self::new(StatusCode::NOT_FOUND, "unknown_backup"),
             Refusal::Backup(e) => {
