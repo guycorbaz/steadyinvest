@@ -22,7 +22,7 @@ pub enum ForecastLowOption {
     AvgLowPriceLast5y,
     /// (c) a recent severe market low (user-supplied).
     RecentSevereLow,
-    /// (d) price the dividend will support: `present_dividend / (avg_high_yield_pct / 100)`.
+    /// (d) price the dividend will support: `present_dividend / (highest_yield_pct / 100)`.
     DividendSupported,
 }
 
@@ -213,11 +213,11 @@ pub enum Trend {
 /// them from the banned-verb posture gate) — they are nouns, not imperatives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Zone {
-    /// The lower third of the forecast range `[forecast_low, buy_top]`.
+    /// The lowest 25 % of the forecast range `[forecast_low, buy_top]`.
     Buy,
-    /// The middle third `(buy_top, neutral_top]`.
+    /// The middle 50 % `(buy_top, neutral_top]`.
     Neutral,
-    /// The upper third `(neutral_top, forecast_high]`.
+    /// The highest 25 % `(neutral_top, forecast_high]`.
     Sell,
 }
 
@@ -238,10 +238,22 @@ impl Zone {
 pub enum UpsideDownside {
     /// `(forecast_high − current) / (current − forecast_low)` with a positive denominator.
     Ratio(Decimal),
-    /// §9 row: denominator ≤ 0 (`current_price ≤ forecast_low`) — a state, not a number.
+    /// §9 row: denominator = 0 (`current_price = forecast_low`) — a state, not a number.
     Undefined,
-    /// An input is missing or the forecast range is degenerate (`forecast_high ≤ forecast_low`).
+    /// An input is missing, the forecast range is degenerate (`forecast_high ≤ forecast_low`), or
+    /// the price is below the forecast low (the forecast is to review, the ratio says nothing).
     Unknown,
+}
+
+/// Where the current price stands against the forecast range (Handbook p. 51-52).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PricePosition {
+    /// Below the forecast low: the forecast is to review, nothing about it is favourable.
+    ForecastToReview,
+    /// Inside `[forecast_low, forecast_high]`: [`Zone`] says where.
+    InRange,
+    /// Above the forecast high: beyond the Sell zone.
+    BeyondSellZone,
 }
 
 /// One verdict-candidate criterion as a tri-valued **fact** (spec §1 verdict + §9):
@@ -255,6 +267,9 @@ pub enum CriterionFact {
     Unmet,
     /// The criterion's input is `unknown` — unmet by insufficiency, not by measurement.
     UnmetByInsufficiency,
+    /// The criterion would be met, but the price is outside the forecast range: a favourable reading
+    /// of a forecast that is to review, or already exceeded, is withheld. Its figure is known.
+    WithheldOutsideRange,
 }
 
 /// Neutral verdict **facts** (FR13 posture): the present-price zone and the four
@@ -360,8 +375,10 @@ pub struct ValuationOutputs {
     pub avg_pe: Option<Decimal>,
     /// Mean payout percentage over the window, excluding unknown years.
     pub avg_payout_pct: Option<Decimal>,
-    /// The §4 option-(d) divisor.
+    /// Mean of the window's high yields.
     pub avg_high_yield_pct: Option<Decimal>,
+    /// The highest yield of the window — the §4 option-(d) divisor.
+    pub highest_yield_pct: Option<Decimal>,
     /// Mean of the window's low prices (§4 option (b)).
     pub avg_low_price: Option<Decimal>,
     /// The trailing-twelve-months EPS as observed.
@@ -372,16 +389,16 @@ pub struct ValuationOutputs {
     pub relative_value_pct: Option<Decimal>,
 }
 
-/// The §4 zone bounds: exact thirds of `forecast_high − forecast_low` with the spec's
+/// The §4 zone bounds: 25 / 50 / 25 % of `forecast_high − forecast_low` with the spec's
 /// normative interval comparators — Buy `[forecast_low, buy_top]`, Neutral
 /// `(buy_top, neutral_top]`, Sell `(neutral_top, forecast_high]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneBounds {
     /// The bottom of the forecast range (and of the Buy zone).
     pub forecast_low: Decimal,
-    /// The top of the Buy zone (`forecast_low` + one third of the range).
+    /// The top of the Buy zone (`forecast_low` + 25 % of the range).
     pub buy_top: Decimal,
-    /// The top of the Neutral zone (`forecast_low` + two thirds of the range).
+    /// The top of the Neutral zone (`forecast_high` − 25 % of the range).
     pub neutral_top: Decimal,
     /// The top of the forecast range (and of the Sell zone).
     pub forecast_high: Decimal,
@@ -390,7 +407,7 @@ pub struct ZoneBounds {
 /// The four §4 forecast-low candidates (a)–(d), each computed independently of the option the
 /// user selected (issue #213 — the NAIC form shows them side by side BEFORE the choice; the choice
 /// is a judgment made by comparing them). Every candidate degrades to `None` when its own input is
-/// unknown, with the same §9 guards as the selected value ((d) needs a POSITIVE average high yield).
+/// unknown, with the same §9 guards as the selected value ((d) needs a POSITIVE highest yield).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ForecastLowCandidates {
     /// (a) `judged_avg_low_pe × estimated_low_eps`.
@@ -399,7 +416,7 @@ pub struct ForecastLowCandidates {
     pub avg_low_price_last_5y: Option<Decimal>,
     /// (c) the judged « plus bas sévère récent ».
     pub recent_severe_low: Option<Decimal>,
-    /// (d) `present_full_year_dividend / (avg_high_yield_pct / 100)`.
+    /// (d) `present_full_year_dividend / (highest_yield_pct / 100)`.
     pub dividend_supported: Option<Decimal>,
 }
 
@@ -418,6 +435,8 @@ pub struct RiskRewardOutputs {
     /// `None` when the current price is outside `[forecast_low, forecast_high]` or the zones
     /// are unknown.
     pub present_price_zone: Option<Zone>,
+    /// Where the current price stands against the range; `None` when it cannot be told.
+    pub price_position: Option<PricePosition>,
     /// The §4 upside/downside ratio as a typed state.
     pub upside_downside: UpsideDownside,
 }

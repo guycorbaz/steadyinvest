@@ -1,35 +1,42 @@
-//! §4 Risk & reward (spec §4): forecast high/low, the Buy/Neutral/Sell thirds, the
+//! §4 Risk & reward (spec §4): forecast high/low, the Buy/Neutral/Sell zones (25 / 50 / 25 %), the
 //! present-price zone and the upside/downside ratio.
 //!
-//! §9 rules: option (d) is not selectable when the average high yield is ≤ 0 or unknown;
+//! §9 rules: option (d) is not selectable when the highest yield is ≤ 0 or unknown;
 //! `forecast_high ≤ forecast_low` is a degenerate range ⇒ zones and U/D unknown, never
-//! inverted bands; U/D with a non-positive denominator is **undefined** (a typed state,
-//! never a number); a selected forecast low strictly above the current price raises
+//! inverted bands; U/D at the forecast low is **undefined** (a typed state, never a number), and
+//! unknown below it; a selected forecast low strictly above the current price raises
 //! `low_price_above_current`.
 
 use super::types::{
     CalcFinding, ForecastLowCandidates, ForecastLowOption, GrowthOutputs, JudgmentInputs,
-    MarketObservations, RiskRewardOutputs, UpsideDownside, ValuationOutputs, Zone, ZoneBounds,
+    MarketObservations, PricePosition, RiskRewardOutputs, UpsideDownside, ValuationOutputs, Zone,
+    ZoneBounds,
 };
+use crate::method::outer_zone_share;
 use crate::normalize::PlausibilityKey;
 use rust_decimal::Decimal;
 
 /// The four §4 forecast-low candidates (issue #213), each from its own inputs. Every candidate
 /// degrades to `None` when an input is unknown; option (d) additionally requires a **positive**
-/// average high yield (spec §9 — division by a non-positive yield is not selectable).
+/// highest yield (spec §9 — division by a non-positive yield is not selectable).
 fn low_candidates(
     judgment: &JudgmentInputs,
     growth: &GrowthOutputs,
     valuation: &ValuationOutputs,
 ) -> ForecastLowCandidates {
-    let dividend_supported = valuation.avg_high_yield_pct.and_then(|yield_pct| {
+    let dividend_supported = valuation.highest_yield_pct.and_then(|yield_pct| {
         if yield_pct <= Decimal::ZERO {
             return None;
         }
         let yield_fraction = yield_pct.checked_div(Decimal::ONE_HUNDRED)?;
-        judgment
-            .present_full_year_dividend?
-            .checked_div(yield_fraction)
+        // Ten decimals: the yield is itself a rounded division, and a low of 10.07 + 2e-27 would put
+        // a price of 10.07 below it, « to review » instead of at the low.
+        Some(
+            judgment
+                .present_full_year_dividend?
+                .checked_div(yield_fraction)?
+                .round_dp(10),
+        )
     });
     ForecastLowCandidates {
         avg_low_pe_times_eps: judgment
@@ -52,22 +59,20 @@ fn forecast_low(option: ForecastLowOption, candidates: &ForecastLowCandidates) -
     }
 }
 
-/// Zone bounds as exact thirds of a positive range. `forecast_high ≤ forecast_low` ⇒ `None`
-/// (degenerate — never inverted bands). The `range/3` quotient is genuinely non-terminating
-/// for most ranges and truncates at 28 significant digits — deterministic, display rounding
-/// is not this module's business (spec §8).
+/// Zone bounds at 25 % and 75 % of a positive range ([`outer_zone_share`]). `forecast_high ≤
+/// forecast_low` ⇒ `None` (degenerate — never inverted bands).
 fn zone_bounds(low: Decimal, high: Decimal) -> Option<ZoneBounds> {
     if high <= low {
         return None;
     }
-    let third = (high - low).checked_div(Decimal::from(3u32))?;
+    let outer = (high - low).checked_mul(outer_zone_share())?;
     let bounds = ZoneBounds {
         forecast_low: low,
-        buy_top: low + third,
-        neutral_top: low + third + third,
+        buy_top: low + outer,
+        neutral_top: high - outer,
         forecast_high: high,
     };
-    // NFR-C3 by construction: a range within ~1e-28 of zero can round to zero-width thirds at
+    // NFR-C3 by construction: a range within ~1e-28 of zero can round to zero-width zones at
     // `Decimal`'s precision limit — that is degenerate too, never an unordered band set.
     let ordered = bounds.forecast_low < bounds.buy_top
         && bounds.buy_top < bounds.neutral_top
@@ -90,6 +95,26 @@ fn present_zone(bounds: &ZoneBounds, current: Decimal) -> Option<Zone> {
     } else {
         Zone::Sell
     })
+}
+
+/// The price against the forecast prices. Each side is told from its own forecast price, so a price
+/// below the low is reported even when the forecast high is unknown. A forecast high at or below the
+/// low is degenerate: no price is « beyond » it.
+fn price_position(
+    low: Option<Decimal>,
+    high: Option<Decimal>,
+    in_zone: bool,
+    current: Option<Decimal>,
+) -> Option<PricePosition> {
+    let price = current?;
+    let high = high.filter(|h| low.is_none_or(|l| *h > l));
+    if low.is_some_and(|l| price < l) {
+        Some(PricePosition::ForecastToReview)
+    } else if high.is_some_and(|h| price > h) {
+        Some(PricePosition::BeyondSellZone)
+    } else {
+        in_zone.then_some(PricePosition::InRange)
+    }
 }
 
 pub(super) fn compute(
@@ -127,12 +152,21 @@ pub(super) fn compute(
         .zip(current)
         .and_then(|(bounds, price)| present_zone(bounds, price));
 
-    // U/D: degenerate/missing inputs ⇒ Unknown; denominator ≤ 0 ⇒ Undefined (spec §9);
-    // else the ratio.
+    let price_position = price_position(
+        forecast_low,
+        forecast_high,
+        present_price_zone.is_some(),
+        current,
+    );
+
+    // U/D: degenerate/missing inputs, or a price below the low ⇒ Unknown; denominator = 0 ⇒
+    // Undefined (spec §9); else the ratio.
     let upside_downside = match (zones.as_ref(), current) {
         (Some(bounds), Some(price)) => {
             let denominator = price - bounds.forecast_low;
-            if denominator <= Decimal::ZERO {
+            if denominator < Decimal::ZERO {
+                UpsideDownside::Unknown
+            } else if denominator.is_zero() {
                 UpsideDownside::Undefined
             } else {
                 match (bounds.forecast_high - price).checked_div(denominator) {
@@ -150,6 +184,7 @@ pub(super) fn compute(
         low_candidates,
         zones,
         present_price_zone,
+        price_position,
         upside_downside,
     }
 }
@@ -164,33 +199,33 @@ mod tests {
 
     #[test]
     fn zone_intervals_use_the_normative_comparators() {
-        // Range 12.6 → 45 with estimated values chosen so the thirds terminate:
-        // range 32.4, third 10.8 ⇒ Buy [12.6, 23.4], Neutral (23.4, 34.2], Sell (34.2, 45].
+        // Range 12.6 → 45: 32.4, a quarter 8.1 ⇒ Buy [12.6, 20.7], Neutral (20.7, 36.9],
+        // Sell (36.9, 45].
         let bounds = zone_bounds(d(126, 1), d(45, 0)).expect("positive range");
-        assert_eq!(bounds.buy_top, d(234, 1));
-        assert_eq!(bounds.neutral_top, d(342, 1));
+        assert_eq!(bounds.buy_top, d(207, 1));
+        assert_eq!(bounds.neutral_top, d(369, 1));
         assert_eq!(
             present_zone(&bounds, d(126, 1)),
             Some(Zone::Buy),
             "low edge is Buy"
         );
         assert_eq!(
-            present_zone(&bounds, d(234, 1)),
+            present_zone(&bounds, d(207, 1)),
             Some(Zone::Buy),
             "buy_top is Buy (closed)"
         );
         assert_eq!(
-            present_zone(&bounds, d(23401, 3)),
+            present_zone(&bounds, d(20701, 3)),
             Some(Zone::Neutral),
             "just above buy_top is Neutral (open lower bound)"
         );
         assert_eq!(
-            present_zone(&bounds, d(342, 1)),
+            present_zone(&bounds, d(369, 1)),
             Some(Zone::Neutral),
             "neutral_top is Neutral"
         );
         assert_eq!(
-            present_zone(&bounds, d(34201, 3)),
+            present_zone(&bounds, d(36901, 3)),
             Some(Zone::Sell),
             "just above neutral_top is Sell"
         );
@@ -229,7 +264,8 @@ mod tests {
             avg_low_pe: None,
             avg_pe: None,
             avg_payout_pct: None,
-            avg_high_yield_pct: yield_pct,
+            avg_high_yield_pct: None,
+            highest_yield_pct: yield_pct,
             avg_low_price: Some(d(30, 0)),
             ttm_eps: None,
             current_pe: None,

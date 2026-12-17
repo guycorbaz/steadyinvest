@@ -14,7 +14,7 @@ const MINIMAL_STUDY: &str = r#"{
         "title": "minimal",
         "description": "no years - every output unknown",
         "provenance": "trivial by construction: no usable data exists",
-        "method_version": "ssg-1.3.0",
+        "method_version": "ssg-1.4.0",
         "fixture_format_version": 1
     },
     "input": {
@@ -65,6 +65,7 @@ const MINIMAL_STUDY: &str = r#"{
             "avg_pe": null,
             "avg_payout_pct": null,
             "avg_high_yield_pct": null,
+            "highest_yield_pct": null,
             "avg_low_price": null,
             "ttm_eps": null,
             "current_pe": null,
@@ -76,6 +77,7 @@ const MINIMAL_STUDY: &str = r#"{
             "forecast_low": null,
             "zones": null,
             "present_price_zone": null,
+            "price_position": null,
             "upside_downside": "unknown"
         },
         "returns": {
@@ -124,7 +126,7 @@ fn minimal_all_unknown_study_passes() {
 /// A fixture pinned to another method version fails its check (never silently replayed).
 #[test]
 fn stale_method_version_fails_the_check() {
-    let stale = MINIMAL_STUDY.replace("\"ssg-1.3.0\"", "\"ssg-0.9.0\"");
+    let stale = MINIMAL_STUDY.replace("\"ssg-1.4.0\"", "\"ssg-0.9.0\"");
     assert_ne!(stale, MINIMAL_STUDY, "the replacement must have applied");
     let study: GoldenStudy = serde_json::from_str(&stale).expect("still parses");
     let report = check(&study);
@@ -223,6 +225,7 @@ fn golden_emitted_strings_contain_no_banned_verbs() {
         "valuation.avg_pe",
         "valuation.avg_payout_pct",
         "valuation.avg_high_yield_pct",
+        "valuation.highest_yield_pct",
         "valuation.avg_low_price",
         "valuation.ttm_eps",
         "valuation.current_pe",
@@ -235,6 +238,7 @@ fn golden_emitted_strings_contain_no_banned_verbs() {
         "risk_reward.zones.neutral_top",
         "risk_reward.zones.forecast_high",
         "risk_reward.present_price_zone",
+        "risk_reward.price_position",
         "risk_reward.upside_downside",
         "returns.present_yield_pct",
         "returns.avg_annual_eps",

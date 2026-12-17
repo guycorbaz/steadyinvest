@@ -22,11 +22,11 @@ use crate::provenance::Timestamp;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FrozenZone {
-    /// The lowest third of the forecast band.
+    /// The lowest quarter of the forecast band (a third under `ssg-1.3.0` and before).
     Low,
-    /// The middle third.
+    /// The middle half.
     Middle,
-    /// The upper third.
+    /// The highest quarter.
     High,
 }
 
@@ -39,6 +39,8 @@ pub enum FrozenCriterion {
     /// Unmet because its inputs were insufficient (`unknown` — the MCP spelling).
     #[serde(rename = "unknown")]
     UnmetByInsufficiency,
+    /// Withheld although its figure would meet it: the price is outside the forecast range.
+    WithheldOutsideRange,
 }
 
 /// The upside/downside ratio at the freeze.
@@ -51,7 +53,7 @@ pub enum FrozenUpsideDownside {
     Unknown,
 }
 
-/// The forecast band's thirds at the freeze (neutral names — the MCP `computed.zones` spelling).
+/// The forecast band's zones at the freeze (neutral names — the MCP `computed.zones` spelling).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrozenZoneBounds {
     pub forecast_low: Money,

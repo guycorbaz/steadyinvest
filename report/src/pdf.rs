@@ -23,7 +23,7 @@ use steadyinvest_contract::{MarketFacts, PriceFact, Study};
 use steadyinvest_core::method::{FORECAST_HORIZON_YEARS, USABLE_YEARS_FLOOR};
 use steadyinvest_core::normalize::{CanonicalYear, NormalizeError};
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
-use steadyinvest_core::ssg::{Trend, UpsideDownside, Zone, ZoneBounds};
+use steadyinvest_core::ssg::{PricePosition, Trend, UpsideDownside, Zone, ZoneBounds};
 
 use crate::zones::{ZoneNouns, lower};
 
@@ -515,7 +515,7 @@ pub fn render_study_pdf_with(
             ),
         ));
         b.indent_line(&format!(
-            "(d) Prix soutenu par le dividende : dividende {} ÷ rendement haut moyen {} = {}",
+            "(d) Prix soutenu par le dividende : dividende {} ÷ rendement haut maximal {} = {}",
             ai_placed_figure(
                 nf.fmt_dec(
                     judgment.present_full_year_dividend.map(|m| m.as_decimal()),
@@ -524,7 +524,7 @@ pub fn render_study_pdf_with(
                 placed.present_full_year_dividend.is_some(),
                 &mut ai_in_4,
             ),
-            nf.pct(outputs.valuation.avg_high_yield_pct),
+            nf.pct(outputs.valuation.highest_yield_pct),
             nf.money(c.dividend_supported),
         ));
         b.indent_line(&format!(
@@ -539,13 +539,13 @@ pub fn render_study_pdf_with(
         match &r.zones {
             Some(z) => {
                 let range = z.forecast_high - z.forecast_low;
-                let third = z.buy_top - z.forecast_low;
+                let quarter = z.buy_top - z.forecast_low;
                 b.line(&format!(
-                    "C · Zonage : étendue {} − {} = {}   ·   un tiers = {}",
+                    "C · Zonage : étendue {} − {} = {}   ·   un quart = {}",
                     nf.money(Some(z.forecast_high)),
                     nf.money(Some(z.forecast_low)),
                     nf.money(Some(range)),
-                    nf.money(Some(third)),
+                    nf.money(Some(quarter)),
                 ));
                 b.indent_line(&format!(
                     "{} : {} à {}   ·   {} : {} à {}   ·   {} : {} à {}",
@@ -570,7 +570,22 @@ pub fn render_study_pdf_with(
                     None => b.indent_line(PRICE_ABSENT),
                 }
             }
-            None => b.line("C · Zonage : — (prévision incomplète ou plage dégénérée)"),
+            None => {
+                b.line("C · Zonage : — (prévision incomplète ou plage dégénérée)");
+                // Without zones the engine can still tell a price beyond one forecast price.
+                let place = match r.price_position {
+                    Some(PricePosition::ForecastToReview) => Some(PricePlace::Below),
+                    Some(PricePosition::BeyondSellZone) => Some(PricePlace::Above),
+                    Some(PricePosition::InRange) | None => None,
+                };
+                if let Some(place) = place {
+                    b.indent_line(&format!(
+                        "Le cours actuel {} se situe : {}",
+                        nf.money(current_price),
+                        price_position(place, zones),
+                    ));
+                }
+            }
         }
         b.line(&format!(
             "D · Ratio hausse / baisse : (prix haut {} − cours {}) ÷ (cours {} − prix bas {}) = {}",
@@ -603,7 +618,7 @@ pub fn render_study_pdf_with(
         doc.section("4. Risque et rendement sur 5 ans");
         doc.block(&b);
         doc.gap(4.0);
-        // Issue #105 — the zone bar (low/median/high thirds + the current-price marker).
+        // Issue #105 — the zone bar (low/median/high zones + the current-price marker).
         doc.zone_bar(r.zones.as_ref(), current_price, nf, zones);
     }
     doc.gap(6.0);
@@ -1332,6 +1347,7 @@ fn frozen_block(
         FrozenCriterion::Met => FROZEN_CRIT_MET,
         FrozenCriterion::Unmet => FROZEN_CRIT_UNMET,
         FrozenCriterion::UnmetByInsufficiency => FROZEN_CRIT_UNKNOWN,
+        FrozenCriterion::WithheldOutsideRange => FROZEN_CRIT_OUTSIDE,
     };
     let dec = |m: &Option<steadyinvest_contract::Money>| m.as_ref().map(|m| m.as_decimal());
     let verdict = |v: &FrozenVerdict| {
@@ -1532,6 +1548,7 @@ const FROZEN_QV_UNMET: &str = "critères non réunis";
 const FROZEN_CRIT_MET: &str = "réuni";
 const FROZEN_CRIT_UNMET: &str = "non réuni";
 const FROZEN_CRIT_UNKNOWN: &str = "inconnu";
+const FROZEN_CRIT_OUTSIDE: &str = "non retenu (cours hors de la plage)";
 const FROZEN_UD_TARGET: &str = ">= 3";
 const FROZEN_RV_CEILING: &str = "< 100 %";
 const FROZEN_DOUBLE: &str = ">= doublement";
@@ -1617,8 +1634,9 @@ const CURRENT_PRICE: &str = "Cours actuel";
 // « hors de la plage » for an absent price, never a marker pinned at the edge as if on it.
 const PRICE_ABSENT: &str =
     "Le cours actuel est absent : sa place dans le zonage n'est pas établie.";
-const BELOW_RANGE: &str = "sous la plage prévue (sous le prix bas)";
-const ABOVE_RANGE: &str = "au-dessus de la plage prévue (au-dessus du prix haut)";
+const BELOW_RANGE: &str = "sous la plage prévue (sous le prix bas) : prévision à revoir";
+const ABOVE_RANGE: &str =
+    "au-dessus de la plage prévue (au-dessus du prix haut), au-delà de la dernière zone";
 const MARKER_BELOW: &str = "sous la plage";
 const MARKER_ABOVE: &str = "au-dessus de la plage";
 
@@ -1641,6 +1659,7 @@ const REPORT_USER_FACING: &[&str] = &[
     FROZEN_CRIT_MET,
     FROZEN_CRIT_UNMET,
     FROZEN_CRIT_UNKNOWN,
+    FROZEN_CRIT_OUTSIDE,
     FROZEN_UD_TARGET,
     FROZEN_RV_CEILING,
     FROZEN_DOUBLE,
@@ -1738,10 +1757,10 @@ const REPORT_USER_FACING: &[&str] = &[
     "(b) Prix bas moyen des 5 dernières années =",
     "(c) Plus bas sévère récent =",
     "(d) Prix soutenu par le dividende : dividende",
-    "÷ rendement haut moyen",
+    "÷ rendement haut maximal",
     "Prix bas retenu",
     "C · Zonage : étendue",
-    "un tiers =",
+    "un quart =",
     "Le cours actuel",
     "se situe :",
     "C · Zonage : — (prévision incomplète ou plage dégénérée)",
@@ -2813,7 +2832,7 @@ impl Doc {
     }
 
     /// Issue #105 — the §4 zone bar. A horizontal band from forecast-low to forecast-high split into
-    /// the three thirds (low / median / high), greyscale-shaded (light → dark) with a label in each,
+    /// the three zones (low / median / high), greyscale-shaded (light → dark) with a label in each,
     /// and a marker at the current price. Greyscale-safe: the bands read by shade + label + position,
     /// never hue. Nothing is drawn when the forecast is incomplete (the §4 text already says so).
     fn zone_bar(
@@ -2840,7 +2859,7 @@ impl Doc {
         let fx =
             |price: f64| x0 + (((price - lo) / (hi - lo)).clamp(0.0, 1.0) * f64::from(w)) as f32;
 
-        // Three thirds, greyscale shades (low third lightest, high third darkest).
+        // Three zones, greyscale shades (low zone lightest, high zone darkest).
         fill_rect(&mut self.cur, x0, top, fx(buy) - x0, ZONEBAR_H, 0.86);
         fill_rect(
             &mut self.cur,
@@ -2853,7 +2872,7 @@ impl Doc {
         fill_rect(&mut self.cur, fx(neu), top, x1 - fx(neu), ZONEBAR_H, 0.52);
         stroke_rect(&mut self.cur, x0, top, w, ZONEBAR_H, 0.5);
 
-        // Zone labels centered in each third.
+        // Zone labels centered in each zone.
         let mid_y = top + ZONEBAR_H / 2.0 + 3.0;
         text_centered(&mut self.cur, (x0 + fx(buy)) / 2.0, mid_y, 8.0, nouns.low);
         text_centered(
@@ -4557,9 +4576,9 @@ mod tests {
         let comma = render_study_pdf(&demo_study(), &facts, NumberStyle::Comma).unwrap();
         // Owner decision C (2026-10-03): this fixture's price has no origin date, so the PDF
         // now prints « Origine du cours actuel : non enregistrée — date inconnue » — re-pinned
-        // (22307 → 22498 bytes), still with no AI origin.
-        assert_eq!((point.len(), fnv64(&point)), (22498, 0x5017_7d2d_77e3_cf1f));
-        assert_eq!((comma.len(), fnv64(&comma)), (22498, 0x32b6_a853_54f2_4111));
+        // (22307 → 22498 bytes), still with no AI origin. Re-pinned for the zones of ssg-1.4.0.
+        assert_eq!((point.len(), fnv64(&point)), (22529, 0x9e0a_ecbe_67d0_377f));
+        assert_eq!((comma.len(), fnv64(&comma)), (22529, 0xa3b1_9d39_9799_3f29));
     }
 
     #[test]
@@ -4912,9 +4931,25 @@ mod tests {
     }
 
     #[test]
+    fn a_price_below_the_low_is_said_even_without_a_forecast_high() {
+        let mut facts = demo_facts();
+        facts.price.as_mut().unwrap().value = money_of("30");
+        let mut s = demo_study();
+        let bytes = render_study_pdf(&s, &facts, NumberStyle::Point).unwrap();
+        assert!(contains(&bytes, BELOW_RANGE));
+        s.judgment.judged_avg_high_pe = None;
+        let bytes = render_study_pdf(&s, &facts, NumberStyle::Point).unwrap();
+        assert!(contains(&bytes, BELOW_RANGE));
+        assert!(!contains(
+            &render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap(),
+            BELOW_RANGE
+        ));
+    }
+
+    #[test]
     fn section_4_states_the_four_low_price_candidates() {
         // demo: judged low P/E 10 × est. low EPS 4 = 40; the five lows are 50; no severe low
-        // entered; dividend 2 ÷ average high yield 4 % (2 ÷ 50) = 50.
+        // entered; dividend 2 ÷ highest yield 4 % (2 ÷ 50) = 50.
         for nf in [NumberStyle::Point, NumberStyle::Comma] {
             let bytes = render_study_pdf(&demo_study(), &demo_facts(), nf).unwrap();
             // G1 final (L6): the yield keeps its decimal place, as on the screen (« 4,0 % »).
@@ -4925,7 +4960,7 @@ mod tests {
                 "(b) Prix bas moyen des 5 dernières années = 50".to_string(),
                 "(c) Plus bas sévère récent = —".to_string(),
                 format!(
-                    "(d) Prix soutenu par le dividende : dividende 2 ÷ rendement haut moyen {yield_4} % = 50"
+                    "(d) Prix soutenu par le dividende : dividende 2 ÷ rendement haut maximal {yield_4} % = 50"
                 ),
                 "Prix bas retenu (PER bas × BPA bas) = 40".to_string(),
             ] {

@@ -14,7 +14,7 @@ use steadyinvest_core::normalize::{
 };
 use steadyinvest_core::ssg::{
     CalcFinding, CriterionFact, ForecastLowOption, JudgmentInputs, MarketObservations,
-    QualityFlagKey, UpsideDownside, Zone, compute,
+    PricePosition, QualityFlagKey, SsgOutputs, UpsideDownside, Zone, compute,
 };
 
 fn d(s: &str) -> Decimal {
@@ -272,12 +272,12 @@ fn worked_example_section_4_risk_reward() {
     assert_eq!(r.forecast_high, Some(d("44.78976")), "18 × 2.48832");
     assert_eq!(r.forecast_low, Some(d("12.6")), "option (a): 9 × 1.40");
     let zones = r.zones.as_ref().expect("positive range 32.18976");
-    assert_eq!(zones.buy_top, d("23.32992"), "12.6 + 32.18976/3");
-    assert_eq!(zones.neutral_top, d("34.05984"), "12.6 + 2 × 10.72992");
+    assert_eq!(zones.buy_top, d("20.64744"), "12.6 + 32.18976/4");
+    assert_eq!(zones.neutral_top, d("36.74232"), "44.78976 − 8.04744");
     assert_eq!(
         r.present_price_zone,
         Some(Zone::Buy),
-        "18 ∈ [12.6, 23.32992]"
+        "18 ∈ [12.6, 20.64744]"
     );
     match r.upside_downside {
         UpsideDownside::Ratio(ud) => {
@@ -446,7 +446,7 @@ fn worked_example_flags_findings_confidence_verdict() {
 // ── Spec §9 degenerate-input table — each engine row ──
 
 /// Row 1: U/D denominator ≤ 0. Equality (`current == forecast_low`) is allowed by the §4
-/// constraint ⇒ Undefined but NO finding; strictly below ⇒ Undefined + `low_price_above_current`.
+/// constraint ⇒ Undefined but NO finding; strictly below ⇒ Unknown + `low_price_above_current`.
 #[test]
 fn s9_ud_denominator_nonpositive_is_undefined_not_a_number() {
     let financials = tutorial_financials();
@@ -476,7 +476,11 @@ fn s9_ud_denominator_nonpositive_is_undefined_not_a_number() {
     let mut below_low = tutorial_observations();
     below_low.current_price = Some(d("12.5")); // < forecast_low
     let out = compute(&financials, &judgment, &below_low);
-    assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Undefined);
+    assert_eq!(
+        out.risk_reward.price_position,
+        Some(PricePosition::ForecastToReview)
+    );
+    assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Unknown);
     assert!(
         out.findings.contains(&CalcFinding {
             key: PlausibilityKey::LowPriceAboveCurrent,
@@ -492,8 +496,142 @@ fn s9_ud_denominator_nonpositive_is_undefined_not_a_number() {
     );
     assert_eq!(
         out.verdict_facts.ud_at_or_above_target,
-        CriterionFact::Met,
-        "strictly below the forecast low: undefined, and the criterion is met all the same"
+        CriterionFact::Unmet,
+        "strictly below the forecast low the forecast is to review (owner, 2026-12-16)"
+    );
+    assert_no_favourable_criterion(&out);
+}
+
+fn assert_no_favourable_criterion(out: &SsgOutputs) {
+    let v = &out.verdict_facts;
+    for c in [
+        v.ud_at_or_above_target,
+        v.relative_value_below_ceiling,
+        v.present_price_in_buy_zone,
+        v.appreciation_at_or_above_double,
+    ] {
+        assert_ne!(c, CriterionFact::Met, "{v:?}");
+    }
+    assert!(!v.quality_value_candidate);
+}
+
+/// E01-REQ-08 — just above the forecast high: beyond the Sell zone, nothing favourable, even with a
+/// relative value below 100 (a trailing EPS of 10 gives a P/E of 4.5). At the high: still Sell.
+#[test]
+fn a_price_above_the_forecast_high_is_beyond_the_sell_zone() {
+    let at = |price: &str| {
+        let mut observations = tutorial_observations();
+        observations.current_price = Some(d(price));
+        observations.ttm_eps = Some(d("10"));
+        compute(&tutorial_financials(), &tutorial_judgment(), &observations)
+    };
+    let above = at("44.78977");
+    assert_eq!(
+        above.risk_reward.price_position,
+        Some(PricePosition::BeyondSellZone)
+    );
+    assert_eq!(above.risk_reward.present_price_zone, None);
+    assert!(above.valuation.relative_value_pct.unwrap() < d("100"));
+    assert_no_favourable_criterion(&above);
+
+    let high = at("44.78976");
+    assert_eq!(high.risk_reward.present_price_zone, Some(Zone::Sell));
+    assert_eq!(
+        high.risk_reward.price_position,
+        Some(PricePosition::InRange)
+    );
+}
+
+/// The criteria whose figures are known say why they are not favourable: the price, not a missing
+/// input.
+#[test]
+fn a_known_figure_outside_the_range_is_withheld_not_unknown() {
+    let mut below = tutorial_observations();
+    below.current_price = Some(d("12.5"));
+    let v = compute(&tutorial_financials(), &tutorial_judgment(), &below).verdict_facts;
+    assert_eq!(
+        v.relative_value_below_ceiling,
+        CriterionFact::WithheldOutsideRange
+    );
+    assert_eq!(
+        v.appreciation_at_or_above_double,
+        CriterionFact::WithheldOutsideRange
+    );
+    assert_eq!(v.present_price_in_buy_zone, CriterionFact::Unmet);
+}
+
+/// The position when one forecast price is missing, and in an inverted range.
+#[test]
+fn the_price_position_needs_only_the_forecast_price_it_is_beyond() {
+    let position = |judgment: &JudgmentInputs, price: &str| {
+        let mut observations = tutorial_observations();
+        observations.current_price = Some(d(price));
+        compute(&tutorial_financials(), judgment, &observations)
+            .risk_reward
+            .price_position
+    };
+    let mut no_high = tutorial_judgment();
+    no_high.judged_avg_high_pe = None;
+    assert_eq!(
+        position(&no_high, "12.5"),
+        Some(PricePosition::ForecastToReview)
+    );
+    assert_eq!(position(&no_high, "13"), None, "above the low: unknown");
+    let mut no_low = tutorial_judgment();
+    no_low.judged_avg_low_pe = None;
+    assert_eq!(position(&no_low, "45"), Some(PricePosition::BeyondSellZone));
+    assert_eq!(position(&no_low, "44"), None);
+    // High 12.4416 below low 12.6: no price is « beyond » a degenerate high.
+    let mut inverted = tutorial_judgment();
+    inverted.judged_avg_high_pe = Some(d("5"));
+    assert_eq!(position(&inverted, "18"), None);
+    assert_eq!(
+        position(&inverted, "12"),
+        Some(PricePosition::ForecastToReview)
+    );
+}
+
+/// The price of the year with the highest yield, with that year's dividend: exactly the low.
+#[test]
+fn a_dividend_supported_low_equal_to_the_price_is_the_buy_zone() {
+    for low in ["10.07", "10.14", "9.99", "11.01"] {
+        let mut financials = tutorial_financials();
+        for year in &mut financials.years {
+            year.dividend_per_share = Some(d("0.1"));
+        }
+        financials.years[2].low_price = Some(d(low));
+        financials.years[2].dividend_per_share = Some(d("0.45"));
+        let mut judgment = tutorial_judgment();
+        judgment.forecast_low_option = ForecastLowOption::DividendSupported;
+        judgment.present_full_year_dividend = Some(d("0.45"));
+        let mut observations = tutorial_observations();
+        observations.current_price = Some(d(low));
+        let out = compute(&financials, &judgment, &observations);
+        assert_eq!(out.risk_reward.forecast_low, Some(d(low)));
+        assert_eq!(out.risk_reward.present_price_zone, Some(Zone::Buy));
+        assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Undefined);
+    }
+}
+
+/// E01-REQ-09 — yields from 2 % to 4 %, dividend 0.45: 0.45 ÷ 4 % = 11.25, not 0.45 ÷ 3 % = 15.
+#[test]
+fn the_dividend_supported_low_uses_the_highest_yield() {
+    let mut financials = tutorial_financials();
+    // Dividend ÷ low price: 2 %, 3 %, 4 %, 3 %, 3 %.
+    for (year, dividend) in financials
+        .years
+        .iter_mut()
+        .zip(["0.2", "0.33", "0.484", "0.3993", "0.43923"])
+    {
+        let cell = year.dividend_per_share.as_mut().expect("a full year");
+        *cell = d(dividend);
+    }
+    let out = compute(&financials, &tutorial_judgment(), &tutorial_observations());
+    assert_eq!(out.valuation.avg_high_yield_pct, Some(d("3")));
+    assert_eq!(out.valuation.highest_yield_pct, Some(d("4")));
+    assert_eq!(
+        out.risk_reward.low_candidates.dividend_supported,
+        Some(d("11.25"))
     );
 }
 
@@ -704,13 +842,13 @@ fn s9_per_year_nonpositive_denominators_are_excluded_from_averages() {
     }
 }
 
-/// Row 7: forecast-low option (d) with average high yield ≤ 0 or unknown is NOT selectable.
+/// Row 7: forecast-low option (d) with a highest yield ≤ 0 or unknown is NOT selectable.
 #[test]
-fn s9_dividend_supported_option_needs_a_positive_average_high_yield() {
+fn s9_dividend_supported_option_needs_a_positive_highest_yield() {
     let mut judgment = tutorial_judgment();
     judgment.forecast_low_option = ForecastLowOption::DividendSupported;
 
-    // Zero dividends across the window ⇒ avg high yield = 0 ⇒ not selectable.
+    // Zero dividends across the window ⇒ highest yield = 0 ⇒ not selectable.
     let zero_dividends = canonical(vec![
         full_year(2021, "1000", "1.00", "20.00", "10.00", "0", "120", "5.00"),
         full_year(2022, "1100", "1.10", "22.00", "11.00", "0", "121", "5.50"),
@@ -724,6 +862,7 @@ fn s9_dividend_supported_option_needs_a_positive_average_high_yield() {
     ]);
     let out = compute(&zero_dividends, &judgment, &tutorial_observations());
     assert_eq!(out.valuation.avg_high_yield_pct, Some(d("0")));
+    assert_eq!(out.valuation.highest_yield_pct, Some(d("0")));
     assert_eq!(
         out.risk_reward.forecast_low, None,
         "option (d) with yield ≤ 0 must degrade to unknown, never divide"
@@ -731,7 +870,7 @@ fn s9_dividend_supported_option_needs_a_positive_average_high_yield() {
     assert_eq!(out.risk_reward.zones, None);
     assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Unknown);
 
-    // The happy path of option (d): tutorial avg high yield is 3% ⇒ 0.45 / 0.03 = 15.
+    // The happy path of option (d): the tutorial highest yield is 3% ⇒ 0.45 / 0.03 = 15.
     let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
     assert_eq!(
         out.risk_reward.forecast_low,

@@ -27,15 +27,15 @@ mod valuation;
 pub use growth::{EpsSeedBand, endpoints_cagr_pct, least_squares_log_eps_band, project};
 pub use types::{
     CalcFinding, CriterionFact, ForecastLowCandidates, ForecastLowOption, GrowthOutputs,
-    JudgmentInputs, ManagementOutputs, MarketObservations, QualityFlagKey, ReturnOutputs,
-    RiskRewardOutputs, SsgOutputs, Trend, UpsideDownside, ValuationOutputs, VerdictFacts,
-    YearRatios, YearValuation, Zone, ZoneBounds,
+    JudgmentInputs, ManagementOutputs, MarketObservations, PricePosition, QualityFlagKey,
+    ReturnOutputs, RiskRewardOutputs, SsgOutputs, Trend, UpsideDownside, ValuationOutputs,
+    VerdictFacts, YearRatios, YearValuation, Zone, ZoneBounds,
 };
 
 use crate::method::{
-    UD_UNDEFINED_MEETS_TARGET, USABLE_YEARS_FLOOR, high_pe_aggressive, high_pe_implausible,
-    relative_value_ceiling_pct, roe_low_pct, ud_extreme, ud_target,
-    verdict_double_appreciation_pct,
+    PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA, UD_UNDEFINED_MEETS_TARGET, USABLE_YEARS_FLOOR,
+    high_pe_aggressive, high_pe_implausible, relative_value_ceiling_pct, roe_low_pct, ud_extreme,
+    ud_target, verdict_double_appreciation_pct,
 };
 use crate::normalize::{CanonicalFinancials, CanonicalYear, YearUsability};
 use rust_decimal::Decimal;
@@ -245,8 +245,8 @@ fn verdict_facts(
     let ud_at_or_above_target = match risk_reward.upside_downside {
         UpsideDownside::Ratio(ud) if ud >= ud_target() => CriterionFact::Met,
         UpsideDownside::Ratio(_) => CriterionFact::Unmet,
-        // §9 (ssg-1.3.0, owner decision Guy 2026-10-03): no downside left, the upside unbounded —
-        // ∞ ≥ 3, the criterion is met.
+        // §9 (ssg-1.3.0, owner decision Guy 2026-10-03): the price IS the forecast low, the upside
+        // unbounded — ∞ ≥ 3, the criterion is met.
         UpsideDownside::Undefined if UD_UNDEFINED_MEETS_TARGET => CriterionFact::Met,
         UpsideDownside::Undefined => CriterionFact::UnmetByInsufficiency,
         // Missing inputs: the criterion stays withheld.
@@ -264,6 +264,23 @@ fn verdict_facts(
     let appreciation_at_or_above_double = criterion(returns.projected_appreciation_pct, |a| {
         a >= verdict_double_appreciation_pct()
     });
+    // Outside the forecast range nothing is favourable: below the low the forecast is to review, above
+    // the high the price is beyond the Sell zone. The two criteria that place the price in the range
+    // are measured misses; the two others, which rest on the same forecast, are withheld.
+    let outside = PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA
+        && matches!(
+            risk_reward.price_position,
+            Some(PricePosition::ForecastToReview | PricePosition::BeyondSellZone)
+        );
+    let placed = |c| if outside { CriterionFact::Unmet } else { c };
+    let withheld = |c| match c {
+        CriterionFact::Met if outside => CriterionFact::WithheldOutsideRange,
+        c => c,
+    };
+    let ud_at_or_above_target = placed(ud_at_or_above_target);
+    let present_price_in_buy_zone = placed(present_price_in_buy_zone);
+    let relative_value_below_ceiling = withheld(relative_value_below_ceiling);
+    let appreciation_at_or_above_double = withheld(appreciation_at_or_above_double);
     let all = [
         ud_at_or_above_target,
         relative_value_below_ceiling,

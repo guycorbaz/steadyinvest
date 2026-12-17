@@ -98,7 +98,9 @@ pub(super) fn compute(
         .zip(avg_low_pe)
         .and_then(|(h, l)| (h + l).checked_div(Decimal::TWO));
     let avg_payout_pct = mean(&collect(|v| v.payout_pct));
-    let avg_high_yield_pct = mean(&collect(|v| v.high_yield_pct));
+    let high_yields = collect(|v| v.high_yield_pct);
+    let avg_high_yield_pct = mean(&high_yields);
+    let highest_yield_pct = high_yields.iter().copied().max();
     // Spec §3 "average low price" carries no exclusion rule: mean of the window's low prices.
     let avg_low_price = mean(
         &window
@@ -133,6 +135,7 @@ pub(super) fn compute(
         avg_pe,
         avg_payout_pct,
         avg_high_yield_pct,
+        highest_yield_pct,
         avg_low_price,
         ttm_eps,
         current_pe,

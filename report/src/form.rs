@@ -314,6 +314,7 @@ pub fn verdict_record(
         CriterionFact::Met => FrozenCriterion::Met,
         CriterionFact::Unmet => FrozenCriterion::Unmet,
         CriterionFact::UnmetByInsufficiency => FrozenCriterion::UnmetByInsufficiency,
+        CriterionFact::WithheldOutsideRange => FrozenCriterion::WithheldOutsideRange,
     };
     FrozenVerdict {
         frozen_at: now.clone(),
@@ -610,7 +611,7 @@ pub(crate) mod tests {
         let whole = serde_json::to_string(&study).unwrap();
         let mut facts = full_facts();
         let before = build_frame(&study, &facts).unwrap();
-        facts.price = Some(price_fact("130", "CHF"));
+        facts.price = Some(price_fact("140", "CHF"));
         let after = build_frame(&study, &facts).unwrap();
 
         let (a, b) = (

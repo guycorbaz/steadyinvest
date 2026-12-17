@@ -1,6 +1,6 @@
 # steadyinvest — SSG Method Specification (v1)
 
-**`method_version`: `ssg-1.3.0`**
+**`method_version`: `ssg-1.4.0`**
 **Status:** authoritative oracle for the calculation engine (`steadyinvest-core`) and its golden tests.
 **Independent project — not affiliated with NAIC / BetterInvesting.** This document specifies the
 *method* (formulas, ratios, thresholds — which are not protectable). It uses **neutral labels** and
@@ -25,6 +25,7 @@ scope here). All money/ratio math is **exact decimal** (`rust_decimal`), never `
 | `ssg-1.1.0` | **Additive, zero behavioral change.** Absorbed as normative text the interpretations recorded while implementing Stories 1.7–1.9 (issues #12, #13, #15) — every rule marked *(absorbed at ssg-1.1.0)* below was already the engine's behavior under `ssg-1.0.0`. |
 | `ssg-1.2.0` | **Additive: the historical inputs are defined (§0).** A year is the company's fiscal year; its high/low prices are the fiscal year's (not the calendar year's); its EPS is the reported diluted EPS (never an adjusted, non-GAAP one). The engine's formulas, thresholds and scales are unchanged; the provider mapping follows §0 from this version (found on a real NVDA.US fetch, 2026-09-26: calendar-year prices beside January-fiscal-year EPS, and EODHD's non-GAAP `epsActual`), so a study fetched under `ssg-1.2.0` can show other figures than the same study fetched before. A stored study keeps its figures until the user fetches again. |
 | `ssg-1.3.0` | **Verdict rule: an undefined U/D ratio meets the « U/D ≥ 3 » criterion (§1, §9).** When the current price is at or below the forecast low the downside is nil and the upside positive: the ratio is unbounded (∞ ≥ 3), the price deep in the buy range [NAIC], so the criterion is **met** — under `ssg-1.2.0` and before it was withheld (unmet by insufficiency). An *unknown* ratio (missing inputs, degenerate range) still withholds it. Formulas, thresholds and scales are unchanged; the rule is a fingerprinted constant (`core::method::UD_UNDEFINED_MEETS_TARGET`). A study priced at or below its forecast low can now be a quality-and-value candidate. A frozen verdict keeps the method it was frozen under and is never recomputed: beside a live verdict computed under `ssg-1.3.0` it reads as differing, the method named as the cause (FR68) (réconcilié 2026-10-03 : décision Guy H). |
+| `ssg-1.4.0` | **The zones, the prices outside the range and the dividend-supported low follow the Handbook (§4, §9; owner decisions, Guy 2026-12-16).** (1) Zones of **25 / 50 / 25 %** of the forecast range instead of equal thirds (Handbook p. 51; thirds were the 1996 form's): the Buy zone now ends where the upside/downside ratio is 3. (2) A price **below the forecast low** means the forecast is to review (Handbook p. 52) and one **above the forecast high** is beyond the Sell zone: neither has a favourable criterion. This reverses the `ssg-1.3.0` rule for a price below the low; at a price **equal** to the low the ratio stays undefined and its criterion met. (3) The dividend-supported low divides by the **highest** yield of the §3 window, not the average (Handbook p. 50). Fingerprinted: `outer_zone_share`, `PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA`, `DIVIDEND_SUPPORTED_YIELD`. |
 
 ---
 
@@ -171,24 +172,30 @@ Normative details *(absorbed at ssg-1.1.0)*:
 - **Forecast low price** = the user-selected option among:
   (a) `avg_low_pe(judged) × estimated_low_eps`; (b) average low price of last 5 years;
   (c) a recent severe market low; (d) **price the dividend will support** =
-  `present_dividend / (high_yield/100)`. **Constraint: forecast low ≤ current price.** [Tutorial p18–19]
-- **Range** = `forecast_high − forecast_low`; **third** = `range / 3`. Zones (default thirds):
-  - **Buy** = `[forecast_low, forecast_low + third]`
-  - **Neutral/Hold** = `(forecast_low + third, forecast_low + 2·third]`
-  - **Sell** = `(forecast_low + 2·third, forecast_high]`
-  [Tutorial p19]
+  `present_dividend / (highest_yield/100)`. **Constraint: forecast low ≤ current price.** [Tutorial p18–19]
+- **Range** = `forecast_high − forecast_low`; **quarter** = `range × 25 %`. Zones *(from ssg-1.4.0; equal thirds before)*:
+  - **Buy** = `[forecast_low, forecast_low + quarter]`
+  - **Neutral/Hold** = `(forecast_low + quarter, forecast_high − quarter]`
+  - **Sell** = `(forecast_high − quarter, forecast_high]`
+  [Handbook p. 51]
 - **Present-price zone** = which of Buy/Neutral/Sell the `current_price` falls in.
 - **Upside/downside ratio (U/D)** = `(forecast_high − current_price) / (current_price − forecast_low)`.
   [Tutorial p20]
 
 Normative details *(absorbed at ssg-1.1.0)*:
-- **Option (d) divisor:** the §3 **5-year average high yield** (`avg_high_yield_pct`); option (d) is
-  **not selectable** when that average is ≤ 0 **or unknown**.
+- **Option (d) divisor:** the **highest yield** of the §3 window (`highest_yield_pct`) *(from
+  ssg-1.4.0 — Handbook p. 50; the average before)*; option (d) is **not selectable** when it is ≤ 0 **or unknown**.
 - **Present price outside `[forecast_low, forecast_high]` ⇒ zone unknown** (zones are defined only
   over the range). A price above the high side raises **no** finding — the §4 constraint binds only
   the low side.
+- **Price position** *(from ssg-1.4.0)*: below the forecast low ⇒ **forecast to review**; above the
+  forecast high ⇒ **beyond the Sell zone**; else in range. In the first two cases **no criterion is
+  met**: the U/D and Buy-zone criteria are unmet, and the two others are **withheld** when they would
+  have been met — a state of its own, not « unknown », since their figures are known. Each side needs
+  only its own forecast price. In a degenerate range no price is beyond the forecast high.
+- **The dividend-supported low is rounded to 10 decimals**, so that a price equal to it is at the low.
 - **Degenerate range (`forecast_high ≤ forecast_low`) ⇒ zones and U/D unknown**, never inverted
-  bands. A range so small the thirds collapse at `Decimal`'s 28-digit precision limit is likewise
+  bands. A range so small the zones collapse at `Decimal`'s 28-digit precision limit is likewise
   treated as degenerate (strict zone ordering by construction, NFR-C3).
 
 ### §5 — 5-year potential
@@ -212,7 +219,7 @@ Normative details *(absorbed at ssg-1.1.0)*:
 ### Verdict (derived, neutral — see FR13)
 A **fact-only** verdict states the present-price zone and the supporting figures. A study is a
 "quality-and-value" candidate when ALL hold (these are *facts surfaced*, never a recommendation):
-- U/D ratio ≥ **3.0** [Tutorial p20] — an **undefined** ratio (§9: current price ≤ forecast low, the
+- U/D ratio ≥ **3.0** [Tutorial p20] — an **undefined** ratio (§9: current price = forecast low, the
   upside unbounded) meets it, an *unknown* one does not *(from ssg-1.3.0 —
   réconcilié 2026-10-03 : décision Guy H)*; **and** relative value < **100%**; **and** present price in the
   **Buy** zone; **and** projected appreciation implies roughly doubling over 5 years (≈ 15%/yr) —
@@ -423,18 +430,19 @@ division-by-zero panic.
 
 | Case | Rule |
 |------|------|
-| **U/D denominator ≤ 0** (`current_price ≤ forecast_low`; the §4 constraint allows equality) | U/D is **undefined** → the U/D criterion is **met** (∞ ≥ 3: no downside left, the upside unbounded) — from `ssg-1.3.0` (réconcilié 2026-10-03 : décision Guy H); under `ssg-1.2.0` and before, the verdict withheld it. An *unknown* ratio still withholds it. Surface as a state, not a number — the app shows the state as « ∞ » (unbounded; « illimité » in the PDFs), never « — », which stays for an unknown ratio (réconcilié 2026-10-03 : décision Guy). If `current_price < forecast_low`, also raise `low_price_above_current`. |
+| **U/D denominator = 0** (`current_price = forecast_low`; the §4 constraint allows equality) | U/D is **undefined** → the U/D criterion is **met** (∞ ≥ 3: no downside left, the upside unbounded) — from `ssg-1.3.0`. An *unknown* ratio withholds it. Surface as a state, not a number: « ∞ » (« illimité » in the PDFs), never « — », which stays for an unknown ratio. |
+| **U/D denominator < 0** (`current_price < forecast_low`) | U/D is **unknown**, the forecast is **to review** and no criterion is met — from `ssg-1.4.0` (owner, 2026-12-16, reversing decision H of 2026-10-01). Also raises `low_price_above_current`. |
 | **CAGR base ≤ 0 or sign-crossing** (start EPS ≤ 0, or start/end opposite signs) | CAGR is **unknown/insufficient** (do not compute `(end/start)^(1/n)`); the affected growth output is `unknown`, never 0. |
 | **Current P/E with TTM EPS ≤ 0** (`Σ last 4 quarterly EPS ≤ 0`) | Current P/E **unknown** → relative value and `relative_value_high` are **unknown** (not computed); verdict's relative-value criterion is unmet-by-insufficiency. |
 | **Per-year P/E with EPS ≤ 0** | that year's P/E is `unknown` (`negative_or_zero_denominator`), excluded from the 5-yr P/E averages. |
 | **ROE with book value ≤ 0** | ROE `unknown` (`negative_or_zero_denominator`), excluded from the 5-yr ROE average/trend. |
 | **PTP gross-up with `tax_rate ≥ 1`** | `pre_tax_profit = net_profit / (1 − tax_rate)` is **unknown** (non-positive denominator); prefer a directly-reported pre-tax profit. |
-| **Forecast-low option (d) with `high_yield ≤ 0`** (non-dividend payer) | option (d) is **not selectable** (division by zero); the user must pick (a)/(b)/(c). |
+| **Forecast-low option (d) with a highest yield ≤ 0** (non-dividend payer) | option (d) is **not selectable** (division by zero); the user must pick (a)/(b)/(c). |
 
 ## Change control
 Any edit to a formula, threshold, the banned-verb list, the tolerance, the rounding mode, or a display
-scale **must** bump `METHOD_VERSION` (next: `ssg-1.4.0` for additive, `ssg-2.0.0` for breaking).
-So must a change to a verdict rule (which criterion a state meets — the precedent is `ssg-1.3.0`,
+scale **must** bump `METHOD_VERSION` (next: `ssg-1.5.0` for additive, `ssg-2.0.0` for breaking).
+So must a change to a verdict rule (which criterion a state meets — the precedents are `ssg-1.3.0` and `ssg-1.4.0`,
 the undefined U/D ratio), mirrored by a fingerprinted `core::method` constant. The
 `core` change-detection test will fail until the version is bumped and the snapshot regenerated, and
 every golden fixture's `meta.method_version` must be re-validated by hand (§7). A change to what a

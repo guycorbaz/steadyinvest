@@ -60,3 +60,5 @@ Verify: The owner reads a table of the eleven reference cases, before and after,
 - Decision: 2026-12-17, approved by the owner: At a price equal to the forecast low, the criterion stays met, because the decision only concerns a price below it.
 - Decision: 2026-12-17, approved by the owner: "The period" for the highest yield is the five years used for the average P/E values (Handbook, p. 50).
 - Step for a person: the owner reads the before-and-after table.
+- Added after the review: outside the range, a criterion whose figure would meet it is "withheld", a state of its own. It is not "unknown", since the figure is known.
+- Known limit: a frozen verdict keeps the forecast prices and the price, not the price's position. The web report can derive it.
