@@ -15,7 +15,6 @@
 # ── Secrets / local config (never here) ─
 .env
 .env.*
-!.env.example
 *.key
 *.pem
 secrets/

@@ -10,22 +10,41 @@ permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   version:
-    name: The tag is the version of the program
+    name: This version can be published
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.read.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      # A missing secret shows now, not after all checks.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: &docker-hub
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Cargo.toml says $version, the tag says $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::This commit is not on main"
+            exit 1
+          fi
+          # Never replace what someone may have installed. When only the last job failed, "Re-run
+          # failed jobs" goes on with the tested image and does not come here.
+          if docker manifest inspect "gcorbaz/steadyinvest:$version" >/dev/null 2>&1 ||
+            gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::$version is already published: choose a new version"
             exit 1
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
@@ -48,16 +67,26 @@ jobs:
         with: { name: image }
       - uses: actions/download-artifact@v8
         with: { name: manuals, path: manuals }
-      - uses: docker/login-action@v4
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: *docker-hub
+      - name: Is it the highest final version?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # `latest` must not go back when an older version gets a correction.
+          latest=false
+          if [[ $VERSION != *-* ]]; then
+            published=$(gh release list --exclude-pre-releases --limit 500 --json tagName -q '.[].tagName')
+            highest=$(printf '%s\n' "$published" "v$VERSION" | grep -E '^v[0-9.]+$' | sort -V | tail -1)
+            if [ "$highest" = "v$VERSION" ]; then latest=true; fi
+          fi
+          echo "LATEST=$latest" >>"$GITHUB_ENV"
       - name: Publish the image that the checks tested
         run: |
           docker load <image.tar.gz
           docker tag gcorbaz/steadyinvest:test "gcorbaz/steadyinvest:$VERSION"
           docker push "gcorbaz/steadyinvest:$VERSION"
-          if [[ $VERSION != *-* ]]; then
+          if [ "$LATEST" = true ]; then
             docker tag gcorbaz/steadyinvest:test gcorbaz/steadyinvest:latest
             docker push gcorbaz/steadyinvest:latest
           fi
@@ -65,7 +94,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp docker/.env.example env.example   # GitHub changes names that begin with a dot
-          options=(--title "steadyinvest $VERSION" --generate-notes --verify-tag)
-          if [[ $VERSION == *-* ]]; then options+=(--prerelease --latest=false); fi
-          gh release create "v$VERSION" "${options[@]}" manuals/*.pdf docker/compose.yaml env.example
+          options=(--title "steadyinvest $VERSION" --generate-notes --verify-tag --latest="$LATEST")
+          if [[ $VERSION == *-* ]]; then options+=(--prerelease); fi
+          gh release create "v$VERSION" "${options[@]}" manuals/*.pdf docker/compose.yaml docker/env.example

@@ -11,7 +11,11 @@
 
 \section{Before you start}
 
-steadyinvest is a web application for an investment club or a single person. You install it once for each group, on a machine that the group controls. Docker runs two parts: the server and its PostgreSQL database.
+steadyinvest is a web application for an investment club or a single person. Each group has its own installation, on a machine that the group controls. Docker runs two parts: the server and its PostgreSQL database.
+
+\begin{danger}
+One machine holds one installation, unless you follow section~\ref{second}. A second folder with the same files is not a second installation: it takes over the containers and the database of the first.
+\end{danger}
 
 \subsection{What you need}
 
@@ -87,7 +91,7 @@ docker compose up -d
 docker compose logs server
 \end{lstlisting}
 
-The first start takes about a minute. The log then shows the \textbf{setup code}, four groups of five characters. If you stop the server before you use the code, the next log shows a new one.
+The first start takes about a minute. The log then shows the \textbf{setup code}, four groups of five characters. If the log only says that the server waits for the database, run the second command again. If you stop the server before you use the code, the next log shows a new one.
 
 \subsection{Create the first administrator}
 
@@ -103,6 +107,21 @@ The setup code works once. Later accounts are created in the application, see se
 The server accepts changes only from the address in \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}. If the page asks you to open another address, correct this setting and run \sicommand{docker compose up -d} again.
 \end{note}
 
+\begin{note}
+If the machine has no screen, set up the proxy of section~\ref{proxy} first. Then open the address of the proxy.
+\end{note}
+
+\subsection{A second installation on the same machine}\label{second}
+
+Put it in a folder of its own. In its \sipath{.env}, before the first start, write a name that no other installation has, and a free port:
+
+\begin{lstlisting}
+COMPOSE_PROJECT_NAME=steadyinvest-trial
+STEADYINVEST_PORT=8090
+\end{lstlisting}
+
+The database is then in the Docker volume \texttt{steadyinvest-trial\_database}. This is a good way to practise a restore.
+
 \section{Access from other machines}\label{proxy}
 
 steadyinvest answers only on the machine it runs on. A reverse proxy makes it available to the others and adds HTTPS.
@@ -113,18 +132,28 @@ With plain HTTP, passwords and backups cross the network in clear text. Anyone w
 
 \subsection{A proxy on the same machine}
 
-Any proxy that forwards to \texttt{127.0.0.1:8080} works. With Caddy, which obtains the certificate itself, the \sipath{Caddyfile} is:
+Any proxy that forwards to \texttt{127.0.0.1:8080} works. With Caddy on a private network, the \sipath{Caddyfile} is:
 
 \begin{lstlisting}
-invest.example.org {
+invest.home.arpa {
+    tls internal
     reverse_proxy 127.0.0.1:8080
 }
 \end{lstlisting}
 
+Two steps remain for each device of the members:
+
+\begin{itemize}
+    \item The name must lead to this machine, through the DNS server of your network or the router.
+    \item The device must trust the certificate authority that Caddy has created. Install the file \sipath{root.crt}, which is in the data folder of Caddy under \sipath{pki/authorities/local}. Until then, the browser shows a warning.
+\end{itemize}
+
+If you own a public domain name, you can have a certificate that every device trusts already. On a private network, the proxy must prove the ownership through DNS: look for ``DNS challenge'' in its documentation. You do not have to open a port to the Internet for this.
+
 In \sipath{.env}, write the address that members type:
 
 \begin{lstlisting}
-STEADYINVEST_PUBLIC_ADDRESS=https://invest.example.org
+STEADYINVEST_PUBLIC_ADDRESS=https://invest.home.arpa
 \end{lstlisting}
 
 Then apply the setting:
@@ -153,6 +182,8 @@ networks:
 
 Set \texttt{STEADYINVEST\_PUBLIC\_ADDRESS} to the address of the rule, with \texttt{https://} if Traefik adds HTTPS and \texttt{http://} if it does not. Then run \sicommand{docker compose up -d}. Compose reads the second file by itself.
 
+The spaces at the start of each line matter in this file. Some PDF readers drop them when you copy: compare the result with the page.
+
 \section{Accounts}\label{accounts}
 
 Every member has an account. Open \textbf{Accounts} in the menu.
@@ -179,6 +210,10 @@ Every member has an account. Open \textbf{Accounts} in the menu.
 \begin{note}
 A temporary password does not expire. If a member does not use it soon, give another one.
 \end{note}
+
+\subsection{Change an access level}
+
+Choose the new level beside the name, then choose \textbf{Save}.
 
 \subsection{Help a member who lost the password}
 
@@ -216,7 +251,7 @@ An administrator can change the SMTP server, and the server then receives the SM
 
 \subsection{An SMTP server with a private certificate}
 
-If your own authority signed the certificate of the SMTP server, the test says that the issuer is unknown. Put the certificate of the authority, in PEM format, beside \sipath{compose.yaml} as \sipath{authority.pem}. Add this to \sipath{compose.override.yaml}:
+If your own authority signed the certificate of the SMTP server, the test says that the issuer is unknown. Put the certificate of the authority, in PEM format, beside \sipath{compose.yaml} as \sipath{authority.pem}. The server must be able to read it: \sicommand{chmod 644 authority.pem}. Add this to \sipath{compose.override.yaml}:
 
 \begin{lstlisting}
 services:
@@ -240,7 +275,7 @@ If the file has a \texttt{server} part already, add the new lines to that part. 
     \item \textbf{Back up now} writes one more backup. The server never removes it, nor those made before an update or a restore.
 \end{itemize}
 
-The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. You can also download each of them from the page.
+The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. If you chose another folder with \texttt{STEADYINVEST\_BACKUPS}, use that one in all commands of this manual. You can also download each file from the page.
 
 \begin{caution}
 A backup contains all data of the group. Protect each copy as well as the server itself. It does not contain the passwords of \sipath{.env}.
@@ -248,7 +283,7 @@ A backup contains all data of the group. Protect each copy as well as the server
 
 \subsection{Copy the backups to another place}\label{copies}
 
-Backups on the same disk do not help when that disk fails. \textbf{You are responsible for copying the folder \sipath{backups} and the file \sipath{.env} to another machine}, for example with the nightly copy that you have already.
+Backups on the same disk do not help when that disk fails. \textbf{You are responsible for copying them to another machine}, for example with the nightly copy that you have already. The simplest way is to copy the whole folder of the installation. It contains \sipath{backups}, \sipath{.env}, \sipath{compose.yaml} and, if you made them, \sipath{compose.override.yaml} and \sipath{authority.pem}. Copy the settings of your proxy too.
 
 \begin{itemize}
     \item Only root and the user 10001 can read the files. The copy job must run as root.
@@ -294,12 +329,18 @@ docker compose run --rm server restore FILE
 docker compose up -d
 \end{lstlisting}
 
+If the command says ``Permission denied'', you probably copied the file into the folder yourself. Give it to the server, then restore again:
+
+\begin{lstlisting}
+sudo chown -R 10001 backups
+\end{lstlisting}
+
 Everybody signs in again after a restore. Do not start the server while the command works.
 
 \subsection{On a new machine}
 
 \begin{enumerate}
-    \item Put \sipath{compose.yaml} and your copy of \sipath{.env} in a new folder, as in the installation.
+    \item Put \sipath{compose.yaml}, \sipath{.env} and the other files that you copied in a new folder.
     \item Create the folder \sipath{backups} there and copy the backup into it.
     \item Make the file readable for the server and restore it:
 \end{enumerate}
@@ -325,10 +366,14 @@ Nothing changes when the command refuses, and it gives the reason.
     The backup comes from a newer version & Set \texttt{STEADYINVEST\_VERSION} to that version or a later one, then try again. \\
     A server uses the database & Run \sicommand{docker compose stop server} first. \\
     The present data cannot be saved first & The backup folder is full, or the database is damaged. Correct this if you can. Otherwise type \texttt{WITHOUT COPY}: the present data are then lost. \\
+    The password is refused & \sipath{.env} does not hold the password of this database. Correct it. \\
+    Permission denied & Run \sicommand{sudo chown -R 10001 backups}. \\
     \bottomrule
 \end{xltabular}
 
-If the database is so damaged that the command stops before its first question, start with an empty one. This \textbf{deletes the present database} and leaves the folder \sipath{backups}:
+\subsection{When the database is beyond repair}
+
+This is the last resort: it \textbf{deletes the present database}. Use it only when the table above does not help and \sicommand{docker compose logs database} speaks of damaged data, such as an invalid page. First make sure that the folder \sipath{backups} holds a recent file, and copy it to another place. Then start with an empty database:
 
 \begin{lstlisting}
 docker compose down
@@ -341,7 +386,7 @@ docker compose up -d
 
 \begin{enumerate}
     \item Read the notes of the new version at \url{https://github.com/guycorbaz/steadyinvest/releases}.
-    \item If the notes say that \sipath{compose.yaml} has changed, download the new one. Your own changes stay in \sipath{.env} and \sipath{compose.override.yaml}.
+    \item Rename your \sipath{compose.yaml} to \sipath{compose.old.yaml}, and download the one of the new version. Your own changes stay in \sipath{.env} and \sipath{compose.override.yaml}.
     \item Write the new version as \texttt{STEADYINVEST\_VERSION} in \sipath{.env}, then run:
 \end{enumerate}
 
@@ -354,15 +399,23 @@ The server saves the database before it changes it. The version is at the bottom
 
 \subsection{Return to the previous version}
 
-An older version cannot use a database that a newer one changed. Restore the backup made before the update:
+First try without a restore. It loses nothing:
 
 \begin{enumerate}
-    \item Run \sicommand{docker compose stop server}.
-    \item Write the previous version in \sipath{.env}.
-    \item Restore the latest file whose name ends in \texttt{before-update.backup}, as in section~\ref{restore}.
+    \item Put \sipath{compose.old.yaml} back as \sipath{compose.yaml}, and write the previous version in \sipath{.env}.
+    \item Run \sicommand{docker compose up -d}, wait a minute and run \sicommand{docker compose logs server}.
 \end{enumerate}
 
-What members entered since the update is lost.
+If the server is ready, you are done. If the log says that a migration \texttt{was previously applied but is missing}, the newer version changed the database, and the older one cannot use it. Then only the backup made before that update helps:
+
+\begin{enumerate}
+    \item Find the file whose name ends in \texttt{before-update.backup} \textbf{and bears the date of this update}. The date and time are in the name, in universal time.
+    \item Restore it as in section~\ref{restore}, with the previous version still in \sipath{.env}.
+\end{enumerate}
+
+\begin{caution}
+This restore removes what members entered since the update. An older file would remove more: if none bears the date of the update, do not restore. The data that you replace are kept in a file whose name ends in \texttt{before-restore.backup}.
+\end{caution}
 
 \section{When something does not work}
 

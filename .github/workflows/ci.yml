@@ -118,7 +118,7 @@ jobs:
         with:
           name: image
           path: image.tar.gz
-          retention-days: 1
+          retention-days: 7   # "Re-run failed jobs" needs it
 
   manuals:
     name: Manuals

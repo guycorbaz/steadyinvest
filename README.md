@@ -19,7 +19,7 @@ To build the image from this repository instead:
 
 ```sh
 cd docker
-cp .env.example .env          # then choose the database password in .env
+cp env.example .env          # then choose the database password in .env
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 docker compose logs server    # shows the setup code of the first administrator
 ```
