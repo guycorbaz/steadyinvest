@@ -38,7 +38,8 @@ cargo test --all
 just ci          # format, clippy, tests and license audit, as in CI
 ```
 
-Linux is the verified platform. A C compiler is needed for the TLS library.
+Linux is the verified platform. The build needs a C compiler (TLS library) and the
+`mold` linker.
 
 ## Documentation
 

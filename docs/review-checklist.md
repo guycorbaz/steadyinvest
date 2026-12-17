@@ -37,10 +37,9 @@ write a comment naming it at every site that must honor it.
 
 ## 4. Locale & display consistency (6.7 P4)
 
-Every number rendered beside a locale-formatted number goes through `format_scaled` — never a raw
-config string in the same sentence as a formatted one. Display strings are built in Rust via the
-locale path; French prose is never baked into Rust data (the posture scan cannot see it) — every
-visible string is a `@tr()` literal or a registered `MSG_*`.
+Every number rendered beside a locale-formatted number goes through the same formatting — never a raw
+config string in the same sentence as a formatted one. No visible prose is baked into data: every
+visible string is a catalogue entry.
 
 ## 5. Read-first, and read the failure surface (Epic-4/5 lessons)
 
@@ -50,24 +49,18 @@ change: remember the 5.3 `deny_unknown_fields` cliff — even an "additive" cont
 export/import compatibility break (the 6.9 no-contract-change decision is the precedent: prefer
 reformatting an opaque String's VALUE over adding a field).
 
-## 6. Exact-count posture floors
-
-`@tr` floor and `USER_FACING_MESSAGES` count are exact-count disciplines: probe (set the floor
-absurdly high, read the scanned total from the failure message), set the exact number, document
-the delta in the running tally comment in `posture.rs`.
-
-## 7. Re-render completeness (6.6/6.7/6.8)
+## 6. Re-render completeness (6.6/6.7/6.8)
 
 Every mutation path that changes a surface re-renders it — enumerate the paths (both FX mutation
 paths, settings commits, journal switch/open/restore clears, navigation arrivals since #94's
 fix). A pushed panel re-syncs while open and clears on journal switch.
 
-## 8. Pure decisions, dumb loops (6.9)
+## 7. Pure decisions, dumb loops (6.9)
 
 Timing/retry/pacing decisions are pure functions consumed by the loop that sleeps — no sleep-based
 tests, ever. `Instant` for infra timing; the injected ADD15 clock for journal facts only.
 
-## 9. Decisions reach the validated text (project review 2026-10-01)
+## 8. Decisions reach the validated text (project review 2026-10-01)
 
 A deviation recorded as a decision in a story file is carried into the validated text (PRD,
 architecture, UX spec) in the same PR, or listed for the next text reconciliation (H3) — never left

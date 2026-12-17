@@ -563,4 +563,82 @@ pub(crate) mod tests {
         };
         assert_eq!(price_to_gate_state(price, Some(&aged)), GateState::Stale);
     }
+
+    // ── Ported from the desktop application's engine tests (tag `desktop-final`) ──
+
+    #[test]
+    fn the_frame_adds_no_drift_to_a_direct_compute() {
+        let study = full_study();
+        let canonical = normalize::normalize(to_raw_financials(&study)).unwrap();
+        let direct = steadyinvest_core::compute(
+            &canonical,
+            &to_judgment_inputs(&study.judgment),
+            &to_observations(&study),
+        );
+        let snap = build_snapshot(&study).unwrap();
+        assert_eq!(snap.outputs(), &direct);
+        assert!(snap.verdict().open_gates().is_empty());
+    }
+
+    #[test]
+    fn a_missing_load_bearing_input_withholds_and_is_named() {
+        use steadyinvest_core::verdict::GatedInput;
+        for name in ["current_price", "judged_avg_low_pe"] {
+            let mut study = full_study();
+            match name {
+                "current_price" => study.judgment.current_price = None,
+                _ => study.judgment.judged_avg_low_pe = None,
+            }
+            let snap = build_snapshot(&study).unwrap();
+            assert!(matches!(snap.verdict(), Verdict::Withheld(_)), "{name}");
+            assert!(
+                snap.verdict()
+                    .open_gates()
+                    .iter()
+                    .any(|g| g.input == GatedInput::JudgmentInput { name }),
+                "{name} is named"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unreviewed_or_stale_cell_or_an_aged_price_is_provisional() {
+        let mut unreviewed = full_study();
+        unreviewed.years[2].eps.review = Review::ToReview;
+        let mut stale = full_study();
+        stale.years[2].low_price.freshness = Freshness::Stale;
+        let mut aged = full_study();
+        aged.judgment.current_price_origin.as_mut().unwrap().aged = true;
+        for (what, study) in [("unreviewed", unreviewed), ("stale", stale), ("aged", aged)] {
+            let snap = build_snapshot(&study).unwrap();
+            assert!(matches!(snap.verdict(), Verdict::Provisional(_)), "{what}");
+            assert!(!snap.verdict().low_confidence(), "{what}");
+        }
+    }
+
+    #[test]
+    fn fewer_than_five_usable_years_is_low_confidence() {
+        let mut study = full_study();
+        study.years.drain(..2);
+        let snap = build_snapshot(&study).unwrap();
+        assert!(matches!(snap.verdict(), Verdict::Provisional(_)));
+        assert!(snap.verdict().low_confidence());
+    }
+
+    #[test]
+    fn cells_and_judgments_map_to_their_gate_states() {
+        assert_eq!(cell_to_gate_state(None), GateState::Missing);
+        let mut c = cell("1");
+        assert_eq!(cell_to_gate_state(Some(&c)), GateState::ValidatedFresh);
+        c.freshness = Freshness::Stale;
+        assert_eq!(cell_to_gate_state(Some(&c)), GateState::Stale);
+        c.review = Review::ToReview;
+        c.freshness = Freshness::Current;
+        assert_eq!(cell_to_gate_state(Some(&c)), GateState::NotValidated);
+        assert_eq!(judgment_to_gate_state(None), GateState::Missing);
+        assert_eq!(
+            judgment_to_gate_state(Some(money_of("1"))),
+            GateState::ValidatedFresh
+        );
+    }
 }
