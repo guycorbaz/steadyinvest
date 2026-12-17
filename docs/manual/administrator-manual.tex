@@ -60,7 +60,7 @@ mv env.example .env
 chmod 600 .env
 \end{lstlisting}
 
-\subsection{Choose the settings}
+\subsection{Choose the settings}\label{settings}
 
 Open \sipath{.env} in a text editor and set at least the first two lines of this table.
 
@@ -182,6 +182,21 @@ networks:
 Set \texttt{STEADYINVEST\_PUBLIC\_ADDRESS} to the address of the rule, with \texttt{https://} if Traefik adds HTTPS and \texttt{http://} if it does not. Then run \sicommand{docker compose up -d}. Compose reads the second file by itself. If two installations share one Traefik, replace \texttt{steadyinvest} by another name in the last two labels of the second one.
 
 The spaces at the start of each line matter in this file. Some PDF readers drop them when you copy: compare the result with the page.
+
+\subsection{On a Synology NAS}\label{synology}
+
+This was tried with DSM~7.4, Container Manager and Traefik in a container. Container Manager reads one file per project and shows the log only when Docker keeps it its own way.
+
+\begin{enumerate}
+    \item In the shared folder \sipath{docker}, create the folder \sipath{steadyinvest} and, inside it, the folder \sipath{backups}. Create both before the first start.
+    \item Copy \sipath{compose.yaml} into \sipath{steadyinvest} under the name \sipath{docker-compose.yml}, and \sipath{env.example} under the name \sipath{.env}. Choose the settings as in section~\ref{settings}.
+    \item In \sipath{docker-compose.yml}, delete both lines \texttt{logging: *logging}. With them, the tab \textbf{Log} of Container Manager stays empty, and you do not see the setup code.
+    \item To use Traefik, add the lines of \sipath{compose.override.yaml} above to \sipath{docker-compose.yml} itself: \texttt{networks} and \texttt{labels} under \texttt{server}, and the block \texttt{networks} at the end of the file.
+    \item In Container Manager, open \textbf{Project}, choose \textbf{Create}, give the name \texttt{steadyinvest}, choose the folder \sipath{steadyinvest} and keep the file that is there.
+    \item Open the container of the server, then its tab \textbf{Log}: the setup code is there.
+\end{enumerate}
+
+The container \texttt{backup-folder} stops after a few seconds: it only prepares the folder \sipath{backups}. After a change of \sipath{docker-compose.yml} or \sipath{.env}, choose \textbf{Action}, then \textbf{Build}, in the project: Container Manager then creates the containers again. The database and the SMTP password stay, as they are in volumes.
 
 \section{Accounts}\label{accounts}
 
