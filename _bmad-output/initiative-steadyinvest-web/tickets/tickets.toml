@@ -1,0 +1,56 @@
+# Epics of the web version, in build order. Each ends with a pre-release that the owner can try.
+
+[[epic]]
+id = 1
+slug = "epic-method-rules"
+title = "The method follows the Handbook"
+description = "Zones, forecast-low rules and out-of-range prices follow the owner's decisions, and market facts are modelled apart from judgments. The owner checks it on worked examples before and after."
+covers = ["CAP-1"]
+
+[[epic]]
+id = 2
+slug = "epic-club-installation"
+title = "A group runs its own installation"
+description = "An administrator starts the published image, adds members with three access levels in English or French, sets up SMTP and restores a backup. The CI chain publishes each version with its manuals."
+covers = ["CAP-2"]
+after = [{ epic = 1, needs = "the reworked calculation and type crates in the same workspace and CI" }]
+
+[[epic]]
+id = 3
+slug = "epic-shared-studies"
+title = "Members study stocks together"
+description = "A member fetches a company from EODHD, makes and validates a study in the browser, and each judgment keeps the facts it was based on. The others read it, see who is editing and add signed notes; a watchlist holds the securities to follow."
+covers = ["CAP-3"]
+after = [{ epic = 1, needs = "market facts separated from judgments and the new method version" }, { epic = 2, needs = "sign-in, access levels and the database" }]
+
+[[epic]]
+id = 4
+slug = "epic-automatic-data"
+title = "Market data arrives by itself"
+description = "Prices and exchange rates update every night and each update reports its result; new results and splits wait beside the confirmed study until a member accepts them."
+covers = ["CAP-4"]
+after = [{ epic = 3, needs = "stored studies with the facts each judgment was based on" }]
+
+[[epic]]
+id = 5
+slug = "epic-shared-portfolio"
+title = "One shared portfolio"
+description = "Members record trades, dividends, splits, named deposits and optional trailing stops, and see cash, gains and weights at market value in CHF."
+covers = ["CAP-5"]
+after = [{ epic = 2, needs = "sign-in and the permission to record trades" }, { epic = 4, needs = "daily prices, exchange rates and splits" }]
+
+[[epic]]
+id = 6
+slug = "epic-warnings-and-reviews"
+title = "A warning leads to a prompt decision"
+description = "Each warning, including a security at 20 % of the portfolio, reaches the members by a configurable daily digest, opens a quick review of the security and closes with a recorded decision; a follow-up view keeps quarterly reviews scheduled."
+covers = ["CAP-6"]
+after = [{ epic = 4, needs = "fresh facts and the result of each update" }, { epic = 5, needs = "holdings, stops and market weights" }]
+
+[[epic]]
+id = 7
+slug = "epic-local-ai-agents"
+title = "The AI proposes, members decide"
+description = "After 1.0, a local AI agent connects through the MCP server or the documented API, suggests candidates and judgments, and a member accepts or rejects each one."
+covers = ["CAP-7"]
+after = [{ epic = 3, needs = "studies, locks and recorded authors" }, { epic = 4, needs = "company data for candidates" }, { epic = 5, needs = "the portfolio that a key may open" }]
