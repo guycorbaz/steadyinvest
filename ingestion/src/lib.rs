@@ -11,6 +11,7 @@
 pub mod adapters;
 pub mod error;
 pub mod fetch;
+pub mod interim;
 pub mod provider;
 pub mod subunit;
 pub mod ticker;
@@ -20,6 +21,7 @@ pub use fetch::{
     FakeProvider, FetchedFinancials, FieldKind, Provider, dependency_digest, fetch_canonical,
     fetch_fx_rate, fetch_price, min_request_interval, supports,
 };
+pub use interim::{InterimPeriod, NoTrailingEps, PeriodCheck, ToCheck, TrailingEps};
 pub use provider::{DatedClose, MarketDataProvider};
 pub use subunit::{is_subunit_listing, subunit_major};
 

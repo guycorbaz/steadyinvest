@@ -16,6 +16,7 @@ use crate::ai::AiOrigin;
 use crate::cell::{Cell, Coverage, Source};
 use crate::draft::DraftTarget;
 use crate::export::sha256_hex;
+use crate::facts::MarketFacts;
 use crate::money::Money;
 use crate::study::{AiPlaced, ForecastLowOption, Judgment, Study, YearData};
 use rust_decimal::Decimal;
@@ -425,8 +426,8 @@ fn coverage_text(c: Coverage) -> &'static str {
 /// The version prefix of every fingerprint this build writes.
 pub const FINGERPRINT_VERSION: &str = "fp1";
 
-/// The fingerprint of a draft's target in `study` (arch A7, encoding `fp1` — Story 8.2b Dev Notes
-/// §3): `"fp1:" + sha256_hex(lines)`. A draft is **stale** when this differs from the fingerprint
+/// The fingerprint of a draft's target in `study`, read with the market `facts` (arch A7,
+/// encoding `fp1` — Story 8.2b Dev Notes §3): `"fp1:" + sha256_hex(lines)`. A draft is **stale** when this differs from the fingerprint
 /// it was submitted against. Returns `None` when the target is **gone** (its year row no longer
 /// exists) or names no draftable field.
 ///
@@ -436,11 +437,13 @@ pub const FINGERPRINT_VERSION: &str = "fp1";
 ///   never touched) or `v:{value}`, `s:{source}`, `c:{coverage}`, `p:{-|none|<pending value>}` —
 ///   **never** a timestamp, digest, freshness or review (a value-identical re-stamp changes those);
 /// - judgment target: `judgment`, `{key}`, `v:{value}` (an option by its name), `m:{method_version}`,
-///   `cp:{current_price}`, `ttm:{ttm_eps}`, then one `y:{year}:{sales}:{eps}:{high}:{low}` line per
+///   `cp:{price}`, `ttm:{trailing EPS}` (the market facts' values), then one
+///   `y:{year}:{sales}:{eps}:{high}:{low}` line per
 ///   year sorted by year (values only) — so a refresh of the series, of the price or a method change
 ///   marks a judgment draft stale.
 pub fn draft_fingerprint(
     study: &Study,
+    facts: &MarketFacts,
     target: &DraftTarget,
     method_version: &str,
 ) -> Option<String> {
@@ -478,8 +481,11 @@ pub fn draft_fingerprint(
                 Some(DraftValue::Option(o)) => format!("v:{}", option_name(o)),
             });
             lines.push(format!("m:{method_version}"));
-            lines.push(format!("cp:{}", dec(j.current_price)));
-            lines.push(format!("ttm:{}", dec(j.ttm_eps)));
+            lines.push(format!("cp:{}", dec(facts.price.as_ref().map(|p| p.value))));
+            lines.push(format!(
+                "ttm:{}",
+                dec(facts.trailing_eps.as_ref().map(|t| t.value))
+            ));
             let mut years: Vec<&YearData> = study.years.iter().collect();
             years.sort_by_key(|y| y.year);
             for y in years {

@@ -9,7 +9,7 @@
 
 use super::types::{
     CalcFinding, ForecastLowCandidates, ForecastLowOption, GrowthOutputs, JudgmentInputs,
-    RiskRewardOutputs, UpsideDownside, ValuationOutputs, Zone, ZoneBounds,
+    MarketObservations, RiskRewardOutputs, UpsideDownside, ValuationOutputs, Zone, ZoneBounds,
 };
 use crate::normalize::PlausibilityKey;
 use rust_decimal::Decimal;
@@ -96,6 +96,7 @@ pub(super) fn compute(
     growth: &GrowthOutputs,
     valuation: &ValuationOutputs,
     judgment: &JudgmentInputs,
+    observations: &MarketObservations,
     findings: &mut Vec<CalcFinding>,
 ) -> RiskRewardOutputs {
     let forecast_high = judgment
@@ -104,7 +105,7 @@ pub(super) fn compute(
         .and_then(|(pe, eps)| pe.checked_mul(eps));
     let low_candidates = low_candidates(judgment, growth, valuation);
     let forecast_low = forecast_low(judgment.forecast_low_option, &low_candidates);
-    let current = judgment.current_price;
+    let current = observations.current_price;
 
     // §4 constraint check: a selected forecast low strictly above the current price violates
     // "forecast low ≤ current price" (equality allowed) — study-level finding, value reported.

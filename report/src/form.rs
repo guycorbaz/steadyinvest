@@ -2,9 +2,10 @@
 //!
 //! This module owns the `contract` → `core` mapping and the ONE construction of a coherent engine
 //! frame: `contract::Study` → [`RawFinancials`] → [`normalize`] → [`CanonicalFinancials`];
-//! `contract::Judgment` → [`JudgmentInputs`]; [`InputGates`] from each usable year's `review ×
-//! freshness` plus the judgment inputs; then [`StudySnapshot::new`] **once** — so the outputs and the
-//! verdict are born in one coherent frame (the Story-2.6/2.7 invariant).
+//! `contract::Judgment` → [`JudgmentInputs`]; `contract::MarketFacts`, given beside the study →
+//! [`MarketObservations`]; [`InputGates`] from each usable year's `review ×
+//! freshness` plus the judgment inputs and the price; then
+//! [`StudySnapshot::new`] **once** — so the outputs and the verdict are born in one coherent frame (the Story-2.6/2.7 invariant).
 //!
 //! It lives in `report` (not `core`, which deliberately does NOT depend on `contract`) so that every
 //! consumer shares a SINGLE `build_frame`: the PDF's computed figures cannot drift from the pages'.
@@ -14,7 +15,8 @@
 //!   number, not provider data awaiting sign-off); `None` → `Missing`.
 //!   Exception (2026-10-01): the current price goes through **`price_to_gate_state`** — a fetched
 //!   price flagged stale by a failed refresh is `Stale` (FR12 / FR23, method spec §5).
-//! - **`to_observations`**: v1 carries no quarterly data → [`QuarterlyObservations::empty`].
+//! - **`to_observations`**: only the facts in the study's native currency enter; v1 carries no
+//!   quarterly data.
 //! - **splits**: v1 manual entry records no split events → `splits: vec![]`.
 
 use std::collections::BTreeMap;
@@ -22,13 +24,14 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 use steadyinvest_contract::{
     Cell, ForecastLowOption as CForecastLowOption, FrozenCriterion, FrozenUpsideDownside,
-    FrozenVerdict, FrozenZone, FrozenZoneBounds, Judgment, Money, Study, Timestamp,
+    FrozenVerdict, FrozenZone, FrozenZoneBounds, Judgment, MarketFacts, Money, PriceFact, Study,
+    Timestamp,
 };
 use steadyinvest_core::normalize::{
     self, CanonicalFinancials, CanonicalYear, Finding, NormalizeError, RawAmount, RawFinancials,
     RawYear, YearUsability,
 };
-use steadyinvest_core::ssg::{ForecastLowOption, JudgmentInputs, QuarterlyObservations};
+use steadyinvest_core::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
 use steadyinvest_core::verdict::{GateState, InputGates, StudySnapshot, YearGates};
 
 // ── contract → core mapping (pure, unit-tested, no I/O) ──
@@ -108,24 +111,34 @@ pub fn to_judgment_inputs(judgment: &Judgment) -> JudgmentInputs {
         judged_avg_low_pe: money_dec(judgment.judged_avg_low_pe),
         forecast_low_option: to_forecast_low_option(judgment.forecast_low_option),
         recent_severe_low: money_dec(judgment.recent_severe_low),
-        current_price: money_dec(judgment.current_price),
         present_full_year_dividend: money_dec(judgment.present_full_year_dividend),
     }
 }
 
-/// Build the quarterly observations the engine's current-P/E needs (Issue #113). A provider fetch
-/// fills `judgment.ttm_eps` (EODHD's TTM `EarningsShare`); the engine sums a 4-quarter array for the
-/// TTM denominator, so we feed it as `[ttm, 0, 0, 0]` (Σ = ttm). `None` → all-absent (current P/E /
-/// relative value stay honestly `unknown`, e.g. a manual study or a provider with no TTM). The other
-/// quarterly fields (the quarter-over-quarter §3 trend) are not fetched yet.
-pub fn to_observations(study: &Study) -> QuarterlyObservations {
-    use rust_decimal::Decimal;
-    QuarterlyObservations {
-        ttm_quarterly_eps: study
-            .judgment
-            .ttm_eps
-            .map(|t| [t.as_decimal(), Decimal::ZERO, Decimal::ZERO, Decimal::ZERO]),
-        ..QuarterlyObservations::empty()
+/// The price the engine may use: the fact quoted in the study's native currency. Every price of the
+/// study is in that currency, so a price in another one is unknown — never mixed, never converted
+/// here.
+pub fn usable_price<'a>(study: &Study, facts: &'a MarketFacts) -> Option<&'a PriceFact> {
+    facts
+        .price
+        .as_ref()
+        .filter(|p| p.currency == study.native_currency)
+}
+
+/// The market facts → [`MarketObservations`], in the study's native currency only: a price in
+/// another currency is unknown ([`usable_price`]), and so is a trailing EPS in another currency than
+/// the price — a Swiss quote over dollar accounts gives no current P/E nor relative value. An
+/// absent fact stays unknown too. The quarterly fields (the quarter-over-quarter §3 trend) are not
+/// fetched yet.
+pub fn to_observations(study: &Study, facts: &MarketFacts) -> MarketObservations {
+    MarketObservations {
+        current_price: usable_price(study, facts).map(|p| p.value.as_decimal()),
+        ttm_eps: facts
+            .trailing_eps
+            .as_ref()
+            .filter(|t| t.currency == study.native_currency)
+            .map(|t| t.value.as_decimal()),
+        ..MarketObservations::empty()
     }
 }
 
@@ -154,33 +167,30 @@ pub fn judgment_to_gate_state(value: Option<Money>) -> GateState {
     }
 }
 
-/// The current price → [`GateState`] (Guy's on-screen test 2026-10-01, FR12 / FR23): `None` →
-/// `Missing`; a price whose origin is stale — flagged by a failed refresh, or older than the age
-/// horizon on this read ([`crate::price_age`], marked by the caller's read) — → `Stale` (the
-/// verdict degrades, as for a stale provider cell); a price with **no recorded origin** (written
-/// before origins were recorded), or whose date cannot be read, has an unknown date → `Stale` too
-/// (owner decision C, Guy 2026-10-03 — its open gate is named « date inconnue », apart from
-/// « périmé »: [`crate::price_age::PriceAge::UnknownDate`]); otherwise `ValidatedFresh` — a
-/// fetched price is the owner's own gesture (he asked for the fetch), a typed one his own number.
-pub fn price_to_gate_state(
-    value: Option<Money>,
-    origin: Option<&steadyinvest_contract::PriceOrigin>,
-) -> GateState {
-    match (value, origin) {
-        (None, _) => GateState::Missing,
-        (Some(_), Some(o)) if o.is_stale() => GateState::Stale,
-        // No recorded origin, or one whose date cannot be read: the price's date is unknown —
-        // stale (decision C, 2026-10-03).
-        (Some(_), None) => GateState::Stale,
-        (Some(_), Some(o)) if !crate::price_age::price_date_known(o) => GateState::Stale,
-        (Some(_), Some(_)) => GateState::ValidatedFresh,
+/// The current price → [`GateState`] (Guy's on-screen test 2026-10-01, FR12 / FR23): no price the
+/// engine can use ([`usable_price`]) → `Missing`; a price whose origin is stale — flagged by a
+/// failed refresh, or older than the age horizon on this read ([`crate::price_age`], marked by the
+/// caller's read) — → `Stale` (the verdict degrades, as for a stale provider cell); a price whose
+/// date cannot be read has an unknown date → `Stale` too (owner decision C, Guy 2026-10-03 — its
+/// open gate is named « date inconnue », apart from « périmé »:
+/// [`crate::price_age::PriceAge::UnknownDate`]); otherwise `ValidatedFresh` — a fetched price is
+/// the owner's own gesture (he asked for the fetch), a typed one his own number.
+pub fn price_to_gate_state(price: Option<&PriceFact>) -> GateState {
+    match price.map(|p| &p.origin) {
+        None => GateState::Missing,
+        Some(o) if o.is_stale() || !crate::price_age::price_date_known(o) => GateState::Stale,
+        Some(_) => GateState::ValidatedFresh,
     }
 }
 
 /// Build [`InputGates`]: one [`YearGates`] per **usable** year (filter `canonical.years` on
 /// [`YearUsability::Usable`], read the matching study year's four load-bearing cells), plus the five
 /// load-bearing judgment gates — exactly the pinned catalogs, in catalog order.
-pub fn to_input_gates(study: &Study, canonical: &CanonicalFinancials) -> InputGates {
+pub fn to_input_gates(
+    study: &Study,
+    facts: &MarketFacts,
+    canonical: &CanonicalFinancials,
+) -> InputGates {
     let year_gates = canonical
         .years
         .iter()
@@ -205,7 +215,7 @@ pub fn to_input_gates(study: &Study, canonical: &CanonicalFinancials) -> InputGa
         judgment_to_gate_state(j.estimated_low_eps),
         judgment_to_gate_state(j.judged_avg_high_pe),
         judgment_to_gate_state(j.judged_avg_low_pe),
-        price_to_gate_state(j.current_price, j.current_price_origin.as_ref()),
+        price_to_gate_state(usable_price(study, facts)),
     ];
     InputGates::new(year_gates, judgment_gates)
 }
@@ -228,16 +238,17 @@ pub struct StudyFrame {
     pub series: Vec<CanonicalYear>,
 }
 
-/// The single construction path: `Study` → raw → `normalize` → `StudySnapshot::new` once, returning
+/// The single construction path: `Study` and its market facts → raw → `normalize` →
+/// `StudySnapshot::new` once, returning
 /// the snapshot together with the input-shape findings (Story 2.7). A [`NormalizeError`] surfaces to
 /// the caller (a neutral notice) — never `unwrap`/`.ok()`. **Normalizes exactly once** (no second
 /// pass that could drift from the frame that produced the verdict).
-pub fn build_frame(study: &Study) -> Result<StudyFrame, NormalizeError> {
+pub fn build_frame(study: &Study, facts: &MarketFacts) -> Result<StudyFrame, NormalizeError> {
     let raw = to_raw_financials(study);
     let canonical = normalize::normalize(raw)?;
     let judgment = to_judgment_inputs(&study.judgment);
-    let observations = to_observations(study);
-    let gates = to_input_gates(study, &canonical);
+    let observations = to_observations(study, facts);
+    let gates = to_input_gates(study, facts, &canonical);
     // Clone the input-shape findings AND the per-year series off the canonical before the `new(...)`
     // move consumes it — both descend from this one `normalize`, so the chart, the warnings and the
     // verdict share a single coherent frame (no second normalize, the Story-2.7 invariant).
@@ -252,8 +263,8 @@ pub fn build_frame(study: &Study) -> Result<StudyFrame, NormalizeError> {
 
 /// The snapshot-only view of [`build_frame`] — the Story-2.6 call shape, preserved for the callers
 /// that need only the snapshot. Normalizes once.
-pub fn build_snapshot(study: &Study) -> Result<StudySnapshot, NormalizeError> {
-    build_frame(study).map(|frame| frame.snapshot)
+pub fn build_snapshot(study: &Study, facts: &MarketFacts) -> Result<StudySnapshot, NormalizeError> {
+    build_frame(study, facts).map(|frame| frame.snapshot)
 }
 
 /// Why a verdict cannot be frozen (Story 8.8): it is not full, or the study does not normalize.
@@ -269,24 +280,33 @@ pub enum NotFrozen {
 /// the result is stored as is.
 ///
 /// [`Verdict::Full`]: steadyinvest_core::verdict::Verdict::Full
-pub fn freeze(study: &Study, now: &Timestamp) -> Result<FrozenVerdict, NotFrozen> {
-    let frame = build_frame(study).map_err(NotFrozen::Normalize)?;
+pub fn freeze(
+    study: &Study,
+    facts: &MarketFacts,
+    now: &Timestamp,
+) -> Result<FrozenVerdict, NotFrozen> {
+    let frame = build_frame(study, facts).map_err(NotFrozen::Normalize)?;
     if !matches!(
         frame.snapshot.verdict(),
         steadyinvest_core::verdict::Verdict::Full(_)
     ) {
         return Err(NotFrozen::NotFull);
     }
-    Ok(verdict_record(study, &frame, now))
+    Ok(verdict_record(study, facts, &frame, now))
 }
 
 /// The verdict of one frame in the frozen shape (Story 8.8) — what [`freeze`] stores for a Full
 /// verdict, and the CURRENT side of the frozen-vs-current comparison (any verdict state: facts are
 /// carried by every state). Never persisted for a current verdict.
-pub fn verdict_record(study: &Study, frame: &StudyFrame, now: &Timestamp) -> FrozenVerdict {
+pub fn verdict_record(
+    study: &Study,
+    facts: &MarketFacts,
+    frame: &StudyFrame,
+    now: &Timestamp,
+) -> FrozenVerdict {
     use steadyinvest_core::ssg::{CriterionFact, UpsideDownside, Zone};
     let verdict = frame.snapshot.verdict();
-    let facts = verdict.facts();
+    let criteria = verdict.facts();
     let out = frame.snapshot.outputs();
     let rr = &out.risk_reward;
     let money = |d: Decimal| Money::from(d);
@@ -299,16 +319,16 @@ pub fn verdict_record(study: &Study, frame: &StudyFrame, now: &Timestamp) -> Fro
         frozen_at: now.clone(),
         method_version: verdict.method_version().to_string(),
         inputs_hash: verdict.inputs_hash().to_string(),
-        quality_value_candidate: facts.quality_value_candidate,
-        present_zone: facts.present_price_zone.map(|z| match z {
+        quality_value_candidate: criteria.quality_value_candidate,
+        present_zone: criteria.present_price_zone.map(|z| match z {
             Zone::Buy => FrozenZone::Low,
             Zone::Neutral => FrozenZone::Middle,
             Zone::Sell => FrozenZone::High,
         }),
-        ud_at_or_above_target: criterion(facts.ud_at_or_above_target),
-        relative_value_below_ceiling: criterion(facts.relative_value_below_ceiling),
-        present_price_in_low_zone: criterion(facts.present_price_in_buy_zone),
-        appreciation_at_or_above_double: criterion(facts.appreciation_at_or_above_double),
+        ud_at_or_above_target: criterion(criteria.ud_at_or_above_target),
+        relative_value_below_ceiling: criterion(criteria.relative_value_below_ceiling),
+        present_price_in_low_zone: criterion(criteria.present_price_in_buy_zone),
+        appreciation_at_or_above_double: criterion(criteria.appreciation_at_or_above_double),
         upside_downside: match rr.upside_downside {
             UpsideDownside::Ratio(r) => FrozenUpsideDownside::Ratio(money(r)),
             UpsideDownside::Undefined => FrozenUpsideDownside::Undefined,
@@ -324,15 +344,19 @@ pub fn verdict_record(study: &Study, frame: &StudyFrame, now: &Timestamp) -> Fro
             middle_zone_top: money(z.neutral_top),
             forecast_high: money(z.forecast_high),
         }),
-        inputs: frozen_inputs(study, &frame.series),
+        inputs: frozen_inputs(study, facts, &frame.series),
     }
 }
 
 /// The inputs a verdict's digest covers, keyed for the comparison's « Entrées » row (Story 8.8):
 /// `y{year}.{field}` for every canonical year, `j.{field}` for every judgment input, `q.{field}`
-/// for the quarterly observations — the canonical decimal (normalized) or « absent ». The same
-/// values `core::verdict::digest` hashes, so a hash difference always names its inputs.
-pub fn frozen_inputs(study: &Study, series: &[CanonicalYear]) -> BTreeMap<String, String> {
+/// for the market observations (the price used, the trailing EPS…) — the canonical decimal
+/// (normalized) or « absent ». The same values `core::verdict::digest` hashes, so a hash difference always names its inputs.
+pub fn frozen_inputs(
+    study: &Study,
+    facts: &MarketFacts,
+    series: &[CanonicalYear],
+) -> BTreeMap<String, String> {
     let enc = |v: Option<Decimal>| match v {
         Some(d) => d.normalize().to_string(),
         None => ABSENT.to_string(),
@@ -360,7 +384,6 @@ pub fn frozen_inputs(study: &Study, series: &[CanonicalYear]) -> BTreeMap<String
         ("judged_avg_high_pe", j.judged_avg_high_pe),
         ("judged_avg_low_pe", j.judged_avg_low_pe),
         ("recent_severe_low", j.recent_severe_low),
-        ("current_price", j.current_price),
         ("present_full_year_dividend", j.present_full_year_dividend),
     ] {
         map.insert(format!("j.{field}"), enc(v));
@@ -369,19 +392,10 @@ pub fn frozen_inputs(study: &Study, series: &[CanonicalYear]) -> BTreeMap<String
         "j.forecast_low_option".to_string(),
         steadyinvest_contract::option_name(study.judgment.forecast_low_option).to_string(),
     );
-    let q = to_observations(study);
-    map.insert(
-        "q.ttm_quarterly_eps".to_string(),
-        match q.ttm_quarterly_eps {
-            Some(qs) => qs
-                .iter()
-                .map(|d| d.normalize().to_string())
-                .collect::<Vec<_>>()
-                .join("|"),
-            None => ABSENT.to_string(),
-        },
-    );
+    let q = to_observations(study, facts);
     for (field, v) in [
+        ("current_price", q.current_price),
+        ("ttm_eps", q.ttm_eps),
         ("latest_quarter_sales", q.latest_quarter_sales),
         ("latest_quarter_eps", q.latest_quarter_eps),
         ("year_ago_quarter_sales", q.year_ago_quarter_sales),
@@ -399,7 +413,8 @@ pub const ABSENT: &str = "absent";
 pub(crate) mod tests {
     use super::*;
     use steadyinvest_contract::{
-        Cell, Coverage, Freshness, Money, Provenance, Review, Source, Timestamp, YearData,
+        Cell, Coverage, Freshness, Money, PriceOrigin, Provenance, Review, Source, Timestamp,
+        TrailingEpsFact, YearData,
     };
     use steadyinvest_core::verdict::Verdict;
     use uuid::Uuid;
@@ -429,13 +444,6 @@ pub(crate) mod tests {
     pub(crate) fn full_study() -> Study {
         let judgment = Judgment {
             ai_placed: Default::default(),
-            current_price_origin: Some(steadyinvest_contract::PriceOrigin {
-                source: steadyinvest_contract::Source::Manual,
-                at: steadyinvest_contract::Timestamp("2026-03-09T09:30:00Z".to_string()),
-                session_date: None,
-                freshness: steadyinvest_contract::Freshness::Current,
-                aged: false,
-            }),
             estimated_high_eps: Some(money_of("9")),
             estimated_low_eps: Some(money_of("4")),
             projected_sales_growth_pct: None,
@@ -444,9 +452,7 @@ pub(crate) mod tests {
             judged_avg_low_pe: Some(money_of("10")),
             forecast_low_option: CForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
-            current_price: Some(money_of("80")),
             present_full_year_dividend: Some(money_of("2")),
-            ttm_eps: None,
         };
         let mut s = Study::new(
             Uuid::from_u128(0x5_6),
@@ -471,19 +477,54 @@ pub(crate) mod tests {
         s
     }
 
+    /// The facts of [`full_study`]: a price of 80 CHF typed on 9 March 2026, no trailing EPS.
+    pub(crate) fn full_facts() -> MarketFacts {
+        MarketFacts {
+            price: Some(price_fact("80", "CHF")),
+            trailing_eps: None,
+        }
+    }
+
+    pub(crate) fn price_fact(value: &str, currency: &str) -> PriceFact {
+        PriceFact {
+            value: money_of(value),
+            currency: currency.to_string(),
+            provider: None,
+            origin: PriceOrigin {
+                source: Source::Manual,
+                at: Timestamp("2026-03-09T09:30:00Z".to_string()),
+                session_date: None,
+                freshness: Freshness::Current,
+                aged: false,
+            },
+        }
+    }
+
+    pub(crate) fn trailing_eps(value: &str, currency: &str) -> TrailingEpsFact {
+        TrailingEpsFact {
+            value: money_of(value),
+            currency: currency.to_string(),
+            provider: "eodhd".to_string(),
+            period_start: "2025-01-01".to_string(),
+            period_end: "2025-12-31".to_string(),
+            at: Timestamp("2026-03-09T09:30:00Z".to_string()),
+        }
+    }
+
     // Story 8.8 — only a Full verdict freezes; the result carries the engine's own hash and method,
     // and its inputs name exactly what the digest covers.
     #[test]
     fn only_a_full_verdict_freezes_with_the_engines_hash_and_inputs() {
         let study = full_study();
+        let facts = full_facts();
         let now = Timestamp("2026-09-30T10:00:00Z".to_string());
-        let frozen = freeze(&study, &now).expect("full");
-        let snap = build_snapshot(&study).unwrap();
+        let frozen = freeze(&study, &facts, &now).expect("full");
+        let snap = build_snapshot(&study, &facts).unwrap();
         assert_eq!(frozen.inputs_hash, snap.inputs_hash());
         assert_eq!(frozen.method_version, steadyinvest_core::METHOD_VERSION);
         assert_eq!(frozen.frozen_at, now);
         assert_eq!(frozen.inputs["y2025.eps"], "5");
-        assert_eq!(frozen.inputs["j.current_price"], "80");
+        assert_eq!(frozen.inputs["q.current_price"], "80");
         assert_eq!(frozen.inputs["j.recent_severe_low"], ABSENT);
         assert_eq!(
             frozen.inputs["j.forecast_low_option"],
@@ -491,29 +532,29 @@ pub(crate) mod tests {
         );
         assert_eq!(
             frozen.inputs.len(),
-            5 * 7 + 10 + 5,
+            5 * 7 + 9 + 6,
             "every year field, every judgment input, every observation"
         );
         // Deterministic: the same study freezes to the same value.
-        assert_eq!(freeze(&study, &now).unwrap(), frozen);
+        assert_eq!(freeze(&study, &facts, &now).unwrap(), frozen);
         // A provisional verdict (one input not validated) does not freeze.
         let mut provisional = study.clone();
         provisional.years[4].eps.review = Review::ToReview;
-        assert_eq!(freeze(&provisional, &now), Err(NotFrozen::NotFull));
+        assert_eq!(freeze(&provisional, &facts, &now), Err(NotFrozen::NotFull));
     }
 
     #[test]
     fn build_frame_constructs_one_coherent_frame() {
         // The single construction path yields a snapshot, its series, and the input-shape findings —
         // all from ONE normalize. A fully-validated-fresh 5-year study derives Verdict::Full.
-        let frame = build_frame(&full_study()).expect("a complete study normalizes");
+        let frame = build_frame(&full_study(), &full_facts()).expect("a complete study normalizes");
         assert_eq!(frame.series.len(), 5, "five canonical years");
         assert!(
             matches!(frame.snapshot.verdict(), Verdict::Full(_)),
             "all-validated-fresh + full confidence derives Full"
         );
         // `build_snapshot` is the snapshot-only view of the SAME construction.
-        let snap = build_snapshot(&full_study()).unwrap();
+        let snap = build_snapshot(&full_study(), &full_facts()).unwrap();
         assert_eq!(
             snap.outputs(),
             frame.snapshot.outputs(),
@@ -523,45 +564,129 @@ pub(crate) mod tests {
 
     #[test]
     fn the_price_gate_reads_its_origin() {
-        use steadyinvest_contract::{Freshness, PriceOrigin, Source, Timestamp};
-        let price = Some(Money::from(rust_decimal::Decimal::new(60, 0)));
-        let o = |source, freshness| PriceOrigin {
-            source,
-            at: Timestamp("2026-10-01T09:00:00Z".to_string()),
-            session_date: None,
-            freshness,
-            aged: false,
+        let gate = |source, freshness, at: &str, aged| {
+            let mut price = price_fact("60", "CHF");
+            price.origin = PriceOrigin {
+                source,
+                at: Timestamp(at.to_string()),
+                session_date: None,
+                freshness,
+                aged,
+            };
+            price_to_gate_state(Some(&price))
         };
-        assert_eq!(price_to_gate_state(None, None), GateState::Missing);
+        let at = "2026-10-01T09:00:00Z";
+        assert_eq!(price_to_gate_state(None), GateState::Missing);
         assert_eq!(
-            price_to_gate_state(price, None),
-            GateState::Stale,
-            "unknown origin: date unknown, stale (decision C)"
-        );
-        assert_eq!(
-            price_to_gate_state(price, Some(&o(Source::Provider, Freshness::Current))),
+            gate(Source::Provider, Freshness::Current, at, false),
             GateState::ValidatedFresh
         );
         assert_eq!(
-            price_to_gate_state(price, Some(&o(Source::Provider, Freshness::Stale))),
+            gate(Source::Provider, Freshness::Stale, at, false),
             GateState::Stale
         );
         assert_eq!(
-            price_to_gate_state(price, Some(&o(Source::Manual, Freshness::Current))),
+            gate(Source::Manual, Freshness::Current, at, false),
             GateState::ValidatedFresh
         );
         assert_eq!(
-            price_to_gate_state(None, Some(&o(Source::Provider, Freshness::Stale))),
-            GateState::Missing,
-            "no price: missing whatever its stale origin says"
+            gate(Source::Manual, Freshness::Current, "garbage", false),
+            GateState::Stale,
+            "date unknown, stale (decision C)"
         );
         // FR23 age horizon (2026-10-01): an origin the read marked aged is stale too, whatever
         // its source — a typed price ages like a fetched one.
-        let aged = PriceOrigin {
-            aged: true,
-            ..o(Source::Manual, Freshness::Current)
-        };
-        assert_eq!(price_to_gate_state(price, Some(&aged)), GateState::Stale);
+        assert_eq!(
+            gate(Source::Manual, Freshness::Current, at, true),
+            GateState::Stale
+        );
+    }
+
+    // E01-REQ-02 — a new price changes the results, never the stored study.
+    #[test]
+    fn a_new_price_leaves_the_study_and_its_judgment_byte_identical() {
+        let study = full_study();
+        let judgment = serde_json::to_string(&study.judgment).unwrap();
+        let whole = serde_json::to_string(&study).unwrap();
+        let mut facts = full_facts();
+        let before = build_frame(&study, &facts).unwrap();
+        facts.price = Some(price_fact("130", "CHF"));
+        let after = build_frame(&study, &facts).unwrap();
+
+        let (a, b) = (
+            &before.snapshot.outputs().risk_reward,
+            &after.snapshot.outputs().risk_reward,
+        );
+        assert_ne!(a.present_price_zone, b.present_price_zone);
+        assert_ne!(a.upside_downside, b.upside_downside);
+        assert_eq!(a.zones, b.zones, "the zones come from the judgments");
+        assert_ne!(before.snapshot.inputs_hash(), after.snapshot.inputs_hash());
+
+        assert_eq!(serde_json::to_string(&study.judgment).unwrap(), judgment);
+        assert_eq!(serde_json::to_string(&study).unwrap(), whole);
+        for key in ["price", "ttm", "trailing"] {
+            assert!(!judgment.contains(key), "{key} in {judgment}");
+        }
+    }
+
+    #[test]
+    fn a_trailing_eps_in_the_price_currency_gives_the_current_pe() {
+        let study = full_study();
+        let mut facts = full_facts();
+        let without = build_snapshot(&study, &facts).unwrap();
+        facts.trailing_eps = Some(trailing_eps("5", "CHF"));
+        let with = build_snapshot(&study, &facts).unwrap();
+        // 80 / 5 = 16; average P/E (20 + 10) / 2 = 15.
+        let v = &with.outputs().valuation;
+        assert_eq!(v.current_pe, Some(Decimal::from(16)));
+        assert!(v.relative_value_pct.is_some());
+        assert_ne!(with.inputs_hash(), without.inputs_hash());
+        assert_eq!(frozen_inputs(&study, &facts, &[])["q.ttm_eps"], "5");
+    }
+
+    // Novartis: quoted in CHF, accounts in USD.
+    #[test]
+    fn a_trailing_eps_in_another_currency_is_never_divided_into_the_price() {
+        let study = full_study();
+        let mut facts = full_facts();
+        let without = build_snapshot(&study, &facts).unwrap();
+        facts.trailing_eps = Some(trailing_eps("5", "USD"));
+        let snap = build_snapshot(&study, &facts).unwrap();
+        let v = &snap.outputs().valuation;
+        assert_eq!(v.ttm_eps, None);
+        assert_eq!(v.current_pe, None);
+        assert_eq!(v.relative_value_pct, None);
+        // The price itself still places the security in its zone.
+        assert!(snap.outputs().risk_reward.present_price_zone.is_some());
+        assert_eq!(
+            snap, without,
+            "unknown, exactly like an absent trailing EPS"
+        );
+    }
+
+    #[test]
+    fn a_price_in_another_currency_than_the_study_is_unknown() {
+        let study = full_study();
+        let mut facts = full_facts();
+        facts.price = Some(price_fact("80", "USD"));
+        facts.trailing_eps = Some(trailing_eps("5", "USD"));
+        let snap = build_snapshot(&study, &facts).unwrap();
+        let out = snap.outputs();
+        assert_eq!(out.risk_reward.present_price_zone, None);
+        assert_eq!(
+            out.risk_reward.upside_downside,
+            steadyinvest_core::ssg::UpsideDownside::Unknown
+        );
+        assert_eq!(out.valuation.current_pe, None);
+        assert_eq!(
+            snap.gates().judgment_gate("current_price"),
+            Some(GateState::Missing)
+        );
+        assert!(matches!(snap.verdict(), Verdict::Withheld(_)));
+        assert_eq!(
+            frozen_inputs(&study, &facts, &[])["q.current_price"],
+            ABSENT
+        );
     }
 
     // ── Ported from the desktop application's engine tests (tag `desktop-final`) ──
@@ -573,9 +698,9 @@ pub(crate) mod tests {
         let direct = steadyinvest_core::compute(
             &canonical,
             &to_judgment_inputs(&study.judgment),
-            &to_observations(&study),
+            &to_observations(&study, &full_facts()),
         );
-        let snap = build_snapshot(&study).unwrap();
+        let snap = build_snapshot(&study, &full_facts()).unwrap();
         assert_eq!(snap.outputs(), &direct);
         assert!(snap.verdict().open_gates().is_empty());
     }
@@ -584,12 +709,12 @@ pub(crate) mod tests {
     fn a_missing_load_bearing_input_withholds_and_is_named() {
         use steadyinvest_core::verdict::GatedInput;
         for name in ["current_price", "judged_avg_low_pe"] {
-            let mut study = full_study();
+            let (mut study, mut facts) = (full_study(), full_facts());
             match name {
-                "current_price" => study.judgment.current_price = None,
+                "current_price" => facts.price = None,
                 _ => study.judgment.judged_avg_low_pe = None,
             }
-            let snap = build_snapshot(&study).unwrap();
+            let snap = build_snapshot(&study, &facts).unwrap();
             assert!(matches!(snap.verdict(), Verdict::Withheld(_)), "{name}");
             assert!(
                 snap.verdict()
@@ -607,10 +732,14 @@ pub(crate) mod tests {
         unreviewed.years[2].eps.review = Review::ToReview;
         let mut stale = full_study();
         stale.years[2].low_price.freshness = Freshness::Stale;
-        let mut aged = full_study();
-        aged.judgment.current_price_origin.as_mut().unwrap().aged = true;
-        for (what, study) in [("unreviewed", unreviewed), ("stale", stale), ("aged", aged)] {
-            let snap = build_snapshot(&study).unwrap();
+        let mut aged = full_facts();
+        aged.price.as_mut().unwrap().origin.aged = true;
+        for (what, study, facts) in [
+            ("unreviewed", unreviewed, full_facts()),
+            ("stale", stale, full_facts()),
+            ("aged", full_study(), aged),
+        ] {
+            let snap = build_snapshot(&study, &facts).unwrap();
             assert!(matches!(snap.verdict(), Verdict::Provisional(_)), "{what}");
             assert!(!snap.verdict().low_confidence(), "{what}");
         }
@@ -620,7 +749,7 @@ pub(crate) mod tests {
     fn fewer_than_five_usable_years_is_low_confidence() {
         let mut study = full_study();
         study.years.drain(..2);
-        let snap = build_snapshot(&study).unwrap();
+        let snap = build_snapshot(&study, &full_facts()).unwrap();
         assert!(matches!(snap.verdict(), Verdict::Provisional(_)));
         assert!(snap.verdict().low_confidence());
     }

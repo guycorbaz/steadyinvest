@@ -14,8 +14,8 @@ use steadyinvest_core::normalize::{
     CanonicalFinancials, PlausibilityKey, RawAmount, RawYear, normalize,
 };
 use steadyinvest_core::ssg::{
-    CalcFinding, CriterionFact, ForecastLowOption, JudgmentInputs, QualityFlagKey,
-    QuarterlyObservations, Trend, UpsideDownside, Zone, compute,
+    CalcFinding, CriterionFact, ForecastLowOption, JudgmentInputs, MarketObservations,
+    QualityFlagKey, Trend, UpsideDownside, Zone, compute,
 };
 
 fn d(s: &str) -> Decimal {
@@ -85,7 +85,7 @@ fn tutorial_financials() -> CanonicalFinancials {
 }
 
 /// Tutorial judgment: forecast high = 18 × 2.48832 = 44.78976, option (a) low = 9 × 1.40
-/// = 12.6, current price 18.
+/// = 12.6 (the current price, 18, is an observation).
 fn tutorial_judgment() -> JudgmentInputs {
     let mut j = JudgmentInputs::empty();
     j.estimated_high_eps = Some(d("2.48832"));
@@ -95,14 +95,14 @@ fn tutorial_judgment() -> JudgmentInputs {
     j.judged_avg_high_pe = Some(d("18"));
     j.judged_avg_low_pe = Some(d("9"));
     j.forecast_low_option = ForecastLowOption::AvgLowPeTimesEps;
-    j.current_price = Some(d("18"));
     j.present_full_year_dividend = Some(d("0.45"));
     j
 }
 
-fn tutorial_observations() -> QuarterlyObservations {
-    let mut o = QuarterlyObservations::empty();
-    o.ttm_quarterly_eps = Some([d("0.40"), d("0.40"), d("0.40"), d("0.40")]); // TTM = 1.60
+fn tutorial_observations() -> MarketObservations {
+    let mut o = MarketObservations::empty();
+    o.current_price = Some(d("18"));
+    o.ttm_eps = Some(d("1.60"));
     o.latest_quarter_sales = Some(d("400"));
     o.year_ago_quarter_sales = Some(d("320"));
     o.latest_quarter_eps = Some(d("0.40"));
@@ -244,9 +244,9 @@ fn roe_low_and_roe_trend_declining_fire_on_a_collapsing_roe() {
 /// MEASURED verdict miss (Unmet), not an insufficiency.
 #[test]
 fn ud_below_target_fires_and_a_neutral_zone_price_is_a_measured_miss() {
-    let mut judgment = tutorial_judgment();
-    judgment.current_price = Some(d("30")); // ∈ (23.32992, 34.05984] ⇒ Neutral
-    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let mut observations = tutorial_observations();
+    observations.current_price = Some(d("30")); // ∈ (23.32992, 34.05984] ⇒ Neutral
+    let out = compute(&tutorial_financials(), &tutorial_judgment(), &observations);
     match out.risk_reward.upside_downside {
         UpsideDownside::Ratio(ud) => assert!(
             ud < d("3"),
@@ -282,9 +282,9 @@ fn ud_below_target_fires_and_a_neutral_zone_price_is_a_measured_miss() {
 /// The Sell zone classification through the engine: price in the top third.
 #[test]
 fn a_price_in_the_top_third_classifies_as_sell() {
-    let mut judgment = tutorial_judgment();
-    judgment.current_price = Some(d("40")); // ∈ (34.05984, 44.78976]
-    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let mut observations = tutorial_observations();
+    observations.current_price = Some(d("40")); // ∈ (34.05984, 44.78976]
+    let out = compute(&tutorial_financials(), &tutorial_judgment(), &observations);
     assert_eq!(out.risk_reward.present_price_zone, Some(Zone::Sell));
     assert_eq!(out.verdict_facts.present_price_zone, Some(Zone::Sell));
     assert_eq!(

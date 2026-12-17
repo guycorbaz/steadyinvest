@@ -1451,6 +1451,7 @@ dependencies = [
  "jiff",
  "pdf-writer",
  "rust_decimal",
+ "serde_json",
  "steadyinvest-contract",
  "steadyinvest-core",
  "uuid",

@@ -11,6 +11,7 @@ use rust_decimal::Decimal;
 use steadyinvest_core::normalize::RawFinancials;
 
 use crate::error::ProviderError;
+use crate::interim::{InterimPeriod, NoTrailingEps, TrailingEps};
 
 /// A latest close paired with the trading-**session** date it is *for*, when the provider supplies
 /// one (issue #72). EODHD's `/eod` bars carry a `date`; Twelve Data's bare `/price` does not, so
@@ -37,9 +38,12 @@ pub struct RawFetch {
     /// `/eod`, Twelve Data `/time_series`) — threaded to `cache_close` so the confront trajectory is
     /// keyed by the real session, not the refresh day. `None` when undated → the caller falls back.
     pub latest_session_date: Option<String>,
-    /// Trailing-twelve-months EPS (Issue #113) — the current-P/E denominator, a present market fact
-    /// (like `latest_price`), NOT an annual figure (so it rides here, not in `RawFinancials`).
-    pub ttm_eps: Option<Decimal>,
+    /// Earnings per share of the last twelve months (issue #113), a present market fact with its period
+    /// and currency — or the reason there is none. Calculated from the interim net profit and shares
+    /// ([`crate::interim`]), never read from the provider's own trailing figure.
+    pub trailing_eps: Result<TrailingEps, NoTrailingEps>,
+    /// The interim periods with their measured length and check, oldest first.
+    pub interim: Vec<InterimPeriod>,
     /// The company's sector (issue #98, FR48 — EODHD `General::Sector`; `None` when the provider
     /// does not expose one). A company fact, not an annual figure — it rides beside the price.
     pub sector: Option<String>,
