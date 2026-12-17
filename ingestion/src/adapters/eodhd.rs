@@ -25,7 +25,7 @@ use crate::adapters::common::{
     year_of_date_key,
 };
 use crate::error::ProviderError;
-use crate::interim::{InterimPeriod, ReportedPeriod, measure_periods, trailing_eps};
+use crate::interim::{ReportedPeriod, measure_periods, trailing_eps};
 use crate::provider::{DatedClose, MarketDataProvider, RawFetch};
 
 const DEFAULT_BASE_URL: &str = "https://eodhd.com/api";
@@ -231,8 +231,9 @@ fn map_fetch(
     let latest_session_date = dated.and_then(|d| d.session_date);
     // Issue #113: the trailing earnings per share, from measured interim periods (AD-4) — never
     // `Highlights.EarningsShare`, whose period and currency EODHD does not state, nor `epsActual`.
-    let interim = interim_periods(fundamentals);
-    let trailing_eps = trailing_eps(&interim, statement_currency(fundamentals).as_deref());
+    let yearly = reported_periods(fundamentals, "yearly");
+    let interim = measure_periods(&yearly, &reported_periods(fundamentals, "quarterly"));
+    let trailing_eps = trailing_eps(&yearly, &interim, fetch_day);
     // Issue #98 (FR48): the company's sector — `General::Sector`, already in the fundamentals
     // response (no extra call). Trimmed; an empty/absent field is an honest `None`.
     let sector = fundamentals
@@ -604,22 +605,6 @@ fn reported_periods(fundamentals: &Value, map: &str) -> Vec<ReportedPeriod> {
         .collect()
 }
 
-/// The interim periods with their measured length (AD-4).
-fn interim_periods(fundamentals: &Value) -> Vec<InterimPeriod> {
-    measure_periods(
-        &reported_periods(fundamentals, "yearly"),
-        &reported_periods(fundamentals, "quarterly"),
-    )
-}
-
-/// The currency of the latest yearly statement.
-fn statement_currency(fundamentals: &Value) -> Option<String> {
-    reported_periods(fundamentals, "yearly")
-        .into_iter()
-        .max_by_key(|p| p.end)?
-        .currency
-}
-
 /// `totalStockholderEquity / commonStockSharesOutstanding` when both are present and shares ≠ 0.
 fn book_value_per_share(year: Option<&Value>) -> Option<Decimal> {
     let equity = field_dec(year, "totalStockholderEquity")?;
@@ -717,9 +702,10 @@ mod tests {
                 } },
             },
         });
-        let periods = interim_periods(&fundamentals);
+        let yearly = reported_periods(&fundamentals, "yearly");
+        let periods = measure_periods(&yearly, &reported_periods(&fundamentals, "quarterly"));
         assert!(periods.iter().all(|p| p.months == 6), "{periods:?}");
-        let eps = trailing_eps(&periods, statement_currency(&fundamentals).as_deref()).unwrap();
+        let eps = trailing_eps(&yearly, &periods, jiff::civil::date(2026, 12, 17)).unwrap();
         assert_eq!(eps.value.round_dp(2), Decimal::new(2198, 2));
         assert_eq!(eps.currency, "EUR");
     }

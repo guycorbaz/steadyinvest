@@ -8,6 +8,10 @@
 //! - its year is not published yet, and the same period of the last confirmed year ends in the same
 //!   month and has the same length ([`PeriodCheck::SameRhythm`]).
 //!
+//! In a year not published yet, amounts added up since the start of the year (or the whole year in its
+//! last row) would look like a quarter: a period far above what the same period of the last confirmed
+//! year leads to expect is refused too.
+//!
 //! Every other period is **to check**, with its reason, and gives no trailing earnings per share.
 
 use jiff::civil::Date;
@@ -18,11 +22,15 @@ fn year_tolerance() -> Decimal {
     Decimal::new(2, 2)
 }
 
-/// How far the latest share count may be from the median of the trailing periods: 5 %. EODHD served
+/// How far the latest share count may be from the median of the periods before it: 5 %. EODHD served
 /// 1 935 million shares for ABB's third quarter of 2026, between 1 818 and 1 825 for the others.
 fn share_count_tolerance() -> Decimal {
     Decimal::new(5, 2)
 }
+
+/// The age, in months, above which the last period no longer describes « the last twelve months ». A
+/// half-yearly company's last period is at most about ten months old when the next one is published.
+const MAX_AGE_MONTHS: u32 = 12;
 
 /// One published set of figures, as served. Profit is the profit of the common shareholders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +53,8 @@ pub enum ToCheck {
     UnknownRhythm,
     /// Its currency is not the one of the yearly statements.
     OtherCurrency,
+    /// Its sales look added up since the start of the year, not those of the period alone.
+    LooksCumulative,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +95,8 @@ pub enum NoTrailingEps {
     PeriodToCheck(ToCheck),
     /// The latest periods do not cover exactly twelve months.
     NotTwelveMonths,
+    /// The last period ends before the last published year, or more than twelve months ago.
+    Outdated,
     /// The share count is missing, not positive, or far from those of the other periods.
     ShareCountToCheck,
     /// The statements do not state their currency.
@@ -100,16 +112,64 @@ fn months_between(from: Date, to: Date) -> u32 {
 }
 
 fn near(value: Decimal, reference: Decimal, tolerance: Decimal) -> bool {
-    (value - reference)
-        .abs()
-        .checked_div(reference.abs())
+    value
+        .checked_sub(reference)
+        .and_then(|gap| gap.abs().checked_div(reference.abs()))
         .is_some_and(|gap| gap <= tolerance)
 }
 
+/// The sum, `None` beyond what a `Decimal` holds (served figures are not trusted to be sane).
+fn checked_sum(values: impl IntoIterator<Item = Decimal>) -> Option<Decimal> {
+    values
+        .into_iter()
+        .try_fold(Decimal::ZERO, Decimal::checked_add)
+}
+
 fn adds_up(periods: &[&ReportedPeriod], year: &ReportedPeriod) -> bool {
-    let sum = |f: fn(&ReportedPeriod) -> Decimal| periods.iter().map(|p| f(p)).sum::<Decimal>();
-    near(sum(|p| p.sales), year.sales, year_tolerance())
-        && near(sum(|p| p.net_profit), year.net_profit, year_tolerance())
+    let close = |sum: Option<Decimal>, whole| sum.is_some_and(|s| near(s, whole, year_tolerance()));
+    close(checked_sum(periods.iter().map(|p| p.sales)), year.sales)
+        && close(
+            checked_sum(periods.iter().map(|p| p.net_profit)),
+            year.net_profit,
+        )
+}
+
+fn other_currency(period: &ReportedPeriod, year: Option<&ReportedPeriod>) -> bool {
+    period.currency.is_some() && period.currency != year.and_then(|y| y.currency.clone())
+}
+
+/// Whether at least half of a year's periods state another currency than the year. One stray label
+/// among correct ones is contradicted by the sum: EODHD names CHF for Novartis's second quarter of
+/// 2025, whose amount adds up to the year in USD.
+fn mostly_other_currency(periods: &[&ReportedPeriod], year: &ReportedPeriod) -> bool {
+    let others = periods
+        .iter()
+        .filter(|p| other_currency(p, Some(year)))
+        .count();
+    others * 2 >= periods.len()
+}
+
+/// One period of the last confirmed year, and the sales of that year before it.
+struct KnownPeriod {
+    month: i8,
+    months: u32,
+    sales: Decimal,
+    sales_before: Decimal,
+}
+
+/// Whether `sales` is nearer to the total since the start of the year than to one period, given what
+/// the year already holds (`before`) and the weight the same period had in the last confirmed year —
+/// so that fast growth alone raises nothing. What cannot be told counts as cumulative.
+fn looks_cumulative(sales: Decimal, before: Decimal, known: &KnownPeriod) -> bool {
+    if before.is_zero() && known.sales_before.is_zero() {
+        return false; // The first period of the year: alone or added up, it is the same amount.
+    }
+    let limit = known
+        .sales
+        .checked_div(known.sales_before)
+        .and_then(|weight| weight.checked_add(Decimal::new(5, 1)))
+        .and_then(|weight| weight.checked_mul(before));
+    limit.is_none_or(|limit| sales > limit)
 }
 
 /// Measure every interim period that ends after the first yearly statement, oldest first.
@@ -124,11 +184,10 @@ pub fn measure_periods(
     let Some(first) = years.first() else {
         return Vec::new();
     };
-    let statement_currency = years.last().and_then(|y| y.currency.as_deref());
 
     let mut out: Vec<InterimPeriod> = Vec::new();
-    // (month of the period end, length in months) of the last confirmed year.
-    let mut rhythm: Vec<(i8, u32)> = Vec::new();
+    // The periods of the last confirmed year.
+    let mut rhythm: Vec<KnownPeriod> = Vec::new();
     let mut year_start = first.end;
     for year in years.iter().skip(1).map(Some).chain([None]) {
         let inside: Vec<&ReportedPeriod> = periods
@@ -141,26 +200,43 @@ pub fn measure_periods(
             inside
                 .last()
                 .is_some_and(|p| months_between(p.end, y.end) == 0)
+                && !mostly_other_currency(&inside, y)
                 && adds_up(&inside, y)
         });
         if confirmed {
             rhythm.clear();
         }
+        // The year whose statements a period is compared with: its own, or the last published one.
+        let reference = year.or(years.last()).copied();
         let mut start = year_start;
+        let mut before = Some(Decimal::ZERO);
         for p in inside {
             let months = months_between(start, p.end);
+            let known = rhythm
+                .iter()
+                .find(|k| k.month == p.end.month() && k.months == months);
             let check = if confirmed {
-                rhythm.push((p.end.month(), months));
+                rhythm.push(KnownPeriod {
+                    month: p.end.month(),
+                    months,
+                    sales: p.sales,
+                    sales_before: before.unwrap_or_default(),
+                });
                 PeriodCheck::Confirmed
+            } else if other_currency(p, reference) {
+                PeriodCheck::ToCheck(ToCheck::OtherCurrency)
             } else if year.is_some() {
                 PeriodCheck::ToCheck(ToCheck::DoesNotAddUp)
-            } else if p.currency.is_some() && p.currency.as_deref() != statement_currency {
-                PeriodCheck::ToCheck(ToCheck::OtherCurrency)
-            } else if rhythm.contains(&(p.end.month(), months)) {
-                PeriodCheck::SameRhythm
+            } else if let Some(known) = known {
+                if before.is_none_or(|b| looks_cumulative(p.sales, b, known)) {
+                    PeriodCheck::ToCheck(ToCheck::LooksCumulative)
+                } else {
+                    PeriodCheck::SameRhythm
+                }
             } else {
                 PeriodCheck::ToCheck(ToCheck::UnknownRhythm)
             };
+            before = before.and_then(|b| b.checked_add(p.sales));
             out.push(InterimPeriod {
                 start: start.tomorrow().unwrap_or(start),
                 end: p.end,
@@ -179,13 +255,25 @@ pub fn measure_periods(
     out
 }
 
-/// The earnings per share of the last twelve months: net profit of the periods that cover them,
-/// over the latest share count. Rounded to 4 decimals like the other per-share figures (#119).
+/// The earnings per share of the last twelve months before `today`: net profit of the periods that
+/// cover them, over the latest share count, in the currency of the last yearly statement. Rounded to
+/// 4 decimals like the other per-share figures (#119). `periods` come from [`measure_periods`] on the
+/// same `yearly` statements.
 pub fn trailing_eps(
+    yearly: &[ReportedPeriod],
     periods: &[InterimPeriod],
-    statement_currency: Option<&str>,
+    today: Date,
 ) -> Result<TrailingEps, NoTrailingEps> {
     let latest = periods.last().ok_or(NoTrailingEps::NotServed)?;
+    let year = yearly
+        .iter()
+        .max_by_key(|y| y.end)
+        .ok_or(NoTrailingEps::NotServed)?;
+    if months_between(latest.end, year.end) > 0
+        || months_between(latest.end, today) > MAX_AGE_MONTHS
+    {
+        return Err(NoTrailingEps::Outdated);
+    }
     let mut window: Vec<&InterimPeriod> = Vec::new();
     let mut months = 0;
     for p in periods.iter().rev() {
@@ -201,27 +289,31 @@ pub fn trailing_eps(
     if months != 12 {
         return Err(NoTrailingEps::NotTwelveMonths);
     }
-    let currency = statement_currency.ok_or(NoTrailingEps::UnknownCurrency)?;
-    let mut counts = window
+    let currency = year
+        .currency
+        .as_deref()
+        .ok_or(NoTrailingEps::UnknownCurrency)?;
+    let to_check = NoTrailingEps::ShareCountToCheck;
+    // The latest count never takes part in its own reference: with two half-years it would pull the
+    // median half-way to itself. A single period of twelve months is compared with the one before it.
+    let compared = periods.len().min(window.len().max(2));
+    let mut counts = periods[periods.len() - compared..]
         .iter()
         .map(|p| p.shares.filter(|s| *s > Decimal::ZERO))
         .collect::<Option<Vec<_>>>()
-        .ok_or(NoTrailingEps::ShareCountToCheck)?;
-    let shares = counts[0];
+        .ok_or(to_check)?;
+    let shares = counts.pop().ok_or(to_check)?;
     counts.sort();
-    let mid = counts.len() / 2;
-    let median = if counts.len() % 2 == 1 {
-        counts[mid]
-    } else {
-        (counts[mid - 1] + counts[mid]) / Decimal::TWO
-    };
-    if !near(shares, median, share_count_tolerance()) {
-        return Err(NoTrailingEps::ShareCountToCheck);
+    // Of an even number of counts, the lower middle one: a count that was served, not a mean.
+    let median = counts
+        .get(counts.len().saturating_sub(1) / 2)
+        .ok_or(to_check)?;
+    if !near(shares, *median, share_count_tolerance()) {
+        return Err(to_check);
     }
-    let net_profit: Decimal = window.iter().map(|p| p.net_profit).sum();
-    let value = net_profit
-        .checked_div(shares)
-        .ok_or(NoTrailingEps::ShareCountToCheck)?;
+    let value = checked_sum(window.iter().map(|p| p.net_profit))
+        .and_then(|profit| profit.checked_div(shares))
+        .ok_or(to_check)?;
     Ok(TrailingEps {
         value: value.round_dp(4),
         currency: currency.to_string(),
@@ -234,6 +326,8 @@ pub fn trailing_eps(
 mod tests {
     use super::*;
     use jiff::civil::date;
+
+    const TODAY: Date = date(2026, 12, 17);
 
     /// A row in millions: `(year, month, day)`, sales, net profit, shares.
     fn row(end: (i16, i8, i8), sales: i64, profit: i64, shares: i64) -> ReportedPeriod {
@@ -282,7 +376,7 @@ mod tests {
                 (6, PeriodCheck::SameRhythm),
             ]
         );
-        let eps = trailing_eps(&periods, Some("EUR")).unwrap();
+        let eps = trailing_eps(&yearly, &periods, TODAY).unwrap();
         assert_eq!(eps.value.round_dp(1), Decimal::new(220, 1), "not 49.92");
         assert_eq!(eps.period_start, date(2025, 7, 1));
         assert_eq!(eps.period_end, date(2026, 6, 30));
@@ -305,7 +399,7 @@ mod tests {
         let periods = measure_periods(&yearly, &interim);
         assert_eq!(checks(&periods), [(3, PeriodCheck::Confirmed); 4]);
         assert_eq!(
-            trailing_eps(&periods, Some("USD"))
+            trailing_eps(&yearly, &periods, TODAY)
                 .unwrap()
                 .value
                 .round_dp(2),
@@ -333,7 +427,7 @@ mod tests {
                 .all(|p| p.check == PeriodCheck::ToCheck(to_check))
         );
         assert_eq!(
-            trailing_eps(&periods, Some("CHF")),
+            trailing_eps(&yearly, &periods, date(2025, 2, 1)),
             Err(NoTrailingEps::PeriodToCheck(to_check))
         );
     }
@@ -370,7 +464,7 @@ mod tests {
             periods[5].check, unknown,
             "three months, where six are known"
         );
-        assert!(trailing_eps(&periods, Some("EUR")).is_err());
+        assert!(trailing_eps(&yearly, &periods, TODAY).is_err());
     }
 
     #[test]
@@ -420,7 +514,7 @@ mod tests {
                 row((2025, 9, 30), 1_000, 100, 100),
                 row((2025, 12, 31), 1_000, 100, last),
             ];
-            trailing_eps(&measure_periods(&yearly, &interim), Some("EUR")).map(|e| e.value)
+            trailing_eps(&yearly, &measure_periods(&yearly, &interim), TODAY).map(|e| e.value)
         };
         assert_eq!(eps_with(100), Ok(Decimal::from(4)));
         assert!(eps_with(105).is_ok());
@@ -431,19 +525,122 @@ mod tests {
     #[test]
     fn nothing_served_or_too_short_a_history_is_named() {
         assert_eq!(
-            trailing_eps(&[], Some("EUR")),
+            trailing_eps(&lvmh().0, &[], TODAY),
             Err(NoTrailingEps::NotServed)
         );
         let (yearly, interim) = lvmh();
         let periods = measure_periods(&yearly, &interim);
         assert_eq!(
-            trailing_eps(&periods[4..], Some("EUR")),
+            trailing_eps(&yearly, &periods[4..], TODAY),
             Err(NoTrailingEps::NotTwelveMonths)
         );
+        let mut unnamed = yearly.clone();
+        unnamed[2].currency = None;
         assert_eq!(
-            trailing_eps(&periods, None),
+            trailing_eps(&unnamed, &periods, TODAY),
             Err(NoTrailingEps::UnknownCurrency)
         );
         assert!(measure_periods(&[], &interim).is_empty());
+    }
+
+    /// Two years of quarters, 2025 confirmed, then the given rows of 2026.
+    fn quarters_then(next: &[ReportedPeriod]) -> (Vec<ReportedPeriod>, Vec<ReportedPeriod>) {
+        let yearly = vec![
+            row((2024, 12, 31), 4_000, 400, 100),
+            row((2025, 12, 31), 4_000, 400, 100),
+        ];
+        let mut interim: Vec<_> = [(3, 31), (6, 30), (9, 30), (12, 31)]
+            .iter()
+            .map(|(m, d)| row((2025, *m, *d), 1_000, 100, 100))
+            .collect();
+        interim.extend_from_slice(next);
+        (yearly, interim)
+    }
+
+    fn eps(
+        yearly: &[ReportedPeriod],
+        interim: &[ReportedPeriod],
+    ) -> Result<Decimal, NoTrailingEps> {
+        trailing_eps(yearly, &measure_periods(yearly, interim), TODAY).map(|e| e.value)
+    }
+
+    #[test]
+    fn earnings_older_than_the_last_year_or_than_twelve_months_are_outdated() {
+        // Quarters stop in 2025 while 2026 is published, with a loss.
+        let (mut yearly, interim) = quarters_then(&[]);
+        assert_eq!(eps(&yearly, &interim), Ok(Decimal::from(4)));
+        yearly.push(row((2026, 11, 30), 4_000, -400, 100));
+        assert_eq!(eps(&yearly, &interim), Err(NoTrailingEps::Outdated));
+
+        let (yearly, interim) = quarters_then(&[]);
+        let periods = measure_periods(&yearly, &interim);
+        let at = |today| trailing_eps(&yearly, &periods, today).map(|e| e.value);
+        assert!(at(date(2026, 12, 31)).is_ok());
+        assert_eq!(at(date(2027, 2, 1)), Err(NoTrailingEps::Outdated));
+    }
+
+    #[test]
+    fn amounts_added_up_since_the_start_of_the_year_are_to_check() {
+        let cumulative = Err(NoTrailingEps::PeriodToCheck(ToCheck::LooksCumulative));
+        let q1 = row((2026, 3, 31), 1_000, 100, 100);
+        // June holds the first half, not the second quarter.
+        let (y, i) = quarters_then(&[q1.clone(), row((2026, 6, 30), 2_000, 200, 100)]);
+        assert_eq!(eps(&y, &i), cumulative);
+        // December holds the whole year before the yearly statement is served.
+        let (y, i) = quarters_then(&[
+            q1,
+            row((2026, 6, 30), 1_000, 100, 100),
+            row((2026, 9, 30), 1_000, 100, 100),
+            row((2026, 12, 31), 4_000, 400, 100),
+        ]);
+        assert_eq!(eps(&y, &i), cumulative);
+        // Sales three times those of the year before, in both quarters: growth, not a sum.
+        let (y, i) = quarters_then(&[
+            row((2026, 3, 31), 3_000, 300, 100),
+            row((2026, 6, 30), 3_900, 400, 100),
+        ]);
+        assert_eq!(eps(&y, &i), Ok(Decimal::from(9)));
+    }
+
+    #[test]
+    fn half_years_hold_the_share_count_to_the_same_five_percent() {
+        let eps_with = |last: i64| {
+            let (yearly, mut interim) = lvmh();
+            interim[4].shares = Some(Decimal::from(last));
+            eps(&yearly, &interim)
+        };
+        assert!(eps_with(522).is_ok(), "4.8 % above 498");
+        assert_eq!(eps_with(547), Err(NoTrailingEps::ShareCountToCheck));
+    }
+
+    #[test]
+    fn one_stray_currency_label_in_a_year_that_adds_up_is_not_believed() {
+        let (yearly, mut interim) = quarters_then(&[]);
+        interim[1].currency = Some("CHF".to_string());
+        assert_eq!(eps(&yearly, &interim), Ok(Decimal::from(4)));
+        interim[2].currency = Some("CHF".to_string());
+        assert!(eps(&yearly, &interim).is_err(), "half of them: to check");
+    }
+
+    #[test]
+    fn another_currency_in_a_published_year_is_to_check() {
+        let (yearly, mut interim) = lvmh();
+        interim[3].currency = Some("USD".to_string());
+        let periods = measure_periods(&yearly, &interim);
+        assert_eq!(
+            periods[3].check,
+            PeriodCheck::ToCheck(ToCheck::OtherCurrency)
+        );
+        assert!(trailing_eps(&yearly, &periods, TODAY).is_err());
+    }
+
+    #[test]
+    fn amounts_beyond_a_decimal_are_refused_not_a_panic() {
+        let (mut yearly, mut interim) = quarters_then(&[]);
+        for p in yearly.iter_mut().chain(interim.iter_mut()) {
+            p.sales = Decimal::MAX;
+            p.net_profit = Decimal::MAX;
+        }
+        assert!(eps(&yearly, &interim).is_err());
     }
 }

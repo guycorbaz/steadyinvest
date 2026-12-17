@@ -59,4 +59,5 @@ Verify: The tests show LVMH at 21.98 over twelve months and the judgments unchan
 - Extra check for the high risk: a review searches for every remaining path by which a fact could enter a stored judgment.
 - Checked 2026-12-17 on the twelve saved answers: eleven give a trailing EPS, with LVMH at 21.98. ABB is to check, because its 2025 quarters exceed its yearly sales by 5 %.
 - Added during the work: the trailing EPS is refused when the latest share count is more than 5 % from the median of its periods, because EODHD serves a doubtful count for ABB.
+- Added after the review: the trailing EPS is also refused when the last period ends before the last published year or more than twelve months ago, when an unpublished year holds amounts that look added up since its start, or when at least half of a year's periods state another currency. One stray label is not believed if the year adds up (Novartis, second quarter of 2025, served as CHF).
 - Known limit: with accounts in USD and a quote in CHF (ABB, Novartis), current P/E and relative value are unknown until the conversion of AD-3 exists.
