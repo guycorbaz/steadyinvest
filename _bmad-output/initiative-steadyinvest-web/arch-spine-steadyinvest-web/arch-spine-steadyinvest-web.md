@@ -184,7 +184,7 @@ flowchart TD
 ### AD-17 — Secrets stay outside the database
 - **Binds:** club installation, automatic data, warnings and reviews
 - **Prevents:** keys in backups and logs (INV-9).
-- **Rule:** The server reads the EODHD key and database passwords from the environment or Docker secrets. An administrator types the SMTP password on the e-mail page, and the server keeps it in a file of its private volume. Screens show only that a secret is set.
+- **Rule:** The server reads the database passwords from the environment or Docker secrets. An administrator types the SMTP password on the e-mail page and the EODHD key on the data provider page (owner, 2026-12-17). The server keeps each in a file of its private volume. Screens show only that a secret is set.
 - **Rule:** `ingestion` removes the request address from errors and logs, because EODHD's key is part of it.
 
 ### AD-18 — Backup before migration
