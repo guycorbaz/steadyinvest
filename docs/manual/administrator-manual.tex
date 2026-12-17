@@ -73,7 +73,6 @@ Open \sipath{.env} in a text editor and set at least the first two lines of this
     \ttfamily\small STEADYINVEST\_DATABASE\_PASSWORD & Required. Choose a long one. The database keeps the password of its first start. \\
     \ttfamily\small STEADYINVEST\_PUBLIC\_ADDRESS & The address that members type, without a path. Without it: \texttt{http://localhost:8080}. \\
     \ttfamily\small STEADYINVEST\_PORT & The port on this machine. Without it: 8080. \\
-    \ttfamily\small STEADYINVEST\_SMTP\_PASSWORD & The password of your SMTP server, if it has one. \\
     \ttfamily\small STEADYINVEST\_BACKUPS & The folder of the backups. Without it: \texttt{backups} beside \texttt{compose.yaml}. \\
     \bottomrule
 \end{xltabular}
@@ -238,15 +237,16 @@ The command shows a temporary password. With a wrong name, it lists the administ
 steadyinvest sends its messages through your own SMTP server. You can use the application without it.
 
 \begin{enumerate}
-    \item If the SMTP server asks for a password, write it in \sipath{.env} as \texttt{STEADYINVEST\_SMTP\_PASSWORD} and run \sicommand{docker compose up -d}.
-    \item Open \textbf{E-mail} in the menu. Type the server, the port, the encryption, the user and the sender address, then choose \textbf{Save}.
+    \item Open \textbf{E-mail} in the menu. Type the server, the port, the encryption, the user, the password and the sender address, then choose \textbf{Save}. Leave the user empty if the server asks for no sign-in: the password field then disappears.
     \item Type your own address under \textbf{Test e-mail} and choose \textbf{Send a test e-mail}.
 \end{enumerate}
+
+The page never shows the password again. Leave its field empty to keep the saved one. If you change the server, the port, the encryption or the user, type the password again.
 
 When the test fails, the page gives the reason. When it succeeds and nothing arrives, look among the spam.
 
 \begin{caution}
-An administrator can change the SMTP server, and the server then receives the SMTP password. Use an SMTP account that serves steadyinvest only.
+The server keeps the SMTP password in a file of the Docker volume \texttt{steadyinvest\_private}, which is not encrypted. Anyone who controls Docker on the machine can read it. Use an SMTP account that serves steadyinvest only.
 \end{caution}
 
 \subsection{An SMTP server with a private certificate}
@@ -278,7 +278,7 @@ If the file has a \texttt{server} part already, add the new lines to that part. 
 The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. If you chose another folder with \texttt{STEADYINVEST\_BACKUPS}, use that one in all commands of this manual. You can also download each file from the page.
 
 \begin{caution}
-A backup contains all data of the group. Protect each copy as well as the server itself. It does not contain the passwords of \sipath{.env}.
+A backup contains all data of the group. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env} nor the SMTP password.
 \end{caution}
 
 \subsection{Copy the backups to another place}\label{copies}
@@ -351,7 +351,7 @@ docker compose run --rm server restore FILE
 docker compose up -d
 \end{lstlisting}
 
-Do not create a first administrator: the accounts of the backup come back.
+Do not create a first administrator: the accounts of the backup come back. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page: no backup contains it.
 
 \subsection{When a restore is refused}
 
@@ -440,7 +440,7 @@ The first command shows whether both parts run. The second one shows the log, wh
 \end{xltabular}
 
 \begin{danger}
-\texttt{docker compose down --volumes} deletes the database. Never add \texttt{--volumes} to stop steadyinvest.
+\texttt{docker compose down --volumes} deletes the database and the SMTP password. Never add \texttt{--volumes} to stop steadyinvest.
 \end{danger}
 
 \siversionnote
