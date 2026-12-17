@@ -39,7 +39,7 @@ steadyinvest is made for a private network. Do not open it to the whole Internet
 
 \section{Installation}
 
-\subsection{Get the files}
+\subsection{Get the files}\label{files}
 
 \begin{enumerate}
     \item Create a folder for the installation:
@@ -60,7 +60,7 @@ mv env.example .env
 chmod 600 .env
 \end{lstlisting}
 
-\subsection{Choose the settings}
+\subsection{Choose the settings}\label{settings}
 
 Open \sipath{.env} in a text editor and set at least the first two lines of this table.
 
@@ -161,7 +161,7 @@ Then apply the setting:
 docker compose up -d
 \end{lstlisting}
 
-\subsection{Traefik in a container}
+\subsection{Traefik in a container}\label{traefik}
 
 A proxy in a container cannot reach \texttt{127.0.0.1:8080}. It must share a Docker network with steadyinvest. In this example, that network is called \texttt{proxy} and exists already. Create the file \sipath{compose.override.yaml} beside \sipath{compose.yaml}:
 
@@ -182,6 +182,22 @@ networks:
 Set \texttt{STEADYINVEST\_PUBLIC\_ADDRESS} to the address of the rule, with \texttt{https://} if Traefik adds HTTPS and \texttt{http://} if it does not. Then run \sicommand{docker compose up -d}. Compose reads the second file by itself. If two installations share one Traefik, replace \texttt{steadyinvest} by another name in the last two labels of the second one.
 
 The spaces at the start of each line matter in this file. Some PDF readers drop them when you copy: compare the result with the page.
+
+\subsection{On a Synology NAS}\label{synology}
+
+This was tried with DSM~7.4, Container Manager and Traefik in a container. The NAS needs an Intel or AMD processor. Container Manager reads one file per project. It shows a log only when the container uses the log driver of Synology.
+
+\begin{enumerate}
+    \item In the shared folder \sipath{docker}, create the folder \sipath{steadyinvest} and, inside it, the folder \sipath{backups}. Create both before the first start.
+    \item Copy \sipath{compose.yaml} of section~\ref{files} into \sipath{steadyinvest} under the name \sipath{docker-compose.yml}, and \sipath{env.example} under the name \sipath{.env}. Choose the settings as in section~\ref{settings}.
+    \item Give access to the folder \sipath{steadyinvest} to the administrators of the NAS only: \sipath{.env} holds the database password.
+    \item In \sipath{docker-compose.yml}, delete both lines \texttt{logging: *logging}. With them, the tab \textbf{Log} of Container Manager stays empty, and you do not see the setup code.
+    \item Add the lines of \sipath{compose.override.yaml} of section~\ref{traefik} to \sipath{docker-compose.yml} itself: \texttt{networks} and \texttt{labels} under \texttt{server}, and the block \texttt{networks} at the end of the file. Replace \texttt{invest.home.arpa} by your name, and set \texttt{STEADYINVEST\_PUBLIC\_ADDRESS} as in that section. Without a proxy, no other machine reaches the page. The network \texttt{proxy} must exist already.
+    \item In Container Manager, open \textbf{Project}, choose \textbf{Create}, give the name \texttt{steadyinvest}, choose the folder \sipath{steadyinvest} and keep the file that is there.
+    \item Open the container of the server, then its tab \textbf{Log}: the setup code is there.
+\end{enumerate}
+
+The container \texttt{backup-folder} stops after a few seconds: it only prepares the folder \sipath{backups}. After a change of \sipath{docker-compose.yml} or \sipath{.env}, choose \textbf{Action} > \textbf{Build} in the project: Container Manager then creates the containers again. The database and the SMTP password stay, as they are in volumes.
 
 \section{Accounts}\label{accounts}
 
