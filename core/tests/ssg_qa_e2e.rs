@@ -132,7 +132,7 @@ fn forecast_low_option_b_uses_the_average_low_price() {
     assert_eq!(
         out.risk_reward.present_price_zone,
         Some(Zone::Buy),
-        "18 is inside the first third of [12.2102, 44.78976]"
+        "18 is inside the lowest quarter of [12.2102, 44.78976]"
     );
 }
 
@@ -279,11 +279,11 @@ fn ud_below_target_fires_and_a_neutral_zone_price_is_a_measured_miss() {
     );
 }
 
-/// The Sell zone classification through the engine: price in the top third.
+/// The Sell zone classification through the engine: price in the highest quarter.
 #[test]
-fn a_price_in_the_top_third_classifies_as_sell() {
+fn a_price_in_the_highest_quarter_classifies_as_sell() {
     let mut observations = tutorial_observations();
-    observations.current_price = Some(d("40")); // ∈ (34.05984, 44.78976]
+    observations.current_price = Some(d("40")); // ∈ (36.74232, 44.78976]
     let out = compute(&tutorial_financials(), &tutorial_judgment(), &observations);
     assert_eq!(out.risk_reward.present_price_zone, Some(Zone::Sell));
     assert_eq!(out.verdict_facts.present_price_zone, Some(Zone::Sell));

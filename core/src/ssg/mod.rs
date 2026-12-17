@@ -282,7 +282,7 @@ fn verdict_facts(
         );
     let placed = |c| if outside { CriterionFact::Unmet } else { c };
     let withheld = |c| match c {
-        CriterionFact::Met if outside => CriterionFact::UnmetByInsufficiency,
+        CriterionFact::Met if outside => CriterionFact::WithheldOutsideRange,
         c => c,
     };
     let ud_at_or_above_target = placed(ud_at_or_above_target);

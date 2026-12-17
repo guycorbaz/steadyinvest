@@ -31,8 +31,8 @@ pub use quick_screen::{QuickScreen, QuickScreenLadder, QuickScreenPriceRow, rend
 pub use review::{DueLine, PortfolioReview, ReviewLine, ShareLine, render_portfolio_review};
 pub use zones::ZoneNouns;
 
-/// THE display of an undefined U/D ratio (owner decision, Guy 2026-10-03): the current price is at
-/// or below the forecast low — no downside left while the upside is positive
+/// THE display of an undefined U/D ratio (owner decision, Guy 2026-10-03): the current price is
+/// the forecast low — no downside left while the upside is positive
 /// (`UpsideDownside::Undefined` implies `forecast_high > forecast_low`, else the core says
 /// `Unknown`), so the ratio is unbounded: the MOST favourable case, not an absence. Every screen
 /// (study, scenarios, comparison, review, frozen verdict, study list, replacement candidates)

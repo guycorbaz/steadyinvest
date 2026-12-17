@@ -551,7 +551,7 @@ proptest! {
     /// AC 5 property: degradation holds for EVERY choice of mutated load-bearing input —
     /// any of the 4 year fields on any of the 5 usable years (divergent rail edit ⇒
     /// not-validated ⇒ Provisional), or any of the 5 judgment inputs withdrawn (missing ⇒
-    /// Withheld). In every case the new frame's verdict is NOT Full, the evidence names the
+    /// Withheld, except the high estimate, which the engine then proposes ⇒ Provisional). In every case the new frame's verdict is NOT Full, the evidence names the
     /// input, and the old Full verdict is orphaned (old hash ≠ new hash).
     #[test]
     fn degradation_holds_for_every_load_bearing_input(slot in 0..25usize) {
@@ -596,7 +596,8 @@ proptest! {
                 input: GatedInput::JudgmentInput {
                     name: LOAD_BEARING_JUDGMENT_INPUTS[slot - 20],
                 },
-                state: GateState::Missing,
+                // Without a member's high estimate the engine proposes one: present, but nobody's.
+                state: if slot == 20 { GateState::Proposed } else { GateState::Missing },
             };
         }
 
@@ -605,7 +606,7 @@ proptest! {
             !matches!(after.verdict(), Verdict::Full(_)),
             "invariant 2b violated for {expected:?}: verdict stayed Full after the mutation"
         );
-        if slot < 20 {
+        if slot <= 20 {
             prop_assert!(matches!(after.verdict(), Verdict::Provisional(_)));
         } else {
             prop_assert!(matches!(after.verdict(), Verdict::Withheld(_)));

@@ -272,6 +272,9 @@ pub enum CriterionFact {
     Unmet,
     /// The criterion's input is `unknown` — unmet by insufficiency, not by measurement.
     UnmetByInsufficiency,
+    /// The criterion would be met, but the price is outside the forecast range: a favourable reading
+    /// of a forecast that is to review, or already exceeded, is withheld. Its figure is known.
+    WithheldOutsideRange,
 }
 
 /// Neutral verdict **facts** (FR13 posture): the present-price zone and the four

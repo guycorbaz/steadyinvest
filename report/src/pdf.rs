@@ -23,7 +23,9 @@ use steadyinvest_contract::{MarketFacts, PriceFact, Study};
 use steadyinvest_core::method::{FORECAST_HORIZON_YEARS, USABLE_YEARS_FLOOR};
 use steadyinvest_core::normalize::{CanonicalYear, NormalizeError};
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
-use steadyinvest_core::ssg::{Trend, UpsideDownside, Zone, ZoneBounds};
+use steadyinvest_core::ssg::{
+    EstimateSource, PricePosition, Trend, UpsideDownside, Zone, ZoneBounds,
+};
 
 use crate::zones::{ZoneNouns, lower};
 
@@ -473,6 +475,8 @@ pub fn render_study_pdf_with(
                 placed.estimated_high_eps.is_some(),
                 &mut ai_in_4,
             )
+        } else if outputs.growth.estimated_high_eps_source == Some(EstimateSource::Proposed) {
+            format!("{est_high_text} {PROPOSED}")
         } else {
             est_high_text
         };
@@ -570,7 +574,22 @@ pub fn render_study_pdf_with(
                     None => b.indent_line(PRICE_ABSENT),
                 }
             }
-            None => b.line("C · Zonage : — (prévision incomplète ou plage dégénérée)"),
+            None => {
+                b.line("C · Zonage : — (prévision incomplète ou plage dégénérée)");
+                // Without zones the engine can still tell a price beyond one forecast price.
+                let place = match r.price_position {
+                    Some(PricePosition::ForecastToReview) => Some(PricePlace::Below),
+                    Some(PricePosition::BeyondSellZone) => Some(PricePlace::Above),
+                    Some(PricePosition::InRange) | None => None,
+                };
+                if let Some(place) = place {
+                    b.indent_line(&format!(
+                        "Le cours actuel {} se situe : {}",
+                        nf.money(current_price),
+                        price_position(place, zones),
+                    ));
+                }
+            }
         }
         b.line(&format!(
             "D · Ratio hausse / baisse : (prix haut {} − cours {}) ÷ (cours {} − prix bas {}) = {}",
@@ -1332,6 +1351,7 @@ fn frozen_block(
         FrozenCriterion::Met => FROZEN_CRIT_MET,
         FrozenCriterion::Unmet => FROZEN_CRIT_UNMET,
         FrozenCriterion::UnmetByInsufficiency => FROZEN_CRIT_UNKNOWN,
+        FrozenCriterion::WithheldOutsideRange => FROZEN_CRIT_OUTSIDE,
     };
     let dec = |m: &Option<steadyinvest_contract::Money>| m.as_ref().map(|m| m.as_decimal());
     let verdict = |v: &FrozenVerdict| {
@@ -1529,9 +1549,12 @@ const FROZEN_ROW_METHOD: &str = "Méthode";
 const FROZEN_CAUSE: &str = "Cause";
 const FROZEN_QV_MET: &str = "critères réunis";
 const FROZEN_QV_UNMET: &str = "critères non réunis";
+/// After an estimate the engine proposes and nobody judged (E01-REQ-13).
+const PROPOSED: &str = "(proposé, à juger)";
 const FROZEN_CRIT_MET: &str = "réuni";
 const FROZEN_CRIT_UNMET: &str = "non réuni";
 const FROZEN_CRIT_UNKNOWN: &str = "inconnu";
+const FROZEN_CRIT_OUTSIDE: &str = "écarté (cours hors de la plage)";
 const FROZEN_UD_TARGET: &str = ">= 3";
 const FROZEN_RV_CEILING: &str = "< 100 %";
 const FROZEN_DOUBLE: &str = ">= doublement";
@@ -1639,9 +1662,11 @@ const REPORT_USER_FACING: &[&str] = &[
     FROZEN_CAUSE,
     FROZEN_QV_MET,
     FROZEN_QV_UNMET,
+    PROPOSED,
     FROZEN_CRIT_MET,
     FROZEN_CRIT_UNMET,
     FROZEN_CRIT_UNKNOWN,
+    FROZEN_CRIT_OUTSIDE,
     FROZEN_UD_TARGET,
     FROZEN_RV_CEILING,
     FROZEN_DOUBLE,
@@ -2534,7 +2559,17 @@ impl Doc {
             .filter(|y| matches!(y.usability, YearUsability::Usable))
             .map(|y| y.year)
             .max();
-        let projection_start = base_year.and_then(|b| eps.iter().find(|p| p.0 == b).copied());
+        // An estimate that comes from the trend line starts on that line, not on the year's own EPS.
+        let growth = &outputs.growth;
+        let line = growth.eps_line.as_ref().ok().filter(|_| {
+            growth
+                .estimated_high_eps_source
+                .is_some_and(|s| s != EstimateSource::Entered)
+        });
+        let projection_start = base_year.and_then(|b| match line {
+            Some(line) => Some((b, line.value_in(b)?.to_f64()?)),
+            None => eps.iter().find(|p| p.0 == b).copied(),
+        });
         let has_estimate = est_high.is_some() || est_low.is_some();
         let scale_note = chart_scale_note(
             anchor.map(|a| a.0),
@@ -4319,6 +4354,11 @@ mod tests {
         let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         let p2 = shown_text(&page_streams(&bytes)[1]);
         assert!(shows(&p2, "× BPA estimé haut 9.01 ="), "derived, unmarked");
+        // Nobody judged anything: the engine's proposal says so.
+        s.judgment.projected_eps_growth_pct = None;
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
+        let p2 = shown_text(&page_streams(&bytes)[1]);
+        assert!(shows(&p2, &format!("× BPA estimé haut 5.00 {PROPOSED} =")));
         // The markers take no room and never print.
         assert_eq!(text_width(&judged("18"), FONT), text_width("18*", FONT));
         assert_eq!(winansi(&judged("1 2")), winansi("1\u{00A0}2*"));
@@ -4913,9 +4953,25 @@ mod tests {
     }
 
     #[test]
+    fn a_price_below_the_low_is_said_even_without_a_forecast_high() {
+        let mut facts = demo_facts();
+        facts.price.as_mut().unwrap().value = money_of("30");
+        let mut s = demo_study();
+        let bytes = render_study_pdf(&s, &facts, NumberStyle::Point).unwrap();
+        assert!(contains(&bytes, BELOW_RANGE));
+        s.judgment.judged_avg_high_pe = None;
+        let bytes = render_study_pdf(&s, &facts, NumberStyle::Point).unwrap();
+        assert!(contains(&bytes, BELOW_RANGE));
+        assert!(!contains(
+            &render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap(),
+            BELOW_RANGE
+        ));
+    }
+
+    #[test]
     fn section_4_states_the_four_low_price_candidates() {
         // demo: judged low P/E 10 × est. low EPS 4 = 40; the five lows are 50; no severe low
-        // entered; dividend 2 ÷ average high yield 4 % (2 ÷ 50) = 50.
+        // entered; dividend 2 ÷ highest yield 4 % (2 ÷ 50) = 50.
         for nf in [NumberStyle::Point, NumberStyle::Comma] {
             let bytes = render_study_pdf(&demo_study(), &demo_facts(), nf).unwrap();
             // G1 final (L6): the yield keeps its decimal place, as on the screen (« 4,0 % »).

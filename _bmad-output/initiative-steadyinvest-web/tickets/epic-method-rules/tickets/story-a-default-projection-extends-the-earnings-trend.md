@@ -67,3 +67,6 @@ Verify: The owner reads the twelve real examples: growth, spread, gap, projectio
 - Decision: 2026-12-17, approved by the owner: Sales use the same calculation as earnings. The displayed historical growth is the growth of the line.
 - Decision: 2026-12-17, approved by the owner: The default fills the high estimate only. The low estimate stays a member's judgment.
 - Step for a person: the owner reads the twelve examples.
+- Choice made during the work: an excluded year is left out of both lines, sales and earnings, and is not replaced by an older year. The projection always ends five years after the latest year, even if that year is excluded.
+- Choice made during the work: the default fills the high estimate, and not the average earnings of the five-year return, which waits for a judged growth.
+- For the web epics: the engine accepts the excluded years, but the stored study does not hold them yet. A judged growth alone does not fill the high estimate's check, so accepting a proposal must store the EPS too.

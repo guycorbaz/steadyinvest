@@ -13,8 +13,9 @@ use steadyinvest_core::normalize::{
     CanonicalFinancials, PlausibilityKey, RawAmount, RawYear, normalize,
 };
 use steadyinvest_core::ssg::{
-    CalcFinding, CriterionFact, ForecastLowOption, JudgmentInputs, MarketObservations,
-    PricePosition, QualityFlagKey, SsgOutputs, UpsideDownside, Zone, compute,
+    CalcFinding, CriterionFact, EstimateSource, ForecastLowOption, JudgmentInputs,
+    MarketObservations, NoTrendLine, PricePosition, QualityFlagKey, SsgOutputs, UpsideDownside,
+    Zone, compute,
 };
 
 fn d(s: &str) -> Decimal {
@@ -170,6 +171,99 @@ fn worked_example_derived_high_eps_when_no_direct_judgment() {
         Some(d("2.357947691")),
         "derived: 1.4641 × 1.1^5 (exact integer power)"
     );
+    assert_eq!(
+        out.growth.estimated_high_eps_source,
+        Some(EstimateSource::JudgedGrowth)
+    );
+}
+
+/// The tutorial study with its last EPS at half its trend, and no high estimate.
+fn weak_last_year() -> (CanonicalFinancials, JudgmentInputs) {
+    let mut financials = tutorial_financials();
+    financials.years[4].eps = Some(d("0.73205"));
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    (financials, judgment)
+}
+
+fn near(actual: Option<Decimal>, expected: &str) {
+    assert_close(actual, expected, "0.0001", "by separate calculation");
+}
+
+/// Local rule of story 4: a projection starts from the line, never from a weak latest EPS. Line of
+/// 1, 1.1, 1.21, 1.331, 0.73205: growth −4.2394 %, value 0.9659 in 2025 (least squares on the
+/// logarithms, calculated apart).
+#[test]
+fn a_projection_starts_on_the_line() {
+    let (financials, judgment) = weak_last_year();
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    near(out.growth.eps_cagr_pct, "-4.2394");
+    near(out.growth.estimated_high_eps, "1.5557"); // 0.9659 × 1.1^5, not 0.73205 × 1.1^5 = 1.1790
+    near(out.growth.eps_gap_pct, "-24.2142");
+    near(out.returns.avg_annual_eps, "1.2974"); // mean of 0.9659 × 1.1^1..5
+}
+
+/// E01-REQ-10/13 — without a judged growth, the line itself is extended, and only proposed.
+#[test]
+fn the_default_extends_the_line_and_is_marked_as_proposed() {
+    let (financials, mut judgment) = weak_last_year();
+    judgment.projected_eps_growth_pct = None;
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    near(out.growth.estimated_high_eps, "0.7778"); // 0.9659 × 0.957606^5
+    assert_eq!(
+        out.growth.estimated_high_eps_source,
+        Some(EstimateSource::Proposed)
+    );
+    assert_eq!(
+        out.returns.avg_annual_eps, None,
+        "the default fills the high estimate only"
+    );
+    judgment.estimated_low_eps = None;
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert_eq!(out.growth.estimated_low_eps, None);
+    // An estimate entered by a member is never touched.
+    judgment.estimated_high_eps = Some(d("2"));
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert_eq!(out.growth.estimated_high_eps, Some(d("2")));
+    assert_eq!(
+        out.growth.estimated_high_eps_source,
+        Some(EstimateSource::Entered)
+    );
+}
+
+/// E01-REQ-11 — without the weak year the line is the 10 % one again; the horizon does not move:
+/// 1.331 × 1.1^6 is the 2030 value, as 1.4641 × 1.1^5.
+#[test]
+fn an_excluded_latest_year_keeps_the_horizon() {
+    let (financials, mut judgment) = weak_last_year();
+    judgment.excluded_years = vec![2025];
+    let judged = compute(&financials, &judgment, &tutorial_observations());
+    near(judged.growth.eps_cagr_pct, "10");
+    near(judged.growth.estimated_high_eps, "2.3579");
+    near(judged.growth.eps_gap_pct, "-50");
+    judgment.projected_eps_growth_pct = None;
+    let proposed = compute(&financials, &judgment, &tutorial_observations());
+    near(proposed.growth.estimated_high_eps, "2.3579");
+}
+
+/// E01-REQ-12 — a kept loss gives its year as the reason, and nothing is projected, even at a
+/// judged growth.
+#[test]
+fn a_loss_year_stops_every_projection_until_it_is_excluded() {
+    let (mut financials, mut judgment) = weak_last_year();
+    financials.years[1].eps = Some(d("-0.5"));
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert_eq!(
+        out.growth.eps_line,
+        Err(NoTrendLine::NotPositive { year: 2022 })
+    );
+    assert_eq!(out.growth.estimated_high_eps, None);
+    assert_eq!(out.growth.estimated_high_eps_source, None);
+    assert_eq!(out.returns.avg_annual_eps, None);
+    assert!(out.growth.sales_line.is_ok(), "sales keep their own line");
+    judgment.excluded_years = vec![2022];
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert!(out.growth.estimated_high_eps.is_some());
 }
 
 #[test]
@@ -446,7 +540,7 @@ fn worked_example_flags_findings_confidence_verdict() {
 // ── Spec §9 degenerate-input table — each engine row ──
 
 /// Row 1: U/D denominator ≤ 0. Equality (`current == forecast_low`) is allowed by the §4
-/// constraint ⇒ Undefined but NO finding; strictly below ⇒ Undefined + `low_price_above_current`.
+/// constraint ⇒ Undefined but NO finding; strictly below ⇒ Unknown + `low_price_above_current`.
 #[test]
 fn s9_ud_denominator_nonpositive_is_undefined_not_a_number() {
     let financials = tutorial_financials();
@@ -542,6 +636,77 @@ fn a_price_above_the_forecast_high_is_beyond_the_sell_zone() {
     );
 }
 
+/// The criteria whose figures are known say why they are not favourable: the price, not a missing
+/// input.
+#[test]
+fn a_known_figure_outside_the_range_is_withheld_not_unknown() {
+    let mut below = tutorial_observations();
+    below.current_price = Some(d("12.5"));
+    let v = compute(&tutorial_financials(), &tutorial_judgment(), &below).verdict_facts;
+    assert_eq!(
+        v.relative_value_below_ceiling,
+        CriterionFact::WithheldOutsideRange
+    );
+    assert_eq!(
+        v.appreciation_at_or_above_double,
+        CriterionFact::WithheldOutsideRange
+    );
+    assert_eq!(v.present_price_in_buy_zone, CriterionFact::Unmet);
+}
+
+/// The position when one forecast price is missing, and in an inverted range.
+#[test]
+fn the_price_position_needs_only_the_forecast_price_it_is_beyond() {
+    let position = |judgment: &JudgmentInputs, price: &str| {
+        let mut observations = tutorial_observations();
+        observations.current_price = Some(d(price));
+        compute(&tutorial_financials(), judgment, &observations)
+            .risk_reward
+            .price_position
+    };
+    let mut no_high = tutorial_judgment();
+    no_high.judged_avg_high_pe = None;
+    assert_eq!(
+        position(&no_high, "12.5"),
+        Some(PricePosition::ForecastToReview)
+    );
+    assert_eq!(position(&no_high, "13"), None, "above the low: unknown");
+    let mut no_low = tutorial_judgment();
+    no_low.judged_avg_low_pe = None;
+    assert_eq!(position(&no_low, "45"), Some(PricePosition::BeyondSellZone));
+    assert_eq!(position(&no_low, "44"), None);
+    // High 12.4416 below low 12.6: no price is « beyond » a degenerate high.
+    let mut inverted = tutorial_judgment();
+    inverted.judged_avg_high_pe = Some(d("5"));
+    assert_eq!(position(&inverted, "18"), None);
+    assert_eq!(
+        position(&inverted, "12"),
+        Some(PricePosition::ForecastToReview)
+    );
+}
+
+/// The price of the year with the highest yield, with that year's dividend: exactly the low.
+#[test]
+fn a_dividend_supported_low_equal_to_the_price_is_the_buy_zone() {
+    for low in ["10.07", "10.14", "9.99", "11.01"] {
+        let mut financials = tutorial_financials();
+        for year in &mut financials.years {
+            year.dividend_per_share = Some(d("0.1"));
+        }
+        financials.years[2].low_price = Some(d(low));
+        financials.years[2].dividend_per_share = Some(d("0.45"));
+        let mut judgment = tutorial_judgment();
+        judgment.forecast_low_option = ForecastLowOption::DividendSupported;
+        judgment.present_full_year_dividend = Some(d("0.45"));
+        let mut observations = tutorial_observations();
+        observations.current_price = Some(d(low));
+        let out = compute(&financials, &judgment, &observations);
+        assert_eq!(out.risk_reward.forecast_low, Some(d(low)));
+        assert_eq!(out.risk_reward.present_price_zone, Some(Zone::Buy));
+        assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Undefined);
+    }
+}
+
 /// E01-REQ-09 — yields from 2 % to 4 %, dividend 0.45: 0.45 ÷ 4 % = 11.25, not 0.45 ÷ 3 % = 15.
 #[test]
 fn the_dividend_supported_low_uses_the_highest_yield() {
@@ -583,6 +748,31 @@ fn undefined_ud_at_the_forecast_low_completes_a_candidate_verdict() {
     assert_eq!(v.present_price_in_buy_zone, CriterionFact::Met);
     assert_eq!(v.appreciation_at_or_above_double, CriterionFact::Met);
     assert!(v.quality_value_candidate, "all four criteria are Met");
+}
+
+/// E01-REQ-13 — every gate said green by the caller, and still no full verdict: the high estimate is
+/// the engine's own. The same study with the member's value is full.
+#[test]
+fn a_proposed_estimate_is_never_validated_whatever_the_gates_say() {
+    use steadyinvest_core::verdict::{GateState, InputGates, StudySnapshot, Verdict, YearGates};
+    let gates = || {
+        let years = (2021..=2025).map(|y| YearGates::new(y, [GateState::ValidatedFresh; 4]));
+        InputGates::new(years.collect(), [GateState::ValidatedFresh; 5])
+    };
+    let mut judgment = tutorial_judgment();
+    let snapshot = |j: &JudgmentInputs| {
+        StudySnapshot::new(&tutorial_financials(), j, &tutorial_observations(), gates())
+    };
+    assert!(matches!(snapshot(&judgment).verdict(), Verdict::Full(_)));
+    judgment.estimated_high_eps = None;
+    judgment.projected_eps_growth_pct = None;
+    let proposed = snapshot(&judgment);
+    assert!(matches!(proposed.verdict(), Verdict::Provisional(_)));
+    assert_eq!(
+        proposed.gates().judgment_gate("estimated_high_eps"),
+        Some(GateState::Proposed)
+    );
+    assert_eq!(proposed.verdict().open_gates().len(), 1);
 }
 
 /// An UNKNOWN U/D (missing input — here no current price) keeps the criterion withheld: the
@@ -771,13 +961,13 @@ fn s9_per_year_nonpositive_denominators_are_excluded_from_averages() {
     }
 }
 
-/// Row 7: forecast-low option (d) with average high yield ≤ 0 or unknown is NOT selectable.
+/// Row 7: forecast-low option (d) with a highest yield ≤ 0 or unknown is NOT selectable.
 #[test]
-fn s9_dividend_supported_option_needs_a_positive_average_high_yield() {
+fn s9_dividend_supported_option_needs_a_positive_highest_yield() {
     let mut judgment = tutorial_judgment();
     judgment.forecast_low_option = ForecastLowOption::DividendSupported;
 
-    // Zero dividends across the window ⇒ avg high yield = 0 ⇒ not selectable.
+    // Zero dividends across the window ⇒ highest yield = 0 ⇒ not selectable.
     let zero_dividends = canonical(vec![
         full_year(2021, "1000", "1.00", "20.00", "10.00", "0", "120", "5.00"),
         full_year(2022, "1100", "1.10", "22.00", "11.00", "0", "121", "5.50"),
@@ -791,6 +981,7 @@ fn s9_dividend_supported_option_needs_a_positive_average_high_yield() {
     ]);
     let out = compute(&zero_dividends, &judgment, &tutorial_observations());
     assert_eq!(out.valuation.avg_high_yield_pct, Some(d("0")));
+    assert_eq!(out.valuation.highest_yield_pct, Some(d("0")));
     assert_eq!(
         out.risk_reward.forecast_low, None,
         "option (d) with yield ≤ 0 must degrade to unknown, never divide"
@@ -798,7 +989,7 @@ fn s9_dividend_supported_option_needs_a_positive_average_high_yield() {
     assert_eq!(out.risk_reward.zones, None);
     assert_eq!(out.risk_reward.upside_downside, UpsideDownside::Unknown);
 
-    // The happy path of option (d): tutorial avg high yield is 3% ⇒ 0.45 / 0.03 = 15.
+    // The happy path of option (d): the tutorial highest yield is 3% ⇒ 0.45 / 0.03 = 15.
     let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
     assert_eq!(
         out.risk_reward.forecast_low,

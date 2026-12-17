@@ -8,7 +8,7 @@
 //! quotient `(k·a)/(k·b)` is the same real number as `a/b` — asserted with **zero
 //! tolerance**. Price-dimensioned outputs scale by exactly k only when every division on
 //! their path terminates: the scale test constructs the forecast range as `3 × t` (option
-//! (c)) so the §4 thirds terminate, keeps all 5 window years usable so the §2/§3 means
+//! (c)) so the §4 zone limits terminate, keeps all 5 window years usable so the §2/§3 means
 //! divide by 5, and the §5 horizon mean divides by 5 — all terminating, hence `assert_eq!`.
 
 use proptest::collection::vec;
@@ -212,6 +212,16 @@ fn scale_year(year: &RawYear, k: Decimal) -> RawYear {
 
 /// Multiply the MONETARY judgment inputs by `k`; the dimensionless judgments (P/Es, growth
 /// %) stay fixed — they are ratios, not money (AC 9).
+/// Equal within 1e-15 of the value: the projected earnings start from the trend line, whose logarithms
+/// and exponentials are approximations. Unknown equals only unknown.
+fn close(a: Option<Decimal>, b: Option<Decimal>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => (a - b).abs() <= b.abs() * Decimal::new(1, 15),
+        _ => false,
+    }
+}
+
 fn scale_judgment(j: &JudgmentInputs, k: Decimal) -> JudgmentInputs {
     let mut s = j.clone();
     s.estimated_high_eps = j.estimated_high_eps.map(|v| v * k);
@@ -420,7 +430,7 @@ proptest! {
             })
             .collect();
 
-        // Terminating-thirds construction: forecast_high = pe × eps (exact product), option
+        // Terminating construction: forecast_high = pe × eps (exact product), option
         // (c) low = high − 3·t (> 0 assumed) ⇒ third = t exactly, in BOTH worlds.
         let forecast_high = Decimal::from(high_pe_int) * eps_estimate;
         let forecast_low = forecast_high - Decimal::from(3u32) * range_third;
@@ -476,12 +486,12 @@ proptest! {
         prop_assert_eq!(&scaled.risk_reward.present_price_zone, &base.risk_reward.present_price_zone,
             "zone classification must not move under scaling (k = {})", k);
         prop_assert_eq!(&scaled.returns.present_yield_pct, &base.returns.present_yield_pct);
-        prop_assert_eq!(&scaled.returns.avg_yield_pct, &base.returns.avg_yield_pct);
+        prop_assert!(close(scaled.returns.avg_yield_pct, base.returns.avg_yield_pct));
         prop_assert_eq!(&scaled.returns.projected_appreciation_pct, &base.returns.projected_appreciation_pct);
-        prop_assert_eq!(
-            &scaled.returns.projected_total_annualized_return_pct,
-            &base.returns.projected_total_annualized_return_pct
-        );
+        prop_assert!(close(
+            scaled.returns.projected_total_annualized_return_pct,
+            base.returns.projected_total_annualized_return_pct
+        ));
         prop_assert_eq!(&scaled.quality_flags, &base.quality_flags,
             "flags compare dimensionless metrics to constants (k = {})", k);
         prop_assert_eq!(&scaled.findings, &base.findings,
@@ -505,15 +515,15 @@ proptest! {
             (Some(s), Some(b)) => {
                 prop_assert_eq!(s.forecast_low, b.forecast_low * k);
                 prop_assert_eq!(s.buy_top, b.buy_top * k,
-                    "thirds terminate by construction, so zone bounds scale exactly (k = {})", k);
+                    "zone limits terminate by construction, so zone bounds scale exactly (k = {})", k);
                 prop_assert_eq!(s.neutral_top, b.neutral_top * k);
                 prop_assert_eq!(s.forecast_high, b.forecast_high * k);
             }
             (None, None) => {}
             (s, b) => prop_assert!(false, "zones presence diverged under scaling: {s:?} vs {b:?}"),
         }
-        prop_assert_eq!(scaled.returns.avg_annual_eps, times_k(base.returns.avg_annual_eps),
-            "projected EPS mean is monetary, /5 terminates (k = {})", k);
-        prop_assert_eq!(scaled.returns.avg_annual_dividend, times_k(base.returns.avg_annual_dividend));
+        prop_assert!(close(scaled.returns.avg_annual_eps, times_k(base.returns.avg_annual_eps)),
+            "projected EPS mean is monetary, up to the precision of ln and exp (k = {})", k);
+        prop_assert!(close(scaled.returns.avg_annual_dividend, times_k(base.returns.avg_annual_dividend)));
     }
 }
