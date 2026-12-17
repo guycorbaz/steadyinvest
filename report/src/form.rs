@@ -395,6 +395,16 @@ pub fn frozen_inputs(
         "j.forecast_low_option".to_string(),
         steadyinvest_contract::option_name(study.judgment.forecast_low_option).to_string(),
     );
+    let excluded: std::collections::BTreeSet<i32> = j.excluded_years.iter().copied().collect();
+    map.insert(
+        "j.excluded_years".to_string(),
+        if excluded.is_empty() {
+            ABSENT.to_string()
+        } else {
+            let years: Vec<String> = excluded.iter().map(i32::to_string).collect();
+            years.join(",")
+        },
+    );
     let q = to_observations(study, facts);
     for (field, v) in [
         ("current_price", q.current_price),
@@ -535,7 +545,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             frozen.inputs.len(),
-            5 * 7 + 9 + 6,
+            5 * 7 + 10 + 6,
             "every year field, every judgment input, every observation"
         );
         // Deterministic: the same study freezes to the same value.

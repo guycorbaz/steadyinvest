@@ -494,6 +494,13 @@ mod tests {
             inputs_digest(&f, &j, &o_b),
             "value-equal inputs must digest equal (Decimal::normalize before encoding)"
         );
+        let excluding = |years: &[i32]| {
+            let mut j = JudgmentInputs::empty();
+            j.excluded_years = years.to_vec();
+            inputs_digest(&f, &j, &o_a)
+        };
+        assert_ne!(excluding(&[]), excluding(&[2021]));
+        assert_eq!(excluding(&[2021, 2020]), excluding(&[2020, 2021, 2020]));
         assert_ne!(
             inputs_digest(&f, &j, &o_a),
             inputs_digest(&f, &j, &o_c),

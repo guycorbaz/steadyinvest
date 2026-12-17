@@ -3,8 +3,8 @@
 //!
 //! The line carries the historical growth, the default projection of earnings, and the start of
 //! every growth projection: from the line, never from the latest year's own figure. A kept year
-//! without a positive figure gives a **reason**, not a line: the engine never leaves a year out by
-//! itself, a member does ([`JudgmentInputs::excluded_years`]).
+//! without a positive figure gives a **reason**, not a line: among the usable years, the engine never leaves
+//! one out by itself, a member does ([`JudgmentInputs::excluded_years`]).
 //!
 //! [`JudgmentInputs::excluded_years`]: super::JudgmentInputs::excluded_years
 

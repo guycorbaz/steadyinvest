@@ -121,8 +121,8 @@ Normative details *(absorbed at ssg-1.1.0)*:
     deviation of the logarithmic distances to the line; **gap** = latest usable year's EPS ÷ the
     line's value that year − 1. The three are percentages rounded to 6 decimals, so that the
     approximations of `ln` and `exp` never cross a threshold.
-  - **No line, with its reason**: a kept year whose value is ≤ 0 (the year is named — the engine never
-    leaves a year out by itself), fewer than two kept years, or figures out of range. The growth is
+  - **No line, with its reason**: a kept year whose value is ≤ 0 (the year is named — among usable
+    years, the engine never leaves one out by itself; an unusable year, loss or not, is not in the line), fewer than two kept years, or figures out of range. The growth is
     then unknown and nothing is projected from it.
   - **Warnings** on the EPS line, which block nothing: growth **> 20 %** a year, spread **> 25 %**
     (none at exactly the threshold).
@@ -353,7 +353,7 @@ The verdict is **degraded or withheld** when any load-bearing input is missing, 
   `judged_avg_high_pe`, `judged_avg_low_pe` (or the selected forecast-low option), and `current_price`.
 
 When nobody entered nor judged the high estimate, the engine uses its own proposal (§1): the input is
-**proposed** and the verdict provisional, whatever the caller says of its validation *(from ssg-1.5.0)*.
+**proposed** and the verdict provisional at most, whatever the caller says of its validation *(from ssg-1.5.0)*.
 
 The `FullVerdict` type (Story 1.11) is constructible **only** when every load-bearing input is `✓`
 and not stale.

@@ -210,8 +210,6 @@ fn scale_year(year: &RawYear, k: Decimal) -> RawYear {
     scaled
 }
 
-/// Multiply the MONETARY judgment inputs by `k`; the dimensionless judgments (P/Es, growth
-/// %) stay fixed — they are ratios, not money (AC 9).
 /// Equal within 1e-15 of the value: the projected earnings start from the trend line, whose logarithms
 /// and exponentials are approximations. Unknown equals only unknown.
 fn close(a: Option<Decimal>, b: Option<Decimal>) -> bool {
@@ -222,6 +220,8 @@ fn close(a: Option<Decimal>, b: Option<Decimal>) -> bool {
     }
 }
 
+/// Multiply the MONETARY judgment inputs by `k`; the dimensionless judgments (P/Es, growth
+/// %) stay fixed — they are ratios, not money (AC 9).
 fn scale_judgment(j: &JudgmentInputs, k: Decimal) -> JudgmentInputs {
     let mut s = j.clone();
     s.estimated_high_eps = j.estimated_high_eps.map(|v| v * k);

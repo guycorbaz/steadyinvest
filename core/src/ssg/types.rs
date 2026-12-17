@@ -139,7 +139,7 @@ pub enum QualityFlagKey {
     RoeTrendDeclining,
     /// §2: the latest ROE is below `roe_low_pct()` (10%).
     RoeLow,
-    /// §1: the EPS CAGR is strictly below the sales CAGR.
+    /// §1: the EPS growth is strictly below the sales growth, both of the trend lines.
     EpsLagsSales,
     /// §2: the judged future high P/E exceeds `high_pe_aggressive()` (20).
     ProjectedHighPeAggressive,

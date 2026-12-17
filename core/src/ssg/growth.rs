@@ -56,7 +56,7 @@ fn quarterly_change_pct(latest: Option<Decimal>, year_ago: Option<Decimal>) -> O
         .checked_mul(Decimal::ONE_HUNDRED)
 }
 
-/// The most recent usable year, if any (projection base, §2 trend "recent" side).
+/// The most recent usable year, if any (the projection horizon counts from it; §2 trend "recent" side).
 pub(super) fn latest_usable(financials: &CanonicalFinancials) -> Option<&CanonicalYear> {
     financials
         .years

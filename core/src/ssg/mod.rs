@@ -198,7 +198,7 @@ fn quality_flags(
     {
         flags.push(QualityFlagKey::RoeLow);
     }
-    // EPS CAGR < sales CAGR (strict — equal CAGRs do NOT lag); either unknown ⇒ not raised.
+    // EPS growth < sales growth, of the trend lines (strict — equal growths do NOT lag); either unknown ⇒ not raised.
     if let (Some(eps), Some(sales)) = (growth.eps_cagr_pct, growth.sales_cagr_pct)
         && eps < sales
     {
