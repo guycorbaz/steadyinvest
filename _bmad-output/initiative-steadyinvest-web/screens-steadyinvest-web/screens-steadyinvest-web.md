@@ -1,0 +1,159 @@
+---
+title: "steadyinvest web: screens"
+status: draft
+date: 2026-12-17
+author: Claude, on the owner's mandate of 2026-12-17 (owner reviews on return)
+sources:
+  - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
+  - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r1-ux.md
+  - _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-ux.md
+  - _bmad-output/initiative-steadyinvest/ux-design-specification/ux-design-specification.md
+  - _bmad-output/initiative-steadyinvest/ux-entry-dialogs-refusals-cards/ux-entry-dialogs-refusals-cards.md
+---
+
+# steadyinvest web: screens
+
+The owner asked for a short screen design before the shared studies epic. The owner was away, so Claude wrote it on the owner's mandate. Every point marked **[OWNER]** is a choice the owner should check first. The stories of epics 3 to 7 refer to this file.
+
+## 1. What carries over from the desktop design
+
+The owner validated these rules for the desktop application. They stay, adapted to the browser:
+
+- **The study is the SSG form.** One page with the header and sections 1 to 5 from top to bottom, each one foldable, with a one-line summary when folded. Lettered columns, the visible grid and the semi-log chart stay. Fold state is kept per member and per study. A PDF shows every section.
+- **Sticky verdict bar** at the top of the study: zone, price and its date, upside/downside ratio, projected return.
+- **Judgment lines** on the charts are dragged or typed. Both stay in step. Zones, ratio and verdict recalculate at once. The server calculates, and the page shows the result (AD-10). A drag sends at most one request at a time, and the last value wins.
+- **The application never places a line for the member.** The least-squares default (owner decision) is shown as a **proposed** value: dotted, labelled « Proposed », with one action « Accept ». Validation refuses a study that still holds a proposed value (AD-6).
+- **Colour budget.** Saturated colour is spent on the three zones only, with the Okabe-Ito hues: buy `#009E73`, hold `#E69F00` (lighter), sell `#D55E00` (deeper). Every other state uses shape, texture or text. No colour shows a sign.
+- **Verdict integrity.** Full zone colour only when every input that the verdict uses is validated and not stale. Otherwise the verdict is hatched and says the date of its data.
+- **Tri-state cell tag:** none, `?` (to review) and `✓` (validated). A `✓` cell is protected: clearing the `✓` turns it back into `?`.
+- **Messages:** a refusal says what happened and what the member can do, in neutral words. One alert line in the header for errors that concern the whole page, as epic 2 does.
+- **`∞`** for an upside/downside ratio without downside, and `—` for an unknown one. Dates and times of recorded events are shown in the member's local time.
+
+## 2. Theme
+
+**[OWNER]** The desktop design chose a dark theme by default. The web pages of epic 2 are light. The web version keeps the light theme for 1.0 and adds a dark theme as a member's choice later. The zone hues stay the same in both, with the fill opacity of the light theme (15–18 % with a full-colour edge).
+
+## 3. Navigation and screens of 1.0
+
+A top bar, as in epic 2: **Home · Studies · Watchlist · Portfolio**, then the administrator's pages, then the member's own account, the language and « Sign out ».
+
+
+| Screen | Epic | Content |
+| --- | --- | --- |
+| Sign-in, setup, own password | 2 (built) | — |
+| Accounts, E-mail, Backups | 2 (built) | Administrators only |
+| **Data provider** | 3, 4 | Administrators: EODHD key (typed, never shown again, kept outside the database; epic 3), update time and last runs (epic 4) |
+| **Studies** | 3 | List: company, ticker, study state (section 4), zone, upside/downside, last validation, who edits, notes count |
+| **Study** | 3 | The SSG form (section 4 below) |
+| **Watchlist** | 3 | Securities followed without a study yet, and studied ones not held. A quick look per security: price, its date, zone of the last validation |
+| **Home** | 6 | Events not yet marked as seen by this member (section 4, Reviews) |
+| **Portfolio** | 5 | Holdings (quantity, cost, value, weight, zone, stop) and cash per bank label; buy, sell, dividend, deposit, withdrawal, fee; correction by reversal |
+| **My account** | 2 (built), 3, 6 | Password, language, number format (epic 3); e-mail digest: daily (default), weekly or none (epic 6) |
+
+The AI keys and Proposals screens come in 1.1 (section 7).
+
+Members with read-only access see the same screens without action buttons. A button that a level never has is hidden. A button blocked only for now (a study locked by someone else) is shown disabled, with the reason beside it (r1-ux §5).
+
+**Phone (narrow screen):** Home, the lists as cards, a study's summary (verdict bar, judgments, notes) and « Add a note ». No grid entry, no line dragging, no trade entry.
+
+## 4. The study page
+
+### Creating a study
+
+- « New study » asks for a ticker with its exchange suffix (`NESN.SW`, `AAPL.US`). The page shows the company name, the exchange, the quote currency and the statement currency before the fetch, from one provider request.
+- If a study of that security exists, the page opens it instead of creating a second one.
+- A study can also start empty, for figures typed by hand.
+- A failed fetch says why (unknown ticker, no key, provider refused, network) and keeps the ticker. A partial fetch creates the study, and each missing cell shows as missing.
+
+### States of a study
+
+| State | Meaning | Verdict bar | List |
+| --- | --- | --- | --- |
+| **Draft** | Never validated | Hatched verdict, « Provisional » | « Draft » |
+| **Validated** | Unchanged since its validation | Full zone colour, « Validated by Marie on 02.11.2026 » | Date of validation |
+| **Changed since validation** | A judgment or a fact accepted after the validation | Hatched verdict, « Provisional, changed since the validation of 02.11.2026 » | « Changed » |
+| **New data waiting** | Added to one of the three above (epic 4) | A band above the bar | A mark beside the state |
+
+Full zone colour needs also that every input used by the verdict is `✓` and not stale. Otherwise the verdict is hatched and says « Provisional » in text, never by colour alone.
+
+### Reading and editing
+
+- A study opens **for reading**. « Edit » takes the lock for this member (AD-8).
+- Others then see a band that fits their access level: « Marie has been editing this study since 14:05. You can read it and add a note. » (studies level) or « … You can read it. » (read-only).
+- **Confirmed entry:** Enter, Tab or leaving the field confirms and saves it at once. Escape gives back the previous value. A status line says « Saving… », « Saved at 14:07 » or « Not saved — Retry ». A value that was not saved stays in its field.
+- **Input** means a confirmed entry, a key typed in a field, or a line dragged. Clicks and scrolling are not input.
+- Two minutes before the 15 minutes without input, a band says « Editing ends at 14:20 » with « Keep editing ». At 14:20: « Editing ended at 14:20 after 15 minutes without input. Confirmed entries are saved. » Then « Edit again », or the name of the member who took the lock since. A field that was not confirmed stays visible, so it can be copied.
+- When the session ends or the network fails, the page keeps the open field and says so. Nothing is saved without the lock.
+- The same member in a second tab sees: « You are editing this study in another tab. » with « Edit here », which moves the lock.
+- An administrator may end someone else's lock. The page shows the holder's last input time and asks for confirmation. The former holder's page says who ended it. **[OWNER]** r1-ux proposed that any studies member may take over a lock idle for some minutes. The 15-minute release makes it less needed: not built unless the owner asks.
+- Open study pages ask the server for the lock and version every 5 seconds, and stop asking while the tab is hidden.
+- A reader never sees values change under their eyes. When a newer version exists, a band says « Marie saved changes — Show them ». Focus never moves for a band.
+- Undo works inside one editing session, on that member's own entries only. It never brings back an older automatic price (r1-ux §12 q1).
+
+### Facts and judgments
+
+- **Facts** (statements, price, shares) come from EODHD or are typed. Each cell carries a small visible mark of its source (provider, typed). Click, tap or Enter on a cell opens a details panel: source, date, author, earlier values.
+- Fetched and typed cells start untagged. The member checks them one by one: « Next unchecked » (keyboard `N`) moves to the next untagged or `?` cell, and Space sets `✓`. No action sets `✓` on many cells at once.
+- **Judgments**: projected growth of sales and EPS, high and low P/E, the low-price method, excluded years, the rationale text. The details panel of a judgment shows its author, its date and the facts it started from.
+- **The rule shown to members:** « Updates change the facts, never your judgments. »
+- **New facts** (a new fiscal year, a restated figure) are **parked** (epic 4). A neutral band says « 2026 results are available. Your judgments are unchanged. », with « Review ». Review shows old and new values side by side, one line per value. Each line is applied or declined. Then each judgment shows « Confirm » or « Change ». **The verdict stays on the confirmed result (AD-5), hatched, until each judgment is confirmed or changed.** Epic 3 shows facts fetched on demand only.
+- The price and trailing earnings follow the market without parking. The verdict bar says « Price of 15.12.2026 ».
+
+### Proposed projection
+
+- The least-squares default appears beside the growth judgments as « Proposed: 8.4 % a year », dotted on the chart.
+- Beside it, in text and never blocking (owner decisions): « Above 20 % a year » when the proposed growth exceeds 20 %, and « Earnings too irregular for a line (spread 31 %) » when the typical spread exceeds 25 %.
+- « Accept » takes the proposed value as the member's judgment. Typing a value or dragging the line does the same with the member's value. Either way the judgment then belongs to that member.
+
+### Validation
+
+- In edit mode, a panel beside « Validate » lists what still blocks it, for example « 3 cells to review · 1 proposed value · rationale empty ». Each item leads to its place. « Validate » stays disabled until the list is empty.
+- « Validate » records the verdict with the name of the validator and the date.
+- A later difference with the validated verdict shows a band only when the zone, a criterion, the method version or parked data changed (r1-ux §7). Small numeric differences stay behind « Compare with the validation ».
+
+### Notes
+
+- Any member with the studies level adds a note **without the lock**. A note shows its author and its date and is never edited. « Correct » writes a new note that names the earlier one (INV-4).
+- A note may be marked **« Concern »** (« Réserve »). A concern stays beside the verdict until its author withdraws it. It never blocks validation. Withdrawing adds a record; nothing is deleted.
+- One study holds one set of judgments. Members' judgments are never averaged.
+
+### Reviews
+
+- « Record a review » on a study writes who, when, and one outcome: « No change », « Judgments changed », or « Study to redo », with an optional text. This clears « due for review » for the quarter (epic 6).
+- Home (epic 6) lists events that the member has not marked as seen. « Seen » is per member and per event. An event links to its study or position, and its study can record a review from there.
+
+### History
+
+A « History » panel lists the revisions: who, when, what changed (judgment, fact accepted, validation, note, review). Opening an old revision shows it for reading, with its verdict. Each judgment there offers « Copy this value » for use in editing.
+
+## 5. Words
+
+- **Zones.** The Handbook calls the zones « Buy », « Hold » and « Sell » (25/50/25, owner decision). The screens show them as zone names, « buy zone », never as advice: « The price is in the buy zone of the study validated on … », not « Buy ». French: « zone d'achat », « zone de conservation », « zone de vente ».
+- **Below the forecast low:** the verdict bar says « Forecast to review » in place of a zone name, without a favourable mark (owner decision).
+- **Above the forecast high:** the verdict bar says « Above the forecast high » in place of a zone name, as a signal (owner decision).
+- « Trailing stop » / « seuil suiveur », never « stop » alone in French.
+- « Concern » / « Réserve » for a note that holds a reservation.
+- Every text is in the catalogue, in both languages, and the wording test applies (E02-REQ-13).
+- Risk management texts say « Club rule, not part of the NAIC method » (owner decision).
+
+## 6. Numbers, dates and accessibility
+
+- **Number format** is a setting of My account, separate from the language: `1'234.56` (default) **[OWNER]**, `1,234.56` or `1 234,56`. Inputs accept both decimal separators.
+- **Dates** use `dd.mm.yyyy`, times `HH:MM`, in the member's local time.
+- Money shows its currency code. A statement currency different from the quote currency is named on the study header (AD-3).
+- Every draggable line has a labelled number field; the arrow keys move a focused line by one step.
+- Each chart has a table of its values for screen readers.
+- `?` and `✓` have accessible names (« to review », « validated »).
+- A recalculated verdict is announced politely once a drag ends, not during it.
+- Text on the hold zone fill is dark ink, so the light amber keeps a sufficient contrast.
+
+## 7. What this document leaves to later
+
+- **1.1:** AI keys (administrators create and revoke a key and set its portfolio access: none, weights only, full) and Proposals (candidates and proposed judgments, each with « Accept » or « Reject »). Owner decision: AI access comes in 1.1.
+- **Not in 1.0** (owner decision): comparison, batch screening, diversification review, returns and the full PERT report.
+- **Never planned:** meeting minutes, votes, live co-editing.
+
+## 8. Reviews of this document
+
+- 2026-12-17: independent UX review before epic 3; all 15 suggestions applied. The lock takeover by any member (section 4) is left to the owner.
+- Planned: a second UX review on the built screens at the end of epic 3.

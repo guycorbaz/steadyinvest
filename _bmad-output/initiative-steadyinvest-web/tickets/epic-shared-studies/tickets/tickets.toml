@@ -1,0 +1,127 @@
+# Stories of epic-shared-studies, in build order. Approved by the lead session on the owner's mandate on 2026-12-17, after an independent review.
+
+[[entry]]
+id = 1
+type = "story"
+title = "An administrator sets the provider key and a member follows a company"
+description = "An administrator types the EODHD key once. A member fetches a company, its facts are stored with their provider and date, and the member follows it on the watchlist."
+verify = "The owner types the key, adds NESN.SW to the watchlist and sees its price and date, also after a restart of the server."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05", "E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-12", "E03-REQ-13", "E03-REQ-14", "E03-REQ-15"]
+invariants = ["INV-4", "INV-5", "INV-8", "INV-9"]
+after = ["epic-club-installation"]
+hitl = true
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-3, AD-16, AD-17)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 and 4 (Creating a study)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A member creates a study and reads it"
+description = "A member creates a study from a fetch or empty and reads it as the SSG form. The server calculates the verdict from the facts the study uses, and the price can be refreshed."
+verify = "The owner creates a study of NESN.SW, reads every section, refreshes the price, restarts the server and finds the study unchanged."
+covers = ["E03-REQ-16", "E03-REQ-17", "E03-REQ-18", "E03-REQ-19", "E03-REQ-20", "E03-REQ-21", "E03-REQ-22", "E03-REQ-23", "E03-REQ-24", "E03-REQ-25", "E03-REQ-26", "E03-REQ-27", "E03-REQ-28", "E03-REQ-29", "E03-REQ-30"]
+invariants = ["INV-2", "INV-4", "INV-5", "INV-8"]
+after = ["epic-method-rules", 1]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-2, AD-3, AD-5, AD-10)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 3, 4 (Creating a study, Facts and judgments) and 6"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A member enters figures and judgments"
+description = "A member takes the lock, checks or types each figure and types each judgment. Each confirmed entry is saved at once as a revision with its author."
+verify = "The owner checks the cells of a study one by one, types every judgment and the rationale, restarts the server and finds every entry with their name."
+covers = ["E03-REQ-31", "E03-REQ-32", "E03-REQ-33", "E03-REQ-34", "E03-REQ-35", "E03-REQ-36", "E03-REQ-37", "E03-REQ-38", "E03-REQ-39", "E03-REQ-40", "E03-REQ-41", "E03-REQ-42", "E03-REQ-43", "E03-REQ-44", "E03-REQ-45", "E03-REQ-46", "E03-REQ-47", "E03-REQ-48", "E03-REQ-49", "E03-REQ-50", "E03-REQ-51"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-5", "INV-8"]
+after = [2]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-2, AD-6, AD-8, AD-9, AD-10)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 4 (Reading and editing, Facts and judgments) and 6"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Two members share a study, one editor at a time"
+description = "A second member sees who edits and cannot change the study. An idle lock ends without loss of a confirmed entry, and an administrator can end a lock."
+verify = "In two browsers, the owner edits with one account and reads with the other; after 15 minutes without input the lock ends and every confirmed entry is still there."
+covers = ["E03-REQ-52", "E03-REQ-53", "E03-REQ-54", "E03-REQ-55", "E03-REQ-56", "E03-REQ-57", "E03-REQ-58", "E03-REQ-59", "E03-REQ-60", "E03-REQ-61", "E03-REQ-62", "E03-REQ-63", "E03-REQ-64", "E03-REQ-65", "E03-REQ-66", "E03-REQ-67"]
+invariants = ["INV-3", "INV-4", "INV-8"]
+after = [3]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-8, AD-9)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (Reading and editing)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "The proposed projection and the verdict bar"
+description = "The study shows the proposed growth with its warnings, and the member accepts it or types a value. The verdict bar keeps the zone, price, ratio and return in view."
+verify = "The owner accepts the proposed growth of a study, types a high P/E, and sees the zone and the ratio change on the verdict bar."
+covers = ["E03-REQ-68", "E03-REQ-69", "E03-REQ-70", "E03-REQ-71", "E03-REQ-72", "E03-REQ-73", "E03-REQ-74", "E03-REQ-75", "E03-REQ-76", "E03-REQ-77", "E03-REQ-78", "E03-REQ-79", "E03-REQ-80", "E03-REQ-81", "E03-REQ-82"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-8"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-5, AD-6, AD-10)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 4 (States of a study, Proposed projection) and 5"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "A member moves the judgment lines on the semi-log chart"
+description = "The member drags or types the judgment lines on the semi-log chart, with the keyboard as well as the mouse. A table and a spoken announcement give the same facts to screen readers."
+verify = "The owner drags the high P/E line and the growth line, sees the field and the verdict bar follow, and moves a line with the arrow keys."
+covers = ["E03-REQ-83", "E03-REQ-84", "E03-REQ-85", "E03-REQ-86", "E03-REQ-87", "E03-REQ-88", "E03-REQ-89", "E03-REQ-90"]
+invariants = ["INV-1", "INV-5", "INV-8"]
+after = [5]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-6, AD-10)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1 and 6"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "A member validates a study and compares with the validation"
+description = "A member validates a study once nothing blocks it, and the verdict keeps the validator's name and date. A later change shows the study as changed, and the member compares it with the validation."
+verify = "The owner validates a study, changes a judgment, sees \"Changed since validation\" and compares the figures; the studies list and the watchlist show the validation."
+covers = ["E03-REQ-91", "E03-REQ-92", "E03-REQ-93", "E03-REQ-94", "E03-REQ-95", "E03-REQ-96", "E03-REQ-97", "E03-REQ-98", "E03-REQ-99", "E03-REQ-100", "E03-REQ-101", "E03-REQ-102", "E03-REQ-103", "E03-REQ-104", "E03-REQ-105"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-5", "INV-8"]
+after = [4, 5]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-5, AD-6, AD-8, AD-9, AD-10)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (States of a study, Validation)"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "Members add notes and concerns and read the history"
+description = "Members add signed notes and concerns without the lock, read the history of the study and open an earlier revision. On a phone they read the summary and add a note."
+verify = "While the owner edits, a second member adds a concern; the history lists it with the owner's entries, and a phone shows the summary and \"Add a note\"."
+covers = ["E03-REQ-106", "E03-REQ-107", "E03-REQ-108", "E03-REQ-109", "E03-REQ-110", "E03-REQ-111", "E03-REQ-112", "E03-REQ-113", "E03-REQ-114", "E03-REQ-115", "E03-REQ-116"]
+invariants = ["INV-1", "INV-4", "INV-8"]
+after = [7]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-9)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 (Phone) and 4 (Notes, History)"]
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "A member exports the study as a PDF in their language"
+description = "Any member downloads the PDF of a study in their own language and number format. Its texts come from the catalogue, no longer fixed in French."
+verify = "The owner downloads the PDF of a validated study in English and in French; both show every section, the validator and the open concerns."
+covers = ["E03-REQ-117", "E03-REQ-118", "E03-REQ-119", "E03-REQ-120", "E03-REQ-121", "E03-REQ-122"]
+invariants = ["INV-8"]
+after = [8]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-16)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 5 and 6"]
+refine = true

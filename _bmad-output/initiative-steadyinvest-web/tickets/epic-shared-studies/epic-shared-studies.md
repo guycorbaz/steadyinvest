@@ -4,12 +4,14 @@ title: "Members study stocks together"
 parent: "initiative-steadyinvest-web"
 covers: [CAP-3]
 okrs: []
-invariants: [INV-1, INV-3, INV-4, INV-8]
+invariants: [INV-1, INV-2, INV-3, INV-4, INV-5, INV-8, INV-9]
 sources:
   - _bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
-companions: []
-refined: false
+companions:
+  - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
+  - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
+refined: true
 risk: high
 ---
 
@@ -26,9 +28,177 @@ A person alone or a small group completes validated studies in the browser.
 ## Invariants
 
 - **INV-1 — Judgments are human:** Automatic jobs and AI clients shall never create, change or confirm a judgment in a study.
+- **INV-2 — Accepted facts:** A study's verdict and zones shall use only company data that a member accepted, with the latest price and trailing EPS.
 - **INV-3 — One editor:** The server shall refuse a study change from anyone who does not hold that study's lock.
 - **INV-4 — Nothing erased:** Corrections to portfolio entries and studies shall add a record that names its author and keeps the earlier one.
+- **INV-5 — Exact amounts:** The server shall store and calculate prices, quantities, amounts and rates as exact decimals.
 - **INV-8 — Neutral wording:** Screens, e-mails and PDFs shall state facts without buy or sell advice, in English and in French.
+- **INV-9 — Secrets:** The server shall keep provider keys and the SMTP password out of the database, backups and logs.
+
+## Requirements
+
+### Provider key, fetch and watchlist
+
+- **E03-REQ-01 — Provider key:** WHEN an administrator saves an EODHD key on the "Data provider" page, the server shall keep it in a file of its private folder.
+- **E03-REQ-02 — Hidden key:** The web application shall show only whether a key is saved, never the key.
+- **E03-REQ-03 — Key outside records:** The server shall keep the EODHD key out of the database, backups, logs and error messages.
+- **E03-REQ-04 — Fetch:** WHEN a member with the studies level asks for a ticker with its exchange suffix, the server shall fetch its statements and prices from EODHD.
+- **E03-REQ-05 — Company first:** WHEN a member types a ticker, the web application shall show the company name, exchange, quote currency and statement currency.
+- **E03-REQ-06 — One fundamentals request:** The server shall request the fundamentals of a security once for one creation, and use that answer for the company and the facts.
+- **E03-REQ-07 — Failed fetch:** IF a fetch fails, THEN the web application shall give the reason (unknown ticker, no key, provider refused, network) and keep the ticker.
+- **E03-REQ-08 — Paced requests:** The server shall send EODHD requests one at a time, with a pause between two requests.
+- **E03-REQ-09 — Described facts:** The server shall store each fetched fact with its security, period or session date, currency, provider and date first seen.
+- **E03-REQ-10 — Fact revision:** IF a fetched value differs from the stored one, THEN the server shall add a revision and keep the earlier value.
+- **E03-REQ-11 — Follow a security:** WHEN a member with the studies level adds a security to the watchlist, the server shall store it with that member's name and the date.
+- **E03-REQ-12 — Studied securities:** The watchlist shall list every studied security, beside the securities that members follow.
+- **E03-REQ-13 — Watchlist line:** The watchlist shall show for each security its price, the date of that price and the zone of its last validation.
+- **E03-REQ-14 — Stop following:** WHEN a studies member removes a security from the watchlist, the server shall hide it there and add a record naming that member.
+- **E03-REQ-15 — Study kept:** IF a removed security has a study, THEN the server shall keep that study unchanged.
+
+### Study creation and reading
+
+- **E03-REQ-16 — One study per security:** IF a study of the security exists, THEN the web application shall open that study instead of creating a second one.
+- **E03-REQ-17 — New study:** WHEN a member creates a study after a fetch, the server shall fill its fact cells from the stored facts.
+- **E03-REQ-18 — Partial fetch:** IF the fetch returns only part of the data, THEN the server shall create the study and mark each missing cell as missing.
+- **E03-REQ-19 — Empty study:** WHEN a member creates an empty study, the server shall create it for figures typed by hand.
+- **E03-REQ-20 — Studies list:** The web application shall list the studies with company, ticker, state, zone, upside/downside ratio, last validation, editor and number of notes.
+- **E03-REQ-21 — Reading first:** The web application shall open a study for reading, as the SSG form with its header and sections 1 to 5.
+- **E03-REQ-22 — Fold state:** The web application shall keep the fold state of each section per member and per study.
+- **E03-REQ-23 — Source mark:** The web application shall show on each fact cell a mark of its source: provider or typed.
+- **E03-REQ-24 — Cell details:** WHEN a member opens a cell, the web application shall show its source, date, author and earlier values.
+- **E03-REQ-25 — Facts used:** The server shall record in each study revision which fact revisions the study uses.
+- **E03-REQ-26 — Accepted facts kept:** WHEN a member fetches a studied security again, the server shall keep the fact revisions the study uses, except price and trailing EPS.
+- **E03-REQ-27 — Refresh price:** WHEN a member with the studies level chooses "Refresh price", the server shall fetch the latest price with one paced request.
+- **E03-REQ-28 — Server calculation:** The server shall calculate the zones, ratio and verdict from the facts the study uses, the latest price and the trailing EPS.
+- **E03-REQ-29 — Number format:** WHEN a member chooses a number format in My account, the web application shall show numbers in that format.
+- **E03-REQ-30 — Two currencies:** IF the statement currency differs from the quote currency, THEN the study header shall name both currencies.
+
+### Entry of figures and judgments
+
+- **E03-REQ-31 — Take the lock:** WHEN a member with the studies level chooses "Edit" on a study without a lock holder, the server shall give that member the lock.
+- **E03-REQ-32 — Write without lock:** IF a study change comes without the valid lock, THEN the server shall refuse it and change nothing.
+- **E03-REQ-33 — Version check:** IF a study change names an earlier study version, THEN the server shall refuse it and change nothing.
+- **E03-REQ-34 — Editing session:** The server shall count an editing session from the taking of a lock to the end of that lock.
+- **E03-REQ-35 — Confirmed entry:** WHEN the lock holder confirms a field by Enter, Tab or leaving it, the server shall save a new revision with author and time.
+- **E03-REQ-36 — Escape:** WHEN the lock holder presses Escape in a field, the web application shall give back the previous value.
+- **E03-REQ-37 — Save status:** The web application shall show "Saving…", "Saved at HH:MM" or "Not saved — Retry", and keep an unsaved value in its field.
+- **E03-REQ-38 — Decimal input:** The web application shall accept a point or a comma as the decimal separator.
+- **E03-REQ-39 — Untagged start:** The server shall store each fetched or typed cell without a tag.
+- **E03-REQ-40 — Next unchecked:** WHEN the lock holder chooses "Next unchecked" or presses N, the web application shall move to the next untagged or "to review" cell.
+- **E03-REQ-41 — Check a cell:** WHEN the lock holder presses Space on a cell, the server shall tag that cell "validated".
+- **E03-REQ-42 — No bulk check:** The web application shall offer no action that tags more than one cell "validated".
+- **E03-REQ-43 — Protected cell:** IF the lock holder clears "validated" on a cell, THEN the server shall tag that cell "to review".
+- **E03-REQ-44 — Typed price:** WHEN the lock holder types a price, the server shall store it as a fact with that member as its source and the date.
+- **E03-REQ-45 — Typed judgments:** The lock holder shall type the high and low P/E, the estimated high and low EPS, and the projected sales and EPS growth.
+- **E03-REQ-46 — Forecast-low option:** The web application shall let the lock holder choose the forecast-low option (a to d) and type its inputs: recent severe low and present dividend.
+- **E03-REQ-47 — Excluded year:** WHEN the lock holder excludes a year, the server shall record the exclusion as a judgment.
+- **E03-REQ-48 — Rationale:** The server shall store the rationale text as a judgment.
+- **E03-REQ-49 — Recalculation:** WHEN a fact or a judgment changes, the server shall calculate the zones, ratio and verdict again and return them.
+- **E03-REQ-50 — Judgment basis:** WHEN a member sets a judgment, the server shall store its author, its date, the facts it started from and the method version.
+- **E03-REQ-51 — Judgment details:** WHEN a member opens a judgment's details, the web application shall show its author, date, starting facts and method version.
+
+### Lock shared between members
+
+- **E03-REQ-52 — Holder band:** WHILE a member holds the lock, the web application shall show the others the holder's name, the start time and what they may do.
+- **E03-REQ-53 — Edit blocked:** WHILE another member holds the lock, the web application shall show "Edit" disabled, with the reason beside it.
+- **E03-REQ-54 — Activity signal:** WHEN the holder types, confirms an entry or drags a line, the web application shall send an activity signal, at most every 30 seconds.
+- **E03-REQ-55 — Input:** The server shall count confirmed entries and activity signals as input, and never the lock poll.
+- **E03-REQ-56 — End warning:** WHEN two minutes remain before the 15 minutes without input, the web application shall show the end time with "Keep editing".
+- **E03-REQ-57 — Idle release:** WHEN 15 minutes pass without input from the holder, the server shall end the lock.
+- **E03-REQ-58 — Lock ended:** WHEN a lock ends, the web application shall say when and why, and keep the unconfirmed field visible.
+- **E03-REQ-59 — Session or network lost:** IF the session ends or the network fails, THEN the web application shall keep the open field and say that it is not saved.
+- **E03-REQ-60 — Second tab:** WHEN the holder opens the study in a second tab, the web application shall offer "Edit here", which moves the lock to that tab.
+- **E03-REQ-61 — Administrator ends a lock:** WHEN an administrator confirms the end of another member's lock, the server shall end it and record who ended it.
+- **E03-REQ-62 — Confirmation:** WHEN an administrator asks to end a lock, the web application shall show the holder's last input time and ask for confirmation.
+- **E03-REQ-63 — Former holder told:** WHEN an administrator ends a lock, the former holder's page shall name that administrator.
+- **E03-REQ-64 — Lock poll:** WHILE a study page is visible, the web application shall ask the server for the lock and the version every 5 seconds.
+- **E03-REQ-65 — Hidden tab:** WHILE the tab is hidden, the web application shall not ask the server for the lock state.
+- **E03-REQ-66 — Newer version:** WHEN a newer version exists, the web application shall keep the shown values and show a band "… saved changes — Show them".
+- **E03-REQ-67 — Undo:** WHEN the lock holder chooses Undo, the server shall restore that member's previous entry of the same editing session as a new revision.
+
+### Proposed projection and verdict bar
+
+- **E03-REQ-68 — Proposed value:** The server shall return the least-squares projection as a proposed value and never store it as a judgment.
+- **E03-REQ-69 — Proposed display:** The web application shall show the proposed growth as "Proposed: x % a year" beside the growth judgments.
+- **E03-REQ-70 — Growth warning:** IF the proposed growth exceeds 20 % a year, THEN the web application shall show "Above 20 % a year" without blocking.
+- **E03-REQ-71 — Irregular earnings:** IF the typical spread around the line exceeds 25 %, THEN the web application shall show "Earnings too irregular for a line (spread x %)".
+- **E03-REQ-72 — Accept:** WHEN the lock holder chooses "Accept", the server shall store the proposed value as that member's judgment.
+- **E03-REQ-73 — Own value:** WHEN the lock holder types a growth value, the server shall store it as that member's judgment in place of the proposal.
+- **E03-REQ-74 — Line without a year:** WHEN the lock holder excludes a year, the server shall propose the line again without that year.
+- **E03-REQ-75 — No line:** IF the engine gives a reason instead of a line, THEN the web application shall show that reason beside the growth field.
+- **E03-REQ-76 — Gap to the line:** The web application shall show the gap between the line and the latest actual EPS.
+- **E03-REQ-77 — Verdict bar:** The web application shall keep the zone, the price and its date, the upside/downside ratio and the projected return at the top of the study.
+- **E03-REQ-78 — Zone names:** The web application shall name the zones "buy zone", "hold zone" and "sell zone", and never show a verb of advice.
+- **E03-REQ-79 — Below the low:** IF the price is below the forecast low, THEN the verdict bar shall show "Forecast to review", without a favourable mark.
+- **E03-REQ-80 — Above the high:** IF the price is above the forecast high, THEN the verdict bar shall show "Above the forecast high" as a signal.
+- **E03-REQ-81 — Ratio signs:** The web application shall show "∞" for a ratio without downside and "—" for an unknown ratio.
+- **E03-REQ-82 — Provisional verdict:** IF an input of the verdict is not "validated", is proposed or is stale, THEN the web application shall hatch the verdict and show "Provisional".
+
+### Semi-log chart
+
+- **E03-REQ-83 — Semi-log chart:** The web application shall draw past sales, earnings and prices on a semi-logarithmic chart.
+- **E03-REQ-84 — Dotted proposal:** The web application shall draw a proposed projection as a dotted line labelled "Proposed".
+- **E03-REQ-85 — Drag and type:** WHEN the lock holder drags a judgment line or types its value, the web application shall show the same value in both.
+- **E03-REQ-86 — Dragged value:** WHEN the lock holder drags a growth line, the server shall store the value as that member's judgment in place of the proposal.
+- **E03-REQ-87 — One request at a time:** WHILE a line is dragged, the web application shall send at most one calculation request at a time, the last value last.
+- **E03-REQ-88 — Keyboard:** WHEN a judgment line has focus, the web application shall move it by one step for each arrow key.
+- **E03-REQ-89 — Chart table:** The web application shall give each chart a table of its values for screen readers.
+- **E03-REQ-90 — Announce:** WHEN a drag ends, the web application shall announce the new verdict to screen readers once.
+
+### Validation
+
+- **E03-REQ-91 — Blockers:** WHILE the lock holder edits, the web application shall list what blocks validation, each item leading to its place.
+- **E03-REQ-92 — Validate disabled:** WHILE the list of blockers is not empty, the web application shall keep "Validate" disabled.
+- **E03-REQ-93 — Unchecked cell:** IF a cell that the verdict uses is untagged, "to review" or missing, THEN the server shall refuse validation with the reason.
+- **E03-REQ-94 — Proposed value:** IF the study holds a proposed value, THEN the server shall refuse validation with the reason.
+- **E03-REQ-95 — Empty judgment:** IF a judgment that the verdict uses or the rationale is empty, THEN the server shall refuse validation with the reason.
+- **E03-REQ-96 — Stale price:** IF the price is stale, THEN the server shall refuse validation and offer "Refresh price" or a typed price.
+- **E03-REQ-97 — No lock:** IF the member does not hold the lock, THEN the server shall refuse validation.
+- **E03-REQ-98 — Validate:** WHEN the lock holder validates a study, the server shall record the verdict with the validator's name and the date.
+- **E03-REQ-99 — Rounded figures:** The server shall store the figures of a validated verdict rounded to 6 decimal places.
+- **E03-REQ-100 — Tolerance:** The server shall count two verdict figures as equal when they differ by at most 0.000001.
+- **E03-REQ-101 — Study state:** The web application shall show each study as "Draft", "Validated" or "Changed since validation".
+- **E03-REQ-102 — Changed:** WHEN a judgment, or an accepted fact other than price and trailing EPS, changes after the validation, the server shall mark the study changed.
+- **E03-REQ-103 — Criteria:** The web application shall name four SSG criteria: upside/downside at least 3, relative value under its ceiling, price in buy zone, appreciation at least double.
+- **E03-REQ-104 — Difference band:** IF the zone, the method version or one of the four criteria differs from the validation, THEN the web application shall show a band.
+- **E03-REQ-105 — Compare:** WHEN a member chooses "Compare with the validation", the web application shall show each validated figure beside its present value.
+
+### Notes, concerns and history
+
+- **E03-REQ-106 — Note:** WHEN a member with the studies level adds a note, the server shall store it with its author and date, without the lock.
+- **E03-REQ-107 — Note kept:** IF a request changes or deletes a note, THEN the server shall refuse it.
+- **E03-REQ-108 — Correct a note:** WHEN a member chooses "Correct" on a note, the server shall store a new note that names the earlier one.
+- **E03-REQ-109 — Concern:** WHEN a member marks a note as "Concern", the web application shall show it beside the verdict until it is withdrawn.
+- **E03-REQ-110 — Withdraw:** WHEN the author withdraws a concern, the server shall add a record and keep the note.
+- **E03-REQ-111 — Concern of a closed account:** WHEN an administrator withdraws the concern of a closed account, the server shall add a record that names that administrator.
+- **E03-REQ-112 — Concern does not block:** The server shall accept a validation while concerns are open.
+- **E03-REQ-113 — History:** The web application shall list the revisions of a study with author, time and kind of change.
+- **E03-REQ-114 — Earlier revision:** WHEN a member opens an earlier revision, the web application shall show it for reading, with its verdict.
+- **E03-REQ-115 — Copy a value:** WHEN the lock holder chooses "Copy this value" on an earlier judgment, the web application shall put that value in its field.
+- **E03-REQ-116 — Narrow screen:** IF the screen is narrow, THEN the web application shall show only the verdict bar, the judgments, the notes and "Add a note".
+
+### Study PDF
+
+- **E03-REQ-117 — PDF:** WHEN a signed-in member asks for the PDF of a study, the server shall produce it in that member's language.
+- **E03-REQ-118 — PDF text:** The server shall take every PDF text from the shared catalogue in English and in French.
+- **E03-REQ-119 — PDF content:** The PDF shall show the header and sections 1 to 5 of the study.
+- **E03-REQ-120 — PDF numbers:** The PDF shall show numbers in the member's number format and dates as dd.mm.yyyy.
+- **E03-REQ-121 — PDF validation:** The PDF shall name the validator and the date, or show "Provisional" for a draft or changed study.
+- **E03-REQ-122 — PDF concerns:** The PDF shall list the open concerns with their authors.
+
+## Story Coverage Matrix
+
+| Story | Slice | Requirements | Invariants |
+| --- | --- | --- | --- |
+| **S1** | An administrator sets the provider key and a member follows a company | E03-REQ-01 to 15 | INV-4, INV-5, INV-8, INV-9 |
+| **S2** | A member creates a study and reads it | E03-REQ-16 to 30 | INV-2, INV-4, INV-5, INV-8 |
+| **S3** | A member enters figures and judgments | E03-REQ-31 to 51 | INV-1, INV-3, INV-4, INV-5, INV-8 |
+| **S4** | Two members share a study, one editor at a time | E03-REQ-52 to 67 | INV-3, INV-4, INV-8 |
+| **S5** | The proposed projection and the verdict bar | E03-REQ-68 to 82 | INV-1, INV-2, INV-5, INV-8 |
+| **S6** | A member moves the judgment lines on the semi-log chart | E03-REQ-83 to 90 | INV-1, INV-5, INV-8 |
+| **S7** | A member validates a study and compares with the validation | E03-REQ-91 to 105 | INV-1, INV-3, INV-4, INV-5, INV-8 |
+| **S8** | Members add notes and concerns and read the history | E03-REQ-106 to 116 | INV-1, INV-4, INV-8 |
+| **S9** | A member exports the study as a PDF in their language | E03-REQ-117 to 122 | INV-8 |
 
 ## Done when
 
@@ -41,15 +211,43 @@ A person alone or a small group completes validated studies in the browser.
 ## Boundaries
 
 - Non-goal: live co-editing, votes and one set of judgments per member.
-- Not here: automatic refresh; owner: epic-automatic-data.
+- Not here: automatic refresh, the parking of new facts after a fetch (« Apply »), the update time and the run log of the "Data provider" page; owner: epic-automatic-data.
+- Not here: « Record a review », Home and the events seen per member; owner: epic-warnings-and-reviews.
+- Not here: hiding held securities from the watchlist; owner: epic-shared-portfolio.
+- Not here: the AI keys and Proposals screens; owner: epic-local-ai-agents (1.1).
+- Not here: the takeover of an idle lock by any studies member; left to the owner (screens, section 4).
+- Touch point: epic-club-installation — access levels, sessions, the message catalogue and its wording check, the private folder of the SMTP password.
+- Touch point: epic-method-rules — zones, forecast-low rules, the default projection and its warnings come from the engine; this epic shows them.
 
 ## References
 
 - parent — {project-root}/_bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md, section Capabilities
 - decisions — {project-root}/_bmad-output/initiative-steadyinvest-web/owner-decisions.md
+- architecture — {project-root}/_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-2, AD-3, AD-5, AD-6, AD-8, AD-9, AD-10, AD-16, AD-17)
+- design — {project-root}/_bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 3, 4, 5 and 6
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r1-ux.md, sections 2 to 5
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-ux.md, sections 1 to 3
 
 ## Notes
 
-- Frozen verdicts are compared digit for digit, and a library update can change the last digits of growth rates (about 2e-23, seen with rust_decimal 1.43 on 2026-12-17). Round the stored figures, or compare them with a tolerance, before the first study is stored.
+- Frozen verdicts are compared digit for digit, and a library update can change the last digits of growth rates (about 2e-23, seen with rust_decimal 1.43 on 2026-12-17). E03-REQ-99 rounds the stored figures to 6 decimal places, and E03-REQ-100 compares them with a tolerance of one unit of the sixth decimal.
+- Decision: 2026-12-17, on the owner's mandate: the EODHD key is typed by an administrator on a "Data provider" page, never shown again, kept in a file of the private folder like the SMTP password, never in the database, backups or logs. The page belongs to this epic; its update time and run log belong to epic-automatic-data.
+- Decision: 2026-12-17, on the owner's mandate: the server sends EODHD requests one at a time with a pause, never in bursts, so that the owner's account is not blocked.
+- Decision: 2026-12-17, on the owner's mandate: a lock ends after 15 minutes without input; an administrator can end another member's lock; open pages ask for the lock state every few seconds (5 seconds in the screens document).
+- Decision: 2026-12-17, on the owner's mandate: notes need no lock and are never edited; a correction is a new note that names the earlier one. A note may be marked "Concern" (« Réserve »); withdrawing it adds a record.
+- Decision: 2026-12-17, on the owner's mandate: facts are fetched on demand only in this epic. Parking new facts after a fetch belongs to epic-automatic-data, but each study revision records which fact revisions it uses (AD-5). A new fetch keeps the fact revisions a study uses; only price and trailing EPS follow.
+- Decision: 2026-12-17, on the owner's mandate: the watchlist belongs to this epic. Studied securities appear in it; removing one there never touches its study.
+- Decision: 2026-12-17, on the owner's mandate: no separate product document for this epic. The owner's decisions, the study, the shared architecture and the screens document settle its rules.
+- Decision: 2026-12-17, lead session on the owner's mandate: a stale price blocks validation; the member refreshes or types the price.
+- Decision: 2026-12-17, lead session on the owner's mandate: "without any group step" in Done when accepts that a single user chooses "Edit" once; there is no automatic edit mode.
+- Decision: 2026-12-17, lead session on the owner's mandate: an administrator may withdraw the concern of a closed account, with a record.
+- Decision: 2026-12-17, slicing: nine stories in build order. An independent review found the first cut of six stories too large for one session each and listed missing requirements. Study creation and entry, projection and chart, validation and notes are now separate stories. The lock shared between two members stays its own story, because it needs two browsers to check. The watchlist goes with the first fetch, so that a fetched company is visible before any study exists.
+- Decision: 2026-12-17, the lead session approved the requirements and the nine stories on the owner's mandate, after the independent review and its corrections.
+- Source conflict: the present `Study` type of the contract crate comes from the desktop application: its notes can change and its frozen verdict keeps exact figures. E03-REQ-99 and E03-REQ-107 replace both behaviours.
+- Assumption: the pause between two EODHD requests is at least one second.
+- Assumption: the page sends an activity signal at most once every 30 seconds (E03-REQ-54).
+- Assumption: one study for each security; a second creation opens the first (screens, section 4).
+- Assumption: a price is stale after 7 calendar days (initiative Notes), for E03-REQ-82 and E03-REQ-96.
+- Assumption: until epic-shared-portfolio, the watchlist shows every followed security and every studied one.
+- Assumption: a value typed by a member is a fact with that member as its source, kept with its revisions like a fetched one.
+- Step for a person: the owner types the EODHD key on the "Data provider" page and fetches one real company, with few requests.
