@@ -2,14 +2,12 @@
 	import '../app.css';
 	import { onMount, type Snippet } from 'svelte';
 	import LanguageChoice from '#lib/LanguageChoice.svelte';
-	import type { Refusal } from '#lib/commands.ts';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import SetUp from '#lib/SetUp.svelte';
 	import SignIn from '#lib/SignIn.svelte';
 	import { language, t } from '#lib/text.svelte.ts';
 
 	let { children }: { children: Snippet } = $props();
-	let leaving = $state<Refusal | null>(null);
 
 	onMount(() => session.read());
 	$effect(() => {
@@ -24,11 +22,11 @@
 	}
 
 	async function signOut() {
-		leaving = null;
+		session.notice = null;
 		try {
 			await session.leave();
 		} catch (e) {
-			leaving = asRefusal(e);
+			session.notice = asRefusal(e);
 		}
 	}
 </script>
@@ -55,7 +53,9 @@
 		<header class="border-b border-line bg-white">
 			<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
 				<a href="/" class="mr-auto text-lg font-semibold text-primary">{t('app-name')}</a>
-				{#if leaving}<p role="alert" class="text-sm text-error">{leaving.text()}</p>{/if}
+				{#if session.notice}
+					<p role="alert" class="text-sm text-error">{session.notice.text()}</p>
+				{/if}
 				<LanguageChoice />
 				<span class="max-w-60 truncate text-sm">{session.installation.member.name}</span>
 				<button

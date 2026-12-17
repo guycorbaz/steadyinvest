@@ -42,7 +42,9 @@ answer=$(health) || fail "no health"
 echo "The port answers on this machine only"
 published=$(docker port "$(compose ps -q server)")
 [ "$published" = "8080/tcp -> 127.0.0.1:$STEADYINVEST_PORT" ] || fail "published: $published"
-[ -z "$(docker port "$(compose ps -q database)")" ] || fail "database published"
+database=$(compose ps -q database)
+[ -n "$database" ] || fail "no database container"
+[ -z "$(docker port "$database")" ] || fail "database published"
 for address in $(hostname -I); do
   case $address in *:*) address="[$address]" ;; esac
   if curl -fsS -m 2 "http://$address:$STEADYINVEST_PORT/health" >/dev/null 2>&1; then
@@ -51,7 +53,8 @@ for address in $(hostname -I); do
 done
 
 echo "The server does not run as root"
-[ "$(compose exec -T server id -u)" != 0 ] || fail "root"
+user=$(compose exec -T server id -u) || fail "no user"
+[ "$user" = 10001 ] || fail "runs as $user"
 
 echo "The log holds the setup code"
 SETUP_CODE=$(logs server | grep -oE '[A-Z2-9]{5}(-[A-Z2-9]{5}){3}' | tail -1) || fail "no setup code"
@@ -62,12 +65,14 @@ browse "$http" first-day
 
 echo "The server stops cleanly, even with an unfinished request"
 exec 3<>"/dev/tcp/127.0.0.1/$STEADYINVEST_PORT"
-printf 'POST /app/sign-in HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{' >&3
+printf 'POST /app/sign-in HTTP/1.1\r\nHost: localhost\r\nOrigin: %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{' "$http" >&3
 sleep 1
 server=$(compose ps -q server)
 compose stop server >/dev/null 2>&1
 exec 3>&-
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$server")" = 0 ] || fail "killed, not stopped"
+stopped=$(logs server)
+[[ $stopped == *"a request did not finish in time"* ]] || fail "the request was not under way"
 
 echo "Behind a proxy that adds HTTPS, the accounts are still there and a member signs in"
 first_log=$(logs)   # the new address makes a new container, and its log starts empty
@@ -76,7 +81,7 @@ up "second start"
 state=$(curl -fsS "http://127.0.0.1:$STEADYINVEST_PORT/app/state")
 [[ $state == *'"needs_setup":false'* ]] || fail "accounts lost: $state"
 docker run -d --name "$proxy" --network host caddy:2 caddy reverse-proxy \
-  --from "$https" --to "127.0.0.1:$STEADYINVEST_PORT" --internal-certs >/dev/null
+  --from "$https" --to "127.0.0.1:$STEADYINVEST_PORT" --internal-certs --disable-redirects >/dev/null
 for _ in $(seq 30); do curl -fsSk "$https/health" >/dev/null 2>&1 && break; sleep 1; done
 browse "$https" behind-https
 

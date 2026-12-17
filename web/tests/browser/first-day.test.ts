@@ -100,11 +100,12 @@ test('a language chosen before signing in becomes the choice of the member', asy
 	// The session ends elsewhere: the next change says so and asks to sign in again.
 	await page.context().clearCookies();
 	await page.getByLabel('Language').selectOption('fr');
-	await expect(page.getByRole('heading')).toHaveText('Sign in');
-	await expect(page.getByRole('alert')).toHaveText('Your session has ended. Sign in again.');
+	await expect(page.getByRole('heading')).toHaveText('Connexion');
+	await expect(page.getByRole('alert')).toHaveText(
+		'Votre session est terminée. Connectez-vous de nouveau.'
+	);
 
-	// Back to French for the next installation test.
-	await page.getByLabel('Language').selectOption('fr');
+	// The language chosen at that moment holds too.
 	await page.getByLabel('Nom').fill('Anna');
 	await page.getByLabel('Mot de passe').fill(PASSWORD);
 	await page.getByRole('button', { name: 'Se connecter' }).click();

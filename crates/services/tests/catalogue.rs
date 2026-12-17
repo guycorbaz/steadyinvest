@@ -33,10 +33,24 @@ const ADVICE_FR: [&str; 13] = [
     "devra",
     "invest",
 ];
+/// Orders given to an investor, as whole words or short phrases.
+const ORDERS_EN: [&str; 4] = ["avoid", "take profits", "take your profits", "keep this"];
+const ORDERS_FR: [&str; 8] = [
+    "allégez",
+    "renforcez",
+    "évitez",
+    "cédez",
+    "liquidez",
+    "prenez vos bénéfices",
+    "signal d'achat",
+    "signal de vente",
+];
 /// Words that start like one of them and advise nothing.
-const NEUTRAL: [&str; 6] = [
+const NEUTRAL: [&str; 8] = [
     "advisor",
+    "advisors",
     "conseiller",
+    "conseillers",
     "vendredi",
     "considerable",
     "acquis",
@@ -124,12 +138,21 @@ fn problems(english: &Texts, french: &Texts) -> Vec<String> {
             (_, None) => found.push(format!("{id}: missing in French")),
         }
     }
-    for (texts, banned, starts) in [
-        (english, &BANNED_VERBS_EN[..], &ADVICE_EN[..]),
-        (french, &BANNED_VERBS_FR[..], &ADVICE_FR[..]),
+    for (texts, banned, orders, starts) in [
+        (
+            english,
+            &BANNED_VERBS_EN[..],
+            &ORDERS_EN[..],
+            &ADVICE_EN[..],
+        ),
+        (french, &BANNED_VERBS_FR[..], &ORDERS_FR[..], &ADVICE_FR[..]),
     ] {
         for (id, (_, words)) in texts {
-            for verb in banned.iter().filter(|v| contains_word(words, v)) {
+            for verb in banned
+                .iter()
+                .chain(orders)
+                .filter(|v| contains_word(words, v))
+            {
                 found.push(format!("{id}: \"{verb}\" reads as advice"));
             }
             let lower = words.to_lowercase();
@@ -179,6 +202,8 @@ fn each_kind_of_problem_is_found() {
         "Conservez vos actions",
         "Nous recommandons ce titre",
         "Vous devriez attendre",
+        "Évitez ce titre",
+        "Signal de vente",
     ] {
         let found = check("a = Text\n", &format!("a = {advice}\n"));
         assert_eq!(found.len(), 1, "{advice}: {found:?}");

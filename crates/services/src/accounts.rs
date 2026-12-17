@@ -5,6 +5,7 @@ use crate::{AccessLevel, Caller, Permission, Refusal, Services};
 use jiff::{SignedDuration, Timestamp};
 use std::sync::LazyLock;
 use steadyinvest_store as store;
+use tokio::sync::OwnedSemaphorePermit;
 use uuid::Uuid;
 
 /// A session ends when nobody used it for this long.
@@ -135,20 +136,25 @@ static NOBODY: LazyLock<Option<String>> =
     LazyLock::new(|| hash_password("no account has this password").ok());
 
 impl Services {
-    /// Password work runs apart, at most two at once.
+    /// Password work runs apart, at most two at once. The work holds its slot, and the `place` in the
+    /// queue, until it ends: it goes on when the client disconnects, and must still count then.
     async fn password_work<T: Send + 'static>(
         &self,
+        place: Option<OwnedSemaphorePermit>,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, Refusal> {
-        let internal = |e: String| Refusal::Internal(e);
-        let _slot = self
+        let slot = self
             .password_slots
-            .acquire()
+            .clone()
+            .acquire_owned()
             .await
-            .map_err(|e| internal(e.to_string()))?;
-        tokio::task::spawn_blocking(work)
-            .await
-            .map_err(|e| internal(e.to_string()))
+            .map_err(|e| Refusal::Internal(e.to_string()))?;
+        tokio::task::spawn_blocking(move || {
+            let _held = (slot, place);
+            work()
+        })
+        .await
+        .map_err(|e| Refusal::Internal(e.to_string()))
     }
 
     /// The code to write in the log, while the installation has no account.
@@ -177,7 +183,7 @@ impl Services {
         let (name, name_key) = checked_name(name)?;
         check_new_password(&password)?;
         let password_hash = self
-            .password_work(move || hash_password(&password))
+            .password_work(None, move || hash_password(&password))
             .await??;
         let token = new_token()?;
         let member = Member {
@@ -211,9 +217,10 @@ impl Services {
         if password.chars().count() > PASSWORD_MAX {
             return Err(Refusal::WrongSignIn);
         }
-        let _place = self
+        let place = self
             .sign_in_queue
-            .try_acquire()
+            .clone()
+            .try_acquire_owned()
             .map_err(|_| Refusal::Busy)?;
         let now = self.clock.now();
         let forget_before = now - ATTEMPTS_WINDOW - ATTEMPTS_WINDOW;
@@ -231,13 +238,15 @@ impl Services {
             None => (None, None),
         };
         let matches = self
-            .password_work(move || match (hash.as_ref(), NOBODY.as_ref()) {
-                (Some(hash), _) => password_matches(&password, hash),
-                (None, Some(nobody)) => {
-                    password_matches(&password, nobody);
-                    false
+            .password_work(Some(place), move || {
+                match (hash.as_ref(), NOBODY.as_ref()) {
+                    (Some(hash), _) => password_matches(&password, hash),
+                    (None, Some(nobody)) => {
+                        password_matches(&password, nobody);
+                        false
+                    }
+                    (None, None) => false,
                 }
-                (None, None) => false,
             })
             .await?;
         let Some(member) = member.filter(|_| matches) else {
@@ -295,6 +304,35 @@ fn new_token() -> Result<String, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+    use steadyinvest_store::testing::TestDatabase;
+
+    #[tokio::test]
+    async fn a_client_who_disconnects_does_not_free_the_slot_of_running_work() {
+        let db = TestDatabase::create().await;
+        let services = Services::new(db.store().await, Arc::new(crate::SystemClock)).unwrap();
+        let place = services.sign_in_queue.clone().try_acquire_owned().unwrap();
+        let queue = services.sign_in_queue.available_permits();
+        let (finish, wait) = mpsc::channel::<()>();
+        let (started, running) = tokio::sync::oneshot::channel();
+        let request = services.password_work(Some(place), move || {
+            started.send(()).unwrap();
+            wait.recv().unwrap();
+        });
+        tokio::select! {
+            _ = request => panic!("the work waits"),
+            _ = running => {} // the request is dropped here, as after a disconnection
+        }
+        assert_eq!(services.password_slots.available_permits(), 1);
+        assert_eq!(services.sign_in_queue.available_permits(), queue);
+        finish.send(()).unwrap();
+        while services.password_slots.available_permits() < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert_eq!(services.sign_in_queue.available_permits(), queue + 1);
+        db.remove().await;
+    }
 
     #[test]
     fn ten_failures_within_the_window_block_for_one_window() {

@@ -34,7 +34,8 @@ pub(crate) async fn prepare(
             .bind(&role)
             .fetch_one(&mut *tx)
             .await?;
-    // A new role has no other right, and only a superuser may say so again later.
+    // A new role has no other right. One that exists keeps what an administrator gave it: only a
+    // superuser could take that back.
     // PostgreSQL quotes the names and the password itself: these statements take no parameters.
     let verb = if exists { "ALTER" } else { "CREATE" };
     let set_password: String = sqlx::query_scalar(
