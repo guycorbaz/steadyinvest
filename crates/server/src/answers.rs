@@ -66,6 +66,12 @@ impl From<Refusal> for Answer {
             Refusal::InvalidAddress => bad("invalid_address"),
             Refusal::NoMailSettings => bad("no_mail_settings"),
             Refusal::NoMailPassword => bad("no_mail_password"),
+            Refusal::BackupRunning => Self::new(StatusCode::CONFLICT, "backup_running"),
+            Refusal::UnknownBackup => Self::new(StatusCode::NOT_FOUND, "unknown_backup"),
+            Refusal::Backup(e) => {
+                tracing::error!(error = %e, "backup failed");
+                bad("backup_failed").with(json!({ "reason": e.to_string() }))
+            }
             Refusal::Mail(e) => {
                 // The reason may hold an e-mail address: it goes to the administrator, not to the log.
                 tracing::warn!(fault = ?e.fault, "an e-mail did not leave");

@@ -90,3 +90,13 @@ export const readMail = () =>
 	ask<{ settings: MailSettings | null; password_set: boolean }>('GET', 'mail');
 export const saveMail = (settings: MailSettings) => ask<void>('PUT', 'mail', settings);
 export const sendTestMail = (to: string) => ask<void>('POST', 'mail/test', { to });
+
+export type BackupFile = { name: string; kind: string; at: string; bytes: number };
+export type BackupState = {
+	last: { at: string; reason: string | null } | null;
+	files: BackupFile[];
+	folder_reason: string | null;
+};
+export const readBackups = () => ask<BackupState>('GET', 'backups');
+export const requestBackup = () => ask<{ name: string }>('POST', 'backups');
+export const backupAddress = (name: string) => `/app/backups/${encodeURIComponent(name)}`;

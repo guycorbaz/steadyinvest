@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the PostgreSQL tool of this name in the version of the supplied database, for the tests: the
+# tools of this machine may be older. The server's own image holds them.
+exec docker run --rm -i --network host -e PGPASSWORD postgres:18 "$(basename "$0")" "$@"

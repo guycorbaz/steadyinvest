@@ -2,6 +2,7 @@
 
 mod access;
 mod accounts;
+mod backups;
 mod clock;
 mod mail;
 mod members;
@@ -10,11 +11,14 @@ mod texts;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, SESSION_DAYS, Session, SetupCode};
+pub use backups::{BackupState, NIGHTLY_KEPT};
 pub use clock::{Clock, SystemClock};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
-pub use steadyinvest_store::{Access, Store, StoreError};
+pub use steadyinvest_store::{
+    Access, BackupError, BackupFile, BackupRun, Backups, Kind, Store, StoreError,
+};
 
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -65,6 +69,12 @@ pub enum Refusal {
     NoMailSettings,
     #[error("no SMTP password in the settings of the server")]
     NoMailPassword,
+    #[error("a backup is running")]
+    BackupRunning,
+    #[error("no such backup")]
+    UnknownBackup,
+    #[error(transparent)]
+    Backup(#[from] BackupError),
     #[error(transparent)]
     Mail(#[from] MailError),
     #[error(transparent)]
@@ -86,6 +96,8 @@ pub struct Services {
     sign_in_queue: Arc<Semaphore>,
     /// From the settings of the server, never from the database.
     smtp_password: Option<Arc<str>>,
+    backups: Option<Backups>,
+    one_backup: Arc<Semaphore>,
 }
 
 /// About half a second of work.
@@ -100,12 +112,21 @@ impl Services {
             password_slots: Arc::new(Semaphore::new(2)),
             sign_in_queue: Arc::new(Semaphore::new(SIGN_IN_QUEUE)),
             smtp_password: None,
+            backups: None,
+            one_backup: Arc::new(Semaphore::new(1)),
         })
     }
 
     pub fn with_smtp_password(self, password: Option<String>) -> Self {
         Self {
             smtp_password: password.map(Arc::from),
+            ..self
+        }
+    }
+
+    pub fn with_backups(self, backups: Backups) -> Self {
+        Self {
+            backups: Some(backups),
             ..self
         }
     }

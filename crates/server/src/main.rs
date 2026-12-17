@@ -1,13 +1,14 @@
 //! `steadyinvest-server` starts the server. `steadyinvest-server health` asks a running one whether it
 //! is well, for Docker. `steadyinvest-server reset-password NAME` helps an administrator who cannot
-//! sign in any more.
+//! sign in any more. `steadyinvest-server restore FILE` replaces all data by those of a backup.
 
+use jiff::Timestamp;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use steadyinvest_server::settings::Settings;
-use steadyinvest_services::{Access, Refusal, Services, Store, StoreError, SystemClock};
+use steadyinvest_services::{Backups, Kind, Refusal, Services, Store, StoreError, SystemClock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::signal::unix::{SignalKind, signal};
@@ -25,6 +26,10 @@ async fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         None => {}
         Some("health") => return health(settings.ok().map(|s| s.listen)).await,
+        Some("restore") => {
+            let name: Vec<String> = std::env::args().skip(2).collect();
+            return restore(settings, &name.join(" ")).await;
+        }
         Some("reset-password") => {
             let name: Vec<String> = std::env::args().skip(2).collect();
             return reset_password(settings, &name.join(" ")).await;
@@ -58,11 +63,12 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn open(access: &Access) -> Result<Store, StoreError> {
+/// Try again for a while, as long as the database does not answer.
+async fn once_there<T>(work: impl AsyncFn() -> Result<T, StoreError>) -> Result<T, StoreError> {
     let end = Instant::now() + DATABASE_WAIT;
     let mut told = false;
     loop {
-        match Store::open(access).await {
+        match work().await {
             Err(e) if e.is_unreachable() && Instant::now() < end => {
                 if !told {
                     tracing::info!("waiting for the database");
@@ -91,11 +97,14 @@ fn stop_request() -> std::io::Result<impl Future<Output = ()>> {
 async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let version = env!("CARGO_PKG_VERSION");
     let mut stop_request = Box::pin(stop_request()?);
+    let backups = settings.backups();
     let opened = tokio::select! {
-        opened = open(&settings.database) => opened,
+        opened = once_there(async || {
+            Store::open(&settings.database, &backups, Timestamp::now()).await
+        }) => opened,
         () = &mut stop_request => return Ok(()),
     };
-    let store = match opened {
+    let (store, before_update) = match opened {
         Err(e) if e.is_unreachable() => {
             return Err(format!(
                 "no database answers at {}:{}, the address of STEADYINVEST_DATABASE_HOST ({e})",
@@ -110,10 +119,19 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
             )
             .into());
         }
-        store => store?,
+        opened => opened?,
     };
-    let services =
-        Services::new(store, Arc::new(SystemClock))?.with_smtp_password(settings.smtp_password);
+    let services = Services::new(store, Arc::new(SystemClock))?
+        .with_smtp_password(settings.smtp_password)
+        .with_backups(backups.clone());
+    if let Some(file) = before_update {
+        tracing::info!(file = file.name, "backup written before the update");
+        services.record_backup_before_update(&file).await?;
+    }
+    if let Err(e) = backups.remove_partial().await {
+        tracing::error!(error = %e, "the backup folder cannot be used");
+    }
+    tokio::spawn(nightly_backups(services.clone()));
     let address = settings.public_address;
     if let Some(code) = services.setup_code().await? {
         // A warning, so that a quieter log still shows it.
@@ -143,6 +161,85 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!("the server has stopped");
     Ok(())
+}
+
+async fn nightly_backups(services: Services) {
+    loop {
+        match services.nightly_backup().await {
+            Ok(None) => {}
+            Ok(Some(file)) => tracing::info!(file = file.name, "nightly backup written"),
+            Err(e) => tracing::error!(error = %e, "no nightly backup"),
+        }
+        sleep(Duration::from_secs(60)).await;
+    }
+}
+
+/// What the person must type: a word that nobody enters by habit.
+const CONFIRMATION: &str = "RESTORE";
+
+/// While no server runs.
+async fn restore(settings: Result<Settings, Vec<String>>, name: &str) -> ExitCode {
+    let settings = match settings {
+        Ok(settings) => settings,
+        Err(problems) => {
+            eprintln!("{}", problems.join("\n"));
+            return ExitCode::FAILURE;
+        }
+    };
+    match try_restore(&settings.backups(), name).await {
+        Ok(()) => {
+            println!(
+                "The backup is restored. Start the server: it updates the database if needed."
+            );
+            ExitCode::SUCCESS
+        }
+        Err(reason) => {
+            eprintln!("Nothing has changed: {reason}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn try_restore(backups: &Backups, name: &str) -> Result<(), String> {
+    let in_folder = std::path::Path::new(name).file_name() == Some(name.as_ref());
+    if !in_folder {
+        let files = backups.list().await.map_err(|e| e.to_string())?;
+        let names: Vec<String> = files.into_iter().map(|f| f.name).collect();
+        return Err(format!(
+            "give the name of one file of the backup folder\n{}",
+            names.join("\n")
+        ));
+    }
+    let content = backups
+        .check(name)
+        .await
+        .map_err(|e| format!("{name}: {e}"))?;
+    let structure = once_there(async || backups.present_structure().await)
+        .await
+        .map_err(|e| e.to_string())?;
+    if backups.in_use().await.map_err(|e| e.to_string())? {
+        return Err("a server uses the database. Stop it first: docker compose stop server".into());
+    }
+    println!("{name}");
+    println!("Saved on {} by version {}.", content.at, content.version);
+    println!("All present data of the database will be replaced.");
+    println!("Type {CONFIRMATION} to go on:");
+    let mut typed = String::new();
+    std::io::stdin()
+        .read_line(&mut typed)
+        .map_err(|e| e.to_string())?;
+    if typed.trim() != CONFIRMATION {
+        return Err("not confirmed".to_string());
+    }
+    if let Some(structure) = structure {
+        let saved = backups
+            .write(Kind::BeforeRestore, structure, Timestamp::now())
+            .await
+            .map_err(|e| format!("the present data could not be saved first: {e}"))?;
+        println!("The present data are saved in {}", saved.name);
+    }
+    let restored = backups.restore(name, &content).await;
+    restored.map_err(|e| e.to_string())
 }
 
 /// Beside a running server. The temporary password goes to the screen, never to the log.

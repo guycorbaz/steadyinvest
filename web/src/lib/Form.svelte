@@ -12,7 +12,7 @@
 		notice?: Refusal | null;
 		wide?: boolean;
 		send: () => Promise<void>;
-		children: Snippet;
+		children?: Snippet;
 	};
 	let { action, done, notice = null, wide = false, send, children }: Props = $props();
 
@@ -33,7 +33,7 @@
 </script>
 
 <form onsubmit={submit} class="space-y-5">
-	{@render children()}
+	{@render children?.()}
 	<div role="alert">
 		{#if refusal}
 			<p class="rounded bg-error-soft px-3 py-2 text-sm wrap-anywhere text-error">{refusal.text()}</p>

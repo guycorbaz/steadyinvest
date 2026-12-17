@@ -34,6 +34,7 @@ pub enum Permission {
     RecordTrades,
     ManageMembers,
     ManageMail,
+    ManageBackups,
 }
 
 impl Permission {
@@ -42,7 +43,9 @@ impl Permission {
         match self {
             Self::OwnSettings => AccessLevel::ReadOnly,
             Self::RecordTrades => AccessLevel::Studies,
-            Self::ManageMembers | Self::ManageMail => AccessLevel::Administrator,
+            Self::ManageMembers | Self::ManageMail | Self::ManageBackups => {
+                AccessLevel::Administrator
+            }
         }
     }
 }
@@ -93,6 +96,7 @@ mod tests {
             (Permission::RecordTrades, &[Studies, Administrator]),
             (Permission::ManageMembers, &[Administrator]),
             (Permission::ManageMail, &[Administrator]),
+            (Permission::ManageBackups, &[Administrator]),
         ] {
             for level in [ReadOnly, Studies, Administrator] {
                 assert_eq!(may(level, false, permission), levels.contains(&level));

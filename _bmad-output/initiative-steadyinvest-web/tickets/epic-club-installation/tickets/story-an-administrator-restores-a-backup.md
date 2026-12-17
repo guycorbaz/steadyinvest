@@ -68,3 +68,10 @@ Verify: The owner copies a backup to an empty installation, restores it and sign
 - Assumption: Requested backups are deleted on the machine, not in the web application.
 - Assumption: 30 backups are kept, as in the shared architecture.
 - Known limit: a backup does not hold the keys and passwords of the settings file. The administrator manual says to keep a copy of that file.
+- Decision: 2026-12-17, the nightly backup is due at 02:00 universal time. After a night without the server it is made at the next start; after a failure, the server tries again each hour.
+- Decision: 2026-12-17, a restore first saves the present data in a backup of its own. Backups before an update or a restore are never removed by the server.
+- Decision: 2026-12-17, sessions and failed sign-ins are not in a backup: after a restore, everybody signs in again.
+- Decision: 2026-12-17, the restore works only while the server is stopped, and replaces the data in one transaction: an error leaves the present data.
+- Known limit: the checksum finds a damaged file, not a forged one. Restoring runs the commands of the file as the database owner, so only files of this group may be restored. The administrator manual says so.
+- Known limit: the files belong to the server's user (10001) and only that user and root read them. A copy job needs these rights.
+- Known limit: the restore command cannot see a server that starts while it works. The manual says to stop it first.

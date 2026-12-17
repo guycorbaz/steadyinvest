@@ -1,0 +1,128 @@
+//! Backups each night and on demand, with a set clock.
+
+mod common;
+
+use common::{PASSWORD, caller, installation, member, set_up};
+use jiff::SignedDuration;
+use std::os::unix::fs::PermissionsExt;
+use steadyinvest_services::{AccessLevel, Backups, Kind, Refusal, Services};
+
+/// 31 nights would take long with the real tool; `store` tests that one.
+fn quick(real: Backups) -> Backups {
+    let tools = real.folder.join("tools");
+    std::fs::create_dir(&tools).unwrap();
+    let tool = tools.join("pg_dump");
+    std::fs::write(&tool, "#!/bin/sh\necho data\n").unwrap();
+    std::fs::set_permissions(&tool, PermissionsExt::from_mode(0o755)).unwrap();
+    Backups {
+        tools: Some(tools),
+        ..real
+    }
+}
+
+/// E02-REQ-25 and 36
+#[tokio::test]
+async fn thirty_nights_are_kept_and_requested_backups_stay() {
+    let (db, services, clock) = installation().await;
+    let backups = quick(db.backups());
+    let services = services.with_backups(backups.clone());
+    assert!(
+        services.nightly_backup().await.unwrap().is_none(),
+        "nothing to save yet"
+    );
+    let anna = caller(&services, &set_up(&services).await).await;
+
+    // The clock starts at 08:00: the last night is made up for, once.
+    let first = services.nightly_backup().await.unwrap().unwrap();
+    assert!(services.nightly_backup().await.unwrap().is_none());
+    let requested = services.request_backup(&anna).await.unwrap();
+    for _ in 0..30 {
+        clock.advance(SignedDuration::from_hours(17)); // 01:00
+        assert!(services.nightly_backup().await.unwrap().is_none());
+        clock.advance(SignedDuration::from_hours(7));
+        services.nightly_backup().await.unwrap().unwrap();
+    }
+    let files = backups.list().await.unwrap();
+    let nightly: Vec<_> = files.iter().filter(|f| f.kind == Kind::Nightly).collect();
+    assert_eq!(nightly.len(), 30);
+    assert!(!files.contains(&first), "the oldest is gone");
+    assert!(files.contains(&requested));
+    db.remove().await;
+}
+
+/// E02-REQ-30 and 36
+#[tokio::test]
+async fn a_failure_is_shown_with_its_reason_and_tried_again_after_an_hour() {
+    let (db, services, clock) = installation().await;
+    let services = services.with_backups(quick(db.backups()));
+    let anna = caller(&services, &set_up(&services).await).await;
+    assert!(services.backup_state(&anna).await.unwrap().last.is_none());
+    let mode = |mode| {
+        std::fs::set_permissions(&db.folder, PermissionsExt::from_mode(mode)).unwrap();
+    };
+    mode(0o555);
+    assert!(matches!(
+        services.nightly_backup().await,
+        Err(Refusal::Backup(_))
+    ));
+    assert!(
+        services.nightly_backup().await.unwrap().is_none(),
+        "not every minute"
+    );
+    assert!(matches!(
+        services.request_backup(&anna).await,
+        Err(Refusal::Backup(_))
+    ));
+    let state = services.backup_state(&anna).await.unwrap();
+    let reason = state.last.unwrap().result.unwrap_err();
+    assert!(reason.contains("ermission"), "{reason}");
+    assert!(state.files.unwrap().is_empty());
+    mode(0o755);
+    clock.advance(SignedDuration::from_hours(1));
+    let file = services.nightly_backup().await.unwrap().unwrap();
+    let state = services.backup_state(&anna).await.unwrap();
+    assert_eq!(state.last.unwrap().result, Ok(file.name));
+    db.remove().await;
+}
+
+/// E02-REQ-25 (secrets) and 37
+#[tokio::test]
+async fn only_an_administrator_takes_a_listed_file_and_it_holds_no_secret() {
+    let (db, services, _) = installation().await;
+    let smtp = "smtp-s3cret-of-the-club";
+    let services: Services = services
+        .with_backups(db.backups())
+        .with_smtp_password(Some(smtp.to_string()));
+    let anna = caller(&services, &set_up(&services).await).await;
+    let token = member(&services, &anna, "Ben", AccessLevel::Studies).await;
+    let ben = caller(&services, &token).await;
+    let file = services.request_backup(&anna).await.unwrap();
+    for refused in [
+        services.request_backup(&ben).await.err(),
+        services.backup_state(&ben).await.err(),
+        services.backup_path(&ben, &file.name).await.err(),
+    ] {
+        assert!(matches!(refused, Some(Refusal::NotAllowed)));
+    }
+    std::fs::write(db.folder.join("other"), "x").unwrap();
+    for name in ["other", "", "..", "../other", &format!("./{}", file.name)] {
+        assert!(matches!(
+            services.backup_path(&anna, name).await,
+            Err(Refusal::UnknownBackup)
+        ));
+    }
+    let path = services.backup_path(&anna, &file.name).await.unwrap();
+
+    // Read as PostgreSQL would, since the file is compressed.
+    let script = std::process::Command::new(db.backups().tools.unwrap().join("pg_restore"))
+        .args(["--file=-"])
+        .stdin(std::fs::File::open(path).unwrap())
+        .output()
+        .unwrap();
+    let script = String::from_utf8(script.stdout).unwrap();
+    assert!(script.contains("Anna") && script.contains("account_events"));
+    assert!(!script.contains(smtp) && !script.contains(PASSWORD));
+    let after = script.split("COPY public.sessions ").nth(1);
+    assert!(after.is_none(), "sessions stay out");
+    db.remove().await;
+}

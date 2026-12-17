@@ -40,7 +40,9 @@ impl Got {
 impl Installation {
     async fn at(address: &'static str) -> Self {
         let db = TestDatabase::create().await;
-        let services = Services::new(db.store().await, Arc::new(SystemClock)).unwrap();
+        let services = Services::new(db.store().await, Arc::new(SystemClock))
+            .unwrap()
+            .with_backups(db.backups());
         let code = services.setup_code().await.unwrap().unwrap().shown();
         let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/web");
         let app = app(services, PublicAddress::parse(address).unwrap(), &web);
@@ -295,6 +297,14 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "to": "a@example.org" }),
             admin,
         ),
+        ("GET", app("backups"), json!({}), admin),
+        ("POST", app("backups"), json!({}), admin),
+        (
+            "GET",
+            app("backups/steadyinvest-20270314-020000-nightly.backup"),
+            json!({}),
+            admin,
+        ),
     ]
 }
 
@@ -413,5 +423,47 @@ async fn an_administrator_manages_accounts_and_mail_over_http() {
     let test = here.send("POST", "/app/mail/test", &admin, to).await;
     assert_eq!(test.body["code"], "mail_unreachable");
     assert!(!test.body["params"]["reason"].as_str().unwrap().is_empty());
+    here.db.remove().await;
+}
+
+/// E02-REQ-30, 36 and 37
+#[tokio::test]
+async fn an_administrator_makes_and_downloads_a_backup() {
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let none = here.get("/app/backups", &admin).await.body;
+    assert_eq!(
+        none,
+        json!({ "last": null, "files": [], "folder_reason": null })
+    );
+    let made = here.send("POST", "/app/backups", &admin, json!({})).await;
+    let name = made.body["name"].as_str().unwrap().to_string();
+    let state = here.get("/app/backups", &admin).await.body;
+    assert_eq!(state["last"]["reason"], Value::Null);
+    assert_eq!(state["files"][0]["name"], name);
+    assert_eq!(state["files"][0]["kind"], "requested");
+
+    let path = format!("/app/backups/{name}");
+    let request = Request::get(&path).header("cookie", &admin);
+    let answer = here
+        .app
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let disposition = answer.headers()["content-disposition"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(disposition, format!("attachment; filename=\"{name}\""));
+    assert_eq!(answer.headers()["cache-control"], "no-store");
+    let sent = to_bytes(answer.into_body(), 1 << 24).await.unwrap();
+    assert_eq!(sent, std::fs::read(here.db.folder.join(&name)).unwrap());
+
+    std::fs::write(here.db.folder.join("private"), "x").unwrap();
+    for other in ["private", "..%2Fprivate", "%2Fetc%2Fpasswd", "%FF"] {
+        let got = here.get(&format!("/app/backups/{other}"), &admin).await;
+        assert!(got.status.is_client_error(), "{other}");
+    }
     here.db.remove().await;
 }

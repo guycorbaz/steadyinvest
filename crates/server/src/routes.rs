@@ -6,8 +6,8 @@ use crate::settings::PublicAddress;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path as InPath, Request, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_SECURITY_POLICY, COOKIE, ORIGIN, REFERRER_POLICY, SET_COOKIE,
-    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY, COOKIE, ORIGIN, REFERRER_POLICY,
+    SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, Language, MailSettings, Member, Services, Session,
+    AccessLevel, Caller, Language, MailSettings, Member, Refusal, Services, Session,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -64,6 +64,8 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/members/{id}/close", post(close_member))
         .route("/mail", get(mail).put(save_mail))
         .route("/mail/test", post(send_test_mail))
+        .route("/backups", get(backups).post(request_backup))
+        .route("/backups/{name}", get(download_backup))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
         .method_not_allowed_fallback(async || {
             Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
@@ -497,4 +499,62 @@ async fn send_test_mail(
         .send_test_mail(&caller, &body(sent)?.to)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn backups(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let state = shared.services.backup_state(&caller).await?;
+    let last = state.last.map(|run| {
+        json!({
+            "at": run.at.to_string(),
+            "reason": run.result.err(),
+        })
+    });
+    let (files, reason) = match state.files {
+        Ok(files) => (files, None),
+        Err(reason) => (Vec::new(), Some(reason)),
+    };
+    let files: Vec<Value> = files
+        .into_iter()
+        .map(|file| {
+            json!({
+                "name": file.name,
+                "kind": file.kind.code(),
+                "at": file.at.to_string(),
+                "bytes": file.bytes,
+            })
+        })
+        .collect();
+    Ok(Json(
+        json!({ "last": last, "files": files, "folder_reason": reason }),
+    ))
+}
+
+async fn request_backup(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let file = shared.services.request_backup(&caller).await?;
+    tracing::info!(file = file.name, "backup written");
+    Ok(Json(json!({ "name": file.name })))
+}
+
+async fn download_backup(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    name: Result<InPath<String>, PathRejection>,
+    request: Request,
+) -> Reply<Response> {
+    let caller = caller(&shared, &headers).await?;
+    let InPath(name) = name.map_err(|_| Answer::invalid_request())?;
+    let path = shared.services.backup_path(&caller, &name).await?;
+    let mut response = ServeFile::new(path)
+        .try_call(request)
+        .await
+        .map_err(|e| Answer::from(Refusal::Backup(e.into())))?
+        .into_response();
+    // A listed name holds letters, digits, dots and hyphens only.
+    let disposition = format!("attachment; filename=\"{name}\"");
+    if let Ok(value) = HeaderValue::from_str(&disposition) {
+        response.headers_mut().insert(CONTENT_DISPOSITION, value);
+    }
+    Ok(response)
 }

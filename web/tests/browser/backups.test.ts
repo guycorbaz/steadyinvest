@@ -1,0 +1,24 @@
+// Anna makes a backup and takes it away. `test-image.sh` restores it later.
+import { expect, test } from '@playwright/test';
+import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+
+test('an administrator makes a backup and downloads it', async ({ browser }) => {
+	const page = await (await browser.newContext()).newPage();
+	failOnErrors(page);
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+	await page.getByRole('link', { name: 'Sauvegardes' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sauvegardes');
+	await page.getByRole('button', { name: 'Sauvegarder maintenant' }).click();
+	await expect(page.getByText('La sauvegarde est faite.')).toBeVisible();
+	await expect(page.getByText(/^Dernière sauvegarde.*réussie\.$/)).toBeVisible();
+	const requested = page.getByRole('listitem').filter({ hasText: 'à la demande' });
+	await expect(requested).toHaveCount(1);
+	await expectSoundPage(page);
+	const coming = page.waitForEvent('download');
+	await requested.getByRole('link').click();
+	const download = await coming;
+	expect(download.suggestedFilename()).toMatch(/^steadyinvest-\d{8}-\d{6}-requested\.backup$/);
+	await download.saveAs(`${process.env.DOWNLOADS}/${download.suggestedFilename()}`);
+	await page.context().close();
+});

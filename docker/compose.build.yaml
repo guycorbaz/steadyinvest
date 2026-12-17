@@ -1,7 +1,8 @@
 # Builds the image from this repository instead of fetching it:
 #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 services:
-  server:
+  server: &build
     build:
       context: ..
       dockerfile: docker/Dockerfile
+  backup-folder: *build

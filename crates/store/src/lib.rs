@@ -4,16 +4,22 @@
 //! rights; the **application** role does everything else and cannot change or delete history.
 
 mod accounts;
+mod backup;
 mod mail;
 mod members;
 mod rights;
+mod runs;
 #[cfg(feature = "testing")]
 pub mod testing;
 
 pub use accounts::{Member, NewMember};
+pub use backup::{BackupError, BackupFile, Backups, Content, Kind};
 pub use mail::MailSettings;
 pub use members::Change;
+pub use runs::BackupRun;
 
+use jiff::Timestamp;
+use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{ConnectOptions, Connection, PgConnection};
 use std::time::Duration;
@@ -52,6 +58,9 @@ pub enum StoreError {
     Database(#[from] sqlx::Error),
     #[error("database structure: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+    /// Nothing was migrated.
+    #[error("no backup before the update, so the database stays as it is: {0}")]
+    Backup(#[from] BackupError),
     #[error("no random numbers: {0}")]
     Random(getrandom::Error),
 }
@@ -74,6 +83,27 @@ impl StoreError {
     }
 }
 
+static MIGRATIONS: Migrator = sqlx::migrate!();
+
+/// The structure that this version works with: its last migration.
+pub fn latest_structure() -> i64 {
+    MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0)
+}
+
+/// The last migration of this database. None: it is empty.
+async fn structure(db: &mut PgConnection) -> Result<Option<i64>, sqlx::Error> {
+    let there: bool =
+        sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
+            .fetch_one(&mut *db)
+            .await?;
+    if !there {
+        return Ok(None);
+    }
+    sqlx::query_scalar("SELECT max(version) FROM public._sqlx_migrations")
+        .fetch_one(db)
+        .await
+}
+
 /// The database, reached as the application role.
 #[derive(Clone)]
 pub struct Store {
@@ -81,12 +111,22 @@ pub struct Store {
 }
 
 impl Store {
-    /// Apply the migrations, set the rights, then connect as the application role.
-    pub async fn open(access: &Access) -> Result<Self, StoreError> {
+    /// Apply the migrations, set the rights, then connect as the application role. A database that
+    /// holds something is saved before its structure changes; that backup comes with the result.
+    pub async fn open(
+        access: &Access,
+        backups: &Backups,
+        now: Timestamp,
+    ) -> Result<(Self, Option<BackupFile>), StoreError> {
         let mut owner = timeout(CONNECT_WAIT, PgConnection::connect_with(&access.options()))
             .await
             .map_err(|_| sqlx::Error::PoolTimedOut)??;
-        sqlx::migrate!().run(&mut owner).await?;
+        let present = structure(&mut owner).await?;
+        let backup = match present.filter(|s| *s < latest_structure()) {
+            Some(old) => Some(backups.write(Kind::BeforeUpdate, old, now).await?),
+            None => None,
+        };
+        MIGRATIONS.run(&mut owner).await?;
         let (user, password) = rights::prepare(&mut owner, &access.database).await?;
         owner.close().await?;
         let pool = PgPoolOptions::new()
@@ -94,7 +134,7 @@ impl Store {
             .acquire_timeout(Duration::from_secs(5))
             .connect_with(access.options().username(&user).password(&password))
             .await?;
-        Ok(Self { pool })
+        Ok((Self { pool }, backup))
     }
 
     /// Connect beside a running server, as the owner, for a command on the machine. It prepares
@@ -106,6 +146,11 @@ impl Store {
             .connect_with(access.options())
             .await?;
         Ok(Self { pool })
+    }
+
+    /// Give back the connections.
+    pub async fn close(self) {
+        self.pool.close().await;
     }
 
     /// Whether the database answers.

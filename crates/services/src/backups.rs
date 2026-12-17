@@ -1,0 +1,145 @@
+//! Backups each night and on demand.
+
+use crate::{Caller, Permission, Refusal, Services};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
+use std::path::PathBuf;
+use steadyinvest_store::{BackupFile, BackupRun, Backups, Kind, latest_structure};
+
+pub const NIGHTLY_KEPT: usize = 30;
+/// Universal time: three or four in the morning in Switzerland.
+const NIGHTLY_HOUR: i8 = 2;
+/// After a failed nightly backup.
+const TRY_AGAIN: SignedDuration = SignedDuration::from_hours(1);
+
+#[derive(Debug, Clone)]
+pub struct BackupState {
+    pub last: Option<BackupRun>,
+    /// The latest first. The reason when the folder cannot be read.
+    pub files: Result<Vec<BackupFile>, String>,
+}
+
+/// The latest moment at which a nightly backup was due.
+fn last_due(now: Timestamp) -> Option<Timestamp> {
+    let today = TimeZone::UTC.to_datetime(now).date();
+    let due = today.at(NIGHTLY_HOUR, 0, 0, 0);
+    let due = TimeZone::UTC.to_timestamp(due).ok()?;
+    Some(if due <= now {
+        due
+    } else {
+        due - SignedDuration::from_hours(24)
+    })
+}
+
+impl Services {
+    fn backups(&self) -> Result<&Backups, Refusal> {
+        self.backups
+            .as_ref()
+            .ok_or_else(|| Refusal::Internal("no backup folder".to_string()))
+    }
+
+    /// Write one backup and record the result, good or bad.
+    async fn run_backup(&self, kind: Kind) -> Result<BackupFile, Refusal> {
+        let at = self.clock.now();
+        let written = self.backups()?.write(kind, latest_structure(), at).await;
+        let result = match &written {
+            Ok(file) => Ok(file.name.clone()),
+            Err(e) => Err(e.to_string()),
+        };
+        let kind = kind.code().to_string();
+        self.store
+            .add_backup_run(&BackupRun { kind, at, result })
+            .await?;
+        Ok(written?)
+    }
+
+    /// Record the backup that was written before an update, once the database can hold it.
+    pub async fn record_backup_before_update(&self, file: &BackupFile) -> Result<(), Refusal> {
+        let run = BackupRun {
+            kind: file.kind.code().to_string(),
+            at: file.at,
+            result: Ok(file.name.clone()),
+        };
+        Ok(self.store.add_backup_run(&run).await?)
+    }
+
+    /// Write the nightly backup if it is due: also in the morning, after a night without the server.
+    /// To be asked for every minute or so.
+    pub async fn nightly_backup(&self) -> Result<Option<BackupFile>, Refusal> {
+        let now = self.clock.now();
+        let last = self
+            .store
+            .last_backup_run(Some(Kind::Nightly.code()))
+            .await?;
+        let wait = last.is_some_and(|run| {
+            let done = last_due(now).is_none_or(|due| run.at >= due);
+            match run.result {
+                Ok(_) => done,
+                Err(_) => now.duration_since(run.at) < TRY_AGAIN,
+            }
+        });
+        if wait || self.needs_setup().await? {
+            return Ok(None);
+        }
+        let _one = self
+            .one_backup
+            .acquire()
+            .await
+            .map_err(|e| Refusal::Internal(e.to_string()))?;
+        let file = self.run_backup(Kind::Nightly).await?;
+        // The new one is safe: the oldest may go.
+        self.backups()?.trim(Kind::Nightly, NIGHTLY_KEPT).await?;
+        Ok(Some(file))
+    }
+
+    pub async fn backup_state(&self, caller: &Caller) -> Result<BackupState, Refusal> {
+        caller.allowed(Permission::ManageBackups)?;
+        Ok(BackupState {
+            last: self.store.last_backup_run(None).await?,
+            files: self.backups()?.list().await.map_err(|e| e.to_string()),
+        })
+    }
+
+    /// Write a backup now. It stays until someone removes it on the machine.
+    pub async fn request_backup(&self, caller: &Caller) -> Result<BackupFile, Refusal> {
+        caller.allowed(Permission::ManageBackups)?;
+        // On its own: it goes on when the administrator closes the page.
+        let services = self.clone();
+        let work = tokio::spawn(async move {
+            let _one = services
+                .one_backup
+                .try_acquire()
+                .map_err(|_| Refusal::BackupRunning)?;
+            services.run_backup(Kind::Requested).await
+        });
+        work.await.map_err(|e| Refusal::Internal(e.to_string()))?
+    }
+
+    /// The path of a listed backup, to download it.
+    pub async fn backup_path(&self, caller: &Caller, name: &str) -> Result<PathBuf, Refusal> {
+        caller.allowed(Permission::ManageBackups)?;
+        let backups = self.backups()?;
+        let listed = backups.list().await?.into_iter().any(|f| f.name == name);
+        listed
+            .then(|| backups.folder.join(name))
+            .ok_or(Refusal::UnknownBackup)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_is_due_at_two_every_night() {
+        for (now, due) in [
+            ("2027-03-14T01:59:59Z", "2027-03-13T02:00:00Z"),
+            ("2027-03-14T02:00:00Z", "2027-03-14T02:00:00Z"),
+            ("2027-03-14T23:00:00Z", "2027-03-14T02:00:00Z"),
+            ("2028-03-01T00:30:00Z", "2028-02-29T02:00:00Z"),
+        ] {
+            let found = last_due(now.parse().unwrap()).unwrap();
+            assert_eq!(found, due.parse::<Timestamp>().unwrap(), "{now}");
+        }
+    }
+}
