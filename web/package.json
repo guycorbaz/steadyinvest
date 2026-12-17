@@ -4,8 +4,12 @@
 	"version": "0.1.0",
 	"license": "GPL-3.0-or-later",
 	"type": "module",
-	"imports": { "#lib/*": "./src/lib/*" },
-	"engines": { "node": ">=22.17" },
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	},
+	"engines": {
+		"node": ">=22.17"
+	},
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
@@ -20,7 +24,7 @@
 		"@sveltejs/kit": "3.5.3",
 		"@sveltejs/vite-plugin-svelte": "7.3.3",
 		"@tailwindcss/vite": "4.3.5",
-		"@types/node": "^24.0.0",
+		"@types/node": "^26.6.12",
 		"svelte": "5.61.1",
 		"svelte-check": "4.8.1",
 		"tailwindcss": "4.3.5",

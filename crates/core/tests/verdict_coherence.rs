@@ -561,8 +561,8 @@ proptest! {
 
         let mut edited_study = study.clone();
         let mut facts = price_facts();
-        let expected: steadyinvest_core::verdict::OpenGate;
-        if slot < 20 {
+
+        let expected: steadyinvest_core::verdict::OpenGate = if slot < 20 {
             let (year_idx, field_idx) = (slot / 4, slot % 4);
             let year = &mut edited_study.years[year_idx];
             let cell = match field_idx {
@@ -576,13 +576,13 @@ proptest! {
                 + Decimal::ONE;
             *cell = cell.edited(Some(Money::from(bumped)), manual_provenance(2));
             prop_assert_eq!(cell.review, Review::ToReview, "the rail must demote ✓ → ?");
-            expected = steadyinvest_core::verdict::OpenGate {
+            steadyinvest_core::verdict::OpenGate {
                 input: GatedInput::YearField {
                     year: 2021 + year_idx as i32,
                     field: LOAD_BEARING_YEAR_FIELDS[field_idx],
                 },
                 state: GateState::NotValidated,
-            };
+            }
         } else {
             let j = &mut edited_study.judgment;
             match slot - 20 {
@@ -592,14 +592,14 @@ proptest! {
                 3 => j.judged_avg_low_pe = None,
                 _ => facts.price = None,
             }
-            expected = steadyinvest_core::verdict::OpenGate {
+            steadyinvest_core::verdict::OpenGate {
                 input: GatedInput::JudgmentInput {
                     name: LOAD_BEARING_JUDGMENT_INPUTS[slot - 20],
                 },
                 // Without a member's high estimate the engine proposes one: present, but nobody's.
                 state: if slot == 20 { GateState::Proposed } else { GateState::Missing },
-            };
-        }
+            }
+        };
 
         let after = snapshot_with(&edited_study, &facts);
         prop_assert!(

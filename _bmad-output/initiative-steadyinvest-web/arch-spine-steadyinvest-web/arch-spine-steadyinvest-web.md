@@ -229,7 +229,7 @@ Versions read on the official registries on 2026-12-16. They have not been built
 
 | Name | Version |
 |---|---|
-| Rust | 1.96 |
+| Rust | 1.100 |
 | axum, tower-http | 0.8.9, 0.7.1 |
 | sqlx | 0.9.1 |
 | rustls with aws-lc-rs | 0.23.49 |
@@ -243,7 +243,7 @@ Versions read on the official registries on 2026-12-16. They have not been built
 | SvelteKit, Svelte, adapter-static | 3.5.3, 5.61.1, 4.0.1 |
 | Vite, Tailwind CSS, TypeScript | 8.4.4, 4.3.5, 6 (SvelteKit does not accept 7.0) |
 | Playwright, Vitest | 1.66.0, 5.1.2 |
-| Node.js (build only) | 24 LTS |
+| Node.js (build only) | 26 LTS |
 
 PostgreSQL 19 exists, but only as its first release. Kesh uses older major versions of SvelteKit and Vite, so its frontend code is a guide and not a drop-in.
 
