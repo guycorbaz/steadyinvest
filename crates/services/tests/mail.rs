@@ -85,8 +85,13 @@ async fn the_password_is_kept_for_its_own_server_and_user_only() {
         .unwrap();
     let mut open = settings(smtp.port);
     open.user = None;
+    std::fs::write(
+        db.private_folder.join("smtp-password.new"),
+        "left by a crash",
+    )
+    .unwrap();
     save(open, None).await.unwrap();
-    assert!(!file.exists());
+    assert_eq!(std::fs::read_dir(&db.private_folder).unwrap().count(), 0);
     db.remove().await;
 }
 

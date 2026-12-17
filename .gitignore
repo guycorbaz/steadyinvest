@@ -46,4 +46,8 @@ Thumbs.db
 __pycache__/
 .claude/.story-automator-active
 /docker/backups/
+<<<<<<< HEAD
 /docs/manual/build/
+=======
+/private/
+>>>>>>> feat/backups
