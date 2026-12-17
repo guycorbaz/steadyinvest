@@ -116,6 +116,10 @@ Image test of pass 1 also failed on `members.test.ts`: the menu now holds Watchl
 
 **Record (2026-12-18, at 5fc56e8):** `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -D warnings` clean; `cargo test --workspace --locked` all pass (new: ingestion `pace` 3, store `securities` 3 and rights, services `provider` 8 + unit 4, `provider_key` 1, server `http` 11); `npm run check` 0 errors, `npm test` 5 pass; image test `docker/test-image.sh` "All checks passed" with the new `provider` browser test and the key checks on the database copy, the key file (600:10001) and the logs. First image run failed on the menu expectation of `members.test.ts` (fixed). No real EODHD request in any test; the owner step (real key, NESN.SW) is left to the lead session.
 
+**Owner step (2026-12-18, lead session, real key on a throwaway installation):** NESN.SW fetched in about 4 s (Nestle S.A., SW, CHF/CHF, price 84.5 CHF of 2026-12-17, 222 facts), followed, the line survives a restart; the key is absent from the pg_dump, the logs and the nightly backup file.
+
+**Independent review of PR #313 (lead session):** no important defect; three minor ones fixed on the branch — a fetch that waits in line past the 25 s limit now says `provider_busy` instead of `provider_unreachable` (per-fetch flag `ingestion::watch_departures`, tested on a set clock); the watchlist clears an old success message before a new look-up; the header cell above the Remove buttons is a `th` with a hidden label.
+
 
 **Commands:**
 - `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace` -- all pass (PostgreSQL at 55432)
