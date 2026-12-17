@@ -162,9 +162,11 @@ fn without(text: &str, password: &str) -> String {
     let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if !password.is_empty() {
         text = text.replace(password, HIDDEN);
-        let encoded = |c: char| c.is_ascii_alphanumeric() || "+/=".contains(c);
+        let encoded = |c: char| c.is_ascii_alphanumeric() || "+/".contains(c);
         let runs: Vec<String> = text
             .split(|c: char| !encoded(c))
+            // A path such as "PLAIN/AGNs…" is tried as a whole and in parts.
+            .flat_map(|run| std::iter::once(run).chain(run.split('/')))
             .filter(|run| holds(run, password))
             .map(str::to_string)
             .collect();
@@ -179,9 +181,7 @@ const HIDDEN: &str = "•••";
 
 /// Whether this base64 text holds the password, alone or after the user.
 fn holds(run: &str, password: &str) -> bool {
-    let run = run.trim_start_matches('=').trim_end_matches('=');
-    !run.is_empty()
-        && STANDARD_NO_PAD
-            .decode(run)
-            .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(password))
+    STANDARD_NO_PAD
+        .decode(run)
+        .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(password))
 }

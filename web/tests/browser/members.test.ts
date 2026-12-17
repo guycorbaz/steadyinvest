@@ -113,6 +113,7 @@ test('a reset and a closing end the sessions of that member', async ({ browser }
 	anna.once('dialog', (d) => d.accept());
 	await anna.getByRole('button', { name: 'Save the access level of Anna' }).click();
 	await expect(anna.getByRole('alert').first()).toContainText('This is the only administrator.');
+	await expect(anna.getByText('This is the only administrator.')).toBeFocused();
 	await expect(anna.getByLabel('Access level of Anna')).toHaveValue('administrator');
 	// Choosing changes nothing before it is saved.
 	await anna.getByLabel('Access level of Ben').selectOption('read_only');
@@ -124,6 +125,18 @@ test('a reset and a closing end the sessions of that member', async ({ browser }
 	await anna.reload();
 	await expect(anna.getByLabel('Access level of Ben')).toHaveValue('read_only');
 	await expectSoundPage(anna);
+});
+
+test('an administrator who closes their own account learns it', async ({ browser }) => {
+	const password = await create('Fred', 'administrator');
+	const fred = await open(browser, 'Fred', password);
+	await choosePassword(fred, PASSWORD);
+	await fred.getByRole('link', { name: 'Accounts' }).click();
+	fred.once('dialog', (d) => d.accept());
+	await fred.getByRole('button', { name: 'Close the account of Fred' }).click();
+	await expect(fred.getByRole('heading', { level: 1 })).toHaveText('Sign in');
+	await expect(fred.getByRole('alert')).toHaveText('Your account is closed.');
+	await fred.context().close();
 });
 
 test('the e-mail settings are kept, and a test tells why it failed', async () => {

@@ -77,7 +77,12 @@ async fn each_failure_has_its_kind_and_never_the_password() {
 async fn an_encoded_password_is_hidden_too() {
     // base64 of "\0club\0smtp-s3cret" and of "smtp-s3cret"
     for echo in ["AGNsdWIAc210cC1zM2NyZXQ=", "c210cC1zM2NyZXQ="] {
-        for text in [format!("AUTH PLAIN {echo}"), format!("got:{echo}.")] {
+        for text in [
+            format!("AUTH PLAIN {echo}"),
+            format!("got:{echo}."),
+            format!("response={echo}"),
+            format!("PLAIN/{echo}"),
+        ] {
             let sign_in = Some(format!("535 bad credentials {text}"));
             let answers = Answers {
                 sign_in,

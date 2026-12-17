@@ -24,7 +24,6 @@
 	async function read() {
 		members = [];
 		members = (await server.readMembers()).members;
-		chosen = {};
 	}
 
 	function temporary(name: string, password: string) {
@@ -39,7 +38,8 @@
 	async function change(work: () => Promise<void>) {
 		done = null;
 		refusal = await session.attempt(work);
-		refusal = (await session.attempt(read)) ?? refusal;
+		// After closing one's own account, the sign-in page is there.
+		if (session.installation?.member) refusal = (await session.attempt(read)) ?? refusal;
 	}
 
 	function reset({ id, name }: server.ListedMember) {
@@ -61,6 +61,7 @@
 
 	function saveLevel({ id, name, you }: server.ListedMember, level: server.AccessLevel) {
 		if (you && !confirm(t('accounts-level-own-question'))) return;
+		delete chosen[id];
 		change(async () => {
 			await server.saveAccessLevel(id, level);
 			if (you) await session.read();
@@ -88,7 +89,15 @@
 
 <div role="alert">
 	{#if refusal}
-		<p class="mt-4 rounded bg-error-soft px-3 py-2 text-sm text-error">{refusal.text()}</p>
+		{#key refusal}
+			<p
+				tabindex="-1"
+				{@attach focus}
+				class="mt-4 rounded bg-error-soft px-3 py-2 text-sm text-error"
+			>
+				{refusal.text()}
+			</p>
+		{/key}
 	{/if}
 </div>
 <div role="status">
