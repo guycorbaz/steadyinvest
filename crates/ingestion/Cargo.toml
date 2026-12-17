@@ -15,7 +15,7 @@ steadyinvest-core = { workspace = true }       # Story 3.1: ingestion calls core
 rust_decimal = { workspace = true }            # RawAmount/RawYear values are exact Decimal
 reqwest = { workspace = true }
 rustls = { workspace = true }                  # install the aws-lc-rs CryptoProvider (rustls-no-provider)
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
 serde = { workspace = true }
 serde_json = { workspace = true }              # parse provider JSON responses
 sha2 = { workspace = true }                    # provider dependency digest (provenance, #21)

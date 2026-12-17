@@ -26,23 +26,24 @@ use crate::adapters::common::{
 };
 use crate::error::ProviderError;
 use crate::interim::{ReportedPeriod, measure_periods, trailing_eps};
-use crate::provider::{DatedClose, MarketDataProvider, RawFetch};
+use crate::pace::Pacer;
+use crate::provider::{Company, DatedClose, MarketDataProvider, RawFetch};
+use std::sync::Arc;
 
 const DEFAULT_BASE_URL: &str = "https://eodhd.com/api";
 
 /// The EODHD HTTP adapter. `base_url` is injectable so tests / a mock can point elsewhere.
+/// Every request waits for its turn at the [`Pacer`] (E03-REQ-08).
 pub struct EodhdProvider {
     http: Client,
     base_url: String,
+    pacer: Arc<Pacer>,
 }
 
 impl EodhdProvider {
     /// A provider against the live EODHD API.
     pub fn new() -> Self {
-        EodhdProvider {
-            http: build_client(),
-            base_url: DEFAULT_BASE_URL.to_string(),
-        }
+        Self::with_base_url(DEFAULT_BASE_URL)
     }
 
     /// A provider against an arbitrary base URL (a mock server in an integration test).
@@ -50,7 +51,18 @@ impl EodhdProvider {
         EodhdProvider {
             http: build_client(),
             base_url: base_url.into(),
+            pacer: Arc::new(Pacer::eodhd()),
         }
+    }
+
+    /// The same provider, in the line of `pacer`: one pacer for every EODHD request of a server.
+    pub fn with_pacer(self, pacer: Arc<Pacer>) -> Self {
+        Self { pacer, ..self }
+    }
+
+    /// One request, in its turn.
+    async fn get(&self, url: &str, ticker: &str) -> Result<Value, ProviderError> {
+        self.pacer.paced(get_json(&self.http, url, ticker)).await
     }
 }
 
@@ -83,14 +95,14 @@ impl MarketDataProvider for EodhdProvider {
             "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
             self.base_url
         );
-        let fundamentals = get_json(&self.http, &fundamentals_url, ticker).await?;
-        let prices = get_json(&self.http, &eod_url, ticker).await?;
+        let fundamentals = self.get(&fundamentals_url, ticker).await?;
+        let prices = self.get(&eod_url, ticker).await?;
         // G1 H (#237, owner decision 10): a failed split request stays a HARD failure — the prices
         // cannot be put at today's share scale without it — but it is NAMED as the split history's
         // (a 403 plan without `/splits`, a 429, a network cut), never passed off as a fundamentals
         // or prices failure. The three requests share this job's single pacing slot (the worker's
         // `pace` + one quota retry, both keyed off `ProviderError::root_cause`).
-        let splits = get_json(&self.http, &splits_url, ticker)
+        let splits = self.get(&splits_url, ticker)
             .await
             .map_err(split_history_failure)?;
         // G1 H review: the fetch day bounds the split history (a split dated after it is refused).
@@ -117,7 +129,7 @@ impl MarketDataProvider for EodhdProvider {
             "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a",
             self.base_url
         );
-        let prices = get_json(&self.http, &eod_url, ticker).await?;
+        let prices = self.get(&eod_url, ticker).await?;
         // G1 final review (G3 #3): the holdings refresh writes the same `current_price` the study
         // fetch writes — in TODAY's shares. The raw last close is pre-split when a split falls
         // after the last bar (today's split, a lagging series), and would overwrite the rebased
@@ -127,7 +139,7 @@ impl MarketDataProvider for EodhdProvider {
             "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
             self.base_url
         );
-        let splits = get_json(&self.http, &splits_url, ticker)
+        let splits = self.get(&splits_url, ticker)
             .await
             .map_err(split_history_failure)?;
         latest_close_in_todays_shares(&prices, &splits, &ZonedDateTime::now())
@@ -154,7 +166,7 @@ impl MarketDataProvider for EodhdProvider {
             "{}/eod/{symbol}?api_token={token}&period=d&fmt=json&order=a",
             self.base_url
         );
-        let prices = get_json(&self.http, &eod_url, &symbol).await?;
+        let prices = self.get(&eod_url, &symbol).await?;
         Ok(latest_eod_close(&prices))
     }
 }
@@ -242,6 +254,18 @@ fn map_fetch(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    let general = |field: &str| {
+        fundamentals
+            .pointer(&format!("/General/{field}"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let company = Company {
+        name: general("Name"),
+        exchange: general("Exchange"),
+    };
     Ok(RawFetch {
         financials,
         latest_price,
@@ -249,6 +273,7 @@ fn map_fetch(
         trailing_eps,
         interim,
         sector,
+        company,
     })
 }
 

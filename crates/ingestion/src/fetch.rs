@@ -56,6 +56,10 @@ pub struct FetchedFinancials {
     /// Excluded from `digest` like the other non-annual facts; the app fills only the void
     /// (a manual sector always wins).
     pub sector: Option<String>,
+    /// The company's name and exchange (E03-REQ-05).
+    pub company: crate::provider::Company,
+    /// The currency of the latest statements ([`statement_currency`]); `None` without any.
+    pub statement_currency: Option<String>,
 }
 
 impl FetchedFinancials {
@@ -115,12 +119,12 @@ pub fn supports(tag: &str, field: FieldKind) -> bool {
 
 /// The provider's DECLARED minimum spacing between consecutive requests (Story 6.9, FR27) — a
 /// documented fact about the provider, not user config: Twelve Data's free tier allows 8
-/// requests/minute → 7500 ms; EODHD's quota is daily, so 200 ms is courtesy spacing; the fake
+/// requests/minute → 7500 ms; EODHD's pause is the owner's (E03-REQ-08, [`crate::pace`]); the fake
 /// (and anything unknown) is unpaced. The worker's single loop enforces it per tag.
 pub fn min_request_interval(tag: &str) -> std::time::Duration {
     match tag {
         "twelvedata" => std::time::Duration::from_millis(7500),
-        "eodhd" => std::time::Duration::from_millis(200),
+        "eodhd" => crate::pace::EODHD_PAUSE,
         _ => std::time::Duration::ZERO,
     }
 }
@@ -209,12 +213,14 @@ pub async fn fetch_canonical(
         trailing_eps,
         interim,
         sector,
+        company,
     } = provider.fetch_fundamentals(ticker, api_key).await?;
     // Owner decision 2026-10-01: a listing in hundredths (GBX…) has its PRICES converted to the
     // major unit here — the one place — before `normalize`, the digest or the app read them.
     let listing_subunit = crate::subunit::convert_prices(&mut financials, &mut latest_price);
     let native_currency = financials.native_currency.clone();
     let reported_currencies = reported_currencies(&financials);
+    let statement_currency = statement_currency(&financials);
     let canonical = normalize(financials)?;
     let digest = dependency_digest(provider.tag(), ticker, &canonical);
     Ok(FetchedFinancials {
@@ -229,6 +235,22 @@ pub async fn fetch_canonical(
         trailing_eps,
         interim,
         sector,
+        company,
+        statement_currency,
+    })
+}
+
+/// PURE: the currency of the statements of the latest year that reports any (E03-REQ-05) — `None`
+/// when no year reports a statement amount.
+pub fn statement_currency(financials: &steadyinvest_core::RawFinancials) -> Option<String> {
+    let mut years: Vec<_> = financials.years.iter().collect();
+    years.sort_by_key(|y| std::cmp::Reverse(y.year));
+    years.into_iter().find_map(|y| {
+        [&y.sales, &y.eps, &y.pre_tax_profit, &y.net_profit]
+            .into_iter()
+            .flatten()
+            .map(|a| a.currency.clone())
+            .next()
     })
 }
 
@@ -443,6 +465,7 @@ impl MarketDataProvider for FakeProvider {
             trailing_eps: self.trailing_eps.clone(),
             interim: Vec::new(),
             sector: self.sector.clone(),
+            company: crate::provider::Company::default(),
         })
     }
 
@@ -507,7 +530,7 @@ mod tests {
             Duration::from_millis(7500),
             "free tier: 8 requests/minute"
         );
-        assert_eq!(min_request_interval("eodhd"), Duration::from_millis(200));
+        assert_eq!(min_request_interval("eodhd"), Duration::from_secs(1));
         assert_eq!(min_request_interval("fake"), Duration::ZERO);
         assert_eq!(min_request_interval("unknown"), Duration::ZERO);
     }
