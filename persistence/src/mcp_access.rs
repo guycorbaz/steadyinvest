@@ -760,7 +760,7 @@ impl McpAccess {
             p.push(suffix);
             std::fs::metadata(PathBuf::from(p)).is_ok_and(|m| m.len() > 0)
         });
-        let conn = match policy {
+        let mut conn = match policy {
             Policy::Read if file_protected && !content_side_file => Connection::open_with_flags(
                 format!("{}?mode=ro&immutable=1", file_uri(&self.path)),
                 OpenFlags::SQLITE_OPEN_READ_ONLY

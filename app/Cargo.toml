@@ -33,10 +33,10 @@ tracing-appender = { workspace = true }
 # Per-crate error enum (ADD15) for the keychain cause taxonomy (Story 3.2). Already in the lock
 # tree via core/ingestion, so promoting it to the app adds nothing to Cargo.lock.
 thiserror = { workspace = true }
-# Identity + time are injected (ADD15): `uuid` (v4) and `chrono` (RFC3339 UTC) are the ONLY
+# Identity + time are injected (ADD15): `uuid` (v4) and `jiff` (RFC3339 UTC) are the ONLY
 # sources of UUIDs / wall-clock timestamps in the app, funnelled through `clock.rs`.
 uuid = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 # Exact-decimal parsing for the locale-aware entry path (Story 2.4): `Decimal::from_str_exact`
 # turns a user's locale string into a `contract::Money`. Already in the tree (contract depends on
 # it), so promoting it from dev-only adds nothing to `Cargo.lock`. NEVER `f64` (Cardinal Rule).
