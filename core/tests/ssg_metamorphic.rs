@@ -17,7 +17,7 @@ use proptest::prelude::*;
 use rust_decimal::Decimal;
 use steadyinvest_core::normalize::{RawAmount, RawFinancials, RawYear, SplitEvent, normalize};
 use steadyinvest_core::ssg::{
-    ForecastLowOption, JudgmentInputs, QuarterlyObservations, SsgOutputs, UpsideDownside, compute,
+    ForecastLowOption, JudgmentInputs, MarketObservations, SsgOutputs, UpsideDownside, compute,
 };
 
 const NATIVE: &str = "USD";
@@ -72,20 +72,13 @@ fn judgment(
             opt(values.clone()),
             forecast_option(),
             opt(values.clone()),
-            opt(values.clone()),
             opt(values),
         ),
     )
         .prop_map(
             |(
                 (estimated_high_eps, estimated_low_eps, sales_g, eps_g, judged_avg_high_pe),
-                (
-                    judged_avg_low_pe,
-                    forecast_low_option,
-                    recent_severe_low,
-                    current_price,
-                    dividend,
-                ),
+                (judged_avg_low_pe, forecast_low_option, recent_severe_low, dividend),
             )| {
                 let mut j = JudgmentInputs::empty();
                 j.estimated_high_eps = estimated_high_eps;
@@ -96,7 +89,6 @@ fn judgment(
                 j.judged_avg_low_pe = judged_avg_low_pe;
                 j.forecast_low_option = forecast_low_option;
                 j.recent_severe_low = recent_severe_low;
-                j.current_price = current_price;
                 j.present_full_year_dividend = dividend;
                 j
             },
@@ -105,22 +97,19 @@ fn judgment(
 
 fn observations(
     values: impl Strategy<Value = Decimal> + Clone,
-) -> impl Strategy<Value = QuarterlyObservations> {
+) -> impl Strategy<Value = MarketObservations> {
     (
-        option::of([
-            values.clone(),
-            values.clone(),
-            values.clone(),
-            values.clone(),
-        ]),
+        opt(values.clone()),
+        opt(values.clone()),
         opt(values.clone()),
         opt(values.clone()),
         opt(values.clone()),
         opt(values),
     )
-        .prop_map(|(ttm, ls, le, ys, ye)| {
-            let mut o = QuarterlyObservations::empty();
-            o.ttm_quarterly_eps = ttm;
+        .prop_map(|(price, ttm, ls, le, ys, ye)| {
+            let mut o = MarketObservations::empty();
+            o.current_price = price;
+            o.ttm_eps = ttm;
             o.latest_quarter_sales = ls;
             o.latest_quarter_eps = le;
             o.year_ago_quarter_sales = ys;
@@ -193,7 +182,7 @@ fn raw(years: Vec<RawYear>, splits: Vec<SplitEvent>) -> RawFinancials {
     }
 }
 
-fn engine(input: RawFinancials, j: &JudgmentInputs, o: &QuarterlyObservations) -> SsgOutputs {
+fn engine(input: RawFinancials, j: &JudgmentInputs, o: &MarketObservations) -> SsgOutputs {
     let canonical = normalize(input).expect("structurally valid metamorphic input");
     compute(&canonical, j, o)
 }
@@ -228,15 +217,15 @@ fn scale_judgment(j: &JudgmentInputs, k: Decimal) -> JudgmentInputs {
     s.estimated_high_eps = j.estimated_high_eps.map(|v| v * k);
     s.estimated_low_eps = j.estimated_low_eps.map(|v| v * k);
     s.recent_severe_low = j.recent_severe_low.map(|v| v * k);
-    s.current_price = j.current_price.map(|v| v * k);
     s.present_full_year_dividend = j.present_full_year_dividend.map(|v| v * k);
     s
 }
 
-/// Multiply every quarterly observation by `k` (they are all monetary).
-fn scale_observations(o: &QuarterlyObservations, k: Decimal) -> QuarterlyObservations {
+/// Multiply every market observation by `k` (they are all monetary).
+fn scale_observations(o: &MarketObservations, k: Decimal) -> MarketObservations {
     let mut s = o.clone();
-    s.ttm_quarterly_eps = o.ttm_quarterly_eps.map(|q| q.map(|v| v * k));
+    s.current_price = o.current_price.map(|v| v * k);
+    s.ttm_eps = o.ttm_eps.map(|v| v * k);
     s.latest_quarter_sales = o.latest_quarter_sales.map(|v| v * k);
     s.latest_quarter_eps = o.latest_quarter_eps.map(|v| v * k);
     s.year_ago_quarter_sales = o.year_ago_quarter_sales.map(|v| v * k);
@@ -293,9 +282,9 @@ proptest! {
         let Some(z) = probe.risk_reward.zones else { return Ok(()) };
         // current = low + range × f with f ∈ (0.01..=1.00] ⇒ strictly above low, at most high.
         let f = Decimal::new(fraction_mantissa, 2);
-        let mut in_range = j.clone();
+        let mut in_range = o.clone();
         in_range.current_price = Some(z.forecast_low + (z.forecast_high - z.forecast_low) * f);
-        let out = engine(raw(build_years(&parts), vec![]), &in_range, &o);
+        let out = engine(raw(build_years(&parts), vec![]), &j, &in_range);
         match out.risk_reward.upside_downside {
             UpsideDownside::Ratio(ud) => prop_assert!(
                 ud >= Decimal::ZERO,
@@ -418,7 +407,7 @@ proptest! {
             Decimal::new(30, 2),
             Decimal::new(50, 2),
         ]),
-        ttm in [money(), money(), money(), money()],
+        ttm in money(),
     ) {
         let k = Decimal::new(k_mantissa, k_scale);
         let years: Vec<RawYear> = year_values
@@ -446,11 +435,11 @@ proptest! {
         j.judged_avg_low_pe = Some(low_pe);
         j.forecast_low_option = ForecastLowOption::RecentSevereLow;
         j.recent_severe_low = Some(forecast_low);
-        j.current_price = Some(current);
         j.present_full_year_dividend = Some(dividend);
 
-        let mut o = QuarterlyObservations::empty();
-        o.ttm_quarterly_eps = Some(ttm);
+        let mut o = MarketObservations::empty();
+        o.current_price = Some(current);
+        o.ttm_eps = Some(ttm);
         o.latest_quarter_sales = Some(year_values[4][0]);
         o.year_ago_quarter_sales = Some(year_values[3][0]);
         o.latest_quarter_eps = Some(year_values[4][1]);

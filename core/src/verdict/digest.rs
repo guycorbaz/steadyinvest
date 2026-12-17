@@ -5,7 +5,7 @@
 //! (review/freshness) are deliberately NOT hashed (see the module docs of [`crate::verdict`]).
 
 use crate::normalize::{CanonicalFinancials, CanonicalYear};
-use crate::ssg::{ForecastLowOption, JudgmentInputs, QuarterlyObservations};
+use crate::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
 
@@ -22,9 +22,10 @@ fn enc(value: Option<Decimal>) -> String {
 /// inputs (ADD9 content address).
 ///
 /// **Encoding (normative for this digest):** newline-joined `name=value` lines, fields in
-/// struct order — every value field of every [`CanonicalFinancials`] year (years in their
-/// canonical ascending order) plus `usable_years`, every [`JudgmentInputs`] field (the
-/// forecast-low option by its snake_case name), and every [`QuarterlyObservations`] field.
+/// struct order (the current price, an observation, on its historical `judgment.` line) — every
+/// value field of every [`CanonicalFinancials`] year (years in their canonical ascending
+/// order) plus `usable_years`, every [`JudgmentInputs`] field (the
+/// forecast-low option by its snake_case name), and every [`MarketObservations`] field.
 /// Every `Decimal` is [`Decimal::normalize`]d before encoding, so value-equal inputs digest
 /// equal (`"3.0"` = `"3"` — the `contract::provenance` NOTE). Derived per-year `usability`
 /// and the `findings` are NOT encoded: both are pure functions of the encoded values and
@@ -32,13 +33,13 @@ fn enc(value: Option<Decimal>) -> String {
 /// runs and platforms.
 ///
 /// Every input struct is **exhaustively destructured** (no `..`): adding a field to
-/// [`CanonicalFinancials`], [`CanonicalYear`], [`JudgmentInputs`] or [`QuarterlyObservations`]
+/// [`CanonicalFinancials`], [`CanonicalYear`], [`JudgmentInputs`] or [`MarketObservations`]
 /// is a compile error here, forcing a decision on whether the new field enters the digest.
 /// The encoded byte stream is unchanged by this pattern — golden hashes stay stable.
 pub(super) fn inputs_digest(
     financials: &CanonicalFinancials,
     judgment: &JudgmentInputs,
-    observations: &QuarterlyObservations,
+    observations: &MarketObservations,
 ) -> String {
     // `findings` is derived from the encoded values (see the encoding note above).
     let CanonicalFinancials {
@@ -82,9 +83,16 @@ pub(super) fn inputs_digest(
         judged_avg_low_pe,
         forecast_low_option,
         recent_severe_low,
-        current_price,
         present_full_year_dividend,
     } = judgment;
+    let MarketObservations {
+        current_price,
+        ttm_eps,
+        latest_quarter_sales,
+        latest_quarter_eps,
+        year_ago_quarter_sales,
+        year_ago_quarter_eps,
+    } = observations;
     lines.push(format!(
         "judgment.estimated_high_eps={}",
         enc(*estimated_high_eps)
@@ -117,29 +125,15 @@ pub(super) fn inputs_digest(
         "judgment.recent_severe_low={}",
         enc(*recent_severe_low)
     ));
+    // The price is an observation; its line keeps the place and name it had among the judgments.
     lines.push(format!("judgment.current_price={}", enc(*current_price)));
     lines.push(format!(
         "judgment.present_full_year_dividend={}",
         enc(*present_full_year_dividend)
     ));
-    let QuarterlyObservations {
-        ttm_quarterly_eps,
-        latest_quarter_sales,
-        latest_quarter_eps,
-        year_ago_quarter_sales,
-        year_ago_quarter_eps,
-    } = observations;
-    lines.push(format!(
-        "observations.ttm_quarterly_eps={}",
-        match ttm_quarterly_eps {
-            Some(quarters) => quarters
-                .iter()
-                .map(|q| q.normalize().to_string())
-                .collect::<Vec<_>>()
-                .join("|"),
-            None => "absent".to_string(),
-        }
-    ));
+    // One value since the engine receives the trailing EPS itself, no longer four quarters; the
+    // line keeps its name, so an absent trailing EPS digests as before.
+    lines.push(format!("observations.ttm_quarterly_eps={}", enc(*ttm_eps)));
     lines.push(format!(
         "observations.latest_quarter_sales={}",
         enc(*latest_quarter_sales)

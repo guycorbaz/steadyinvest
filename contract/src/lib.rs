@@ -21,6 +21,7 @@ pub mod cell;
 pub mod draft;
 pub mod draftable;
 pub mod export;
+pub mod facts;
 pub mod frozen;
 pub mod money;
 pub mod provenance;
@@ -40,11 +41,12 @@ pub use draftable::{
     MAX_PROPOSAL_ABS, MAX_PROPOSAL_DECIMALS, draft_fingerprint, option_name,
 };
 pub use export::{ImportError, StudyExport, from_export_json, sha256_hex, to_export_json};
+pub use facts::{MarketFacts, PriceFact, PriceOrigin, TrailingEpsFact};
 pub use frozen::{
     FrozenCriterion, FrozenUpsideDownside, FrozenVerdict, FrozenZone, FrozenZoneBounds,
 };
 pub use money::Money;
 pub use provenance::{Provenance, Timestamp};
-pub use study::{AiPlaced, ForecastLowOption, Judgment, Note, PriceOrigin, Study, YearData};
+pub use study::{AiPlaced, ForecastLowOption, Judgment, Note, Study, YearData};
 pub use text::is_blank;
 pub use versioning::SCHEMA_VERSION;

@@ -24,11 +24,8 @@ fn study() -> Study {
         judged_avg_low_pe: None,
         forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
         recent_severe_low: None,
-        current_price: Some(m("100")),
-        ttm_eps: None,
         present_full_year_dividend: None,
         ai_placed: AiPlaced::default(),
-        current_price_origin: None,
     };
     Study::new(
         Uuid::from_u128(1),
@@ -43,7 +40,7 @@ fn study() -> Study {
 fn frozen() -> FrozenVerdict {
     let mut inputs = BTreeMap::new();
     inputs.insert("y2024.eps".to_string(), "2.00".to_string());
-    inputs.insert("j.current_price".to_string(), "100".to_string());
+    inputs.insert("q.current_price".to_string(), "100".to_string());
     inputs.insert("q.ttm_eps".to_string(), "absent".to_string());
     FrozenVerdict {
         frozen_at: Timestamp("2026-09-30T10:00:00Z".into()),

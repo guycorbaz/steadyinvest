@@ -3,8 +3,8 @@
 //! (defaults to `study-demo.pdf` in the current directory).
 
 use steadyinvest_contract::{
-    Cell, Coverage, ForecastLowOption, Freshness, Judgment, Money, Provenance, Review, Source,
-    Study, Timestamp, YearData,
+    Cell, Coverage, ForecastLowOption, Freshness, Judgment, MarketFacts, Money, PriceFact,
+    PriceOrigin, Provenance, Review, Source, Study, Timestamp, YearData,
 };
 use uuid::Uuid;
 
@@ -33,7 +33,6 @@ fn cell(value: &str) -> Cell {
 fn main() {
     let judgment = Judgment {
         ai_placed: Default::default(),
-        current_price_origin: None,
         estimated_high_eps: Some(money("9")),
         estimated_low_eps: Some(money("4")),
         projected_sales_growth_pct: None,
@@ -42,9 +41,22 @@ fn main() {
         judged_avg_low_pe: Some(money("10")),
         forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
         recent_severe_low: None,
-        current_price: Some(money("80")),
         present_full_year_dividend: Some(money("2")),
-        ttm_eps: None,
+    };
+    let facts = MarketFacts {
+        price: Some(PriceFact {
+            value: money("80"),
+            currency: "CHF".to_string(),
+            provider: None,
+            origin: PriceOrigin {
+                source: Source::Manual,
+                at: Timestamp("2026-03-09T09:30:00Z".to_string()),
+                session_date: None,
+                freshness: Freshness::Current,
+                aged: false,
+            },
+        }),
+        trailing_eps: None,
     };
     let mut study = Study::new(
         Uuid::from_u128(0x56),
@@ -82,9 +94,12 @@ fn main() {
     let path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "study-demo.pdf".to_string());
-    let bytes =
-        steadyinvest_report::render_study_pdf(&study, steadyinvest_report::NumberStyle::default())
-            .expect("the demo study renders");
+    let bytes = steadyinvest_report::render_study_pdf(
+        &study,
+        &facts,
+        steadyinvest_report::NumberStyle::default(),
+    )
+    .expect("the demo study renders");
     std::fs::write(&path, &bytes).expect("write the PDF");
     println!("wrote {} ({} bytes)", path, bytes.len());
 }

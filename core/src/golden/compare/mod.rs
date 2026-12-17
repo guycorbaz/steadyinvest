@@ -20,7 +20,7 @@ mod sections;
 use crate::golden::schema::GoldenStudy;
 use crate::method_version::METHOD_VERSION;
 use crate::normalize::{RawFinancials, normalize};
-use crate::ssg::{JudgmentInputs, QuarterlyObservations, compute};
+use crate::ssg::{JudgmentInputs, MarketObservations, compute};
 use rust_decimal::Decimal;
 use sections::{compare_normalize_findings, compare_outputs};
 use std::fmt;
@@ -106,7 +106,7 @@ pub fn check(study: &GoldenStudy) -> GoldenReport {
     }
 
     let judgment = JudgmentInputs::from(&study.input.judgment);
-    let observations = QuarterlyObservations::from(&study.input.quarterly);
+    let observations = MarketObservations::from(&study.input);
     let actual = compute(&canonical, &judgment, &observations);
     compare_outputs(&study.expected, &actual, &mut deviations);
 

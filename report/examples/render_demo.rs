@@ -1,8 +1,8 @@
 //! Dev aid (not shipped): render a realistic study to /tmp so the layout can be eyeballed.
 use rust_decimal::Decimal;
 use steadyinvest_contract::{
-    Cell, Coverage, ForecastLowOption, Freshness, Judgment, Money, Provenance, Review, Source,
-    Study, Timestamp, YearData,
+    Cell, Coverage, ForecastLowOption, Freshness, Judgment, MarketFacts, Money, PriceFact,
+    PriceOrigin, Provenance, Review, Source, Study, Timestamp, TrailingEpsFact, YearData,
 };
 use uuid::Uuid;
 
@@ -29,7 +29,6 @@ fn cell(value: &str) -> Cell {
 fn main() {
     let judgment = Judgment {
         ai_placed: Default::default(),
-        current_price_origin: None,
         estimated_high_eps: Some(money_of("6.2")),
         estimated_low_eps: Some(money_of("3.4")),
         projected_sales_growth_pct: Some(money_of("4")),
@@ -38,9 +37,29 @@ fn main() {
         judged_avg_low_pe: Some(money_of("18.7")),
         forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
         recent_severe_low: Some(money_of("69.9")),
-        current_price: Some(money_of("77.1")),
         present_full_year_dividend: None,
-        ttm_eps: Some(money_of("2.9")),
+    };
+    let facts = MarketFacts {
+        price: Some(PriceFact {
+            value: money_of("77.1"),
+            currency: "CHF".to_string(),
+            provider: Some("eodhd".to_string()),
+            origin: PriceOrigin {
+                source: Source::Provider,
+                at: Timestamp("2026-09-23T09:30:00Z".to_string()),
+                session_date: Some("2026-09-22".to_string()),
+                freshness: Freshness::Current,
+                aged: false,
+            },
+        }),
+        trailing_eps: Some(TrailingEpsFact {
+            value: money_of("2.9"),
+            currency: "CHF".to_string(),
+            provider: "eodhd".to_string(),
+            period_start: "2025-07-01".to_string(),
+            period_end: "2026-06-30".to_string(),
+            at: Timestamp("2026-09-23T09:30:00Z".to_string()),
+        }),
     };
     let mut s = Study::new(
         Uuid::from_u128(0x5_6),
@@ -111,9 +130,12 @@ fn main() {
             book_value_per_share: Some(cell(bv)),
         })
         .collect();
-    let bytes =
-        steadyinvest_report::render_study_pdf(&s, steadyinvest_report::NumberStyle::default())
-            .expect("renders");
+    let bytes = steadyinvest_report::render_study_pdf(
+        &s,
+        &facts,
+        steadyinvest_report::NumberStyle::default(),
+    )
+    .expect("renders");
     let out = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "/tmp/demo.pdf".to_string());

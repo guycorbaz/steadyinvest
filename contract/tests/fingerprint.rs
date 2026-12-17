@@ -3,8 +3,9 @@
 
 use rust_decimal::Decimal;
 use steadyinvest_contract::{
-    AiPlaced, Cell, Coverage, DraftTarget, ForecastLowOption, Freshness, Judgment, Money,
-    PendingProvider, Provenance, Review, Source, Study, Timestamp, YearData, draft_fingerprint,
+    AiPlaced, Cell, Coverage, DraftTarget, ForecastLowOption, Freshness, Judgment, MarketFacts,
+    Money, PendingProvider, PriceFact, PriceOrigin, Provenance, Review, Source, Study, Timestamp,
+    TrailingEpsFact, YearData, draft_fingerprint,
 };
 use uuid::Uuid;
 
@@ -59,11 +60,8 @@ fn study() -> Study {
         judged_avg_low_pe: Some(m("12")),
         forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
         recent_severe_low: None,
-        current_price: Some(m("100")),
-        ttm_eps: Some(m("3")),
         present_full_year_dividend: None,
         ai_placed: AiPlaced::default(),
-        current_price_origin: None,
     };
     let mut s = Study::new(
         Uuid::from_u128(1),
@@ -75,6 +73,32 @@ fn study() -> Study {
     );
     s.years = vec![year(2023, "2"), year(2024, "2.5")];
     s
+}
+
+fn facts(price: &str) -> MarketFacts {
+    let at = Timestamp("2026-09-27T09:00:00Z".into());
+    MarketFacts {
+        price: Some(PriceFact {
+            value: m(price),
+            currency: "USD".into(),
+            provider: Some("eodhd".into()),
+            origin: PriceOrigin {
+                source: Source::Provider,
+                at: at.clone(),
+                session_date: Some("2026-09-25".into()),
+                freshness: Freshness::Current,
+                aged: false,
+            },
+        }),
+        trailing_eps: Some(TrailingEpsFact {
+            value: m("3"),
+            currency: "USD".into(),
+            provider: "eodhd".into(),
+            period_start: "2025-07-01".into(),
+            period_end: "2026-06-30".into(),
+            at,
+        }),
+    }
 }
 
 fn eps_2024() -> DraftTarget {
@@ -91,7 +115,11 @@ fn low_pe() -> DraftTarget {
 }
 
 fn fp(s: &Study, t: &DraftTarget) -> String {
-    draft_fingerprint(s, t, MV).expect("target present")
+    fp_with(s, &facts("100"), t)
+}
+
+fn fp_with(s: &Study, f: &MarketFacts, t: &DraftTarget) -> String {
+    draft_fingerprint(s, f, t, MV).expect("target present")
 }
 
 #[test]
@@ -116,8 +144,8 @@ fn a_refresh_of_the_eps_history_marks_a_judgment_draft_stale() {
 fn a_method_version_change_marks_a_judgment_draft_stale() {
     let s = study();
     assert_ne!(
-        draft_fingerprint(&s, &low_pe(), "ssg-1.2.0"),
-        draft_fingerprint(&s, &low_pe(), "ssg-1.3.0")
+        draft_fingerprint(&s, &facts("100"), &low_pe(), "ssg-1.2.0"),
+        draft_fingerprint(&s, &facts("100"), &low_pe(), "ssg-1.3.0")
     );
 }
 
@@ -125,9 +153,11 @@ fn a_method_version_change_marks_a_judgment_draft_stale() {
 fn a_price_refresh_marks_a_judgment_draft_stale() {
     // Documented default (story question 2): the current price is part of the judgment context.
     let s = study();
-    let mut priced = s.clone();
-    priced.judgment.current_price = Some(m("101"));
-    assert_ne!(fp(&s, &low_pe()), fp(&priced, &low_pe()));
+    assert_ne!(fp(&s, &low_pe()), fp_with(&s, &facts("101"), &low_pe()));
+    // The trailing EPS too.
+    let mut earned = facts("100");
+    earned.trailing_eps.as_mut().unwrap().value = m("3.1");
+    assert_ne!(fp(&s, &low_pe()), fp_with(&s, &earned, &low_pe()));
 }
 
 #[test]
@@ -186,9 +216,11 @@ fn a_money_scale_change_does_not_mark_anything_stale() {
     let mut scaled = s.clone();
     scaled.years[1].eps.value = Some(m("2.50"));
     scaled.judgment.judged_avg_low_pe = Some(m("12.0"));
-    scaled.judgment.current_price = Some(m("100.00"));
     assert_eq!(fp(&s, &eps_2024()), fp(&scaled, &eps_2024()));
-    assert_eq!(fp(&s, &low_pe()), fp(&scaled, &low_pe()));
+    assert_eq!(
+        fp(&s, &low_pe()),
+        fp_with(&scaled, &facts("100.00"), &low_pe())
+    );
 }
 
 #[test]
@@ -234,11 +266,11 @@ fn a_missing_year_is_target_gone() {
         fiscal_year: 2019,
         field: "eps".into(),
     };
-    assert_eq!(draft_fingerprint(&s, &t, MV), None);
+    assert_eq!(draft_fingerprint(&s, &facts("100"), &t, MV), None);
     let unknown = DraftTarget::Judgment {
         field: "current_price".into(),
     };
-    assert_eq!(draft_fingerprint(&s, &unknown, MV), None);
+    assert_eq!(draft_fingerprint(&s, &facts("100"), &unknown, MV), None);
 }
 
 #[test]
@@ -247,8 +279,10 @@ fn a_cell_draft_ignores_other_cells_and_the_judgment() {
     let mut other = s.clone();
     other.years[0].eps.value = Some(m("9"));
     other.judgment.judged_avg_low_pe = Some(m("1"));
-    other.judgment.current_price = Some(m("1"));
-    assert_eq!(fp(&s, &eps_2024()), fp(&other, &eps_2024()));
+    assert_eq!(
+        fp(&s, &eps_2024()),
+        fp_with(&other, &facts("1"), &eps_2024())
+    );
 }
 
 #[test]

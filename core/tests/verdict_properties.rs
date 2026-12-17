@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use rust_decimal::Decimal;
 use steadyinvest_core::METHOD_VERSION;
 use steadyinvest_core::normalize::{CanonicalFinancials, CanonicalYear, YearUsability};
-use steadyinvest_core::ssg::{JudgmentInputs, QuarterlyObservations};
+use steadyinvest_core::ssg::{JudgmentInputs, MarketObservations};
 use steadyinvest_core::verdict::{GateState, InputGates, StudySnapshot, Verdict, YearGates};
 
 fn d(s: &str) -> Decimal {
@@ -38,14 +38,14 @@ fn five_year_financials() -> CanonicalFinancials {
     }
 }
 
-/// A complete judgment: every load-bearing judgment input present.
+/// A complete judgment: every load-bearing judgment input present (the current price is an
+/// observation — see [`snapshot_of`]).
 fn complete_judgment() -> JudgmentInputs {
     JudgmentInputs {
         estimated_high_eps: Some(d("2.00")),
         estimated_low_eps: Some(d("1.50")),
         judged_avg_high_pe: Some(d("20")),
         judged_avg_low_pe: Some(d("10")),
-        current_price: Some(d("25")),
         ..JudgmentInputs::empty()
     }
 }
@@ -65,7 +65,21 @@ fn snapshot_of(
     judgment: &JudgmentInputs,
     gates: InputGates,
 ) -> StudySnapshot {
-    StudySnapshot::new(financials, judgment, &QuarterlyObservations::empty(), gates)
+    snapshot_at("25", financials, judgment, gates)
+}
+
+/// [`snapshot_of`] with the current price spelled `price`.
+fn snapshot_at(
+    price: &str,
+    financials: &CanonicalFinancials,
+    judgment: &JudgmentInputs,
+    gates: InputGates,
+) -> StudySnapshot {
+    let observations = MarketObservations {
+        current_price: Some(d(price)),
+        ..MarketObservations::empty()
+    };
+    StudySnapshot::new(financials, judgment, &observations, gates)
 }
 
 fn gate_state() -> impl Strategy<Value = GateState> {
@@ -213,6 +227,7 @@ proptest! {
         let bump = Decimal::new(delta, 2); // 0.01 .. 9.99 — never zero
         let mut financials = base_financials.clone();
         let mut judgment = base_judgment.clone();
+        let mut price = d("25");
         if slot < 20 {
             let year = &mut financials.years[slot / 4];
             let field = match slot % 4 {
@@ -222,18 +237,19 @@ proptest! {
                 _ => &mut year.low_price,
             };
             *field = Some(field.expect("load-bearing fields are populated") + bump);
+        } else if slot == 24 {
+            price += bump;
         } else {
             let field = match slot - 20 {
                 0 => &mut judgment.estimated_high_eps,
                 1 => &mut judgment.estimated_low_eps,
                 2 => &mut judgment.judged_avg_high_pe,
-                3 => &mut judgment.judged_avg_low_pe,
-                _ => &mut judgment.current_price,
+                _ => &mut judgment.judged_avg_low_pe,
             };
             *field = Some(field.expect("judgment inputs are populated") + bump);
         }
         let before = snapshot_of(&base_financials, &base_judgment, green_gates());
-        let after = snapshot_of(&financials, &judgment, green_gates());
+        let after = snapshot_at(&price.to_string(), &financials, &judgment, green_gates());
         prop_assert_ne!(
             before.inputs_hash(),
             after.inputs_hash(),
@@ -252,7 +268,6 @@ fn value_equal_inputs_digest_equal_across_scales() {
         estimated_low_eps: Some(d("1.50")),
         judged_avg_high_pe: Some(d("20.00")),
         judged_avg_low_pe: Some(d("10.0")),
-        current_price: Some(d("25.000")),
         ..JudgmentInputs::empty()
     };
     let plain = JudgmentInputs {
@@ -260,12 +275,11 @@ fn value_equal_inputs_digest_equal_across_scales() {
         estimated_low_eps: Some(d("1.5")),
         judged_avg_high_pe: Some(d("20")),
         judged_avg_low_pe: Some(d("10")),
-        current_price: Some(d("25")),
         ..JudgmentInputs::empty()
     };
     let mut scaled_financials = five_year_financials();
     scaled_financials.years[0].sales = Some(d("100.000")); // value-equal to the plain "100"
-    let a = snapshot_of(&scaled_financials, &scaled, green_gates());
+    let a = snapshot_at("25.000", &scaled_financials, &scaled, green_gates());
     let b = snapshot_of(&five_year_financials(), &plain, green_gates());
     assert_eq!(
         a.inputs_hash(),
@@ -287,7 +301,6 @@ fn full_is_orthogonal_to_quality_value_candidate() {
         estimated_low_eps: Some(d("1.5")),
         judged_avg_high_pe: Some(d("20")),
         judged_avg_low_pe: Some(d("30")),
-        current_price: Some(d("25")),
         ..JudgmentInputs::empty()
     };
     let snap = snapshot_of(&five_year_financials(), &degenerate_judgment, green_gates());

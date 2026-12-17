@@ -115,8 +115,7 @@ mod tests {
     fn judgment() -> Judgment {
         Judgment {
             ai_placed: Default::default(),
-            current_price_origin: None,
-            estimated_high_eps: None,
+            estimated_high_eps: Some(Money::from(Decimal::from_str_exact("100.50").unwrap())),
             estimated_low_eps: None,
             projected_sales_growth_pct: None,
             projected_eps_growth_pct: None,
@@ -124,9 +123,7 @@ mod tests {
             judged_avg_low_pe: None,
             forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
-            current_price: Some(Money::from(Decimal::from_str_exact("100.50").unwrap())),
             present_full_year_dividend: None,
-            ttm_eps: None,
         }
     }
 

@@ -4,7 +4,7 @@
 //! them directly. New/optional fields use `#[serde(default)]` for forward-compatibility.
 
 use crate::ai::AiOrigin;
-use crate::cell::{Cell, Freshness, Source};
+use crate::cell::Cell;
 use crate::money::Money;
 use crate::provenance::Timestamp;
 use crate::versioning::SCHEMA_VERSION;
@@ -50,9 +50,11 @@ pub enum ForecastLowOption {
     DividendSupported,
 }
 
-/// The user's judgment snapshot — exactly the inputs that gate the verdict (method spec §5
-/// "load-bearing input"). Field names mirror `core::ssg::JudgmentInputs` exactly (and, for the
-/// overlap, `core::method::LOAD_BEARING_JUDGMENT_INPUTS`) so the Story-2.6 engine mapping can map
+/// The user's judgment snapshot — the judged inputs that gate the verdict (method spec §5
+/// "load-bearing input"). It holds **no market fact**: the latest price and the trailing EPS are
+/// [`crate::facts::MarketFacts`], given to the engine beside it. Field names mirror
+/// `core::ssg::JudgmentInputs` exactly (and, for the overlap,
+/// `core::method::LOAD_BEARING_JUDGMENT_INPUTS`) so the Story-2.6 engine mapping can map
 /// them straight across. The four growth/option fields below were added in Story 2.2 to close
 /// issue #14 — without them an FR6 growth judgment and the §4 option (c)/(d) inputs were silently
 /// lost on save/reload. They are `#[serde(default)]` optionals, so the change is additive and
@@ -84,15 +86,6 @@ pub struct Judgment {
     /// §4 forecast-low option (c) input: a recent severe market low. Added in Story 2.2 (issue #14).
     #[serde(default)]
     pub recent_severe_low: Option<Money>,
-    /// The security's current price — the zone/verdict anchor.
-    #[serde(default)]
-    pub current_price: Option<Money>,
-    /// Trailing-twelve-months EPS (Issue #113) — the current-P/E denominator (spec §3/§9:
-    /// `current_price / TTM EPS`). A **current market fact** (like `current_price`), populated by a
-    /// provider fetch; `None` when unknown → current P/E stays honestly unknown. Additive
-    /// `#[serde(default)]` optional — no `SCHEMA_VERSION` bump (contract forward-compat policy).
-    #[serde(default)]
-    pub ttm_eps: Option<Money>,
     /// §4 option (d) numerator + §5 present-yield input: the present full-year dividend per share.
     /// Added in Story 2.2 (issue #14).
     #[serde(default)]
@@ -103,46 +96,10 @@ pub struct Judgment {
     /// byte-identically to before.
     #[serde(default, skip_serializing_if = "AiPlaced::is_empty")]
     pub ai_placed: AiPlaced,
-    /// Where `current_price` came from and when (Guy's on-screen test 2026-10-01, FR11/FR12): the
-    /// provider (a fetch or a holdings price refresh) or the owner's typing, the moment it was
-    /// written, the provider's trading-session date when known, and its freshness — a failed
-    /// refresh flags it stale like the provider cells (FR23). `None` = unknown origin (a price
-    /// written before this field existed). Additive and skipped when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current_price_origin: Option<PriceOrigin>,
-}
-
-/// The origin of the current price (see [`Judgment::current_price_origin`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PriceOrigin {
-    /// `Provider` (fetched) or `Manual` (typed by the owner).
-    pub source: Source,
-    /// When the price was written (RFC 3339 UTC, the app clock).
-    pub at: Timestamp,
-    /// The provider's trading-session date of the close (`YYYY-MM-DD`), when it supplied one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_date: Option<String>,
-    /// `Stale` after a failed refresh (FR23); a successful refresh or a typed price is `Current`.
-    pub freshness: Freshness,
-    /// The FR23 **age horizon**, applied at read time (owner decision 2026-10-01): `true` when the
-    /// price is older than the configured number of trading days on the day it is read
-    /// (`report::price_age::apply_price_age`). **Never serialized** — the age depends on today and
-    /// on a setting the owner can change, so it is recomputed on every read and can never be
-    /// persisted into the dossier, an export or a backup (the wire format is unchanged).
-    #[serde(skip)]
-    pub aged: bool,
-}
-
-impl PriceOrigin {
-    /// Stale for the verdict and the traceability (FR23): flagged by a failed refresh, or older
-    /// than the age horizon on the read that produced this copy.
-    pub fn is_stale(&self) -> bool {
-        self.freshness == Freshness::Stale || self.aged
-    }
 }
 
 /// The "placed by AI" marks of a [`Judgment`] — exactly the nine draftable judgment fields
-/// (`current_price` and `ttm_eps` are provider market facts, not draftable — owner decision D6).
+/// (the price and the trailing EPS are market facts, not judgments — owner decision D6).
 /// Each slot is `Some` from the owner's validation of an AI draft until the next write to that field.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiPlaced {
@@ -284,7 +241,6 @@ mod tests {
     fn empty_judgment() -> Judgment {
         Judgment {
             ai_placed: Default::default(),
-            current_price_origin: None,
             estimated_high_eps: None,
             estimated_low_eps: None,
             projected_sales_growth_pct: None,
@@ -293,9 +249,7 @@ mod tests {
             judged_avg_low_pe: None,
             forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
-            current_price: None,
             present_full_year_dividend: None,
-            ttm_eps: None,
         }
     }
 

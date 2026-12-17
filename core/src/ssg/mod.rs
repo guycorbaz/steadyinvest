@@ -1,6 +1,6 @@
 //! The deterministic five-section SSG engine (Story 1.8, FR4): [`compute`] consumes Story
 //! 1.7's [`CanonicalFinancials`] plus the user's [`JudgmentInputs`] and the market's
-//! [`QuarterlyObservations`], and produces the full [`SsgOutputs`] set — §1 growth,
+//! [`MarketObservations`], and produces the full [`SsgOutputs`] set — §1 growth,
 //! §2 management, §3 P/E history, §4 risk & reward, §5 five-year potential — plus quality
 //! flags, calc-time plausibility findings, the low-confidence state and neutral verdict facts.
 //!
@@ -27,7 +27,7 @@ mod valuation;
 pub use growth::{EpsSeedBand, endpoints_cagr_pct, least_squares_log_eps_band, project};
 pub use types::{
     CalcFinding, CriterionFact, ForecastLowCandidates, ForecastLowOption, GrowthOutputs,
-    JudgmentInputs, ManagementOutputs, QualityFlagKey, QuarterlyObservations, ReturnOutputs,
+    JudgmentInputs, ManagementOutputs, MarketObservations, QualityFlagKey, ReturnOutputs,
     RiskRewardOutputs, SsgOutputs, Trend, UpsideDownside, ValuationOutputs, VerdictFacts,
     YearRatios, YearValuation, Zone, ZoneBounds,
 };
@@ -40,8 +40,8 @@ use crate::method::{
 use crate::normalize::{CanonicalFinancials, CanonicalYear, YearUsability};
 use rust_decimal::Decimal;
 
-/// Compute the full SSG output set from canonical financials, judgment inputs and quarterly
-/// observations (a distinct third input: market facts, not judgments).
+/// Compute the full SSG output set from canonical financials, judgment inputs and market
+/// observations (a distinct third input: facts — price, trailing EPS —, not judgments).
 ///
 /// Deterministic — identical inputs ⇒ identical outputs (FR4/FR29). Every degenerate input
 /// resolves to a typed `unknown` per spec §9: never a panic, never a silent 0, never a
@@ -49,14 +49,16 @@ use rust_decimal::Decimal;
 pub fn compute(
     financials: &CanonicalFinancials,
     judgment: &JudgmentInputs,
-    observations: &QuarterlyObservations,
+    observations: &MarketObservations,
 ) -> SsgOutputs {
     let mut findings = Vec::new();
     let growth = growth::compute(financials, judgment, observations);
     let management = management::compute(financials, &mut findings);
-    let valuation = valuation::compute(financials, judgment, observations, &mut findings);
-    let risk_reward = risk_reward::compute(&growth, &valuation, judgment, &mut findings);
-    let returns = return_proj::compute(financials, &valuation, &risk_reward, judgment);
+    let valuation = valuation::compute(financials, observations, &mut findings);
+    let risk_reward =
+        risk_reward::compute(&growth, &valuation, judgment, observations, &mut findings);
+    let returns =
+        return_proj::compute(financials, &valuation, &risk_reward, judgment, observations);
     let quality_flags = quality_flags(&growth, &management, &valuation, &risk_reward, judgment);
     let verdict_facts = verdict_facts(&valuation, &risk_reward, &returns);
     SsgOutputs {

@@ -1,9 +1,9 @@
 //! Story 8.8 — what the frozen verdict and the current one share, for every surface (the study
 //! screen, the PDF): whether they differ, which inputs changed, and the cause line (FR29, A13 —
-//! derived from the stored study: the method, the cells' provenance newer than the freeze, the AI
-//! marks). Pure; the words are app text, posture-scanned by the app's inventory.
+//! derived from the stored study and its market facts: the method, the cells' provenance, the facts'
+//! dates, the AI marks). Pure; the words are app text, posture-scanned by the app's inventory.
 
-use steadyinvest_contract::{FrozenVerdict, Source, Study, Timestamp};
+use steadyinvest_contract::{FrozenVerdict, MarketFacts, Source, Study, Timestamp};
 
 use crate::form::ABSENT;
 
@@ -41,10 +41,11 @@ pub fn changed_inputs(
 }
 
 /// The cause line (Decision 4): derived from the stored study — the method, the changed cells' own
-/// provenance, the AI marks; a current verdict no longer full names its open inputs
-/// (`open_inputs`, G3). Each cause once, in a fixed order.
+/// provenance, the market facts' dates, the AI marks; a current verdict no longer full names its
+/// open inputs (`open_inputs`, G3). Each cause once, in a fixed order.
 pub fn causes(
     study: &Study,
+    facts: &MarketFacts,
     frozen: &FrozenVerdict,
     current: &FrozenVerdict,
     changed_inputs: &[(String, String, String)],
@@ -59,19 +60,12 @@ pub fn causes(
                 .replace("{to}", &current.method_version),
         );
     }
-    // A provider write at or after the freeze (the freeze and a fetch can share a second).
+    // A write at or after the freeze (the freeze and a fetch can share a second).
     let since = |t: &Timestamp| t.0 >= frozen.frozen_at.0;
     let latest = |a: Option<Timestamp>, b: &Timestamp| match a {
         Some(a) if a.0 >= b.0 => Some(a),
         _ => Some(b.clone()),
     };
-    let any_refresh = study
-        .years
-        .iter()
-        .flat_map(year_cells)
-        .filter(|c| c.provenance.source == Source::Provider && since(&c.provenance.timestamp))
-        .map(|c| c.provenance.timestamp.clone())
-        .fold(None, |acc, t| latest(acc, &t));
     let (mut refresh, mut owner, mut ai, mut unknown) = (None::<Timestamp>, false, false, false);
     for (key, _, _) in changed_inputs {
         if let Some(rest) = key.strip_prefix('y')
@@ -97,32 +91,19 @@ pub fn causes(
             continue;
         }
         match key.as_str() {
-            // No provenance on these: a refresh seen since the freeze, else unknown (the
-            // holdings price writes the current price too).
-            // The current price records its origin (G3 review, 2026-10-01): a price typed since the
-            // freeze is the owner's edit, a fetched one the refresh of that day. Without a recorded
-            // origin (an older price), the TTM EPS too: a refresh seen since the freeze, else
-            // unknown (the holdings price writes the current price as well).
-            "j.current_price"
-                if study
-                    .judgment
-                    .current_price_origin
-                    .as_ref()
-                    .is_some_and(|o| since(&o.at)) =>
-            {
-                let o = study
-                    .judgment
-                    .current_price_origin
-                    .as_ref()
-                    .expect("guarded");
-                match o.source {
-                    Source::Provider => refresh = latest(refresh, &o.at),
-                    _ => owner = true,
+            // A fact written since the freeze names its own cause: a typed price is the owner's
+            // edit, a fetched price or trailing EPS the refresh of that day. A fact gone, or older
+            // than the freeze, explains nothing.
+            "q.current_price" => match facts.price.as_ref().map(|p| &p.origin) {
+                Some(o) if since(&o.at) && o.source == Source::Provider => {
+                    refresh = latest(refresh, &o.at)
                 }
-            }
-            "j.current_price" | "q.ttm_quarterly_eps" => match &any_refresh {
-                Some(t) => refresh = latest(refresh, t),
-                None => unknown = true,
+                Some(o) if since(&o.at) => owner = true,
+                _ => unknown = true,
+            },
+            "q.ttm_eps" => match &facts.trailing_eps {
+                Some(t) if since(&t.at) => refresh = latest(refresh, &t.at),
+                _ => unknown = true,
             },
             k if k.starts_with("q.") => unknown = true,
             k => {
@@ -179,21 +160,6 @@ pub fn day_month(t: &Timestamp, zone: crate::price_age::DayZone) -> String {
     zone.shown(t, crate::price_age::Day::jj_mm)
 }
 
-fn year_cells(y: &steadyinvest_contract::YearData) -> Vec<&steadyinvest_contract::Cell> {
-    [
-        Some(&y.sales),
-        Some(&y.eps),
-        Some(&y.high_price),
-        Some(&y.low_price),
-        y.dividend_per_share.as_ref(),
-        y.pre_tax_profit.as_ref(),
-        y.book_value_per_share.as_ref(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
-}
-
 fn year_cell<'a>(
     y: &'a steadyinvest_contract::YearData,
     field: &str,
@@ -213,6 +179,7 @@ fn year_cell<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::form::tests::{price_fact, trailing_eps};
     use std::collections::BTreeMap;
     use steadyinvest_contract::{
         AiOrigin, AiPlaced, Cell, Coverage, ForecastLowOption, Freshness, FrozenCriterion,
@@ -256,11 +223,8 @@ mod tests {
             judged_avg_low_pe: None,
             forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
-            current_price: None,
             present_full_year_dividend: None,
-            ttm_eps: None,
             ai_placed: AiPlaced::default(),
-            current_price_origin: None,
         };
         let mut s = Study::new(
             Uuid::from_u128(1),
@@ -305,12 +269,23 @@ mod tests {
     }
 
     fn cause(keys: &[&str], study: &Study, method: &str, open: Option<&str>) -> String {
+        cause_with(keys, study, &MarketFacts::default(), method, open)
+    }
+
+    fn cause_with(
+        keys: &[&str],
+        study: &Study,
+        facts: &MarketFacts,
+        method: &str,
+        open: Option<&str>,
+    ) -> String {
         let changed: Vec<(String, String, String)> = keys
             .iter()
             .map(|k| (k.to_string(), "1".to_string(), "2".to_string()))
             .collect();
         causes(
             study,
+            facts,
             &verdict("ssg-1.2.0"),
             &verdict(method),
             &changed,
@@ -357,24 +332,49 @@ mod tests {
     }
 
     #[test]
-    fn the_current_price_follows_a_refresh_seen_since_the_freeze_else_unknown() {
+    fn a_market_fact_names_its_own_cause() {
         let s = study();
+        let cause =
+            |key: &str, facts: &MarketFacts| cause_with(&[key], &s, facts, "ssg-1.2.0", None);
+        let price = |source, at: &str| {
+            let mut fact = price_fact("80", "CHF");
+            fact.origin.source = source;
+            fact.origin.at = Timestamp(at.to_string());
+            MarketFacts {
+                price: Some(fact),
+                trailing_eps: None,
+            }
+        };
         assert_eq!(
-            cause(&["j.current_price"], &s, "ssg-1.2.0", None),
-            "rafraîchissement du 02/10"
+            cause(
+                "q.current_price",
+                &price(Source::Provider, "2026-10-03T08:00:00Z")
+            ),
+            "rafraîchissement du 03/10"
         );
-        let mut no_refresh = s.clone();
-        no_refresh.years[0].sales = cell(Source::Provider, "2026-09-01T08:00:00Z", false);
         assert_eq!(
-            cause(&["j.current_price"], &no_refresh, "ssg-1.2.0", None),
+            cause(
+                "q.current_price",
+                &price(Source::Manual, "2026-10-03T08:00:00Z")
+            ),
+            "modification de votre part"
+        );
+        // A fact older than the freeze, or gone, explains nothing.
+        assert_eq!(
+            cause(
+                "q.current_price",
+                &price(Source::Provider, "2026-09-01T08:00:00Z")
+            ),
             "cause inconnue"
         );
+        let mut facts = MarketFacts::default();
+        assert_eq!(cause("q.current_price", &facts), "cause inconnue");
+        assert_eq!(cause("q.ttm_eps", &facts), "cause inconnue");
         // A refresh in the freeze's own second counts (the clock is to the second).
-        no_refresh.years[0].sales = cell(Source::Provider, FROZEN_AT, false);
-        assert_eq!(
-            cause(&["q.ttm_quarterly_eps"], &no_refresh, "ssg-1.2.0", None),
-            "rafraîchissement du 30/09"
-        );
+        let mut eps = trailing_eps("5", "CHF");
+        eps.at = Timestamp(FROZEN_AT.to_string());
+        facts.trailing_eps = Some(eps);
+        assert_eq!(cause("q.ttm_eps", &facts), "rafraîchissement du 30/09");
     }
 
     #[test]

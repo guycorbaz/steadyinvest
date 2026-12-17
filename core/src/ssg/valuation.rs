@@ -6,9 +6,7 @@
 //! year's high yield `unknown`, excluded from its average; `TTM EPS ≤ 0` ⇒ current P/E and
 //! relative value `unknown` (and `relative_value_high` is never raised on unknown).
 
-use super::types::{
-    CalcFinding, JudgmentInputs, QuarterlyObservations, ValuationOutputs, YearValuation,
-};
+use super::types::{CalcFinding, MarketObservations, ValuationOutputs, YearValuation};
 use super::{last_usable_window, mean};
 use crate::method::{pe_axis_max, pe_axis_min};
 use crate::normalize::{CanonicalFinancials, PlausibilityKey};
@@ -35,8 +33,7 @@ fn check_pe_bound(
 
 pub(super) fn compute(
     financials: &CanonicalFinancials,
-    judgment: &JudgmentInputs,
-    observations: &QuarterlyObservations,
+    observations: &MarketObservations,
     findings: &mut Vec<CalcFinding>,
 ) -> ValuationOutputs {
     let window = last_usable_window(financials);
@@ -110,13 +107,9 @@ pub(super) fn compute(
             .collect::<Vec<_>>(),
     );
 
-    // Current P/E = current_price / Σ(last 4 quarterly EPS); TTM ≤ 0 ⇒ unknown (spec §9).
+    // Current P/E = current_price / TTM EPS; TTM ≤ 0 ⇒ unknown (spec §9).
     // The TTM denominator finding mirrors the per-year eps rule (recorded interpretation).
-    // Checked fold: an overflowing sum yields `unknown`, never a panic (house `mean` pattern).
-    let ttm_eps = observations.ttm_quarterly_eps.and_then(|q| {
-        q.iter()
-            .try_fold(Decimal::ZERO, |acc, e| acc.checked_add(*e))
-    });
+    let ttm_eps = observations.ttm_eps;
     let positive_ttm = ttm_eps.filter(|t| {
         let ok = *t > Decimal::ZERO;
         if !ok {
@@ -128,7 +121,7 @@ pub(super) fn compute(
         }
         ok
     });
-    let current_pe = positive_ttm.and_then(|t| judgment.current_price?.checked_div(t));
+    let current_pe = positive_ttm.and_then(|t| observations.current_price?.checked_div(t));
     check_pe_bound(current_pe, "current_pe", None, findings);
     let relative_value_pct =
         current_pe.and_then(|pe| pe.checked_div(avg_pe?)?.checked_mul(Decimal::ONE_HUNDRED));

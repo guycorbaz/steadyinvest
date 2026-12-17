@@ -1,10 +1,11 @@
 //! Input/output types of the SSG engine ([`crate::ssg::compute`]) — plain [`Decimal`] structs.
 //!
 //! Same boundary rule as [`crate::normalize::types`]: `core` does NOT depend on `contract`.
-//! [`JudgmentInputs`] field names mirror `contract::Judgment` and cover
-//! [`crate::method::LOAD_BEARING_JUDGMENT_INPUTS`] (pinned mechanically by the subset test
-//! below); [`ForecastLowOption`] mirrors `contract::ForecastLowOption`'s four variants by NAME
-//! (alignment, not import). The contract → core mapping is the caller's job (app, Epic 2).
+//! [`JudgmentInputs`] field names mirror `contract::Judgment` and, with the current price of
+//! [`MarketObservations`], cover [`crate::method::LOAD_BEARING_JUDGMENT_INPUTS`] (pinned
+//! mechanically by the subset test below); [`ForecastLowOption`] mirrors
+//! `contract::ForecastLowOption`'s four variants by NAME (alignment, not import). The
+//! contract → core mapping is the caller's job (app, Epic 2).
 //!
 //! Every derived value is `Option<Decimal>` — `None` = unknown/insufficient, NEVER 0 (spec §9).
 
@@ -47,8 +48,6 @@ pub struct JudgmentInputs {
     pub forecast_low_option: ForecastLowOption,
     /// Option (c) input: a recent severe market low.
     pub recent_severe_low: Option<Decimal>,
-    /// The security's current price — the zone/verdict anchor.
-    pub current_price: Option<Decimal>,
     /// Present full-year dividend per share (§4 option (d) numerator, §5 present yield).
     pub present_full_year_dividend: Option<Decimal>,
 }
@@ -66,15 +65,15 @@ impl JudgmentInputs {
             judged_avg_low_pe: None,
             forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
-            current_price: None,
             present_full_year_dividend: None,
         }
     }
 
     /// Names of the judgment fields, in struct order. The subset test below asserts
-    /// [`crate::method::LOAD_BEARING_JUDGMENT_INPUTS`] ⊆ this list (same mechanical pattern as
+    /// [`crate::method::LOAD_BEARING_JUDGMENT_INPUTS`] ⊆ this list plus the current price, a
+    /// market fact of [`MarketObservations`] (same mechanical pattern as
     /// `CanonicalYear::VALUE_FIELD_NAMES`, Story 1.7).
-    pub const FIELD_NAMES: [&'static str; 10] = [
+    pub const FIELD_NAMES: [&'static str; 9] = [
         "estimated_high_eps",
         "estimated_low_eps",
         "projected_sales_growth_pct",
@@ -83,19 +82,20 @@ impl JudgmentInputs {
         "judged_avg_low_pe",
         "forecast_low_option",
         "recent_severe_low",
-        "current_price",
         "present_full_year_dividend",
     ];
 }
 
-/// Quarterly / TTM market observations — the third engine input (facts, not judgments; the
-/// Story-1.7 deferral this story owns). All optional. **v1 assumption (caller contract):**
-/// values are supplied in post-split, native-currency terms — quarterly data bypasses
-/// [`crate::normalize`] in v1, so the engine cannot re-check either property here.
+/// Market observations (current price, trailing EPS, quarters) — the third engine input (facts,
+/// not judgments). All optional. **v1 assumption (caller contract):** values are supplied in
+/// post-split, native-currency terms — they bypass [`crate::normalize`] in v1, so the engine
+/// cannot re-check either property here.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QuarterlyObservations {
-    /// The last 4 quarterly EPS; their sum is the TTM EPS (current P/E denominator, spec §3).
-    pub ttm_quarterly_eps: Option<[Decimal; 4]>,
+pub struct MarketObservations {
+    /// The security's current price — the zone/verdict anchor.
+    pub current_price: Option<Decimal>,
+    /// The trailing-twelve-months EPS (current P/E denominator, spec §3).
+    pub ttm_eps: Option<Decimal>,
     /// The latest reported quarter's sales.
     pub latest_quarter_sales: Option<Decimal>,
     /// The latest reported quarter's EPS.
@@ -106,11 +106,12 @@ pub struct QuarterlyObservations {
     pub year_ago_quarter_eps: Option<Decimal>,
 }
 
-impl QuarterlyObservations {
+impl MarketObservations {
     /// All-absent observations — construction base for callers and tests.
     pub fn empty() -> Self {
-        QuarterlyObservations {
-            ttm_quarterly_eps: None,
+        MarketObservations {
+            current_price: None,
+            ttm_eps: None,
             latest_quarter_sales: None,
             latest_quarter_eps: None,
             year_ago_quarter_sales: None,
@@ -363,7 +364,7 @@ pub struct ValuationOutputs {
     pub avg_high_yield_pct: Option<Decimal>,
     /// Mean of the window's low prices (§4 option (b)).
     pub avg_low_price: Option<Decimal>,
-    /// Σ of the 4 quarterly EPS observations (checked — an overflowing sum is `None`).
+    /// The trailing-twelve-months EPS as observed.
     pub ttm_eps: Option<Decimal>,
     /// `current_price / ttm_eps`; TTM EPS ≤ 0 ⇒ `None` (spec §9).
     pub current_pe: Option<Decimal>,
@@ -506,7 +507,6 @@ fn judgment_field_present(inputs: &JudgmentInputs, name: &str) -> Option<bool> {
         // The option is always chosen (an enum, not an Option) — always "present".
         "forecast_low_option" => Some(true),
         "recent_severe_low" => Some(inputs.recent_severe_low.is_some()),
-        "current_price" => Some(inputs.current_price.is_some()),
         "present_full_year_dividend" => Some(inputs.present_full_year_dividend.is_some()),
         _ => None,
     }
@@ -519,11 +519,18 @@ mod tests {
     use crate::quality_flags::QUALITY_FLAGS;
 
     /// Same mechanical glue as 1.7's `load_bearing_year_fields_are_subset_of_year_struct`:
-    /// every pinned load-bearing judgment input IS a field of `JudgmentInputs`.
+    /// every pinned load-bearing judgment input IS a field of `JudgmentInputs` — except the
+    /// current price, a market fact the engine reads from `MarketObservations`.
     #[test]
     fn load_bearing_judgment_inputs_are_subset_of_judgment_struct() {
         let probe = JudgmentInputs::empty();
+        let observed = MarketObservations::empty();
         for name in LOAD_BEARING_JUDGMENT_INPUTS {
+            if name == "current_price" {
+                assert_eq!(observed.current_price, None);
+                assert!(!JudgmentInputs::FIELD_NAMES.contains(&name));
+                continue;
+            }
             assert!(
                 JudgmentInputs::FIELD_NAMES.contains(&name),
                 "load-bearing judgment input {name:?} is not a JudgmentInputs field ({:?})",
@@ -549,10 +556,9 @@ mod tests {
             judged_avg_low_pe: _,
             forecast_low_option: _,
             recent_severe_low: _,
-            current_price: _,
             present_full_year_dividend: _,
         } = JudgmentInputs::empty();
-        assert_eq!(JudgmentInputs::FIELD_NAMES.len(), 10);
+        assert_eq!(JudgmentInputs::FIELD_NAMES.len(), 9);
     }
 
     /// No invented keys: every raisable flag maps onto the pinned `QUALITY_FLAGS` catalog.

@@ -4,7 +4,7 @@
 //! The CAGR/projection helpers are public on purpose: the UI's numeric judgment-line entry
 //! reuses them ("the judgment value can also be set numerically — same `core` function").
 
-use super::types::{GrowthOutputs, JudgmentInputs, QuarterlyObservations};
+use super::types::{GrowthOutputs, JudgmentInputs, MarketObservations};
 use crate::method::FORECAST_HORIZON_YEARS;
 use crate::normalize::{CanonicalFinancials, CanonicalYear, YearUsability};
 use rust_decimal::{Decimal, MathematicalOps};
@@ -174,7 +174,7 @@ fn series_cagr_pct(
 pub(super) fn compute(
     financials: &CanonicalFinancials,
     judgment: &JudgmentInputs,
-    observations: &QuarterlyObservations,
+    observations: &MarketObservations,
 ) -> GrowthOutputs {
     // Direct judgment wins; else derive from the latest usable EPS and the judged EPS growth
     // (same direct-wins pattern as 1.7's PTP gross-up). Low EPS is direct-only in v1.

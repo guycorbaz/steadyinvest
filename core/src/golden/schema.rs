@@ -17,7 +17,7 @@
 
 use crate::normalize::{RawAmount, RawFinancials, RawYear, SplitEvent};
 use crate::quality_flags::{PLAUSIBILITY_RULES, QUALITY_FLAGS};
-use crate::ssg::{ForecastLowOption, JudgmentInputs, QuarterlyObservations};
+use crate::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer};
 
@@ -249,7 +249,8 @@ pub enum FixtureForecastLowOption {
 }
 
 /// Golden-local mirror of `ssg::JudgmentInputs` (issue #14: the fixture schema follows the
-/// ENGINE, not the contract).
+/// ENGINE, not the contract), plus the current price: the format keeps it here, the engine
+/// receives it in `ssg::MarketObservations`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FixtureJudgment {
@@ -276,7 +277,7 @@ pub struct FixtureJudgment {
     /// Mirrors `JudgmentInputs::recent_severe_low`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub recent_severe_low: Option<Decimal>,
-    /// Mirrors `JudgmentInputs::current_price`.
+    /// Feeds `MarketObservations::current_price`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub current_price: Option<Decimal>,
     /// Mirrors `JudgmentInputs::present_full_year_dividend`.
@@ -284,23 +285,23 @@ pub struct FixtureJudgment {
     pub present_full_year_dividend: Option<Decimal>,
 }
 
-/// Golden-local mirror of `ssg::QuarterlyObservations`.
+/// The quarterly part of `ssg::MarketObservations`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FixtureQuarterly {
-    /// Mirrors `QuarterlyObservations::ttm_quarterly_eps`.
+    /// The last 4 quarterly EPS; their sum feeds `MarketObservations::ttm_eps`.
     #[serde(deserialize_with = "nullable_decimal_array")]
     pub ttm_quarterly_eps: Option<[Decimal; 4]>,
-    /// Mirrors `QuarterlyObservations::latest_quarter_sales`.
+    /// Mirrors `MarketObservations::latest_quarter_sales`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub latest_quarter_sales: Option<Decimal>,
-    /// Mirrors `QuarterlyObservations::latest_quarter_eps`.
+    /// Mirrors `MarketObservations::latest_quarter_eps`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub latest_quarter_eps: Option<Decimal>,
-    /// Mirrors `QuarterlyObservations::year_ago_quarter_sales`.
+    /// Mirrors `MarketObservations::year_ago_quarter_sales`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub year_ago_quarter_sales: Option<Decimal>,
-    /// Mirrors `QuarterlyObservations::year_ago_quarter_eps`.
+    /// Mirrors `MarketObservations::year_ago_quarter_eps`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub year_ago_quarter_eps: Option<Decimal>,
 }
@@ -378,16 +379,22 @@ impl From<&FixtureJudgment> for JudgmentInputs {
             judged_avg_low_pe: j.judged_avg_low_pe,
             forecast_low_option: j.forecast_low_option.into(),
             recent_severe_low: j.recent_severe_low,
-            current_price: j.current_price,
             present_full_year_dividend: j.present_full_year_dividend,
         }
     }
 }
 
-impl From<&FixtureQuarterly> for QuarterlyObservations {
-    fn from(q: &FixtureQuarterly) -> Self {
-        QuarterlyObservations {
-            ttm_quarterly_eps: q.ttm_quarterly_eps,
+impl From<&GoldenInput> for MarketObservations {
+    fn from(input: &GoldenInput) -> Self {
+        let q = &input.quarterly;
+        MarketObservations {
+            current_price: input.judgment.current_price,
+            // Checked: an overflowing sum is unknown, never a panic.
+            ttm_eps: q.ttm_quarterly_eps.and_then(|quarters| {
+                quarters
+                    .iter()
+                    .try_fold(Decimal::ZERO, |acc, e| acc.checked_add(*e))
+            }),
             latest_quarter_sales: q.latest_quarter_sales,
             latest_quarter_eps: q.latest_quarter_eps,
             year_ago_quarter_sales: q.year_ago_quarter_sales,
