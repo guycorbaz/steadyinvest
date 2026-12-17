@@ -14,6 +14,7 @@ Authority for this initiative. Where a study report differs, this file wins.
 - The interface is in English and French, each user choosing. Manuals are in English, written in LaTeX in the same style as the Kesh manuals (2026-12-17).
 - Full CI chain; images published to Docker Hub; manual PDFs attached to every GitHub release.
 - Market data from EODHD for now. SMTP is configurable.
+- A member who lost their password gets a temporary one from an administrator, without e-mail (2026-12-17).
 
 ## Data and judgments
 - Prices and company data update automatically. Judgments never do.

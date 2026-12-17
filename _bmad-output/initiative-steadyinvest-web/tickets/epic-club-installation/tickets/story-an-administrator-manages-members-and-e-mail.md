@@ -61,5 +61,5 @@ Verify: The owner creates one account for each level, signs in with each, and re
 
 ## Notes
 
-- Open question: Password recovery without e-mail, as E02-REQ-20 and 21 propose, or with a link by e-mail?
+- Decision: 2026-12-17, an administrator gives a temporary password to a member who lost theirs; no link by e-mail (owner).
 - Step for a person: the owner enters their own SMTP settings and confirms that the e-mail arrived.

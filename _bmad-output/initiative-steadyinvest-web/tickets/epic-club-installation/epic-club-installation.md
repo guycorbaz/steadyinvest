@@ -103,7 +103,7 @@ One person installs, secures and restores steadyinvest with the administrator ma
 ## Notes
 
 - Decision: 2026-12-17, the manuals use the same LaTeX style as the Kesh manuals (owner).
-- Open question: Password recovery by an administrator, as drafted, or by a link sent by e-mail?
+- Decision: 2026-12-17, an administrator gives a temporary password to a member who lost theirs; no link by e-mail (owner).
 - Proposed: no separate product document for this epic. The owner's decisions, the study and the shared architecture settle its rules.
 - Proposed: a short design document for the screens before the shared studies epic, because sign-in and settings need only simple forms.
 - Step for a person: the steadyinvest repository has no Docker Hub secrets yet. Story 4 needs them.
