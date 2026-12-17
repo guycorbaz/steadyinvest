@@ -121,8 +121,7 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
         }
         opened => opened?,
     };
-    let services = Services::new(store, Arc::new(SystemClock))?
-        .with_smtp_password(settings.smtp_password)
+    let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?
         .with_backups(backups.clone());
     if let Some(file) = before_update {
         tracing::info!(file = file.name, "backup written before the update");
@@ -266,7 +265,7 @@ async fn reset_password(settings: Result<Settings, Vec<String>>, name: &str) -> 
     };
     let reset = async {
         let store = Store::beside(&settings.database).await?;
-        let services = Services::new(store, Arc::new(SystemClock))?;
+        let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?;
         match services.reset_administrator(name).await {
             Err(Refusal::UnknownMember | Refusal::InvalidName { .. }) => {
                 let known = services.administrators().await?;

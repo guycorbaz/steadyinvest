@@ -72,6 +72,10 @@ impl From<Refusal> for Answer {
                 tracing::error!(error = %e, "backup failed");
                 bad("backup_failed").with(json!({ "reason": e.to_string() }))
             }
+            Refusal::PrivateFolder(e) => {
+                tracing::error!(error = %e, "the private folder cannot be used");
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "private_folder")
+            }
             Refusal::Mail(e) => {
                 // The reason may hold an e-mail address: it goes to the administrator, not to the log.
                 tracing::warn!(fault = ?e.fault, "an e-mail did not leave");

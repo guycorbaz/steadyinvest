@@ -5,7 +5,9 @@ mod common;
 use common::{PASSWORD, caller, installation, member, set_up};
 use jiff::SignedDuration;
 use std::os::unix::fs::PermissionsExt;
-use steadyinvest_services::{AccessLevel, Backups, Kind, Refusal, Services};
+use steadyinvest_services::{
+    AccessLevel, Backups, Encryption, Kind, MailSettings, Refusal, Services,
+};
 
 /// 31 nights would take long with the real tool; `store` tests that one.
 fn quick(real: Backups) -> Backups {
@@ -90,12 +92,21 @@ async fn a_failure_is_shown_with_its_reason_and_tried_again_after_an_hour() {
 async fn only_an_administrator_takes_a_listed_file_and_it_holds_no_secret() {
     let (db, services, _) = installation().await;
     let smtp = "smtp-s3cret-of-the-club";
-    let services: Services = services
-        .with_backups(db.backups())
-        .with_smtp_password(Some(smtp.to_string()));
+    let services: Services = services.with_backups(db.backups());
     let anna = caller(&services, &set_up(&services).await).await;
     let token = member(&services, &anna, "Ben", AccessLevel::Studies).await;
     let ben = caller(&services, &token).await;
+    let settings = MailSettings {
+        host: "mail.example.org".to_string(),
+        port: 587,
+        encryption: Encryption::StartTls,
+        user: Some("club".to_string()),
+        sender: "club@example.org".to_string(),
+    };
+    services
+        .save_mail_settings(&anna, settings, Some(smtp.to_string()))
+        .await
+        .unwrap();
     let file = services.request_backup(&anna).await.unwrap();
     for refused in [
         services.request_backup(&ben).await.err(),
@@ -121,6 +132,7 @@ async fn only_an_administrator_takes_a_listed_file_and_it_holds_no_secret() {
         .unwrap();
     let script = String::from_utf8(script.stdout).unwrap();
     assert!(script.contains("Anna") && script.contains("account_events"));
+    assert!(script.contains("mail.example.org"));
     assert!(!script.contains(smtp) && !script.contains(PASSWORD));
     let after = script.split("COPY public.sessions ").nth(1);
     assert!(after.is_none(), "sessions stay out");
@@ -142,7 +154,7 @@ async fn a_lost_record_neither_repeats_the_night_nor_removes_the_others() {
         .await;
     let written = services.nightly_backup().await.unwrap().unwrap();
     // The second one starts again and remembers nothing.
-    let again = Services::new(db.store().await, clock.clone()).unwrap();
+    let again = Services::new(db.store().await, clock.clone(), db.private_folder.clone()).unwrap();
     let again = again.with_backups(backups.clone());
     for services in [&services, &again] {
         clock.advance(SignedDuration::from_mins(1));

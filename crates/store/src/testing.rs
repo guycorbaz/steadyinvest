@@ -11,6 +11,8 @@ pub struct TestDatabase {
     pub access: Access,
     /// The backup folder, removed with the database.
     pub folder: PathBuf,
+    /// An empty folder, for what a server keeps outside the database.
+    pub private_folder: PathBuf,
     server: Access,
 }
 
@@ -42,11 +44,15 @@ impl TestDatabase {
             database,
             ..server.clone()
         };
-        let folder = std::env::temp_dir().join(format!("steadyinvest-{}", access.database));
+        let name = format!("steadyinvest-{}", access.database);
+        let folder = std::env::temp_dir().join(&name);
+        let private_folder = std::env::temp_dir().join(name + "-private");
         std::fs::create_dir(&folder).expect("create the backup folder");
+        std::fs::create_dir(&private_folder).expect("create the private folder");
         Self {
             access,
             folder,
+            private_folder,
             server,
         }
     }
@@ -110,9 +116,10 @@ impl TestDatabase {
             .expect(statement);
     }
 
-    /// Remove the database and its role. A failed test leaves them for a look.
+    /// Remove the database, its role and the folders. A failed test leaves them for a look.
     pub async fn remove(self) {
         std::fs::remove_dir_all(&self.folder).expect("remove the backup folder");
+        std::fs::remove_dir_all(&self.private_folder).expect("remove the private folder");
         let name = &self.access.database;
         let mut db = PgConnection::connect_with(&self.server.options())
             .await

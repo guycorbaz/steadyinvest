@@ -86,19 +86,35 @@ impl Services {
 
     pub async fn mail_state(&self, caller: &Caller) -> Result<MailState, Refusal> {
         caller.allowed(Permission::ManageMail)?;
+        let settings = self.saved_mail_settings().await?;
+        // The page opens even when the file cannot be read. Saving then gives the reason.
+        let password = settings
+            .as_ref()
+            .and_then(|s| self.smtp_secret.read(s).ok().flatten());
         Ok(MailState {
-            settings: self.saved_mail_settings().await?,
-            password_set: self.smtp_password.is_some(),
+            password_set: password.is_some(),
+            settings,
         })
     }
 
+    /// Without a password, the saved one stays, as long as it was typed for the same server, port,
+    /// encryption and user.
     pub async fn save_mail_settings(
         &self,
         caller: &Caller,
         settings: MailSettings,
+        password: Option<String>,
     ) -> Result<(), Refusal> {
         let author = caller.allowed(Permission::ManageMail)?.id;
         let settings = settings.checked()?;
+        let _one = self.one_mail_change.acquire().await;
+        let prepared = match password.filter(|p| !p.is_empty()) {
+            _ if settings.user.is_none() => None,
+            Some(password) => Some(self.smtp_secret.prepare(&settings, &password)?),
+            None if self.smtp_secret.read(&settings)?.is_some() => None,
+            None => return Err(Refusal::NoMailPassword),
+        };
+        let signs_in = settings.user.is_some();
         let new = store::MailSettings {
             encryption: settings.encryption_code().to_string(),
             host: settings.host,
@@ -107,7 +123,12 @@ impl Services {
             sender: settings.sender,
         };
         let now = self.clock.now();
-        outcome(self.store.add_mail_settings(&new, author, now).await?)
+        outcome(self.store.add_mail_settings(&new, author, now).await?)?;
+        match prepared {
+            Some(prepared) => prepared.apply(),
+            None if signs_in => Ok(()),
+            None => self.smtp_secret.forget(),
+        }
     }
 
     /// Send a test e-mail to this address, in the caller's language. Returns once the SMTP server
@@ -119,18 +140,15 @@ impl Services {
             .saved_mail_settings()
             .await?
             .ok_or(Refusal::NoMailSettings)?;
-        let account = match settings.user {
+        let account = match &settings.user {
             None => None,
-            Some(user) => {
-                let password = self
-                    .smtp_password
-                    .as_deref()
-                    .ok_or(Refusal::NoMailPassword)?;
-                Some(Account {
-                    user,
-                    password: password.to_string(),
-                })
-            }
+            Some(user) => Some(Account {
+                user: user.clone(),
+                password: self
+                    .smtp_secret
+                    .read(&settings)?
+                    .ok_or(Refusal::NoMailPassword)?,
+            }),
         };
         let server = Server {
             host: settings.host,
