@@ -15,10 +15,17 @@ test('an administrator makes a backup and downloads it', async ({ browser }) => 
 	const requested = page.getByRole('listitem').filter({ hasText: 'à la demande' });
 	await expect(requested).toHaveCount(1);
 	await expectSoundPage(page);
-	const coming = page.waitForEvent('download');
-	await requested.getByRole('link').click();
-	const download = await coming;
-	expect(download.suggestedFilename()).toMatch(/^steadyinvest-\d{8}-\d{6}-requested\.backup$/);
-	await download.saveAs(`${process.env.DOWNLOADS}/${download.suggestedFilename()}`);
+	const nightly = page.getByRole('listitem').filter({ hasText: 'nocturne' });
+	for (const [item, kind] of [
+		[nightly, 'nightly'],
+		[requested, 'requested']
+	] as const) {
+		const coming = page.waitForEvent('download');
+		await item.getByRole('link').click();
+		const download = await coming;
+		const name = download.suggestedFilename();
+		expect(name).toMatch(new RegExp(`^steadyinvest-\\d{8}-\\d{6}-${kind}\\.backup$`));
+		await download.saveAs(`${process.env.DOWNLOADS}/${name}`);
+	}
 	await page.context().close();
 });

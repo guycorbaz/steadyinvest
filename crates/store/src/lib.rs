@@ -126,7 +126,16 @@ impl Store {
             Some(old) => Some(backups.write(Kind::BeforeUpdate, old, now).await?),
             None => None,
         };
-        MIGRATIONS.run(&mut owner).await?;
+        if let Err(e) = MIGRATIONS.run(&mut owner).await {
+            // Docker starts the server again and again. A backup of a database that did not change
+            // at all is not needed, and one for each start would fill the disk.
+            if let (Some(file), Ok(now)) = (&backup, structure(&mut owner).await)
+                && now == present
+            {
+                let _ = tokio::fs::remove_file(backups.folder.join(&file.name)).await;
+            }
+            return Err(e.into());
+        }
         let (user, password) = rights::prepare(&mut owner, &access.database).await?;
         owner.close().await?;
         let pool = PgPoolOptions::new()

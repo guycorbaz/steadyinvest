@@ -25,7 +25,8 @@ RUN apt-get update \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && apt-get install -y --no-install-recommends postgresql-client-18 \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd --system --uid 10001 --no-create-home steadyinvest
+RUN groupadd --system --gid 10001 steadyinvest \
+    && useradd --system --uid 10001 --gid steadyinvest --no-create-home steadyinvest
 COPY --from=server /src/target/release/steadyinvest-server /usr/local/bin/
 COPY --from=web /src/web/build /usr/share/steadyinvest/web
 COPY LICENSE /usr/share/steadyinvest/

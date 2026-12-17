@@ -104,10 +104,17 @@ browse "$http" members
 
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
+for _ in $(seq 70); do
+  [[ $(logs server) == *"nightly backup written"* ]] && break
+  sleep 1
+done
 browse "$http" backups
-backup=$(cd "$DOWNLOADS" && ls) || fail "no download"
-kept=$(compose exec -T server sha256sum "/backups/$backup") || fail "no file in the folder"
-[ "${kept%% *}" = "$(sha256sum <"$DOWNLOADS/$backup" | cut -d' ' -f1)" ] || fail "other content"
+[ "$(ls "$DOWNLOADS" | wc -l)" = 2 ] || fail "no downloads"
+for backup in $(ls "$DOWNLOADS"); do
+  kept=$(compose exec -T server sha256sum "/backups/$backup") || fail "no file in the folder"
+  [ "${kept%% *}" = "$(sha256sum <"$DOWNLOADS/$backup" | cut -d' ' -f1)" ] || fail "other content"
+done
+backup=$(cd "$DOWNLOADS" && ls *-requested.backup)
 
 echo "A backup that cannot be written is shown"
 as_root chown root /files/backups
@@ -126,7 +133,7 @@ first_log+=$(logs)
 compose rm --stop --force server >/dev/null 2>&1
 up "the usual folder again"
 
-echo "A running server, a missing confirmation and a damaged file stop a restore"
+echo "A running server, a missing confirmation, a damaged file and a missing safety copy stop a restore"
 restore() { compose run --rm -T server restore "$1" 2>&1 <<<"$2"; }
 if out=$(restore "$backup" RESTORE); then fail "restored under a running server"; fi
 [[ $out == *"docker compose stop server"* ]] || fail "running server: $out"
@@ -136,7 +143,21 @@ if out=$(restore "$backup" yes); then fail "restored without confirmation"; fi
 as_root sh -c "head -c 5000 '/files/backups/$backup' >/files/backups/cut; chmod 644 /files/backups/cut"
 if out=$(restore cut RESTORE); then fail "restored a cut file"; fi
 [[ $out == *"Nothing has changed: cut: the file is damaged"* ]] || fail "cut file: $out"
-up "start after refused restores"
+as_root chown root /files/backups   # the safety copy fails
+if out=$(compose run --rm -T --no-deps server restore "$backup" 2>&1 <<<RESTORE); then
+  fail "restored without the safety copy"
+fi
+[[ $out == *"Type WITHOUT COPY"* && $out == *"not confirmed"* ]] || fail "copy: $out"
+out=$(compose run --rm -T --no-deps server restore "$backup" 2>&1 <<<$'RESTORE\nWITHOUT COPY') ||
+  fail "restore without copy: $out"
+up "start after the restores"
+[ "$(stat -c %u "$files/backups")" = 10001 ] || fail "the folder is not given to the server"
+
+echo "A folder that the server can use keeps its owner"
+as_root chown 12345 /files/backups
+as_root chmod 777 /files/backups
+compose up -d --wait --force-recreate backup-folder >/dev/null 2>&1 || true
+[ "$(stat -c %u "$files/backups")" = 12345 ] || fail "the folder changed its owner"
 
 echo "A copy of the database holds no SMTP password"
 dump=$(compose exec -T database pg_dump -U steadyinvest steadyinvest) || fail "no dump"

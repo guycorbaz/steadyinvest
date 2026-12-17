@@ -48,17 +48,23 @@ services:
     security_opt: ["no-new-privileges:true"]
     logging: *logging
 
-  # Docker creates the backup folder for root. This gives it to the user of the server, and ends.
+  # Docker creates the backup folder for root. When the user of the server cannot write in it, this
+  # gives it to that user. It never stops the start: the server shows when no backup can be written.
   backup-folder:
     image: gcorbaz/steadyinvest:${STEADYINVEST_VERSION:-latest}
     user: root
-    entrypoint: ["chown", "steadyinvest:", "/backups"]
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        setpriv --reuid=10001 --regid=10001 --clear-groups test -w /backups
+        || chown steadyinvest: /backups || true
     volumes:
       - ${STEADYINVEST_BACKUPS:-./backups}:/backups
     network_mode: none
     read_only: true
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, SETUID, SETGID]
     healthcheck: { disable: true }
 
   database:

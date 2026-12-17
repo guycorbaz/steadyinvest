@@ -177,6 +177,22 @@ async fn nightly_backups(services: Services) {
 /// What the person must type: a word that nobody enters by habit.
 const CONFIRMATION: &str = "RESTORE";
 
+/// The second confirmation, when the present data cannot be saved.
+const WITHOUT_COPY: &str = "WITHOUT COPY";
+
+fn confirm(word: &str) -> Result<(), String> {
+    println!("Type {word} to go on:");
+    let mut typed = String::new();
+    std::io::stdin()
+        .read_line(&mut typed)
+        .map_err(|e| e.to_string())?;
+    if typed.trim() == word {
+        Ok(())
+    } else {
+        Err("not confirmed".to_string())
+    }
+}
+
 /// While no server runs.
 async fn restore(settings: Result<Settings, Vec<String>>, name: &str) -> ExitCode {
     let settings = match settings {
@@ -217,26 +233,23 @@ async fn try_restore(backups: &Backups, name: &str) -> Result<(), String> {
     let structure = once_there(async || backups.present_structure().await)
         .await
         .map_err(|e| e.to_string())?;
-    if backups.in_use().await.map_err(|e| e.to_string())? {
-        return Err("a server uses the database. Stop it first: docker compose stop server".into());
-    }
+    let ready = backups.ready_for_restore().await;
+    ready.map_err(|e| e.to_string())?;
     println!("{name}");
     println!("Saved on {} by version {}.", content.at, content.version);
     println!("All present data of the database will be replaced.");
-    println!("Type {CONFIRMATION} to go on:");
-    let mut typed = String::new();
-    std::io::stdin()
-        .read_line(&mut typed)
-        .map_err(|e| e.to_string())?;
-    if typed.trim() != CONFIRMATION {
-        return Err("not confirmed".to_string());
-    }
+    confirm(CONFIRMATION)?;
     if let Some(structure) = structure {
-        let saved = backups
-            .write(Kind::BeforeRestore, structure, Timestamp::now())
-            .await
-            .map_err(|e| format!("the present data could not be saved first: {e}"))?;
-        println!("The present data are saved in {}", saved.name);
+        let saved = backups.write(Kind::BeforeRestore, structure, Timestamp::now());
+        match saved.await {
+            Ok(saved) => println!("The present data are saved in {}", saved.name),
+            // A damaged database is a reason to restore.
+            Err(e) => {
+                println!("The present data cannot be saved first: {e}");
+                println!("Without that copy they are lost for good.");
+                confirm(WITHOUT_COPY)?;
+            }
+        }
     }
     let restored = backups.restore(name, &content).await;
     restored.map_err(|e| e.to_string())

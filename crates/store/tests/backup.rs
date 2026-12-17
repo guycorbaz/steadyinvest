@@ -10,7 +10,7 @@ fn at(text: &str) -> Timestamp {
 }
 
 async fn kinds(store: &Store) -> String {
-    let last = store.last_backup_run(None).await.unwrap();
+    let last = store.last_backup_run(None, Timestamp::now()).await.unwrap();
     last.map_or("none".to_string(), |r| r.kind)
 }
 
@@ -187,11 +187,17 @@ async fn an_older_database_is_saved_before_it_changes_or_stays_as_it_is() {
         folder: db.folder.join("absent"),
         ..backups.clone()
     };
+    std::fs::create_dir(db.folder.join("read-only")).unwrap();
+    let read_only = Backups {
+        folder: db.folder.join("read-only"),
+        ..backups.clone()
+    };
+    std::fs::set_permissions(&read_only.folder, PermissionsExt::from_mode(0o555)).unwrap();
     let without_tools = Backups {
         tools: Some(db.folder.clone()),
         ..backups.clone()
     };
-    for broken in [nowhere, without_tools] {
+    for broken in [nowhere, read_only, without_tools] {
         let refused = open(&broken).await.err().unwrap();
         assert!(matches!(refused, StoreError::Backup(_)), "{refused}");
         assert_eq!(backups.present_structure().await.unwrap(), Some(1));
@@ -247,5 +253,91 @@ async fn a_failed_backup_leaves_no_file_and_an_interrupted_one_is_cleared() {
         .filter(|n| n != "tools")
         .collect();
     assert_eq!(names, ["notes.partial"]);
+    db.remove().await;
+}
+
+/// The dump is larger than the buffers between the tools, so that one that stops blocks the other.
+#[tokio::test]
+async fn a_large_restore_that_fails_ends_with_the_reason() {
+    let db = TestDatabase::create().await;
+    let store = db.store().await;
+    db.run_as_owner(
+        "CREATE TABLE a_large (t text); \
+         INSERT INTO a_large SELECT md5(i::text) FROM generate_series(1, 100000) i",
+    )
+    .await;
+    mark(&store, "present").await;
+    store.close().await;
+    let backups = db.backups();
+    let file = backups
+        .write(Kind::Requested, latest_structure(), Timestamp::now())
+        .await
+        .unwrap();
+    let content = backups.check(&file.name).await.unwrap();
+    // PostgreSQL refuses a line before the data.
+    let tools = db.folder.join("tools");
+    std::fs::create_dir(&tools).unwrap();
+    let real = backups.tools.clone().unwrap();
+    let real = real.display();
+    for (name, script) in [
+        ("psql", format!("exec '{real}/psql' \"$@\"")),
+        (
+            "pg_restore",
+            format!("echo 'SELECT wrong;'; exec '{real}/pg_restore' \"$@\""),
+        ),
+    ] {
+        std::fs::write(tools.join(name), format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(tools.join(name), PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let broken = Backups {
+        tools: Some(tools),
+        ..backups.clone()
+    };
+    let wait = std::time::Duration::from_secs(30);
+    let failed = tokio::time::timeout(wait, broken.restore(&file.name, &content)).await;
+    let reason = failed.expect("it ends").unwrap_err().to_string();
+    assert!(reason.contains("\"wrong\" does not exist"), "{reason}");
+    assert!(!reason.contains("NOTICE"), "{reason}");
+    assert_eq!(kinds(&db.store().await).await, "present");
+    backups.check(&file.name).await.unwrap();
+    db.remove().await;
+}
+
+#[tokio::test]
+async fn the_database_of_another_application_is_not_replaced() {
+    let from = TestDatabase::create().await;
+    from.store().await.close().await;
+    let mut backups = from.backups();
+    let file = backups
+        .write(Kind::Requested, latest_structure(), Timestamp::now())
+        .await
+        .unwrap();
+    let content = backups.check(&file.name).await.unwrap();
+    let other = TestDatabase::create().await;
+    other.run_as_owner("CREATE TABLE invoices (a int)").await;
+    backups.access = other.access.clone();
+    assert!(matches!(
+        backups.restore(&file.name, &content).await,
+        Err(BackupError::Foreign)
+    ));
+    other.run_as_owner("SELECT * FROM invoices").await;
+    from.remove().await;
+    other.remove().await;
+}
+
+/// Docker starts the server again and again.
+#[tokio::test]
+async fn an_update_that_changes_nothing_leaves_no_backup() {
+    let db = TestDatabase::create().await;
+    let before = latest_structure() - 1;
+    db.migrate_up_to(before).await;
+    db.run_as_owner("CREATE TABLE backup_runs (a int)").await; // in the way of the migration
+    let backups = db.backups();
+    for _ in 0..2 {
+        let refused = Store::open(&db.access, &backups, Timestamp::now()).await;
+        assert!(refused.is_err());
+        assert!(backups.list().await.unwrap().is_empty());
+    }
+    assert_eq!(backups.present_structure().await.unwrap(), Some(before));
     db.remove().await;
 }

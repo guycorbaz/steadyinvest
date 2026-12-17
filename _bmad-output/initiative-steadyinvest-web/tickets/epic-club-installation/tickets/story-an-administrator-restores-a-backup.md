@@ -75,3 +75,7 @@ Verify: The owner copies a backup to an empty installation, restores it and sign
 - Known limit: the checksum finds a damaged file, not a forged one. Restoring runs the commands of the file as the database owner, so only files of this group may be restored. The administrator manual says so.
 - Known limit: the files belong to the server's user (10001) and only that user and root read them. A copy job needs these rights.
 - Known limit: the restore command cannot see a server that starts while it works. The manual says to stop it first.
+- Decision: 2026-12-17, when the present data cannot be saved before a restore, for example because the database is damaged, the command goes on only after a second confirmation, "WITHOUT COPY".
+- Decision: 2026-12-17, the backup folder is for steadyinvest alone. It is given to the server's user only when that user cannot write in it.
+- Known limit: the database is for steadyinvest alone. Extensions or schemas that someone adds to it can make a restore fail; the present data then stay.
+- To do in story 4: the administrator manual holds all that these notes leave to it.

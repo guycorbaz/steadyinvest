@@ -4,6 +4,7 @@ use crate::{Caller, Permission, Refusal, Services};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use std::path::PathBuf;
+use std::sync::{MutexGuard, PoisonError};
 use steadyinvest_store::{BackupFile, BackupRun, Backups, Kind, latest_structure};
 
 pub const NIGHTLY_KEPT: usize = 30;
@@ -47,10 +48,41 @@ impl Services {
             Err(e) => Err(e.to_string()),
         };
         let kind = kind.code().to_string();
-        self.store
-            .add_backup_run(&BackupRun { kind, at, result })
-            .await?;
+        let run = BackupRun { kind, at, result };
+        *self.last_run() = Some(run.clone());
+        // A full database refuses the record, but the file is there.
+        if let Err(e) = self.store.add_backup_run(&run).await {
+            tracing::error!(error = %e, "the result of the backup is not recorded");
+        }
         Ok(written?)
+    }
+
+    fn last_run(&self) -> MutexGuard<'_, Option<BackupRun>> {
+        self.last_run.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The last run of this kind, or of any: from the table, from this server's memory or, after a
+    /// restart that followed a lost record, from the files.
+    async fn find_last_run(
+        &self,
+        kind: Option<Kind>,
+        files: &[BackupFile],
+    ) -> Result<Option<BackupRun>, Refusal> {
+        let now = self.clock.now();
+        let wanted = |code: &str| kind.is_none_or(|k| k.code() == code);
+        let recorded = self
+            .store
+            .last_backup_run(kind.map(Kind::code), now)
+            .await?;
+        let remembered = self.last_run().clone().filter(|r| wanted(&r.kind));
+        let file = files.iter().find(|f| wanted(f.kind.code()) && f.at <= now);
+        let found = file.map(|f| BackupRun {
+            kind: f.kind.code().to_string(),
+            at: f.at,
+            result: Ok(f.name.clone()),
+        });
+        let all = [found, recorded, remembered].into_iter().flatten();
+        Ok(all.filter(|r| r.at <= now).max_by_key(|r| r.at))
     }
 
     /// Record the backup that was written before an update, once the database can hold it.
@@ -67,10 +99,8 @@ impl Services {
     /// To be asked for every minute or so.
     pub async fn nightly_backup(&self) -> Result<Option<BackupFile>, Refusal> {
         let now = self.clock.now();
-        let last = self
-            .store
-            .last_backup_run(Some(Kind::Nightly.code()))
-            .await?;
+        let files = self.backups()?.list().await.unwrap_or_default();
+        let last = self.find_last_run(Some(Kind::Nightly), &files).await?;
         let wait = last.is_some_and(|run| {
             let done = last_due(now).is_none_or(|due| run.at >= due);
             match run.result {
@@ -94,9 +124,11 @@ impl Services {
 
     pub async fn backup_state(&self, caller: &Caller) -> Result<BackupState, Refusal> {
         caller.allowed(Permission::ManageBackups)?;
+        let files = self.backups()?.list().await.map_err(|e| e.to_string());
+        let known = files.as_deref().unwrap_or_default();
         Ok(BackupState {
-            last: self.store.last_backup_run(None).await?,
-            files: self.backups()?.list().await.map_err(|e| e.to_string()),
+            last: self.find_last_run(None, known).await?,
+            files,
         })
     }
 

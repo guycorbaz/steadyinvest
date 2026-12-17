@@ -81,8 +81,10 @@ pub enum BackupError {
     Damaged,
     #[error("the backup comes from a newer version of steadyinvest")]
     Newer,
-    #[error("a server uses the database")]
+    #[error("a server uses the database. Stop it first: docker compose stop server")]
     InUse,
+    #[error("the database holds tables that are not those of steadyinvest")]
+    Foreign,
     #[error("{0}")]
     Database(String),
 }
@@ -182,12 +184,18 @@ impl Backups {
             Err(e) => Err(e),
         };
         match moved {
-            Ok(bytes) => Ok(BackupFile {
-                name,
-                kind,
-                at,
-                bytes,
-            }),
+            Ok(bytes) => {
+                // After a power cut, the name is there too. Some file systems cannot do this.
+                if let Ok(folder) = tokio::fs::File::open(&self.folder).await {
+                    let _ = folder.sync_all().await;
+                }
+                Ok(BackupFile {
+                    name,
+                    kind,
+                    at,
+                    bytes,
+                })
+            }
             Err(e) => {
                 let _ = tokio::fs::remove_file(&partial).await;
                 Err(e)
@@ -309,9 +317,7 @@ impl Backups {
     /// Replace all data of the database by those of a checked file, or change nothing. No server may
     /// use the database.
     pub async fn restore(&self, name: &str, content: &Content) -> Result<(), BackupError> {
-        if self.in_use().await? {
-            return Err(BackupError::InUse);
-        }
+        self.ready_for_restore().await?;
         let mut psql = self
             .connected("psql")
             .args(["-X", "-q", "-v", "ON_ERROR_STOP=1"])
@@ -339,7 +345,9 @@ impl Backups {
         let silent = || BackupError::Tool("a PostgreSQL tool does not listen".to_string());
         let mut to_psql = psql.stdin.take().ok_or_else(silent)?;
         // As PostgreSQL itself sets this schema up.
-        let begin = "BEGIN;\nDROP SCHEMA IF EXISTS public CASCADE;\n\
+        // Without the notices, which would hide an error behind the names of all tables.
+        let begin = "BEGIN;\nSET LOCAL client_min_messages = warning;\n\
+                     SET LOCAL lock_timeout = '10s';\nDROP SCHEMA IF EXISTS public CASCADE;\n\
                      CREATE SCHEMA public AUTHORIZATION pg_database_owner;\n\
                      GRANT USAGE ON SCHEMA public TO PUBLIC;\n";
         to_psql.write_all(begin.as_bytes()).await?;
@@ -361,35 +369,55 @@ impl Backups {
                 drop(to_reader);
                 given
             },
-            copy(&mut script, &mut to_psql)
+            async {
+                let passed = copy(&mut script, &mut to_psql).await;
+                if passed.is_err() {
+                    // Nobody reads its output any more: it would wait forever, and we with it.
+                    let _ = reader.start_kill();
+                }
+                passed
+            }
         );
         let complaint = complaint(&mut reader).await;
         let status = reader.wait().await?;
+        passed?;
         if !status.success() {
             return Err(failed("pg_restore", status, &complaint));
         }
         given?;
-        passed?;
         to_psql.write_all(b"\nCOMMIT;\n").await?;
         to_psql.shutdown().await?;
         Ok(())
     }
 
-    /// Whether another connection of steadyinvest is open.
-    pub async fn in_use(&self) -> Result<bool, BackupError> {
+    /// No server uses the database, and it is empty or ours.
+    pub async fn ready_for_restore(&self) -> Result<(), BackupError> {
         let lost = |e: sqlx::Error| BackupError::Database(e.to_string());
         let mut db = PgConnection::connect_with(&self.access.options())
             .await
             .map_err(lost)?;
-        let others = sqlx::query_scalar(
+        let others: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() \
              AND application_name = 'steadyinvest' AND pid <> pg_backend_pid())",
         )
         .fetch_one(&mut db)
         .await
         .map_err(lost)?;
+        let foreign: bool = sqlx::query_scalar(
+            "SELECT to_regclass('public._sqlx_migrations') IS NULL AND EXISTS \
+             (SELECT FROM pg_tables WHERE schemaname = 'public')",
+        )
+        .fetch_one(&mut db)
+        .await
+        .map_err(lost)?;
         db.close().await.map_err(lost)?;
-        Ok(others)
+        if others {
+            return Err(BackupError::InUse);
+        }
+        if foreign {
+            return Err(BackupError::Foreign);
+        }
+        Ok(())
     }
 
     /// The last migration of the database, if it has any.

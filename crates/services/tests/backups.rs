@@ -126,3 +126,50 @@ async fn only_an_administrator_takes_a_listed_file_and_it_holds_no_secret() {
     assert!(after.is_none(), "sessions stay out");
     db.remove().await;
 }
+
+/// A full database refuses the record of a backup that was written.
+#[tokio::test]
+async fn a_lost_record_neither_repeats_the_night_nor_removes_the_others() {
+    let (db, services, clock) = installation().await;
+    let backups = quick(db.backups());
+    let services = services.with_backups(backups.clone());
+    let anna = caller(&services, &set_up(&services).await).await;
+    for _ in 0..29 {
+        services.nightly_backup().await.unwrap().unwrap();
+        clock.advance(SignedDuration::from_hours(24));
+    }
+    db.run_as_owner("ALTER TABLE backup_runs ADD CHECK (false) NOT VALID")
+        .await;
+    let written = services.nightly_backup().await.unwrap().unwrap();
+    // The second one starts again and remembers nothing.
+    let again = Services::new(db.store().await, clock.clone()).unwrap();
+    let again = again.with_backups(backups.clone());
+    for services in [&services, &again] {
+        clock.advance(SignedDuration::from_mins(1));
+        assert!(services.nightly_backup().await.unwrap().is_none());
+        let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+        assert_eq!(last.result, Ok(written.name.clone()));
+    }
+    assert_eq!(backups.list().await.unwrap().len(), 30);
+
+    // A failure that cannot be recorded either is shown all the same.
+    std::fs::remove_file(db.folder.join("tools/pg_dump")).unwrap();
+    assert!(services.request_backup(&anna).await.is_err());
+    let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+    assert!(last.result.is_err());
+    db.remove().await;
+}
+
+#[tokio::test]
+async fn a_run_of_a_wrong_clock_in_the_future_stops_nothing() {
+    let (db, services, _) = installation().await;
+    let services = services.with_backups(quick(db.backups()));
+    let anna = caller(&services, &set_up(&services).await).await;
+    db.run_as_owner(
+        "INSERT INTO backup_runs VALUES (gen_random_uuid(), 'nightly', '2136-01-01', 'x', NULL)",
+    )
+    .await;
+    assert!(services.backup_state(&anna).await.unwrap().last.is_none());
+    assert!(services.nightly_backup().await.unwrap().is_some());
+    db.remove().await;
+}

@@ -20,7 +20,7 @@ pub use steadyinvest_store::{
     Access, BackupError, BackupFile, BackupRun, Backups, Kind, Store, StoreError,
 };
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::Semaphore;
 
 /// Why a command was refused. The web application holds the sentence of each code.
@@ -98,6 +98,7 @@ pub struct Services {
     smtp_password: Option<Arc<str>>,
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
+    last_run: Arc<Mutex<Option<BackupRun>>>,
 }
 
 /// About half a second of work.
@@ -114,6 +115,7 @@ impl Services {
             smtp_password: None,
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),
+            last_run: Arc::default(),
         })
     }
 

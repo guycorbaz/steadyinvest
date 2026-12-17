@@ -29,16 +29,19 @@ impl Store {
         Ok(())
     }
 
-    /// The last backup of this kind, or of any kind.
+    /// The last backup of this kind, or of any kind, up to now: a run of a wrong clock in the future
+    /// would hide all others.
     pub async fn last_backup_run(
         &self,
         kind: Option<&str>,
+        now: Timestamp,
     ) -> Result<Option<BackupRun>, StoreError> {
         let row = sqlx::query(
             "SELECT kind, run_at, file, reason FROM backup_runs \
-             WHERE $1::text IS NULL OR kind = $1 ORDER BY run_at DESC, id DESC LIMIT 1",
+             WHERE ($1::text IS NULL OR kind = $1) AND run_at <= $2 ORDER BY run_at DESC, id DESC LIMIT 1",
         )
         .bind(kind)
+        .bind(now.to_sqlx())
         .fetch_optional(&self.pool)
         .await?;
         Ok(row
