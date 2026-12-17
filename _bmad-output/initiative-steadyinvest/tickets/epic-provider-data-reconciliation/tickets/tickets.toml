@@ -1,0 +1,73 @@
+# Stories of epic-provider-data-reconciliation, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 1
+type = "story"
+title = "`MarketDataProvider` trait & first adapter (EODHD)"
+description = "As Guy, I can auto-fetch a security's data from a provider, so that I avoid typing ~10 years of fundamentals by hand."
+verify = "fundamentals, yearly high/low prices, present price and estimates are retrieved over HTTP (reqwest rustls-tls + tokio worker), mapped to the provider's raw shape, and passed **through `normalize` (Epic 1)** into canonical `contract` types stamped **source = provider** with provenance + timestamp (FR15, FR17-18)."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "3-1-marketdataprovider-trait-eodhd-adapter"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Provider configuration & API keys in the OS keychain"
+description = "As Guy, I can manage provider keys securely and use keyless providers, so that my credentials never live in the repo or config and I can switch providers."
+verify = "the key is stored only in the OS secret store (`keyring`), never in config/logs/exports, and the test reports success/failure (FR25, NFR-S1)."
+covers = ["R6", "R8"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "3-2-provider-configuration-api-keys-keychain"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Manual refresh with recompute & freshness"
+description = "A single manual refresh that updates data and recomputes, so that keeping a study current is one deliberate action."
+verify = "provider data is re-fetched through `normalize`, the engine recomputes deterministically, and the cause of recompute (price / input / FX) is distinguished (FR21, FR29)."
+covers = ["R2", "R7"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "3-3-manual-refresh-recompute-freshness"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Non-destructive reconciliation"
+description = "Refreshes never overwrite my manual work or my sign-offs, so that reconciliation is safe and my validations stay meaningful."
+verify = "the manual value **takes precedence** and the fetched value is **preserved alongside** (non-destructive) (FR22, NFR-R4)."
+covers = ["R3"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "3-4-non-destructive-reconciliation"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Graceful provider failure"
+description = "Outages degrade visibly, never into a wrong signal, so that I keep working offline and know why a refresh failed."
+verify = "the cause is recorded and reported via the neutral **global banner**, last-known values are retained, and affected data is flagged **stale / to-update** (never a silent wrong value) (FR23, FR24, NFR-R1)."
+covers = ["R4", "R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "3-5-graceful-provider-failure"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Annual update journey"
+description = "As Guy, I can refresh a saved study against a new annual report, so that updating an existing study is a quick, safe ritual."
+verify = "manual entries and judgment lines are **preserved**, a `✓` cell whose provider value diverges keeps its value and `✓`, the provider value parked beside it for me to accept or keep (réconcilié 2026-10-01 : issue #110 option b — PR #123; was « reset to `?` »), and I re-validate only what actually moved (FR3 + FR22 + Journey 2b)."
+covers = ["R3"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "3-6-annual-update-journey"

@@ -95,7 +95,7 @@ Unlike Spikes A/B there is no on-display step: the evidence above is fully autom
 future `rust_decimal` upgrade silently changing the series math).
 
 **Post-spike QA hardening (same day):** a QA pass added 5 tests to the same file (6 → 11 — see
-`_bmad-output/implementation-artifacts/tests/test-summary.md`), mechanically pinning the
+`_bmad-output/initiative-steadyinvest/tickets/epic-proven-ssg-core-data-foundation/test-summary.md`), mechanically pinning the
 behavioural claims in the table above (`checked_ln(≤ 0) = None`, `checked_powd` overflow → `None`,
 the silent negative-base `sign(x)·|x|^y` result) plus a non-unit-start CAGR series and the
 value-only serialization claim of the hash scheme. The pinned digest is unchanged.

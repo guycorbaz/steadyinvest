@@ -1,0 +1,68 @@
+# Epics of initiative-steadyinvest, in build order.
+
+[[epic]]
+id = 1
+slug = "epic-proven-ssg-core-data-foundation"
+title = "Proven SSG core & data foundation (headless)"
+description = "Guy can rely on a deterministic, exact-decimal SSG engine and a versioned journal, proven by golden, property and metamorphic tests before any screen exists."
+covers = ["R4", "R5", "R7", "R8", "R9", "R10", "R11", "R17", "R18", "R19", "R29", "R51", "R65", "R66"]
+
+[[epic]]
+id = 2
+slug = "epic-the-trustworthy-stock-study"
+title = "The trustworthy Stock Study (first usable product, with the judgment gesture)"
+description = "Guy creates, fills by hand, judges and trusts a complete stock study offline, with a draggable judgment line that recolours the zones live."
+covers = ["R1", "R2", "R3", "R6", "R9", "R11", "R12", "R13", "R16", "R17", "R18", "R19", "R20", "R30", "R31", "R32", "R33", "R49", "R51", "R54", "R55", "R56", "R57", "R58", "R62", "R63", "R64", "R65"]
+after = [{ epic = 1, needs = "the proven engine, contract and persistence" }]
+
+[[epic]]
+id = 3
+slug = "epic-provider-data-reconciliation"
+title = "Provider data & reconciliation"
+description = "Guy fills a study from a configured provider in seconds, and a provider failure shows its cause instead of a wrong signal."
+covers = ["R15", "R21", "R22", "R23", "R24", "R25", "R29", "R63"]
+after = [{ epic = 1, needs = "the canonical normalizer and the mutation rail" }]
+
+[[epic]]
+id = 4
+slug = "epic-watchlist-single-portfolio-risk"
+title = "Watchlist & single-portfolio risk"
+description = "Guy sees the risk of one portfolio and gets neutral buy-zone, sell-zone and stop alerts, with every action left to his own hand."
+covers = ["R34", "R35", "R36", "R40", "R42", "R43", "R46", "R47", "R63"]
+after = [{ epic = 1, needs = "the risk math" }, { epic = 3, needs = "current prices" }]
+
+[[epic]]
+id = 5
+slug = "epic-cumulative-memory-portability"
+title = "Cumulative memory & portability"
+description = "Guy confronts past judgments with what happened, and can move, back up, restore and print his journal."
+covers = ["R50", "R52", "R59", "R60", "R61", "R63", "R66", "R67"]
+
+[[epic]]
+id = 6
+slug = "epic-multi-portfolio-multi-currency-full-risk-overlay"
+title = "Multi-portfolio, multi-currency & full risk overlay"
+description = "Guy sees his risk per currency, per bank and in total across several portfolios, with a full ledger, dividends and dated FX rates."
+covers = ["R26", "R27", "R28", "R37", "R38", "R39", "R41", "R44", "R45", "R48"]
+
+[[epic]]
+id = 7
+slug = "epic-comparison-health-review-screening-reports"
+title = "Comparison, health review, screening & reports"
+description = "Guy compares companies, reviews the health of his portfolio and screens a security, each with a PDF of the same facts."
+covers = ["R53"]
+
+[[epic]]
+id = 8
+slug = "epic-ai-assistance-over-mcp"
+title = "AI assistance over MCP (human-gated drafts)"
+description = "Guy's AI client reads his studies and proposes commented drafts over a local MCP server, and nothing takes effect until he validates it."
+covers = ["R13", "R14", "R15", "R17", "R20", "R21", "R22", "R33", "R49", "R51", "R55", "R60", "R64", "R65", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R74", "R75", "R76", "R77", "R78"]
+
+[[epic]]
+id = 9
+slug = "epic-getting-started-ergonomics"
+title = "Getting started & ergonomics (after Guy's on-screen test of Epic 8)"
+description = "A beginner sets up the AI assistance from Réglages without typing commands."
+covers = []
+after = [{ epic = 8, needs = "the AI assistance that this epic makes easy to set up" }]

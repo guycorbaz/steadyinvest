@@ -50,11 +50,11 @@ dated proof of *(source, version, timestamp, hash-of-dependencies)* — any brea
 **visible event, never a silence**. Charts are drawn **natively in Slint** (no web, no egui).
 
 Full planning artifacts (PRD, UX, Architecture, Epics & Stories) live in
-[`_bmad-output/planning-artifacts/`](_bmad-output/planning-artifacts/).
+[`_bmad-output/initiative-steadyinvest/`](_bmad-output/initiative-steadyinvest/).
 
 ## Status
 
-Epics 1–8 implemented (see [`sprint-status.yaml`](_bmad-output/implementation-artifacts/sprint-status.yaml)):
+Epics 1–8 implemented (see the [epics and stories](_bmad-output/initiative-steadyinvest/tickets/)):
 the faithful study and its charts, provider data and reconciliation, watchlist and portfolio risk,
 cumulative memory and portability (history, export/import, backups), multi-portfolio and
 multi-currency, comparison / health review / screening / reports, and **AI assistance over MCP**
@@ -87,8 +87,8 @@ troubleshooting and an MCP primer for newcomers: **[docs/guide-ia.md](docs/guide
 | [docs/guide-ia.md](docs/guide-ia.md) | Using an AI with SteadyInvest (MCP setup, workflow, troubleshooting, MCP primer) |
 | [docs/method/ssg-method-spec-v1.md](docs/method/ssg-method-spec-v1.md) | The SSG method as implemented |
 | In-app glossary (Réglages) | Every term the app uses, in French |
-| [`_bmad-output/planning-artifacts/`](_bmad-output/planning-artifacts/) | PRD, UX specifications, architecture, epics |
-| [`_bmad-output/implementation-artifacts/`](_bmad-output/implementation-artifacts/) | Story records, retrospectives, test checklists |
+| [`_bmad-output/initiative-steadyinvest/`](_bmad-output/initiative-steadyinvest/) | PRD, UX specifications, architecture |
+| [`_bmad-output/initiative-steadyinvest/tickets/`](_bmad-output/initiative-steadyinvest/tickets/) | Epics, story records, retrospectives, test checklists |
 | [docs/review-checklist.md](docs/review-checklist.md) | Development rules ([docs/definition-of-done.md](docs/definition-of-done.md): legacy web-stack document, kept for history — reconciled 2026-10-01) |
 
 ## License

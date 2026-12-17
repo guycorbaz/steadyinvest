@@ -1,0 +1,169 @@
+# Stories of epic-the-trustworthy-stock-study, in build order. Migrated from BMAD v6; `v6_key` is the old key.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Application shell, theme & always-visible disclaimer"
+description = "A calm native shell with nav, theming and the educational disclaimer, so that I can move between Studies/Watchlist/Portfolio/Settings and always see the app's neutral posture."
+verify = "a left nav rail (Studies/Watchlist/Portfolio/Settings) + a top bar are shown, driven by the token design system (dark default + light), with French UI via `@tr()`."
+covers = ["R26", "R27"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-1-application-shell-theme-disclaimer"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Create, save and reopen a study"
+description = "As Guy, I can create a study for a ticker and reopen it later with full state, so that my work is durable."
+verify = "it persists to the journal (Epic 1 `persistence`) and appears in the dashboard list (FR1, FR54)."
+covers = ["R1", "R2", "R20", "R28"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-2-create-save-reopen-study"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Faithful collapsible SSG form (§1–§5)"
+description = "The recognizable high-fidelity SSG form, so that I am never disoriented and can read the study at a glance."
+verify = "it shows the faithful form: header + capitalization block, the A–H lettered columns with their formulas, the §3 P/E table, §4 calc rows, on a visible cell grid (neutral labels; no NAIC marks/logos/verbatim prose)."
+covers = ["R22"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-3-faithful-collapsible-ssg-form"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Manual data entry with provenance & coverage"
+description = "Spreadsheet-grade manual entry showing each cell's source and coverage, so that I can complete a study by hand and see its data honesty at a glance."
+verify = "values are parsed locale-aware (decimal comma/thousands), cell-cursor keyboard navigation works, and each edited cell is marked **source = manual** (FR16, FR63 locale)."
+covers = ["R9", "R10", "R11", "R12", "R26"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-4-manual-data-entry-provenance-coverage"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Tri-state validation with soft-lock"
+description = "A per-cell review tag I control, so that my human sign-off is the guard against plausible-but-wrong data."
+verify = "it cycles none / **? to-review** / **✓ validated**, rendered per the trust-marker spec (confusability-gated) (FR20)."
+covers = ["R13"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-5-tri-state-validation-soft-lock"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Numeric judgment inputs, verdict & zone bar (integrity-gated)"
+description = "As Guy, I can set judgment values numerically and read a trustworthy verdict, so that I reach a defensible buy/hold/sell conclusion even before touching the chart."
+verify = "the engine (Epic 1) recomputes and the **§4 zone bar** (Buy/Neutral/Sell + present-price marker + price axis), **U/D ratio**, **projected return** and **verdict badge** update (FR6, FR31 exact-value path)."
+covers = ["R4", "R6", "R7", "R15"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-6-numeric-judgment-inputs-verdict-zone-bar"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Low-confidence & plausibility surfacing"
+description = "Thin history and suspicious inputs surfaced honestly, so that I am never misled by a confident-looking but unsupported verdict."
+verify = "the study carries a visible **\"insufficient history / low confidence\"** label carried into the verdict (FR8 surfacing)."
+covers = ["R7"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-7-low-confidence-plausibility-surfacing"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Interactive growth chart — draggable judgment line, live recolor"
+description = "As Guy, I can drag the judgment line on the semi-log chart and watch the zones recolor live, so that the judgment moment is direct, fast and reversible — the heart of the product."
+verify = "the estimated future Sales/EPS update, §4 forecast/zones recompute, and the zone bar **recolours within ~100 ms** under my hand (NFR-P1, FR30, FR31)."
+covers = ["R14", "R15", "R17"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-8-interactive-growth-chart-draggable-judgment-line"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Undo/redo & scenario compare"
+description = "Reversible judgment exploration, so that I can try \"what if\" without losing prior work."
+verify = "state steps back/forward via the snapshot stack; **moving a judgment line never destroys a saved input** (FR32)."
+covers = ["R16"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-9-undo-redo-scenario-compare"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Decision rationale capture"
+description = "As Guy, I can record *why* I reached a decision, so that the journal holds my reasoning, not just numbers."
+verify = "it is stored as a **first-class field** on the study and preserved with the judgment snapshot (FR49, FR51 capture)."
+covers = ["R18", "R19"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-10-decision-rationale-capture"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Update an existing study & extend its projection"
+description = "As Guy, I can edit and extend a saved study, so that forging conviction is iterative."
+verify = "the engine recomputes, the affected verdict is invalidated/refreshed in the same coherence frame, and edits respect the soft-lock (FR3, FR16)."
+covers = ["R3", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-11-update-existing-study-extend-projection"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Dashboard search/sort/filter, archive & delete"
+description = "As Guy, I can manage many saved studies, so that I can find and curate my work."
+verify = "I can list/search/sort/filter and open them (FR54)."
+covers = ["R20", "R21"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-12-dashboard-search-sort-filter-archive-delete"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Legend, empty/error states, help, demo & verify-engine"
+description = "Guidance without a wizard and a way to trust the engine, so that I can learn by exploration and verify correctness on demand."
+verify = "an **actionable empty state** (e.g. \"create your first study\" + link to the demo) and clear neutral error/feedback messages are shown (FR58)."
+covers = ["R5", "R23", "R24", "R25"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-13-legend-empty-error-states-help-demo-verify-engine"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Neutral voice & banned-verb enforcement"
+description = "Every system signal states facts, never advice, so that the app reinforces me as the sole decider."
+verify = "it contains **no imperative action/recommendation verb** from the banned-verb list (verifiable test over UI strings) (FR13)."
+covers = ["R8"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "2-14-neutral-voice-banned-verb-enforcement"
