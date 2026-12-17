@@ -423,6 +423,17 @@ async fn an_administrator_manages_accounts_and_mail_over_http() {
     assert_eq!(saved.status, StatusCode::NO_CONTENT);
     let state = here.get("/app/mail", &admin).await.body;
     assert_eq!(state, json!({ "settings": mail, "password_set": false }));
+    let mut with_password = mail.clone();
+    with_password["user"] = json!("club");
+    with_password["password"] = json!("smtp-s3cret");
+    here.send("PUT", "/app/mail", &admin, with_password.clone())
+        .await;
+    let state = here.get("/app/mail", &admin).await.body;
+    with_password.as_object_mut().unwrap().remove("password");
+    assert_eq!(
+        state,
+        json!({ "settings": with_password, "password_set": true })
+    );
     let to = json!({ "to": "anna@example.org" });
     let test = here.send("POST", "/app/mail/test", &admin, to).await;
     assert_eq!(test.body["code"], "mail_unreachable");
