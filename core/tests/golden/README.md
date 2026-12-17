@@ -3,8 +3,7 @@
 This directory is the **single source of truth** for the bundled golden reference studies.
 Every `*.json` file here is one `GoldenStudy` fixture, replayed by the CI gate
 (`core/tests/golden_gate.rs`) through the real pipeline `normalize` → `ssg::compute` via
-`core::golden::check`. The same files are copied byte-identically to `app/assets/golden/`
-for the Story 2.13 "verify engine" screen (a drift test keeps the two sets equal).
+`core::golden::check`.
 
 All fixtures are **synthetic**: no vendor data, no NAIC-published content.
 
@@ -70,10 +69,8 @@ tables) and `expected.normalize_findings`. Everything else is required.
 2. Hand-compute every expected value at full precision; cross-check each against a second
    derivation; record both in `meta.provenance`.
 3. Name the file `gNN-<kebab-case-id>.json` with `meta.id` equal to the file stem.
-4. Copy the file to `app/assets/golden/` (plain copy — symlinks are forbidden, they break
-   on Windows). The drift test fails until the two directories match.
-5. `cargo test -p steadyinvest-core --test golden_gate` must pass, and the suite fails if
+4. `cargo test -p steadyinvest-core --test golden_gate` must pass, and the suite fails if
    fewer than 10 fixtures are present.
 
 Negative controls (intentionally wrong goldens) live as embedded strings inside
-`golden_gate.rs` — **never** as files in this directory or in `app/assets/golden/`.
+`golden_gate.rs` — **never** as files in this directory.

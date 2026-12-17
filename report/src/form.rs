@@ -1,4 +1,4 @@
-//! The single `Study → core` construction path (relocated here in Story 5.6 from `app`).
+//! The single `Study → core` construction path.
 //!
 //! This module owns the `contract` → `core` mapping and the ONE construction of a coherent engine
 //! frame: `contract::Study` → [`RawFinancials`] → [`normalize`] → [`CanonicalFinancials`];
@@ -6,13 +6,10 @@
 //! freshness` plus the judgment inputs; then [`StudySnapshot::new`] **once** — so the outputs and the
 //! verdict are born in one coherent frame (the Story-2.6/2.7 invariant).
 //!
-//! It lives in `report` (not `core`, which deliberately does NOT depend on `contract`; not `app`,
-//! which is the UI) because both the **live form** (`app`) and the **PDF** (`report`) need exactly
-//! this construction — and `app` already depends on `report`. `app::viewmodel::engine` re-exports
-//! these so every existing call-site keeps resolving unchanged, and there remains a SINGLE
-//! `build_frame`: the PDF's computed figures cannot drift from the on-screen form's.
+//! It lives in `report` (not `core`, which deliberately does NOT depend on `contract`) so that every
+//! consumer shares a SINGLE `build_frame`: the PDF's computed figures cannot drift from the pages'.
 //!
-//! Recorded interpretations (unchanged from the original `app` home):
+//! Recorded interpretations:
 //! - **`judgment_to_gate_state`**: a present judgment value is `ValidatedFresh` (the user's own typed
 //!   number, not provider data awaiting sign-off); `None` → `Missing`.
 //!   Exception (2026-10-01): the current price goes through **`price_to_gate_state`** — a fetched
@@ -565,5 +562,83 @@ pub(crate) mod tests {
             ..o(Source::Manual, Freshness::Current)
         };
         assert_eq!(price_to_gate_state(price, Some(&aged)), GateState::Stale);
+    }
+
+    // ── Ported from the desktop application's engine tests (tag `desktop-final`) ──
+
+    #[test]
+    fn the_frame_adds_no_drift_to_a_direct_compute() {
+        let study = full_study();
+        let canonical = normalize::normalize(to_raw_financials(&study)).unwrap();
+        let direct = steadyinvest_core::compute(
+            &canonical,
+            &to_judgment_inputs(&study.judgment),
+            &to_observations(&study),
+        );
+        let snap = build_snapshot(&study).unwrap();
+        assert_eq!(snap.outputs(), &direct);
+        assert!(snap.verdict().open_gates().is_empty());
+    }
+
+    #[test]
+    fn a_missing_load_bearing_input_withholds_and_is_named() {
+        use steadyinvest_core::verdict::GatedInput;
+        for name in ["current_price", "judged_avg_low_pe"] {
+            let mut study = full_study();
+            match name {
+                "current_price" => study.judgment.current_price = None,
+                _ => study.judgment.judged_avg_low_pe = None,
+            }
+            let snap = build_snapshot(&study).unwrap();
+            assert!(matches!(snap.verdict(), Verdict::Withheld(_)), "{name}");
+            assert!(
+                snap.verdict()
+                    .open_gates()
+                    .iter()
+                    .any(|g| g.input == GatedInput::JudgmentInput { name }),
+                "{name} is named"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unreviewed_or_stale_cell_or_an_aged_price_is_provisional() {
+        let mut unreviewed = full_study();
+        unreviewed.years[2].eps.review = Review::ToReview;
+        let mut stale = full_study();
+        stale.years[2].low_price.freshness = Freshness::Stale;
+        let mut aged = full_study();
+        aged.judgment.current_price_origin.as_mut().unwrap().aged = true;
+        for (what, study) in [("unreviewed", unreviewed), ("stale", stale), ("aged", aged)] {
+            let snap = build_snapshot(&study).unwrap();
+            assert!(matches!(snap.verdict(), Verdict::Provisional(_)), "{what}");
+            assert!(!snap.verdict().low_confidence(), "{what}");
+        }
+    }
+
+    #[test]
+    fn fewer_than_five_usable_years_is_low_confidence() {
+        let mut study = full_study();
+        study.years.drain(..2);
+        let snap = build_snapshot(&study).unwrap();
+        assert!(matches!(snap.verdict(), Verdict::Provisional(_)));
+        assert!(snap.verdict().low_confidence());
+    }
+
+    #[test]
+    fn cells_and_judgments_map_to_their_gate_states() {
+        assert_eq!(cell_to_gate_state(None), GateState::Missing);
+        let mut c = cell("1");
+        assert_eq!(cell_to_gate_state(Some(&c)), GateState::ValidatedFresh);
+        c.freshness = Freshness::Stale;
+        assert_eq!(cell_to_gate_state(Some(&c)), GateState::Stale);
+        c.review = Review::ToReview;
+        c.freshness = Freshness::Current;
+        assert_eq!(cell_to_gate_state(Some(&c)), GateState::NotValidated);
+        assert_eq!(judgment_to_gate_state(None), GateState::Missing);
+        assert_eq!(
+            judgment_to_gate_state(Some(money_of("1"))),
+            GateState::ValidatedFresh
+        );
     }
 }

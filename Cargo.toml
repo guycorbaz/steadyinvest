@@ -1,16 +1,17 @@
 # steadyinvest — Cargo workspace.
-# Thin Slint UI over a UI-independent, deterministic, tested calculation core.
+# The calculation core, the data contract, the provider reading and the PDF of the web version.
+# The desktop application was removed; the tag `desktop-final` keeps its code.
 # Single source of dependency versions lives in [workspace.dependencies] below.
 
 [workspace]
 resolver = "2"
-members = ["core", "contract", "ingestion", "persistence", "report", "app", "paths", "mcp"]
+members = ["core", "contract", "ingestion", "report"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.96"          # MSRV — edition 2024 needs ≥1.85; pinned deps (Slint 1.17, libsqlite3-sys cfg_select!) also need recent stable
+rust-version = "1.96"          # MSRV — edition 2024 needs ≥1.85; pinned deps need a recent stable
 authors = ["Guy"]
 repository = "https://github.com/guycorbaz/steadyinvest"
 
@@ -19,94 +20,33 @@ repository = "https://github.com/guycorbaz/steadyinvest"
 steadyinvest-core = { path = "core", version = "0.1.0" }
 steadyinvest-contract = { path = "contract", version = "0.1.0" }
 steadyinvest-ingestion = { path = "ingestion", version = "0.1.0" }
-steadyinvest-persistence = { path = "persistence", version = "0.1.0" }
 steadyinvest-report = { path = "report", version = "0.1.0" }
-# Story 8.4 (arch §Phase 4 A10): the per-machine locations shared by the app and the MCP server.
-steadyinvest-paths = { path = "paths", version = "0.1.0" }
 
-# ── External (pinned; latest stable verified 2026-06) ──
-slint = "1.16"
-slint-build = "1.16"
-rusqlite = { version = "0.41", features = ["bundled", "hooks"] }       # SQLite compiled into the binary
-# `hooks` (Story 8.3): the SQLite authorizer that gates the MCP access surface (arch §Phase 4 A3).
-# The dossier file identity on Windows (Story 8.3, arch A11): the MCP write re-checks the dossier was
-# not replaced by a restore. Already in the tree via walkdir; Unlicense/MIT.
-same-file = "1.0.6"
+# ── External (pinned) ──
 rust_decimal = { version = "1.42", features = ["maths"] }     # exact decimal + powd/exp/ln (no f64)
 # TLS: `rustls-no-provider` (rustls without a bundled crypto provider — we install `aws-lc-rs` below)
-# + `webpki-roots` (bundled Mozilla roots → no system cert store dependency, portable single binary).
+# + `webpki-roots` (bundled Mozilla roots → no system cert store dependency).
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "webpki-roots"] }
 tokio = { version = "1.52", features = ["rt", "rt-multi-thread", "macros"] }
-# The MCP SDK of the `steadyinvest-mcp` stdio server (Story 8.4, arch §Phase 4 A1 / A12): the official
-# modelcontextprotocol/rust-sdk, Apache-2.0, MSRV 1.88. default-features OFF + server-side stdio only:
-# its HTTP transports (hyper / reqwest / axum) stay optional deps we never enable — the `mcp` crate's
-# closure test (mcp/tests/closure.rs) fails the build if one ever enters. Bump deliberately.
-# Story 8.4 G3: only `server` + `transport-io` — the handler is hand-written (schemas built at run
-# time from the draftable registry), so `macros` / `schemars` (as an explicit feature) are not used.
-rmcp = { version = "3.9", default-features = false, features = ["server", "transport-io"] }
 # rustls + the `aws-lc-rs` crypto provider. It replaces `ring` (Guy 2026-12-16), which rustls
 # deprecates since 0.23.48 for its lack of post-quantum algorithms; `prefer-post-quantum` offers the
-# hybrid X25519MLKEM768 key exchange first. Builds C code, so it needs a C compiler — as the bundled
-# SQLite already does. Must match reqwest 0.13's rustls (0.23) so the process-default provider
-# installed via `ingestion::install_crypto_provider()` applies to reqwest's TLS.
+# hybrid X25519MLKEM768 key exchange first. It needs a C compiler. Must match reqwest 0.13's rustls
+# (0.23) so the process-default provider installed via `ingestion::install_crypto_provider()` applies
+# to reqwest's TLS.
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 proptest = "1"
-tracing = "0.1"
-# Rotating-file log subscriber for the deferred ADD15 logs (the `tracing` events above have had no
-# sink until now). `fmt` only — no ANSI/env-filter — to keep the dep tree small; all licenses
-# (MIT/Apache) are already in deny.toml's allow list.
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
-tracing-appender = "0.2"
-# OS secret store for provider API keys (Story 3.2, FR25/NFR-S1). `keyring = "3"` is the REAL
-# credential library — NOT crates.io `keyring` 4.0.x (a sample/CLI meta-crate pulling a
-# turso/tantivy/dbus keystore stack). default-features off + explicit backend. Decision (Guy,
-# 2026-06-25): a PERSISTENT secret-service backend (gnome-keyring/KWallet) over `linux-native`
-# (keyutils, session-scoped) so the key SURVIVES A REBOOT. We use `async-secret-service` (pure-Rust
-# `zbus`) NOT `sync-secret-service` (the latter pulls `dbus-secret-service` → `libdbus-sys`, a C
-# system lib needing `libdbus-1-dev` + pkg-config — against this project's no-C-deps / no-cmake
-# posture). `async-secret-service` keeps `Entry` SYNCHRONOUS (it block_on's internally) via a runtime
-# feature. We pick `async-io` (NOT `tokio`): the keyring docs warn that with the `tokio` runtime,
-# keyring calls on the MAIN/UI thread "will likely deadlock" (secret_service.rs "Tokio runtime
-# caution", issue #132) — and our keychain reads/writes all run on the Slint UI thread. `async-io`
-# has no such restriction. `crypto-rust` keeps the encrypted session pure-Rust (aes/hkdf, no
-# openssl). Needs a running D-Bus secret
-# agent at runtime → app handles its absence gracefully (AC6).
-keyring = { version = "3", default-features = false, features = ["async-secret-service", "crypto-rust", "async-io"] }
-# Zeroize-on-drop for the transient plaintext API key (issue #45 / BH4, NFR-S1). The key lives in the
-# OS store; the in-flight copies (resolve → WorkerJob → worker) are wrapped in `Zeroizing<String>` so
-# the process heap is scrubbed on drop (core-dump / memory-inspection hardening). Already in the lock
-# tree (transitive via keyring's crypto backend), so promoting it adds nothing to Cargo.lock.
-zeroize = "1"
-# Native file dialogs for the journal-location picker (Story 5.5, FR66). The `xdg-portal` backend
-# (ashpd over zbus — already in the tree via keyring) avoids a GTK3 *system* build dependency. The
-# `async-std` runtime feature (NOT `tokio`): rfd's SYNC dialogs are called from the Slint UI thread,
-# which is NOT a tokio runtime — with the `tokio` feature, zbus's I/O would have no reactor on that
-# thread and panic/hang. `async-std`'s global executor drives the portal I/O from any thread.
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
-directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
-# Dates, the RFC3339 UTC wall clock of the app's injected `Clock` (ADD15) and the machine's local
-# time zone. Replaces chrono, unmaintained since 2026-09 (RUSTSEC-2026-0543); Slint still pulls
-# chrono in transitively. `tz-system` finds the local zone, `tzdb-zoneinfo` reads the system's zone
-# database, `tzdb-bundle-platform` embeds one only where the system has none (Windows).
-# Unlicense/MIT (already in deny.toml allow).
+# Dates and the machine's local time zone. `tz-system` finds the local zone, `tzdb-zoneinfo` reads the
+# system's zone database, `tzdb-bundle-platform` embeds one only where the system has none (Windows).
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 sha2 = "0.11"
-# Write-only PDF backend (Story 5.6, FR52, `report` crate): low-level PDF byte writer (precise
-# coordinate control for the faithful SSG grid), pure-Rust, 4 tiny leaf deps, no PDF parser → no
-# untrusted-parse advisory. MIT/Apache (already in deny.toml allow).
+# Write-only PDF backend (`report` crate): low-level PDF byte writer, pure-Rust, few leaf deps, no PDF
+# parser → no untrusted-parse advisory.
 pdf-writer = "0.12"
-# Dev-only (persistence tests): test DBs land in /tmp, outside the Synology Drive sync watch.
-tempfile = "3"
-# Clipboard read — used ONLY by the throwaway Story-1.4 grid spike (paste-a-column). Text-only
-# (`default-features = false` drops image-data deps) to keep the tree lean. deny.toml already allows
-# its Windows backend's BSL-1.0 (clipboard-win). Not a shipping dependency.
-arboard = { version = "3", default-features = false }
 
-# Build artifacts are smaller/faster to ship for a desktop app.
 [profile.release]
 lto = "thin"
 strip = true

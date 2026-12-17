@@ -4,8 +4,7 @@
 //! (IFRS↔GAAP, splits, fiscal period, currency) is NOT the adapter's concern — it happens once,
 //! centrally, in `core::normalize` (called by [`crate::fetch_canonical`]).
 //!
-//! Keys are **injected by the caller** (`app`, from the OS keychain in Story 3.2; from an env var
-//! as the 3.1 interim) and passed as `Option<&str>` — `None` for keyless providers. A provider
+//! Keys are **injected by the caller** and passed as `Option<&str>` — `None` for keyless providers. A provider
 //! never reads a key from disk, the journal, or the environment itself.
 
 use rust_decimal::Decimal;

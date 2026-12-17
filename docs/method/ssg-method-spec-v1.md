@@ -243,9 +243,8 @@ Quality flags are **methodology** signals (distinct from plausibility warnings).
 
 **Shown flags (presentation, not a method change):** of the two high-P/E flags only the higher
 threshold is shown (owner decision 2026-09-26), by one rule `core::ssg::shown_quality_flags` shared by
-the study screen and its PDF (« Signaux de qualité », « — » when not assessable), the comparison, the
-review and the MCP `get_study`, which also carries `quality_flags_assessable` (an empty list means
-« none » only when it is `true`) (réconcilié 2026-10-01 : PR #278, PR #285).
+the study screen and its PDF (« Signaux de qualité », « — » when not assessable), the comparison and the
+review (réconcilié 2026-10-01 : PR #278, PR #285).
 
 **Trend "even" band:** a 5-yr trend is *even* when recent years vary by ≤ **0.5 percentage points**
 from the 5-yr average; beyond that it is up/down. [Tutorial p12 "vary by just a few tenths"]
@@ -390,8 +389,6 @@ Golden-fixture policy *(absorbed at ssg-1.1.0)*:
   and `normalize_findings` are **optional** (omitted = not asserted). Every other expected field is
   presence-enforced: an **omitted** required field is a parse error; an explicit **`null`** means
   "expected unknown".
-- App-bundled goldens (`app/assets/golden/`) are a **byte-identical full copy** of the CI fixtures,
-  enforced by a drift test (distinct *role*, not distinct content).
 
 > **Normative comparators.** The operators in the threshold tables below and in §2 are **normative** —
 > the engine must use exactly the stated comparator (`>`, `≥`, `<`, `≤`). The `core` constants pin the

@@ -1,7 +1,7 @@
 //! steadyinvest-contract — versioned serde data contract.
 //!
-//! The single shared vocabulary across `core`, `ingestion`, `persistence`, `report`, `app` and the
-//! future read-only MCP/AI façade. It is decoupled from Slint and SQLite (serde / rust_decimal /
+//! The single shared vocabulary across `core`, `ingestion`, `report` and the
+//! future web server. It is decoupled from storage and transport (serde / rust_decimal /
 //! uuid only — no I/O).
 //!
 //! Conventions (binding — see `architecture.md` Format Patterns): serde JSON with `snake_case`

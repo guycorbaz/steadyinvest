@@ -1,7 +1,7 @@
 //! Story 8.8 — what the frozen verdict and the current one share, for every surface (the study
 //! screen, the PDF): whether they differ, which inputs changed, and the cause line (FR29, A13 —
 //! derived from the stored study: the method, the cells' provenance newer than the freeze, the AI
-//! marks). Pure; the words are app text, posture-scanned by the app's inventory.
+//! marks). Pure.
 
 use steadyinvest_contract::{FrozenVerdict, Source, Study, Timestamp};
 

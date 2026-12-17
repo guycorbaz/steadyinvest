@@ -10,7 +10,7 @@
 //! in ([`ZoneNouns`]); the quick screen's report has no zone noun and stays neutral.
 //!
 //! - [`form`] owns the single `Study → core::StudySnapshot` construction path (relocated here so the
-//!   live form in `app` and the PDF here share ONE construction — no drift). `app` re-exports it.
+//!   web pages and the PDF here share ONE construction — no drift).
 //! - [`pdf`] lays out the faithful, neutral, black-and-white-safe SSG form with `pdf-writer`.
 
 pub mod comparison;
