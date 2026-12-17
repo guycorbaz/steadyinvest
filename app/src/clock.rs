@@ -8,11 +8,10 @@
 //! ids/timestamps — the same determinism rail `steadyinvest-persistence` relies on (it never calls
 //! a clock or `new_v4` itself).
 //!
-//! RFC3339 formatting uses `chrono` (a vetted date crate) — no civil-time conversion is
-//! hand-rolled. `to_rfc3339_opts(SecondsFormat::Secs, true)` emits e.g. `2026-06-13T10:30:00Z`,
+//! RFC3339 formatting uses `jiff` (a vetted date crate) — no civil-time conversion is
+//! hand-rolled. The format drops the fraction of a second and emits e.g. `2026-06-13T10:30:00Z`,
 //! the same `…Z` UTC shape the contract/persistence fixtures use.
 
-use chrono::{SecondsFormat, Utc};
 use steadyinvest_contract::Timestamp;
 use steadyinvest_report::price_age::DayZone;
 use uuid::Uuid;
@@ -40,7 +39,11 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> Timestamp {
-        Timestamp(Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true))
+        Timestamp(
+            jiff::Timestamp::now()
+                .strftime("%Y-%m-%dT%H:%M:%SZ")
+                .to_string(),
+        )
     }
 
     /// The machine's local zone (the owner's day).
@@ -138,9 +141,9 @@ mod tests {
         assert!(ts.0.ends_with('Z'), "not UTC `Z`-suffixed: {:?}", ts.0);
         assert!(ts.0.contains('T'), "no date/time separator: {:?}", ts.0);
         assert_eq!(ts.0.len(), 20, "unexpected RFC3339 length: {:?}", ts.0);
-        // It re-parses as an RFC3339 timestamp (chrono validates round-trip).
+        // It re-parses as an RFC3339 timestamp (jiff validates round-trip).
         assert!(
-            chrono::DateTime::parse_from_rfc3339(&ts.0).is_ok(),
+            ts.0.parse::<jiff::Timestamp>().is_ok(),
             "SystemClock emitted a non-RFC3339 string: {:?}",
             ts.0
         );
