@@ -1,4 +1,4 @@
-//! Settings, read from the environment. Secrets and network settings never go to the database.
+//! Settings, read from the environment. They never go to the database.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -11,6 +11,8 @@ pub struct Settings {
     pub public_address: PublicAddress,
     pub listen: SocketAddr,
     pub web_folder: PathBuf,
+    /// For the SMTP password, which an administrator types in the application.
+    pub private_folder: PathBuf,
 }
 
 /// The address members type in their browser, as `scheme://host[:port]`.
@@ -71,22 +73,24 @@ impl Settings {
         };
         let host = required("DATABASE_HOST", value("DATABASE_HOST"));
         let address = required("PUBLIC_ADDRESS", value("PUBLIC_ADDRESS"));
-        let password_file = value("DATABASE_PASSWORD_FILE");
-        let password = match &password_file {
+        // A secret comes from its setting, or from the file that `<setting>_FILE` names.
+        let secret = |name: &str| match value(&format!("{name}_FILE")) {
+            None => Ok(value(name)),
             Some(file) => std::fs::read_to_string(file)
                 .ok()
                 .map(|p| p.trim_end_matches(['\r', '\n']).to_string())
-                .filter(|p| !p.is_empty()),
-            None => value("DATABASE_PASSWORD"),
+                .filter(|p| !p.is_empty())
+                .map(Some)
+                .ok_or(format!(
+                    "{PREFIX}{name}_FILE names a file that is empty or cannot be read"
+                )),
         };
-        let password = match password_file {
-            Some(_) => password.unwrap_or_else(|| {
-                problems.push(format!(
-                    "{PREFIX}DATABASE_PASSWORD_FILE names a file that is empty or cannot be read"
-                ));
+        let password = match secret("DATABASE_PASSWORD") {
+            Ok(password) => required("DATABASE_PASSWORD", password),
+            Err(problem) => {
+                problems.push(problem);
                 String::new()
-            }),
-            None => required("DATABASE_PASSWORD", password),
+            }
         };
 
         let mut invalid = |name: &str, expected: &str| {
@@ -129,6 +133,9 @@ impl Settings {
                 public_address,
                 listen,
                 web_folder: value("WEB_FOLDER").unwrap_or("web".to_string()).into(),
+                private_folder: value("PRIVATE_FOLDER")
+                    .unwrap_or("private".to_string())
+                    .into(),
             }),
             _ => Err(problems),
         }

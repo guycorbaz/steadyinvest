@@ -4,6 +4,7 @@
 FROM rust:1.100-trixie AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY locales locales
 COPY crates crates
 RUN cargo build --release --locked -p steadyinvest-server
 
@@ -16,14 +17,17 @@ COPY web ./
 RUN npm run build
 
 FROM debian:trixie-slim
-# The certificates let the server check the data provider.
+# The certificates let the server check the data provider and the SMTP server.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home steadyinvest
+# A new volume takes the owner and the rights of this folder.
+RUN install -d -o steadyinvest -m 700 /var/lib/steadyinvest
 COPY --from=server /src/target/release/steadyinvest-server /usr/local/bin/
 COPY --from=web /src/web/build /usr/share/steadyinvest/web
 COPY LICENSE /usr/share/steadyinvest/
-ENV STEADYINVEST_WEB_FOLDER=/usr/share/steadyinvest/web
+ENV STEADYINVEST_WEB_FOLDER=/usr/share/steadyinvest/web \
+    STEADYINVEST_PRIVATE_FOLDER=/var/lib/steadyinvest
 USER steadyinvest
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --start-interval=2s \

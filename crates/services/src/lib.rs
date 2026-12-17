@@ -3,13 +3,22 @@
 mod access;
 mod accounts;
 mod clock;
+mod mail;
+mod members;
 mod secret;
+mod secrets;
+mod texts;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, SESSION_DAYS, Session, SetupCode};
 pub use clock::{Clock, SystemClock};
+pub use mail::{MailSettings, MailState};
+pub use members::{ListedMember, NewAccount};
+pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{Access, Store, StoreError};
 
+use secrets::SmtpSecret;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
@@ -36,6 +45,33 @@ pub enum Refusal {
     PasswordTooLong { max: usize },
     #[error("the access level does not allow this")]
     NotAllowed,
+    /// The password is a temporary one: nothing else is open before it is replaced.
+    #[error("the password must be changed first")]
+    PasswordChangeNeeded,
+    #[error("the session has ended")]
+    SessionEnded,
+    #[error("the present password is wrong")]
+    WrongPassword,
+    #[error("the new password is the temporary one")]
+    SamePassword,
+    #[error("an account has this name")]
+    NameTaken,
+    #[error("no open account")]
+    UnknownMember,
+    #[error("the only administrator")]
+    LastAdministrator,
+    #[error("not the address of a server")]
+    InvalidServer,
+    #[error("not an e-mail address")]
+    InvalidAddress,
+    #[error("no e-mail settings")]
+    NoMailSettings,
+    #[error("no password for this SMTP server and user")]
+    NoMailPassword,
+    #[error("the private folder of the server cannot be used: {0}")]
+    PrivateFolder(String),
+    #[error(transparent)]
+    Mail(#[from] MailError),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error("internal: {0}")]
@@ -53,19 +89,29 @@ pub struct Services {
     /// Those who may wait for a slot. Beyond them the answer is "busy" at once, so that a flood of
     /// attempts neither piles up nor fills the database.
     sign_in_queue: Arc<Semaphore>,
+    /// Never in the database.
+    smtp_secret: SmtpSecret,
+    one_mail_change: Arc<Semaphore>,
 }
 
 /// About half a second of work.
 const SIGN_IN_QUEUE: usize = 20;
 
 impl Services {
-    pub fn new(store: Store, clock: Arc<dyn Clock>) -> Result<Self, Refusal> {
+    /// The private folder belongs to the server alone. It holds the SMTP password.
+    pub fn new(
+        store: Store,
+        clock: Arc<dyn Clock>,
+        private_folder: PathBuf,
+    ) -> Result<Self, Refusal> {
         Ok(Self {
             store,
             clock,
             setup_code: Arc::new(SetupCode::random()?),
             password_slots: Arc::new(Semaphore::new(2)),
             sign_in_queue: Arc::new(Semaphore::new(SIGN_IN_QUEUE)),
+            smtp_secret: SmtpSecret::new(private_folder),
+            one_mail_change: Arc::new(Semaphore::new(1)),
         })
     }
 

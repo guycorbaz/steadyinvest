@@ -41,10 +41,22 @@ class Session {
 		}
 	}
 
-	async leave(): Promise<void> {
-		await server.signOut();
-		if (this.installation) this.installation = { ...this.installation, member: null };
+	async signOut(): Promise<void> {
+		this.notice = null;
+		try {
+			await server.signOut();
+			if (this.installation) this.installation = { ...this.installation, member: null };
+		} catch (e) {
+			this.notice = asRefusal(e);
+		}
 	}
+
+	/** The form that had the focus is gone: a screen reader goes on from the new page. */
+	welcome = (main: HTMLElement): void => {
+		if (!this.arrived) return;
+		this.arrived = false;
+		main.focus();
+	};
 
 	/** A member's choice goes to their account first, and shows only once it is kept. */
 	async chooseLanguage(language: Language): Promise<void> {
@@ -66,6 +78,23 @@ class Session {
 			this.#chosen = language;
 		}
 		useLanguage(language);
+	}
+
+	/** The temporary password is replaced: everything else opens. */
+	passwordChosen(): void {
+		if (this.installation?.member) this.installation.member.must_change_password = false;
+		this.arrived = true;
+	}
+
+	/** Run one command. Gives the refusal to show, or nothing: a session that has ended shows the
+	 * sign-in page instead. */
+	async attempt(work: () => Promise<void>): Promise<server.Refusal | null> {
+		try {
+			await work();
+			return null;
+		} catch (e) {
+			return this.noticeEnded(e) ? null : asRefusal(e);
+		}
 	}
 
 	/** When the server no longer knows the session, the sign-in page takes over. */

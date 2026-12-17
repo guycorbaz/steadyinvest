@@ -13,4 +13,10 @@ test('a member signs in over HTTPS with a secure cookie', async ({ page, context
 	expect(cookie).toMatchObject({ name: 'steadyinvest_session', secure: true, httpOnly: true });
 	await page.reload();
 	await expect(page.getByRole('heading')).toHaveText('Bienvenue, Anna');
+
+	// Here the server trusts the certificate of the mailbox.
+	await page.getByRole('link', { name: 'E-mail' }).click();
+	await page.getByLabel('Envoyer à').fill('anna@example.org');
+	await page.getByRole('button', { name: 'Envoyer un e-mail de test' }).click();
+	await expect(page.getByText("Le serveur SMTP a accepté l'e-mail.")).toBeVisible();
 });

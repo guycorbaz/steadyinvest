@@ -40,7 +40,12 @@ impl Got {
 impl Installation {
     async fn at(address: &'static str) -> Self {
         let db = TestDatabase::create().await;
-        let services = Services::new(db.store().await, Arc::new(SystemClock)).unwrap();
+        let services = Services::new(
+            db.store().await,
+            Arc::new(SystemClock),
+            db.private_folder.clone(),
+        )
+        .unwrap();
         let code = services.setup_code().await.unwrap().unwrap().shown();
         let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/web");
         let app = app(services, PublicAddress::parse(address).unwrap(), &web);
@@ -111,7 +116,8 @@ async fn from_the_first_page_to_signing_out() {
     assert_eq!(state.body["needs_setup"], false);
     assert_eq!(
         state.body["member"],
-        json!({ "name": "Anna", "access_level": "administrator", "language": "fr" })
+        json!({ "name": "Anna", "access_level": "administrator", "language": "fr",
+            "must_change_password": false })
     );
 
     let out = here.send("POST", "/app/sign-out", &cookie, json!({})).await;
@@ -244,5 +250,184 @@ async fn the_application_is_served_at_every_other_address() {
     let missing = here.get("/_app/immutable/b.js", "").await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
     assert_eq!(missing.headers["cache-control"], "no-cache");
+    here.db.remove().await;
+}
+
+/// Every command, with the lowest level that may call it. None: before signing in.
+fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static str>)> {
+    let admin = Some("administrator");
+    let one = |rest: &str| format!("/app/members/{member}/{rest}");
+    let app = |path: &str| format!("/app/{path}");
+    let mail = json!({ "host": "mail", "port": 25, "encryption": "none", "user": "",
+        "sender": "a@example.org" });
+    vec![
+        ("GET", app("state"), json!({}), None),
+        ("POST", app("setup"), json!({}), None),
+        ("POST", app("sign-in"), json!({}), None),
+        ("POST", app("sign-out"), json!({}), None),
+        (
+            "PUT",
+            app("language"),
+            json!({ "language": "fr" }),
+            Some("read_only"),
+        ),
+        (
+            "PUT",
+            app("password"),
+            json!({ "password": "x" }),
+            Some("read_only"),
+        ),
+        ("GET", app("members"), json!({}), admin),
+        (
+            "POST",
+            app("members"),
+            json!({ "name": "Eve", "access_level": "studies" }),
+            admin,
+        ),
+        (
+            "PUT",
+            one("access-level"),
+            json!({ "access_level": "administrator" }),
+            admin,
+        ),
+        ("POST", one("password"), json!({}), admin),
+        ("POST", one("close"), json!({}), admin),
+        ("GET", app("mail"), json!({}), admin),
+        ("PUT", app("mail"), mail, admin),
+        (
+            "POST",
+            app("mail/test"),
+            json!({ "to": "a@example.org" }),
+            admin,
+        ),
+    ]
+}
+
+/// E02-REQ-16 and 20 — over the full list of commands.
+#[tokio::test]
+async fn a_command_above_the_level_is_refused_and_changes_nothing() {
+    let source = include_str!("../src/routes.rs");
+    let (_, routes) = source.split_once("let commands = Router::new()").unwrap();
+    let (routes, _) = routes.split_once(".fallback(").unwrap();
+    let methods: usize = ["get(", "post(", "put(", "delete(", "patch("]
+        .iter()
+        .map(|method| routes.matches(method).count())
+        .sum();
+    assert_eq!(
+        commands("").len(),
+        methods,
+        "a command is missing from this list"
+    );
+
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let mut ids = Vec::new();
+    let mut sessions = Vec::new();
+    for level in ["read_only", "studies"] {
+        let body = json!({ "name": level, "access_level": level });
+        let made = here.send("POST", "/app/members", &admin, body).await;
+        let temporary = made.body["temporary_password"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let body = json!({ "name": level, "password": temporary });
+        sessions.push(here.send("POST", "/app/sign-in", "", body).await.session());
+    }
+    let before = here.get("/app/members", &admin).await.body;
+    for listed in before["members"].as_array().unwrap() {
+        ids.push(listed["id"].as_str().unwrap().to_string());
+    }
+
+    for (changed, code) in [(false, "password_change_needed"), (true, "not_allowed")] {
+        for session in &sessions {
+            if changed {
+                let body = json!({ "password": PASSWORD });
+                let done = here.send("PUT", "/app/password", session, body).await;
+                assert_eq!(done.status, StatusCode::NO_CONTENT);
+            }
+            for id in &ids {
+                for (method, path, body, level) in commands(id) {
+                    if level != Some("administrator") {
+                        continue;
+                    }
+                    let got = here.send(method, &path, session, body).await;
+                    assert_eq!(got.status, StatusCode::FORBIDDEN, "{method} {path}");
+                    assert_eq!(got.body["code"], code, "{method} {path}");
+                }
+            }
+        }
+    }
+    for (method, path, body, level) in commands(&ids[0]) {
+        if level.is_some() {
+            let got = here.send(method, &path, "", body).await;
+            assert_eq!(got.body["code"], "not_signed_in", "{method} {path}");
+        }
+    }
+    assert_eq!(here.get("/app/members", &admin).await.body, before);
+    let mail = here.get("/app/mail", &admin).await;
+    assert_eq!(
+        mail.body,
+        json!({ "settings": null, "password_set": false })
+    );
+    here.db.remove().await;
+}
+
+#[tokio::test]
+async fn an_administrator_manages_accounts_and_mail_over_http() {
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let body = json!({ "name": "Ben", "access_level": "studies" });
+    let made = here
+        .send("POST", "/app/members", &admin, body.clone())
+        .await;
+    assert_eq!(made.body["name"], "Ben");
+    let again = here.send("POST", "/app/members", &admin, body).await;
+    assert_eq!(
+        (again.status, &again.body["code"]),
+        (StatusCode::CONFLICT, &json!("name_taken"))
+    );
+
+    let list = here.get("/app/members", &admin).await.body;
+    assert_eq!(list["members"][0]["you"], true);
+    let ben = &list["members"][1];
+    assert_eq!(
+        (&ben["you"], &ben["closed"]),
+        (&json!(false), &json!(false))
+    );
+    let one = |rest: &str| format!("/app/members/{}/{rest}", ben["id"].as_str().unwrap());
+    let level = json!({ "access_level": "read_only" });
+    let lowered = here.send("PUT", &one("access-level"), &admin, level).await;
+    assert_eq!(lowered.status, StatusCode::NO_CONTENT);
+    let closed = here.send("POST", &one("close"), &admin, json!({})).await;
+    assert_eq!(closed.status, StatusCode::NO_CONTENT);
+    let list = here.get("/app/members", &admin).await.body;
+    assert_eq!(list["members"][1]["closed"], true);
+    assert_eq!(list["members"][1]["access_level"], "read_only");
+    let odd = here
+        .send("POST", "/app/members/1/close", &admin, json!({}))
+        .await;
+    assert_eq!(odd.body["code"], "invalid_request");
+
+    let mail = json!({ "host": "127.0.0.1", "port": 1, "encryption": "tls", "user": "",
+        "sender": "club@example.org" });
+    let saved = here.send("PUT", "/app/mail", &admin, mail.clone()).await;
+    assert_eq!(saved.status, StatusCode::NO_CONTENT);
+    let state = here.get("/app/mail", &admin).await.body;
+    assert_eq!(state, json!({ "settings": mail, "password_set": false }));
+    let mut with_password = mail.clone();
+    with_password["user"] = json!("club");
+    with_password["password"] = json!("smtp-s3cret");
+    here.send("PUT", "/app/mail", &admin, with_password.clone())
+        .await;
+    let state = here.get("/app/mail", &admin).await.body;
+    with_password.as_object_mut().unwrap().remove("password");
+    assert_eq!(
+        state,
+        json!({ "settings": with_password, "password_set": true })
+    );
+    let to = json!({ "to": "anna@example.org" });
+    let test = here.send("POST", "/app/mail/test", &admin, to).await;
+    assert_eq!(test.body["code"], "mail_unreachable");
+    assert!(!test.body["params"]["reason"].as_str().unwrap().is_empty());
     here.db.remove().await;
 }

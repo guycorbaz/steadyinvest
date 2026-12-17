@@ -3,8 +3,8 @@
 
 use crate::answers::Answer;
 use crate::settings::PublicAddress;
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{Request, State};
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path as InPath, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, COOKIE, ORIGIN, REFERRER_POLICY, SET_COOKIE,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
@@ -19,7 +19,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use steadyinvest_services::{Caller, Language, Member, Services, Session};
+use steadyinvest_services::{
+    AccessLevel, Caller, Language, MailSettings, Member, Services, Session,
+};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::timeout::TimeoutLayer;
@@ -55,6 +57,13 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/sign-in", post(sign_in))
         .route("/sign-out", post(sign_out))
         .route("/language", put(set_language))
+        .route("/password", put(change_password))
+        .route("/members", get(members).post(create_member))
+        .route("/members/{id}/access-level", put(set_access_level))
+        .route("/members/{id}/password", post(reset_password))
+        .route("/members/{id}/close", post(close_member))
+        .route("/mail", get(mail).put(save_mail))
+        .route("/mail/test", post(send_test_mail))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
         .method_not_allowed_fallback(async || {
             Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
@@ -209,6 +218,7 @@ fn member_json(member: &Member) -> Value {
         "name": member.name,
         "access_level": member.access_level.code(),
         "language": member.language.code(),
+        "must_change_password": member.must_change_password,
     })
 }
 
@@ -303,5 +313,190 @@ async fn set_language(
     let caller = caller(&shared, &headers).await?;
     let chosen = language(&body(sent)?.language)?;
     shared.services.set_language(&caller, chosen).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct ChangePassword {
+    current: Option<String>,
+    password: String,
+}
+
+async fn change_password(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<ChangePassword>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let token = token(&headers).unwrap_or_default();
+    shared
+        .services
+        .change_password(&caller, token, sent.current, sent.password)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+type Id = Result<InPath<Uuid>, PathRejection>;
+
+fn id(id: Id) -> Reply<Uuid> {
+    id.map(|InPath(id)| id)
+        .map_err(|_| Answer::invalid_request())
+}
+
+fn access_level(code: &str) -> Reply<AccessLevel> {
+    AccessLevel::from_code(code).ok_or_else(Answer::invalid_request)
+}
+
+async fn members(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let Caller::Member(me) = &caller;
+    let members: Vec<Value> = shared
+        .services
+        .members(&caller)
+        .await?
+        .into_iter()
+        .map(|listed| {
+            json!({
+                "id": listed.member.id,
+                "name": listed.member.name,
+                "access_level": listed.member.access_level.code(),
+                "closed": listed.closed,
+                "you": listed.member.id == me.id,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "members": members })))
+}
+
+#[derive(Deserialize)]
+struct CreateMember {
+    name: String,
+    access_level: String,
+}
+
+async fn create_member(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<CreateMember>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let level = access_level(&sent.access_level)?;
+    let new = shared
+        .services
+        .create_member(&caller, &sent.name, level)
+        .await?;
+    Ok(Json(json!({
+        "name": new.member.name,
+        "temporary_password": new.temporary_password,
+    })))
+}
+
+#[derive(Deserialize)]
+struct SetAccessLevel {
+    access_level: String,
+}
+
+async fn set_access_level(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    member: Id,
+    sent: Result<Json<SetAccessLevel>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let level = access_level(&body(sent)?.access_level)?;
+    shared
+        .services
+        .set_access_level(&caller, id(member)?, level)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reset_password(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    member: Id,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let password = shared.services.reset_password(&caller, id(member)?).await?;
+    Ok(Json(json!({ "temporary_password": password })))
+}
+
+async fn close_member(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    member: Id,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared.services.close_member(&caller, id(member)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mail(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let state = shared.services.mail_state(&caller).await?;
+    let settings = state.settings.map(|s| {
+        json!({
+            "host": s.host,
+            "port": s.port,
+            "encryption": s.encryption_code(),
+            "user": s.user.as_deref().unwrap_or_default(),
+            "sender": s.sender,
+        })
+    });
+    Ok(Json(
+        json!({ "settings": settings, "password_set": state.password_set }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct SaveMail {
+    host: String,
+    port: u16,
+    encryption: String,
+    user: String,
+    sender: String,
+    #[serde(default)]
+    password: String,
+}
+
+async fn save_mail(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SaveMail>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let settings = MailSettings {
+        host: sent.host,
+        port: sent.port,
+        encryption: MailSettings::encryption_from_code(&sent.encryption)
+            .ok_or_else(Answer::invalid_request)?,
+        user: Some(sent.user),
+        sender: sent.sender,
+    };
+    shared
+        .services
+        .save_mail_settings(&caller, settings, Some(sent.password))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct SendTestMail {
+    to: String,
+}
+
+async fn send_test_mail(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SendTestMail>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared
+        .services
+        .send_test_mail(&caller, &body(sent)?.to)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

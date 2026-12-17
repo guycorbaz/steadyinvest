@@ -51,7 +51,7 @@ pub struct RawFetch {
 
 /// A source of raw annual fundamentals + prices for a security.
 ///
-/// `async fn` in trait (MSRV 1.96). The concrete providers are dispatched via the
+/// `async fn` in trait. The concrete providers are dispatched via the
 /// [`crate::Provider`] enum rather than `dyn` (native async-fn-in-trait is not dyn-compatible, and
 /// enum dispatch avoids an `async-trait` dependency).
 // The future is created and `block_on`-awaited on the same fetch worker thread (never held as a

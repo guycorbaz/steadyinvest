@@ -27,7 +27,7 @@ An administrator creates and closes accounts with three access levels, helps a m
 - **E02-REQ-19 — Last administrator:** IF a change would leave no active administrator, THEN the server shall refuse it.
 - **E02-REQ-20 — Lost password:** WHEN an administrator resets a password, the server shall give a temporary one that the member must replace at sign-in.
 - **E02-REQ-21 — Locked-out administrator:** The server image shall contain a command that resets an administrator's password from the machine.
-- **E02-REQ-22 — E-mail settings:** The administrator shall set the SMTP server, port, encryption, user and sender, while the password stays outside the database.
+- **E02-REQ-22 — E-mail settings:** The administrator shall set the SMTP server, port, encryption, user, password and sender on one page. The server shall keep the password outside the database and never show it.
 - **E02-REQ-23 — Test e-mail:** WHEN an administrator asks for a test e-mail, the server shall send it and show the result.
 - **E02-REQ-24 — E-mail failure:** IF the SMTP server refuses the message, THEN the server shall show the reason without the password.
 
@@ -47,7 +47,7 @@ An administrator creates and closes accounts with three access levels, helps a m
 | E02-REQ-19 | Close or lower the only administrator | Refused with the reason | Negative test |
 | E02-REQ-20 | Password reset | Earlier sessions end; the temporary password only opens the change page | Automated test |
 | E02-REQ-21 | Reset command in the container | The administrator signs in with the new password | Automated test on the image |
-| E02-REQ-22 | SMTP password in the settings file | Screen shows "configured"; a database dump and the logs do not hold it | Automated test |
+| E02-REQ-22 | SMTP password typed on the page | The page says that a password is saved and never shows it; a database dump and the logs do not hold it | Automated test |
 | E02-REQ-23 | Test SMTP server | The message arrives in the language of the administrator | Automated test |
 | E02-REQ-24 | Wrong password; unreachable server | The screen gives the reason, without the password | Negative test |
 
@@ -63,3 +63,14 @@ Verify: The owner creates one account for each level, signs in with each, and re
 
 - Decision: 2026-12-17, an administrator gives a temporary password to a member who lost theirs; no link by e-mail (owner).
 - Step for a person: the owner enters their own SMTP settings and confirms that the e-mail arrived.
+- Choice made while building: a new account also starts with a temporary password, shown once to the administrator.
+- Choice made while building: members can change their own password; their other sessions then end.
+- Choice made while building: closing an account is final, and its name cannot be given again, so that past records name one person.
+- Choice made while building: the test e-mail goes to an address typed for the test. Members have no e-mail address yet; the warnings epic needs one.
+- Known limit: the SMTP certificate must be known to the system. A server with a private certificate authority is refused with the reason. Mounting the certificate of that authority and naming it in `SSL_CERT_FILE` makes it known; it then replaces the public ones.
+- The command on the machine is `docker compose exec server steadyinvest-server reset-password NAME`. It helps administrators only and does not disturb the running server.
+- Known limit: a temporary password does not expire. It has 100 random bits and stops working once replaced.
+- Decision: 2026-12-17, the SMTP password is typed on the e-mail page with the other settings, no longer in `.env` (owner). The server keeps it in a file of its private volume.
+- Choice made while building: the password serves only the server, port, encryption and user it was typed for. A change of one of them asks for it again, so that no administrator can send it to a server of their own.
+- Known limit: after a restore on another machine, an administrator types the SMTP password again.
+- Known limit: ten wrong passwords for a name block both its sign-in and a change of its password for 15 minutes.

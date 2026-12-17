@@ -17,6 +17,7 @@ pub struct Member {
     pub name: String,
     pub access_level: String,
     pub language: String,
+    pub password_temporary: bool,
 }
 
 pub struct NewMember {
@@ -28,13 +29,67 @@ pub struct NewMember {
     pub language: &'static str,
 }
 
-fn member(row: &PgRow) -> Result<Member, sqlx::Error> {
+pub(crate) fn member(row: &PgRow) -> Result<Member, sqlx::Error> {
     Ok(Member {
         id: row.try_get("id")?,
         name: row.try_get("name")?,
         access_level: row.try_get("access_level")?,
         language: row.try_get("language")?,
+        password_temporary: row.try_get("password_temporary")?,
     })
+}
+
+/// `false` when the name is taken.
+pub(crate) async fn insert_member(
+    db: &mut PgConnection,
+    new: &NewMember,
+    password_temporary: bool,
+    now: Timestamp,
+) -> Result<bool, sqlx::Error> {
+    let added = sqlx::query(
+        "INSERT INTO members (id, name, name_key, password_hash, access_level, language, \
+         created_at, password_temporary) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (name_key) DO NOTHING",
+    )
+    .bind(new.id)
+    .bind(&new.name)
+    .bind(&new.name_key)
+    .bind(&new.password_hash)
+    .bind(new.access_level)
+    .bind(new.language)
+    .bind(now.to_sqlx())
+    .bind(password_temporary)
+    .execute(db)
+    .await?;
+    Ok(added.rows_affected() == 1)
+}
+
+/// One line of the history of accounts. No author: the command on the machine did it.
+pub(crate) struct Event {
+    pub member: Uuid,
+    pub author: Option<Uuid>,
+    pub kind: &'static str,
+    pub access_level: Option<&'static str>,
+}
+
+pub(crate) async fn insert_event(
+    db: &mut PgConnection,
+    event: Event,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO account_events (id, member_id, author_id, kind, access_level, happened_at) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(event.member)
+    .bind(event.author)
+    .bind(event.kind)
+    .bind(event.access_level)
+    .bind(now.to_sqlx())
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 async fn insert_session(
@@ -81,46 +136,28 @@ impl Store {
         if taken {
             return Ok(false);
         }
-        sqlx::query(
-            "INSERT INTO members \
-             (id, name, name_key, password_hash, access_level, language, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(new.id)
-        .bind(&new.name)
-        .bind(&new.name_key)
-        .bind(&new.password_hash)
-        .bind(new.access_level)
-        .bind(new.language)
-        .bind(now.to_sqlx())
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "INSERT INTO account_events (id, member_id, author_id, kind, happened_at) \
-             VALUES ($1, $2, $2, 'created', $3)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(new.id)
-        .bind(now.to_sqlx())
-        .execute(&mut *tx)
-        .await?;
+        insert_member(&mut tx, new, false, now).await?;
+        let event = Event {
+            member: new.id,
+            author: Some(new.id),
+            kind: "created",
+            access_level: Some(new.access_level),
+        };
+        insert_event(&mut tx, event, now).await?;
         insert_session(&mut tx, new.id, token_hash, now).await?;
         tx.commit().await?;
         Ok(true)
     }
 
-    /// The member with this name and their password hash.
+    /// The open account with this name and their password hash.
     pub async fn member_to_sign_in(
         &self,
         name_key: &str,
     ) -> Result<Option<(Member, String)>, StoreError> {
-        let row = sqlx::query(
-            "SELECT id, name, access_level, language, password_hash \
-             FROM members WHERE name_key = $1",
-        )
-        .bind(name_key)
-        .fetch_optional(&self.pool)
-        .await?;
+        let row = sqlx::query("SELECT * FROM members WHERE name_key = $1 AND closed_at IS NULL")
+            .bind(name_key)
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(row
             .map(|r| Ok::<_, sqlx::Error>((member(&r)?, r.try_get("password_hash")?)))
             .transpose()?)
@@ -168,22 +205,36 @@ impl Store {
         Ok(blocked)
     }
 
-    /// Open a session after a correct password. It clears the failures of that name.
+    /// Open a session after a correct password, the one `password_hash` belongs to. It clears the
+    /// failures of that name. `false` when the password changed or the account closed meanwhile.
     pub async fn open_session(
         &self,
         member: Uuid,
         name_key: &str,
+        password_hash: &str,
         token_hash: &[u8],
         now: Timestamp,
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
         let mut tx = self.pool.begin().await?;
+        // The lock makes a reset or a closing wait, and then end this session too.
+        let current = sqlx::query(
+            "SELECT FROM members WHERE id = $1 AND password_hash = $2 AND closed_at IS NULL \
+             FOR SHARE",
+        )
+        .bind(member)
+        .bind(password_hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if current.is_none() {
+            return Ok(false);
+        }
         sqlx::query("DELETE FROM sign_in_failures WHERE name_key = $1")
             .bind(name_key)
             .execute(&mut *tx)
             .await?;
         insert_session(&mut tx, member, token_hash, now).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     /// The member of a session used since `used_since`, with the time of its last use.
@@ -193,9 +244,9 @@ impl Store {
         used_since: Timestamp,
     ) -> Result<Option<(Member, Timestamp)>, StoreError> {
         let row = sqlx::query(
-            "SELECT m.id, m.name, m.access_level, m.language, s.last_used_at \
+            "SELECT m.*, s.last_used_at \
              FROM sessions s JOIN members m ON m.id = s.member_id \
-             WHERE s.token_hash = $1 AND s.last_used_at >= $2",
+             WHERE s.token_hash = $1 AND s.last_used_at >= $2 AND m.closed_at IS NULL",
         )
         .bind(token_hash)
         .bind(used_since.to_sqlx())

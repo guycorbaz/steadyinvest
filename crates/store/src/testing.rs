@@ -2,10 +2,13 @@
 
 use crate::{Access, Store};
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
+use std::path::PathBuf;
 use uuid::Uuid;
 
 pub struct TestDatabase {
     pub access: Access,
+    /// An empty folder, for what a server keeps outside the database.
+    pub private_folder: PathBuf,
     server: Access,
 }
 
@@ -37,7 +40,13 @@ impl TestDatabase {
             database,
             ..server.clone()
         };
-        Self { access, server }
+        let private_folder = std::env::temp_dir().join(format!("steadyinvest-{}", access.database));
+        std::fs::create_dir(&private_folder).expect("create the private folder");
+        Self {
+            access,
+            private_folder,
+            server,
+        }
     }
 
     /// Hand the database over to a user who is not a superuser but may create roles, as on a
@@ -63,8 +72,9 @@ impl TestDatabase {
         Store::open(&self.access).await.expect("open the store")
     }
 
-    /// Remove the database and its role. A failed test leaves them for a look.
+    /// Remove the database, its role and the folder. A failed test leaves them for a look.
     pub async fn remove(self) {
+        std::fs::remove_dir_all(&self.private_folder).expect("remove the private folder");
         let name = &self.access.database;
         let mut db = PgConnection::connect_with(&self.server.options())
             .await

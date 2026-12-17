@@ -4,11 +4,15 @@
 //! rights; the **application** role does everything else and cannot change or delete history.
 
 mod accounts;
+mod mail;
+mod members;
 mod rights;
 #[cfg(feature = "testing")]
 pub mod testing;
 
 pub use accounts::{Member, NewMember};
+pub use mail::MailSettings;
+pub use members::Change;
 
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{ConnectOptions, Connection, PgConnection};
@@ -89,6 +93,17 @@ impl Store {
             .max_connections(8)
             .acquire_timeout(Duration::from_secs(5))
             .connect_with(access.options().username(&user).password(&password))
+            .await?;
+        Ok(Self { pool })
+    }
+
+    /// Connect beside a running server, as the owner, for a command on the machine. It prepares
+    /// nothing: a new password of the application role would lock that server out.
+    pub async fn beside(access: &Access) -> Result<Self, StoreError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(CONNECT_WAIT)
+            .connect_with(access.options())
             .await?;
         Ok(Self { pool })
     }

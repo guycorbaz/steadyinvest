@@ -1,6 +1,8 @@
 //! The first administrator, signing in and out, and the member's language.
 
-use crate::secret::{hash_password, password_matches, random, random_text, sha256};
+use crate::secret::{
+    hash_password, in_groups, password_matches, random, random_text, read_code, sha256,
+};
 use crate::{AccessLevel, Caller, Permission, Refusal, Services};
 use jiff::{SignedDuration, Timestamp};
 use std::sync::LazyLock;
@@ -47,6 +49,8 @@ pub struct Member {
     pub name: String,
     pub access_level: AccessLevel,
     pub language: Language,
+    /// The password is a temporary one.
+    pub must_change_password: bool,
 }
 
 impl TryFrom<store::Member> for Member {
@@ -60,6 +64,7 @@ impl TryFrom<store::Member> for Member {
                 .ok_or_else(|| unknown("access level"))?,
             language: Language::from_code(&m.language).ok_or_else(|| unknown("language"))?,
             name: m.name,
+            must_change_password: m.password_temporary,
         })
     }
 }
@@ -80,28 +85,18 @@ impl SetupCode {
         Ok(Self(random_text()?))
     }
 
-    /// In groups of five, as people copy it.
     pub fn shown(&self) -> String {
-        let groups: Vec<&str> = (0..self.0.len())
-            .step_by(5)
-            .map(|i| &self.0[i..i + 5])
-            .collect();
-        groups.join("-")
+        in_groups(&self.0)
     }
 
-    /// Case, spaces and hyphens do not matter. Hashes are compared, so the time taken tells nothing.
+    /// Hashes are compared, so the time taken tells nothing.
     fn is(&self, typed: &str) -> bool {
-        let typed: String = typed
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_uppercase())
-            .collect();
-        sha256(&typed) == sha256(&self.0)
+        sha256(&read_code(typed)) == sha256(&self.0)
     }
 }
 
 /// The name as kept, and the key that makes it unique whatever its case.
-fn checked_name(name: &str) -> Result<(String, String), Refusal> {
+pub(crate) fn checked_name(name: &str) -> Result<(String, String), Refusal> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() || name.chars().count() > NAME_MAX || name.chars().any(char::is_control) {
         return Err(Refusal::InvalidName { max: NAME_MAX });
@@ -138,7 +133,7 @@ static NOBODY: LazyLock<Option<String>> =
 impl Services {
     /// Password work runs apart, at most two at once. The work holds its slot, and the `place` in the
     /// queue, until it ends: it goes on when the client disconnects, and must still count then.
-    async fn password_work<T: Send + 'static>(
+    pub(crate) async fn password_work<T: Send + 'static>(
         &self,
         place: Option<OwnedSemaphorePermit>,
         work: impl FnOnce() -> T + Send + 'static,
@@ -191,6 +186,7 @@ impl Services {
             name: name.clone(),
             access_level: AccessLevel::Administrator,
             language,
+            must_change_password: false,
         };
         let new = store::NewMember {
             id: member.id,
@@ -217,25 +213,17 @@ impl Services {
         if password.chars().count() > PASSWORD_MAX {
             return Err(Refusal::WrongSignIn);
         }
-        let place = self
-            .sign_in_queue
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Refusal::Busy)?;
-        let now = self.clock.now();
-        let forget_before = now - ATTEMPTS_WINDOW - ATTEMPTS_WINDOW;
-        if let Some(end) = self
-            .store
-            .record_attempt(&name_key, now, forget_before, |f| blocked_until(f, now))
-            .await?
-        {
-            return Err(Refusal::TooManyAttempts {
-                minutes: minutes_until(end, now),
-            });
-        }
+        let place = self.queue_place()?;
+        self.count_attempt(&name_key).await?;
         let (member, hash) = match self.store.member_to_sign_in(&name_key).await? {
             Some((member, hash)) => (Some(member), Some(hash)),
             None => (None, None),
+        };
+        let kept_hash = hash.clone();
+        // A temporary password is a code that someone copied by hand.
+        let password = match &member {
+            Some(member) if member.password_temporary => read_code(&password),
+            _ => password,
         };
         let matches = self
             .password_work(Some(place), move || {
@@ -249,17 +237,48 @@ impl Services {
                 }
             })
             .await?;
-        let Some(member) = member.filter(|_| matches) else {
+        let Some((member, hash)) = member.zip(kept_hash).filter(|_| matches) else {
             return Err(Refusal::WrongSignIn);
         };
         let token = new_token()?;
-        self.store
-            .open_session(member.id, &name_key, &sha256(&token), self.clock.now())
-            .await?;
+        if !self
+            .store
+            .open_session(
+                member.id,
+                &name_key,
+                &hash,
+                &sha256(&token),
+                self.clock.now(),
+            )
+            .await?
+        {
+            return Err(Refusal::WrongSignIn);
+        }
         Ok(Session {
             token,
             member: member.try_into()?,
         })
+    }
+
+    fn queue_place(&self) -> Result<OwnedSemaphorePermit, Refusal> {
+        let queue = self.sign_in_queue.clone();
+        queue.try_acquire_owned().map_err(|_| Refusal::Busy)
+    }
+
+    /// Count one attempt at the password of this name.
+    async fn count_attempt(&self, name_key: &str) -> Result<(), Refusal> {
+        let now = self.clock.now();
+        let forget_before = now - ATTEMPTS_WINDOW - ATTEMPTS_WINDOW;
+        if let Some(end) = self
+            .store
+            .record_attempt(name_key, now, forget_before, |f| blocked_until(f, now))
+            .await?
+        {
+            return Err(Refusal::TooManyAttempts {
+                minutes: minutes_until(end, now),
+            });
+        }
+        Ok(())
     }
 
     fn sessions_used_since(&self) -> Timestamp {
@@ -296,6 +315,48 @@ impl Services {
     }
 }
 
+impl Services {
+    /// Replace one's own password. The other sessions of the member end; the one of `token` goes on.
+    /// `current` is asked for unless the password is a temporary one, just typed at sign-in.
+    pub async fn change_password(
+        &self,
+        caller: &Caller,
+        token: &str,
+        current: Option<String>,
+        new: String,
+    ) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::OwnSettings)?;
+        check_new_password(&new)?;
+        let Some((name_key, old_hash)) = self.store.own_password(member.id).await? else {
+            return Err(Refusal::SessionEnded);
+        };
+        let place = self.queue_place()?;
+        let temporary = member.must_change_password;
+        if !temporary {
+            self.count_attempt(&name_key).await?;
+        }
+        let hash = old_hash.clone();
+        let new_hash = self
+            .password_work(Some(place), move || {
+                if temporary {
+                    if password_matches(&read_code(&new), &hash) {
+                        return Err(Refusal::SamePassword);
+                    }
+                } else if !current.is_some_and(|c| password_matches(&c, &hash)) {
+                    return Err(Refusal::WrongPassword);
+                }
+                hash_password(&new)
+            })
+            .await??;
+        let now = self.clock.now();
+        let changed = self
+            .store
+            .change_password(member.id, &old_hash, &new_hash, &sha256(token), now)
+            .await?;
+        changed.then_some(()).ok_or(Refusal::SessionEnded)
+    }
+}
+
 /// 256 random bits, in hexadecimal.
 fn new_token() -> Result<String, Refusal> {
     Ok(random::<32>()?.iter().map(|b| format!("{b:02x}")).collect())
@@ -311,7 +372,12 @@ mod tests {
     #[tokio::test]
     async fn a_client_who_disconnects_does_not_free_the_slot_of_running_work() {
         let db = TestDatabase::create().await;
-        let services = Services::new(db.store().await, Arc::new(crate::SystemClock)).unwrap();
+        let services = Services::new(
+            db.store().await,
+            Arc::new(crate::SystemClock),
+            db.private_folder.clone(),
+        )
+        .unwrap();
         let place = services.sign_in_queue.clone().try_acquire_owned().unwrap();
         let queue = services.sign_in_queue.available_permits();
         let (finish, wait) = mpsc::channel::<()>();

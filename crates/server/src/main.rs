@@ -1,12 +1,13 @@
-//! `steadyinvest-server` starts the server; `steadyinvest-server health` asks a running one whether
-//! it is well, for Docker.
+//! `steadyinvest-server` starts the server. `steadyinvest-server health` asks a running one whether it
+//! is well, for Docker. `steadyinvest-server reset-password NAME` helps an administrator who cannot
+//! sign in any more.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use steadyinvest_server::settings::Settings;
-use steadyinvest_services::{Access, Services, Store, StoreError, SystemClock};
+use steadyinvest_services::{Access, Refusal, Services, Store, StoreError, SystemClock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::signal::unix::{SignalKind, signal};
@@ -24,6 +25,10 @@ async fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         None => {}
         Some("health") => return health(settings.ok().map(|s| s.listen)).await,
+        Some("reset-password") => {
+            let name: Vec<String> = std::env::args().skip(2).collect();
+            return reset_password(settings, &name.join(" ")).await;
+        }
         Some(other) => {
             eprintln!("unknown command: {other}");
             return ExitCode::FAILURE;
@@ -107,7 +112,7 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
         }
         store => store?,
     };
-    let services = Services::new(store, Arc::new(SystemClock))?;
+    let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?;
     let address = settings.public_address;
     if let Some(code) = services.setup_code().await? {
         // A warning, so that a quieter log still shows it.
@@ -137,6 +142,45 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!("the server has stopped");
     Ok(())
+}
+
+/// Beside a running server. The temporary password goes to the screen, never to the log.
+async fn reset_password(settings: Result<Settings, Vec<String>>, name: &str) -> ExitCode {
+    let settings = match settings {
+        Ok(settings) => settings,
+        Err(problems) => {
+            eprintln!("{}", problems.join("\n"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let reset = async {
+        let store = Store::beside(&settings.database).await?;
+        let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?;
+        match services.reset_administrator(name).await {
+            Err(Refusal::UnknownMember | Refusal::InvalidName { .. }) => {
+                let known = services.administrators().await?;
+                let names: Vec<String> = known.into_iter().map(|m| m.name).collect();
+                Ok::<_, Refusal>(Err(names))
+            }
+            done => Ok(Ok(done?)),
+        }
+    };
+    match reset.await {
+        Ok(Ok(password)) => {
+            println!("Temporary password: {password}");
+            println!("The next sign-in asks for a new one. Earlier sessions have ended.");
+            ExitCode::SUCCESS
+        }
+        Ok(Err(names)) => {
+            eprintln!("No administrator has this name: \"{name}\"");
+            eprintln!("Administrators: {}", names.join(", "));
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The address this server answers on, as seen from the same container.

@@ -4,7 +4,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
-use steadyinvest_services::Refusal;
+use steadyinvest_services::{Fault, Refusal};
 
 pub(crate) struct Answer {
     status: StatusCode,
@@ -52,6 +52,34 @@ impl From<Refusal> for Answer {
             }
             Refusal::PasswordTooLong { max } => {
                 bad("password_too_long").with(json!({ "max": max }))
+            }
+            Refusal::PasswordChangeNeeded => {
+                Self::new(StatusCode::FORBIDDEN, "password_change_needed")
+            }
+            Refusal::SessionEnded => Self::not_signed_in(),
+            Refusal::WrongPassword => bad("wrong_password"),
+            Refusal::SamePassword => bad("same_password"),
+            Refusal::NameTaken => Self::new(StatusCode::CONFLICT, "name_taken"),
+            Refusal::UnknownMember => Self::new(StatusCode::NOT_FOUND, "unknown_member"),
+            Refusal::LastAdministrator => Self::new(StatusCode::CONFLICT, "last_administrator"),
+            Refusal::InvalidServer => bad("invalid_server"),
+            Refusal::InvalidAddress => bad("invalid_address"),
+            Refusal::NoMailSettings => bad("no_mail_settings"),
+            Refusal::NoMailPassword => bad("no_mail_password"),
+            Refusal::PrivateFolder(e) => {
+                tracing::error!(error = %e, "the private folder cannot be used");
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "private_folder")
+            }
+            Refusal::Mail(e) => {
+                // The reason may hold an e-mail address: it goes to the administrator, not to the log.
+                tracing::warn!(fault = ?e.fault, "an e-mail did not leave");
+                match e.fault {
+                    Fault::Unreachable => bad("mail_unreachable"),
+                    Fault::Encryption => bad("mail_encryption"),
+                    Fault::SignIn => bad("mail_sign_in"),
+                    Fault::Refused => bad("mail_refused"),
+                }
+                .with(json!({ "reason": e.reason }))
             }
             Refusal::NotAllowed => Self::new(StatusCode::FORBIDDEN, "not_allowed"),
             // The detail is for the log. The browser learns only that the server failed.

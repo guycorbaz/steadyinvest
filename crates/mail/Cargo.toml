@@ -1,0 +1,24 @@
+[package]
+name = "steadyinvest-mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Sending e-mail through the SMTP server of the group."
+
+[dependencies]
+base64 = { workspace = true }
+lettre = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+steadyinvest-mail = { path = ".", features = ["testing"] }
+tokio = { workspace = true }
+
+[features]
+# An SMTP server for the tests of the crates above.
+testing = ["tokio/net", "tokio/io-util"]
