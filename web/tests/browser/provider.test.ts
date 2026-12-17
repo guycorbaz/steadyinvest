@@ -12,7 +12,7 @@ test('an administrator saves the provider key and never sees it again', async ({
 
 	await page.getByRole('link', { name: 'Liste de suivi' }).click();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Liste de suivi');
-	await expect(page.getByText('Aucun titre n'est encore dans la liste de suivi.')).toBeVisible();
+	await expect(page.getByText("Aucun titre n'est encore dans la liste de suivi.")).toBeVisible();
 	const ticker = page.getByLabel('Symbole avec le suffixe de sa bourse');
 	await ticker.fill('NESN.SW');
 	await page.getByRole('button', { name: 'Chercher la société' }).click();
@@ -22,7 +22,7 @@ test('an administrator saves the provider key and never sees it again', async ({
 
 	await page.getByRole('link', { name: 'Fournisseur de données' }).click();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fournisseur de données');
-	await expect(page.getByText('Aucune clé n'est encore enregistrée.')).toBeVisible();
+	await expect(page.getByText("Aucune clé n'est encore enregistrée.")).toBeVisible();
 	await page.getByLabel('Clé EODHD').fill(key);
 	await page.getByRole('button', { name: 'Enregistrer la clé' }).click();
 	await expect(page.getByText('La clé est enregistrée.')).toBeVisible();

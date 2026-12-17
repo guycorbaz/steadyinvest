@@ -72,3 +72,15 @@ export function day(date: string): string {
 	});
 	return format.format(new Date(`${date}T00:00:00Z`));
 }
+
+/** An exact decimal as the server sends it (`"12345.60"`), with the separators of the reader's
+ * language. Only the characters change: no floating point touches the value (AD-10). */
+export function amount(value: string): string {
+	const parts = new Intl.NumberFormat(current === 'en' ? 'en-GB' : 'fr-CH').formatToParts(1000.5);
+	const group = parts.find((p) => p.type === 'group')?.value ?? '';
+	const decimal = parts.find((p) => p.type === 'decimal')?.value ?? '.';
+	const [whole = '', fraction] = value.split('.');
+	const sign = whole.startsWith('-') ? '-' : '';
+	const digits = whole.replace('-', '').replace(/\B(?=(\d{3})+$)/g, group);
+	return sign + digits + (fraction === undefined ? '' : decimal + fraction);
+}

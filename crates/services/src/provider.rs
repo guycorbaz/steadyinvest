@@ -7,6 +7,8 @@ use steadyinvest_store::{Fact, NewFact, Profile, WatchChange, WatchLine};
 /// A key holds letters, digits, dots, hyphens and underscores: it goes into a request address.
 const KEY_MAX: usize = 200;
 const TICKER_MAX: usize = 30;
+/// Shorter than the 30 seconds the server gives a request (`server::routes::REQUEST_WAIT`).
+const FETCH_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 
 /// What an administrator sees of the key: only whether there is one (E03-REQ-02).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +87,12 @@ fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
     match error {
         IngestionError::Normalize(_) => Refusal::ProviderAnswer,
         IngestionError::Provider(e) => match e.root_cause() {
-            ProviderError::TickerNotFound { .. } => Refusal::UnknownTicker,
+            // A split history that is not found belongs to a ticker that was: not "unknown".
+            ProviderError::TickerNotFound { .. }
+                if !matches!(e, ProviderError::SplitHistory { .. }) =>
+            {
+                Refusal::UnknownTicker
+            }
             ProviderError::InvalidOrAbsentKey => Refusal::ProviderRefused(ProviderRefusal::Key),
             ProviderError::Forbidden { .. } => Refusal::ProviderRefused(ProviderRefusal::Plan),
             ProviderError::Quota { .. } => Refusal::ProviderRefused(ProviderRefusal::Limit),
@@ -176,8 +183,18 @@ impl Services {
         caller.allowed(Permission::FollowSecurities)?;
         let symbol = checked_ticker(ticker)?;
         let key = self.provider_key.read()?.ok_or(Refusal::NoProviderKey)?;
-        let fetched = fetch_canonical(&self.eodhd, &symbol, Some(&key))
+        // Within the server's own limit for a request: past it, the member gets a reason, not a
+        // bare time-out. A request cut here still counts for the pause.
+        let fetching = fetch_canonical(&self.eodhd, &symbol, Some(&key));
+        let fetched = tokio::time::timeout(FETCH_WAIT, fetching)
             .await
+            .map_err(|_| {
+                tracing::warn!(
+                    ticker = symbol,
+                    "a fetch from the data provider took too long"
+                );
+                Refusal::ProviderUnreachable
+            })?
             .map_err(|e| refusal(&e, &key, &symbol))?;
         let profile = Profile {
             name: fetched.company.name.clone(),
@@ -279,6 +296,29 @@ mod tests {
             );
         }
         assert!(checked_key(&"a".repeat(KEY_MAX + 1)).is_err());
+    }
+
+    /// Every refusal names itself: a split history that is missing is not an unknown ticker.
+    #[test]
+    fn each_failure_gets_its_own_reason() {
+        let failed = |e: ProviderError| refusal(&IngestionError::Provider(e), "k", "NESN.SW");
+        let missing = || ProviderError::TickerNotFound {
+            ticker: "NESN.SW".to_string(),
+        };
+        assert!(matches!(failed(missing()), Refusal::UnknownTicker));
+        let splits = ProviderError::SplitHistory {
+            cause: Box::new(missing()),
+        };
+        assert!(matches!(failed(splits), Refusal::ProviderAnswer));
+        let limit = ProviderError::SplitHistory {
+            cause: Box::new(ProviderError::Quota {
+                retry_after_secs: None,
+            }),
+        };
+        assert!(matches!(
+            failed(limit),
+            Refusal::ProviderRefused(ProviderRefusal::Limit)
+        ));
     }
 
     #[test]

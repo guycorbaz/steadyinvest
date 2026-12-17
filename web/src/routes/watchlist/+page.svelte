@@ -5,7 +5,7 @@
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
 	import { session } from '#lib/session.svelte.ts';
-	import { day, moment, t } from '#lib/text.svelte.ts';
+	import { amount, day, moment, t } from '#lib/text.svelte.ts';
 
 	let securities = $state<server.WatchedSecurity[] | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
@@ -116,7 +116,7 @@
 								{#if line.company?.name}<span class="block text-muted">{line.company.name}</span>{/if}
 							</th>
 							<td class="px-3 py-2 whitespace-nowrap">
-								{line.price ? `${line.price.value} ${line.price.currency}` : t('watchlist-unknown')}
+								{line.price ? `${amount(line.price.value)} ${line.price.currency}` : t('watchlist-unknown')}
 							</td>
 							<td class="px-3 py-2">{line.price ? day(line.price.date) : t('watchlist-unknown')}</td>
 							<td class="px-3 py-2">{line.zone ?? t('watchlist-unknown')}</td>
