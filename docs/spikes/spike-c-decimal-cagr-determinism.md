@@ -9,7 +9,7 @@ no-float decision (exact decimal everywhere in the decision chain)?
 
 ## What was built
 
-`core/tests/spike_c_cagr_precision.rs` (headless, sub-second; run with `just spike-c` to see the
+`crates/core/tests/spike_c_cagr_precision.rs` (headless, sub-second; run with `just spike-c` to see the
 measured deviations on stderr):
 
 - **Exact-by-construction series** — reference CAGRs are exact with no hand-typed transcendental
@@ -91,7 +91,7 @@ Implications for Story 1.8 (restating the 1-1 review item in `deferred-work.md`)
   integers or reformulating without transcendentals — **never `f64`** in the decision chain.)
 
 Unlike Spikes A/B there is no on-display step: the evidence above is fully automated. The test
-`core/tests/spike_c_cagr_precision.rs` stays as the permanent determinism gate (e.g. against a
+`crates/core/tests/spike_c_cagr_precision.rs` stays as the permanent determinism gate (e.g. against a
 future `rust_decimal` upgrade silently changing the series math).
 
 **Post-spike QA hardening (same day):** a QA pass added 5 tests to the same file (6 → 11 — see

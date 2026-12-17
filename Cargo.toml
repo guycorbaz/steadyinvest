@@ -5,7 +5,7 @@
 
 [workspace]
 resolver = "2"
-members = ["core", "contract", "ingestion", "report"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,10 +17,10 @@ repository = "https://github.com/guycorbaz/steadyinvest"
 
 [workspace.dependencies]
 # ── Internal crates (version pinned so they are not wildcard deps) ──
-steadyinvest-core = { path = "core", version = "0.1.0" }
-steadyinvest-contract = { path = "contract", version = "0.1.0" }
-steadyinvest-ingestion = { path = "ingestion", version = "0.1.0" }
-steadyinvest-report = { path = "report", version = "0.1.0" }
+steadyinvest-core = { path = "crates/core", version = "0.1.0" }
+steadyinvest-contract = { path = "crates/contract", version = "0.1.0" }
+steadyinvest-ingestion = { path = "crates/ingestion", version = "0.1.0" }
+steadyinvest-report = { path = "crates/report", version = "0.1.0" }
 
 # ── External (pinned) ──
 rust_decimal = { version = "1.42", features = ["maths"] }     # exact decimal + powd/exp/ln (no f64)
