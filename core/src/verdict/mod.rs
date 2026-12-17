@@ -34,8 +34,8 @@ pub use gates::{GateState, GatedInput, InputGates, OpenGate, YearGates};
 
 use crate::method_version::METHOD_VERSION;
 use crate::normalize::CanonicalFinancials;
-use crate::ssg::VerdictFacts;
 use crate::ssg::{self, JudgmentInputs, MarketObservations, SsgOutputs};
+use crate::ssg::{EstimateSource, VerdictFacts};
 use digest::inputs_digest;
 
 /// The integrity-**Full** verdict (invariant 2a): the facts rest on all-validated-and-fresh
@@ -132,7 +132,7 @@ impl DegradedVerdict {
 ///
 /// Recorded interpretation (Withheld/Provisional split): **Withheld** ⟺ at least one
 /// load-bearing input is missing (§5 "missing"); **Provisional** ⟺ nothing missing but at
-/// least one input not-validated or stale, OR the study is low-confidence (spec §1 + FR12:
+/// least one input not-validated, stale or only proposed by the engine, OR the study is low-confidence (spec §1 + FR12:
 /// low confidence degrades the verdict too). Epic 2's "degraded" badge is a *rendering* of
 /// `Provisional`'s open gates, not a fourth core state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,6 +217,12 @@ impl StudySnapshot {
     ) -> StudySnapshot {
         let inputs_hash = inputs_digest(financials, judgment, observations);
         let outputs = ssg::compute(financials, judgment, observations);
+        // Not left to the caller: a proposal nobody judged never supports a full verdict.
+        let gates = if outputs.growth.estimated_high_eps_source == Some(EstimateSource::Proposed) {
+            gates.with_proposed_high_eps()
+        } else {
+            gates
+        };
         let verdict = derive_verdict(&outputs, &gates, &inputs_hash);
         StudySnapshot {
             outputs,
@@ -488,6 +494,13 @@ mod tests {
             inputs_digest(&f, &j, &o_b),
             "value-equal inputs must digest equal (Decimal::normalize before encoding)"
         );
+        let excluding = |years: &[i32]| {
+            let mut j = JudgmentInputs::empty();
+            j.excluded_years = years.to_vec();
+            inputs_digest(&f, &j, &o_a)
+        };
+        assert_ne!(excluding(&[]), excluding(&[2021]));
+        assert_eq!(excluding(&[2021, 2020]), excluding(&[2020, 2021, 2020]));
         assert_ne!(
             inputs_digest(&f, &j, &o_a),
             inputs_digest(&f, &j, &o_c),

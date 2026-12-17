@@ -13,8 +13,9 @@ use steadyinvest_core::normalize::{
     CanonicalFinancials, PlausibilityKey, RawAmount, RawYear, normalize,
 };
 use steadyinvest_core::ssg::{
-    CalcFinding, CriterionFact, ForecastLowOption, JudgmentInputs, MarketObservations,
-    PricePosition, QualityFlagKey, SsgOutputs, UpsideDownside, Zone, compute,
+    CalcFinding, CriterionFact, EstimateSource, ForecastLowOption, JudgmentInputs,
+    MarketObservations, NoTrendLine, PricePosition, QualityFlagKey, SsgOutputs, UpsideDownside,
+    Zone, compute,
 };
 
 fn d(s: &str) -> Decimal {
@@ -170,6 +171,99 @@ fn worked_example_derived_high_eps_when_no_direct_judgment() {
         Some(d("2.357947691")),
         "derived: 1.4641 × 1.1^5 (exact integer power)"
     );
+    assert_eq!(
+        out.growth.estimated_high_eps_source,
+        Some(EstimateSource::JudgedGrowth)
+    );
+}
+
+/// The tutorial study with its last EPS at half its trend, and no high estimate.
+fn weak_last_year() -> (CanonicalFinancials, JudgmentInputs) {
+    let mut financials = tutorial_financials();
+    financials.years[4].eps = Some(d("0.73205"));
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    (financials, judgment)
+}
+
+fn near(actual: Option<Decimal>, expected: &str) {
+    assert_close(actual, expected, "0.0001", "by separate calculation");
+}
+
+/// Local rule of story 4: a projection starts from the line, never from a weak latest EPS. Line of
+/// 1, 1.1, 1.21, 1.331, 0.73205: growth −4.2394 %, value 0.9659 in 2025 (least squares on the
+/// logarithms, calculated apart).
+#[test]
+fn a_projection_starts_on_the_line() {
+    let (financials, judgment) = weak_last_year();
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    near(out.growth.eps_cagr_pct, "-4.2394");
+    near(out.growth.estimated_high_eps, "1.5557"); // 0.9659 × 1.1^5, not 0.73205 × 1.1^5 = 1.1790
+    near(out.growth.eps_gap_pct, "-24.2142");
+    near(out.returns.avg_annual_eps, "1.2974"); // mean of 0.9659 × 1.1^1..5
+}
+
+/// E01-REQ-10/13 — without a judged growth, the line itself is extended, and only proposed.
+#[test]
+fn the_default_extends_the_line_and_is_marked_as_proposed() {
+    let (financials, mut judgment) = weak_last_year();
+    judgment.projected_eps_growth_pct = None;
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    near(out.growth.estimated_high_eps, "0.7778"); // 0.9659 × 0.957606^5
+    assert_eq!(
+        out.growth.estimated_high_eps_source,
+        Some(EstimateSource::Proposed)
+    );
+    assert_eq!(
+        out.returns.avg_annual_eps, None,
+        "the default fills the high estimate only"
+    );
+    judgment.estimated_low_eps = None;
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert_eq!(out.growth.estimated_low_eps, None);
+    // An estimate entered by a member is never touched.
+    judgment.estimated_high_eps = Some(d("2"));
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert_eq!(out.growth.estimated_high_eps, Some(d("2")));
+    assert_eq!(
+        out.growth.estimated_high_eps_source,
+        Some(EstimateSource::Entered)
+    );
+}
+
+/// E01-REQ-11 — without the weak year the line is the 10 % one again; the horizon does not move:
+/// 1.331 × 1.1^6 is the 2030 value, as 1.4641 × 1.1^5.
+#[test]
+fn an_excluded_latest_year_keeps_the_horizon() {
+    let (financials, mut judgment) = weak_last_year();
+    judgment.excluded_years = vec![2025];
+    let judged = compute(&financials, &judgment, &tutorial_observations());
+    near(judged.growth.eps_cagr_pct, "10");
+    near(judged.growth.estimated_high_eps, "2.3579");
+    near(judged.growth.eps_gap_pct, "-50");
+    judgment.projected_eps_growth_pct = None;
+    let proposed = compute(&financials, &judgment, &tutorial_observations());
+    near(proposed.growth.estimated_high_eps, "2.3579");
+}
+
+/// E01-REQ-12 — a kept loss gives its year as the reason, and nothing is projected, even at a
+/// judged growth.
+#[test]
+fn a_loss_year_stops_every_projection_until_it_is_excluded() {
+    let (mut financials, mut judgment) = weak_last_year();
+    financials.years[1].eps = Some(d("-0.5"));
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert_eq!(
+        out.growth.eps_line,
+        Err(NoTrendLine::NotPositive { year: 2022 })
+    );
+    assert_eq!(out.growth.estimated_high_eps, None);
+    assert_eq!(out.growth.estimated_high_eps_source, None);
+    assert_eq!(out.returns.avg_annual_eps, None);
+    assert!(out.growth.sales_line.is_ok(), "sales keep their own line");
+    judgment.excluded_years = vec![2022];
+    let out = compute(&financials, &judgment, &tutorial_observations());
+    assert!(out.growth.estimated_high_eps.is_some());
 }
 
 #[test]
@@ -654,6 +748,31 @@ fn undefined_ud_at_the_forecast_low_completes_a_candidate_verdict() {
     assert_eq!(v.present_price_in_buy_zone, CriterionFact::Met);
     assert_eq!(v.appreciation_at_or_above_double, CriterionFact::Met);
     assert!(v.quality_value_candidate, "all four criteria are Met");
+}
+
+/// E01-REQ-13 — every gate said green by the caller, and still no full verdict: the high estimate is
+/// the engine's own. The same study with the member's value is full.
+#[test]
+fn a_proposed_estimate_is_never_validated_whatever_the_gates_say() {
+    use steadyinvest_core::verdict::{GateState, InputGates, StudySnapshot, Verdict, YearGates};
+    let gates = || {
+        let years = (2021..=2025).map(|y| YearGates::new(y, [GateState::ValidatedFresh; 4]));
+        InputGates::new(years.collect(), [GateState::ValidatedFresh; 5])
+    };
+    let mut judgment = tutorial_judgment();
+    let snapshot = |j: &JudgmentInputs| {
+        StudySnapshot::new(&tutorial_financials(), j, &tutorial_observations(), gates())
+    };
+    assert!(matches!(snapshot(&judgment).verdict(), Verdict::Full(_)));
+    judgment.estimated_high_eps = None;
+    judgment.projected_eps_growth_pct = None;
+    let proposed = snapshot(&judgment);
+    assert!(matches!(proposed.verdict(), Verdict::Provisional(_)));
+    assert_eq!(
+        proposed.gates().judgment_gate("estimated_high_eps"),
+        Some(GateState::Proposed)
+    );
+    assert_eq!(proposed.verdict().open_gates().len(), 1);
 }
 
 /// An UNKNOWN U/D (missing input — here no current price) keeps the criterion withheld: the

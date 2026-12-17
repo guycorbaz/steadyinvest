@@ -380,6 +380,8 @@ impl From<&FixtureJudgment> for JudgmentInputs {
             forecast_low_option: j.forecast_low_option.into(),
             recent_severe_low: j.recent_severe_low,
             present_full_year_dividend: j.present_full_year_dividend,
+            // No reference case excludes a year.
+            excluded_years: Vec::new(),
         }
     }
 }

@@ -84,6 +84,7 @@ pub(super) fn inputs_digest(
         forecast_low_option,
         recent_severe_low,
         present_full_year_dividend,
+        excluded_years,
     } = judgment;
     let MarketObservations {
         current_price,
@@ -131,6 +132,12 @@ pub(super) fn inputs_digest(
         "judgment.present_full_year_dividend={}",
         enc(*present_full_year_dividend)
     ));
+    // A set: neither order nor repetition changes the result.
+    let mut excluded = excluded_years.clone();
+    excluded.sort_unstable();
+    excluded.dedup();
+    let excluded: Vec<String> = excluded.iter().map(i32::to_string).collect();
+    lines.push(format!("judgment.excluded_years={}", excluded.join(",")));
     // One value since the engine receives the trailing EPS itself, no longer four quarters; the
     // line keeps its name, so an absent trailing EPS digests as before.
     lines.push(format!("observations.ttm_quarterly_eps={}", enc(*ttm_eps)));

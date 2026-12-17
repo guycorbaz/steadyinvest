@@ -37,7 +37,7 @@ snake_case keys, **decimals as canonical strings** (parsed with `Decimal::from_s
 - `expected` — the full SSG output surface, sections `growth` / `management` / `valuation` /
   `risk_reward` / `returns`, plus `quality_flags` (pinned catalog strings, **in raise
   order**), `findings` (engine pass order; `year: null` = study-level), `low_confidence`,
-  `verdict_facts` (criteria are `met` / `unmet` / `unmet_by_insufficiency`), and optionally
+  `verdict_facts` (criteria are `met` / `unmet` / `unmet_by_insufficiency` / `withheld_outside_range`), and optionally
   `normalize_findings`.
 
 ### Strictness (inverted from the journal rule)

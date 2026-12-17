@@ -210,6 +210,16 @@ fn scale_year(year: &RawYear, k: Decimal) -> RawYear {
     scaled
 }
 
+/// Equal within 1e-15 of the value: the projected earnings start from the trend line, whose logarithms
+/// and exponentials are approximations. Unknown equals only unknown.
+fn close(a: Option<Decimal>, b: Option<Decimal>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => (a - b).abs() <= b.abs() * Decimal::new(1, 15),
+        _ => false,
+    }
+}
+
 /// Multiply the MONETARY judgment inputs by `k`; the dimensionless judgments (P/Es, growth
 /// %) stay fixed — they are ratios, not money (AC 9).
 fn scale_judgment(j: &JudgmentInputs, k: Decimal) -> JudgmentInputs {
@@ -476,12 +486,12 @@ proptest! {
         prop_assert_eq!(&scaled.risk_reward.present_price_zone, &base.risk_reward.present_price_zone,
             "zone classification must not move under scaling (k = {})", k);
         prop_assert_eq!(&scaled.returns.present_yield_pct, &base.returns.present_yield_pct);
-        prop_assert_eq!(&scaled.returns.avg_yield_pct, &base.returns.avg_yield_pct);
+        prop_assert!(close(scaled.returns.avg_yield_pct, base.returns.avg_yield_pct));
         prop_assert_eq!(&scaled.returns.projected_appreciation_pct, &base.returns.projected_appreciation_pct);
-        prop_assert_eq!(
-            &scaled.returns.projected_total_annualized_return_pct,
-            &base.returns.projected_total_annualized_return_pct
-        );
+        prop_assert!(close(
+            scaled.returns.projected_total_annualized_return_pct,
+            base.returns.projected_total_annualized_return_pct
+        ));
         prop_assert_eq!(&scaled.quality_flags, &base.quality_flags,
             "flags compare dimensionless metrics to constants (k = {})", k);
         prop_assert_eq!(&scaled.findings, &base.findings,
@@ -512,8 +522,8 @@ proptest! {
             (None, None) => {}
             (s, b) => prop_assert!(false, "zones presence diverged under scaling: {s:?} vs {b:?}"),
         }
-        prop_assert_eq!(scaled.returns.avg_annual_eps, times_k(base.returns.avg_annual_eps),
-            "projected EPS mean is monetary, /5 terminates (k = {})", k);
-        prop_assert_eq!(scaled.returns.avg_annual_dividend, times_k(base.returns.avg_annual_dividend));
+        prop_assert!(close(scaled.returns.avg_annual_eps, times_k(base.returns.avg_annual_eps)),
+            "projected EPS mean is monetary, up to the precision of ln and exp (k = {})", k);
+        prop_assert!(close(scaled.returns.avg_annual_dividend, times_k(base.returns.avg_annual_dividend)));
     }
 }

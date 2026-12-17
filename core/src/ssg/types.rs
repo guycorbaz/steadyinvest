@@ -9,6 +9,7 @@
 //!
 //! Every derived value is `Option<Decimal>` — `None` = unknown/insufficient, NEVER 0 (spec §9).
 
+use super::trend::{NoTrendLine, TrendLine};
 use crate::normalize::PlausibilityKey;
 use rust_decimal::Decimal;
 
@@ -50,6 +51,8 @@ pub struct JudgmentInputs {
     pub recent_severe_low: Option<Decimal>,
     /// Present full-year dividend per share (§4 option (d) numerator, §5 present yield).
     pub present_full_year_dividend: Option<Decimal>,
+    /// Fiscal years a member leaves out of the trend lines (§1), in any order.
+    pub excluded_years: Vec<i32>,
 }
 
 impl JudgmentInputs {
@@ -66,6 +69,7 @@ impl JudgmentInputs {
             forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
             present_full_year_dividend: None,
+            excluded_years: Vec::new(),
         }
     }
 
@@ -73,7 +77,7 @@ impl JudgmentInputs {
     /// [`crate::method::LOAD_BEARING_JUDGMENT_INPUTS`] ⊆ this list plus the current price, a
     /// market fact of [`MarketObservations`] (same mechanical pattern as
     /// `CanonicalYear::VALUE_FIELD_NAMES`, Story 1.7).
-    pub const FIELD_NAMES: [&'static str; 9] = [
+    pub const FIELD_NAMES: [&'static str; 10] = [
         "estimated_high_eps",
         "estimated_low_eps",
         "projected_sales_growth_pct",
@@ -83,6 +87,7 @@ impl JudgmentInputs {
         "forecast_low_option",
         "recent_severe_low",
         "present_full_year_dividend",
+        "excluded_years",
     ];
 }
 
@@ -134,7 +139,7 @@ pub enum QualityFlagKey {
     RoeTrendDeclining,
     /// §2: the latest ROE is below `roe_low_pct()` (10%).
     RoeLow,
-    /// §1: the EPS CAGR is strictly below the sales CAGR.
+    /// §1: the EPS growth is strictly below the sales growth, both of the trend lines.
     EpsLagsSales,
     /// §2: the judged future high P/E exceeds `high_pe_aggressive()` (20).
     ProjectedHighPeAggressive,
@@ -296,18 +301,39 @@ pub struct VerdictFacts {
 /// §1 Growth outputs (spec §1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrowthOutputs {
-    /// Historical sales CAGR, percent, by the endpoints method over the usable years.
+    /// Historical sales growth, percent per year: that of [`Self::sales_line`].
     pub sales_cagr_pct: Option<Decimal>,
-    /// Historical EPS CAGR, percent.
+    /// Historical EPS growth, percent per year: that of [`Self::eps_line`].
     pub eps_cagr_pct: Option<Decimal>,
     /// Recent quarterly sales % change: `(latest − year_ago) / year_ago × 100`.
     pub quarterly_sales_change_pct: Option<Decimal>,
     /// Recent quarterly EPS % change.
     pub quarterly_eps_change_pct: Option<Decimal>,
-    /// Direct judgment when present; else `latest_usable_eps × (1 + g_eps)^horizon`.
+    /// The trend line of the usable years' sales, or why there is none.
+    pub sales_line: Result<TrendLine, NoTrendLine>,
+    /// The trend line of the usable years' EPS, or why there is none.
+    pub eps_line: Result<TrendLine, NoTrendLine>,
+    /// How far the latest usable year's EPS is from the line, percent (negative below it).
+    pub eps_gap_pct: Option<Decimal>,
+    /// Direct judgment when present; else the EPS line projected to the horizon, at the judged
+    /// growth or, failing that, at its own.
     pub estimated_high_eps: Option<Decimal>,
+    /// Where [`Self::estimated_high_eps`] comes from; `None` when it is unknown.
+    pub estimated_high_eps_source: Option<EstimateSource>,
     /// Direct judgment only (v1) — never derived.
     pub estimated_low_eps: Option<Decimal>,
+}
+
+/// Where an estimate comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstimateSource {
+    /// A member entered it.
+    Entered,
+    /// The trend line's value, grown at the rate a member judged.
+    JudgedGrowth,
+    /// The engine's own proposal: the trend line extended. Nobody judged it, so no result that uses
+    /// it can be validated.
+    Proposed,
 }
 
 /// One year's §2 ratios. `None` = unknown (missing input or §9-excluded denominator).
@@ -527,6 +553,8 @@ fn judgment_field_present(inputs: &JudgmentInputs, name: &str) -> Option<bool> {
         "forecast_low_option" => Some(true),
         "recent_severe_low" => Some(inputs.recent_severe_low.is_some()),
         "present_full_year_dividend" => Some(inputs.present_full_year_dividend.is_some()),
+        // A list, possibly empty — always "present".
+        "excluded_years" => Some(true),
         _ => None,
     }
 }
@@ -576,8 +604,9 @@ mod tests {
             forecast_low_option: _,
             recent_severe_low: _,
             present_full_year_dividend: _,
+            excluded_years: _,
         } = JudgmentInputs::empty();
-        assert_eq!(JudgmentInputs::FIELD_NAMES.len(), 9);
+        assert_eq!(JudgmentInputs::FIELD_NAMES.len(), 10);
     }
 
     /// No invented keys: every raisable flag maps onto the pinned `QUALITY_FLAGS` catalog.

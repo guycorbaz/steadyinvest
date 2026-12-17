@@ -23,7 +23,9 @@ use steadyinvest_contract::{MarketFacts, PriceFact, Study};
 use steadyinvest_core::method::{FORECAST_HORIZON_YEARS, USABLE_YEARS_FLOOR};
 use steadyinvest_core::normalize::{CanonicalYear, NormalizeError};
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
-use steadyinvest_core::ssg::{PricePosition, Trend, UpsideDownside, Zone, ZoneBounds};
+use steadyinvest_core::ssg::{
+    EstimateSource, PricePosition, Trend, UpsideDownside, Zone, ZoneBounds,
+};
 
 use crate::zones::{ZoneNouns, lower};
 
@@ -450,6 +452,9 @@ pub fn render_study_pdf_with(
     price_earnings_section(&mut doc, &frame, study, nf, price, extras.day_zone);
     doc.gap(6.0);
 
+    // E01-REQ-13: every block whose figures rest on the proposal says so.
+    let proposed = outputs.growth.estimated_high_eps_source == Some(EstimateSource::Proposed);
+
     // ── §4 Risk & reward — the form's A–E with every intermediate figure ──
     {
         let r = &outputs.risk_reward;
@@ -461,7 +466,8 @@ pub fn render_study_pdf_with(
         let est_low = outputs.growth.estimated_low_eps;
         // Owner decision (Guy, 2026-09-26): each judged input the calculation uses is marked
         // judged. The estimated high EPS is the analyst's own figure when entered; derived from
-        // the judged EPS growth otherwise (a result, printed unmarked). The low EPS is
+        // the judged EPS growth otherwise (a result, printed unmarked); with neither, the engine's
+        // proposal, marked as such. The low EPS is
         // direct-only (core: `estimated_low_eps`), so it is always the analyst's.
         let est_high_text = nf.fmt_dec(est_high, DisplayField::PerShare);
         // Story 8.6: an AI-placed judgment carries « † » after its « * ».
@@ -473,9 +479,14 @@ pub fn render_study_pdf_with(
                 placed.estimated_high_eps.is_some(),
                 &mut ai_in_4,
             )
+        } else if proposed {
+            format!("{est_high_text} {PROPOSED}")
         } else {
             est_high_text
         };
+        if proposed {
+            b.small_line(PROPOSED_RESULTS);
+        }
         b.line(&format!(
             "A · Prix haut à 5 ans : PER haut moyen jugé {} × BPA estimé haut {} = {}",
             ai_placed_figure(
@@ -648,6 +659,9 @@ pub fn render_study_pdf_with(
             nf.money(current_price),
             nf.pct(ret.avg_yield_pct),
         ));
+        if proposed {
+            b.small_line(PROPOSED_RESULTS);
+        }
         b.line(&format!(
             "C · Rendement annuel total estimé : appréciation sur 5 ans {}, soit {} annualisée",
             nf.pct(ret.projected_appreciation_pct),
@@ -678,6 +692,9 @@ pub fn render_study_pdf_with(
     // the current position, before any frozen verdict (they are today's, never the frozen ones).
     if let Some(flags) = extras.quality_flags.filter(|f| !f.trim().is_empty()) {
         doc.line(&format!("{FLAGS_LINE} {flags}"));
+    }
+    if proposed {
+        doc.line(PROPOSED_RESULTS);
     }
     if outputs.low_confidence {
         doc.line("Confiance réduite : moins d'années exploitables que le seuil de la méthode.");
@@ -1545,10 +1562,15 @@ const FROZEN_ROW_METHOD: &str = "Méthode";
 const FROZEN_CAUSE: &str = "Cause";
 const FROZEN_QV_MET: &str = "critères réunis";
 const FROZEN_QV_UNMET: &str = "critères non réunis";
+/// After an estimate the engine proposes and nobody judged (E01-REQ-13).
+const PROPOSED: &str = "(proposé, à juger)";
+/// Where results rest on that estimate.
+const PROPOSED_RESULTS: &str =
+    "Chiffres calculés avec un BPA estimé haut proposé, que personne n'a encore jugé.";
 const FROZEN_CRIT_MET: &str = "réuni";
 const FROZEN_CRIT_UNMET: &str = "non réuni";
 const FROZEN_CRIT_UNKNOWN: &str = "inconnu";
-const FROZEN_CRIT_OUTSIDE: &str = "non retenu (cours hors de la plage)";
+const FROZEN_CRIT_OUTSIDE: &str = "écarté (cours hors de la plage)";
 const FROZEN_UD_TARGET: &str = ">= 3";
 const FROZEN_RV_CEILING: &str = "< 100 %";
 const FROZEN_DOUBLE: &str = ">= doublement";
@@ -1620,6 +1642,8 @@ const GUIDES_SPAN: &str = "et couvrent les";
 const YEARS_OF_FORECAST: &str = "ans de la prévision";
 const NO_POSITIVE_EPS: &str = "aucun BPA positif : pas de guides";
 const PROJECTION_FROM: &str = "la projection part du BPA de";
+const PROJECTION_ON_LINE: &str = "la projection part de la droite de tendance en";
+const PROJECTION_PROPOSED: &str = "BPA estimé haut proposé, à juger";
 const PROJECTION_NONE: &str = "projection non tracée : le BPA de";
 const NOT_POSITIVE: &str = "n'est pas positif";
 const PROJECTION_NO_BASE: &str = "projection non tracée : aucune année utilisable";
@@ -1656,6 +1680,10 @@ const REPORT_USER_FACING: &[&str] = &[
     FROZEN_CAUSE,
     FROZEN_QV_MET,
     FROZEN_QV_UNMET,
+    PROPOSED,
+    PROPOSED_RESULTS,
+    PROJECTION_ON_LINE,
+    PROJECTION_PROPOSED,
     FROZEN_CRIT_MET,
     FROZEN_CRIT_UNMET,
     FROZEN_CRIT_UNKNOWN,
@@ -2543,8 +2571,8 @@ impl Doc {
         // others), named in the scale note — it may lie years before the latest year.
         let anchor = eps.last().copied();
         // G1 F review — the projection starts where the estimates start: they are the EPS a
-        // horizon after the latest usable year, compounded from THAT year's EPS. When that EPS is
-        // not positive there is no honest start on a log scale — a line from an older positive
+        // horizon after the latest usable year, on the trend line when
+        // they derive from it, else from THAT year's EPS. When that EPS is not positive there is no honest start on a log scale — a line from an older positive
         // EPS would draw a path the estimates do not describe — so the projection is not drawn,
         // and the note says why.
         let base_year = series
@@ -2552,13 +2580,24 @@ impl Doc {
             .filter(|y| matches!(y.usability, YearUsability::Usable))
             .map(|y| y.year)
             .max();
-        let projection_start = base_year.and_then(|b| eps.iter().find(|p| p.0 == b).copied());
+        // An estimate that comes from the trend line starts on that line, not on the year's own EPS.
+        let growth = &outputs.growth;
+        let line = growth.eps_line.as_ref().ok().filter(|_| {
+            growth
+                .estimated_high_eps_source
+                .is_some_and(|s| s != EstimateSource::Entered)
+        });
+        let projection_start = base_year.and_then(|b| match line {
+            Some(line) => Some((b, line.value_in(b)?.to_f64()?)),
+            None => eps.iter().find(|p| p.0 == b).copied(),
+        });
         let has_estimate = est_high.is_some() || est_low.is_some();
         let scale_note = chart_scale_note(
             anchor.map(|a| a.0),
             base_year,
             projection_start.is_some(),
             has_estimate,
+            line.and(growth.estimated_high_eps_source),
         );
 
         // What goes under the plot: the year labels, the legend and the scale note (measured with
@@ -2774,7 +2813,7 @@ impl Doc {
         );
         draw(&mut self.cur, &runs_of(&|cy| cy.eps), eps_b, 1.6, EPS_INK);
         // Projection to est-high / est-low (dotted, EPS scale, the EPS line's hue): from the latest
-        // usable year's EPS (the estimates' base) to that year + the horizon — or not drawn (see
+        // usable year (on the trend line or at its EPS) to that year + the horizon — or not drawn (see
         // `base_year`).
         if let (Some((lmin, lmax)), Some((by, bv))) = (eps_b, projection_start) {
             let (ox, oy) = (px(f64::from(by)), py(bv, lmin, lmax));
@@ -3540,7 +3579,8 @@ fn guide_end(anchor_year: i32, anchor_eps: f64, rate_pct: u32) -> (i32, f64) {
 
 /// G1 F review — the §1 scale note, stating where the guides and the projection really start:
 /// the guides from the last positive EPS (`anchor_year`, possibly years before the latest year),
-/// the projection from the latest usable year (`base_year`) — named when it differs from the
+/// the projection from the latest usable year (`base_year`) — on the trend line when the high estimate
+/// comes from it (`on_line`), which the note then always says; else named when it differs from the
 /// guides' start, or said not drawn when that year's EPS is not positive (`projection_drawn`
 /// false) or there is no usable year. Nothing about the projection when there is no estimate.
 fn chart_scale_note(
@@ -3548,6 +3588,7 @@ fn chart_scale_note(
     base_year: Option<i32>,
     projection_drawn: bool,
     has_estimate: bool,
+    on_line: Option<EstimateSource>,
 ) -> String {
     let mut parts = vec![CHART_SCALE.to_string()];
     parts.push(match anchor_year {
@@ -3558,6 +3599,12 @@ fn chart_scale_note(
     });
     if has_estimate {
         match (base_year, projection_drawn) {
+            (Some(b), true) if on_line.is_some() => {
+                parts.push(format!("{PROJECTION_ON_LINE} {b}"));
+                if on_line == Some(EstimateSource::Proposed) {
+                    parts.push(PROJECTION_PROPOSED.to_string());
+                }
+            }
             (Some(b), true) if Some(b) != anchor_year => {
                 parts.push(format!("{PROJECTION_FROM} {b}"));
             }
@@ -4337,6 +4384,16 @@ mod tests {
         let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
         let p2 = shown_text(&page_streams(&bytes)[1]);
         assert!(shows(&p2, "× BPA estimé haut 9.01 ="), "derived, unmarked");
+        // Nobody judged anything: the engine's proposal says so.
+        s.judgment.projected_eps_growth_pct = None;
+        let bytes = render_study_pdf(&s, &demo_facts(), NumberStyle::Point).unwrap();
+        let p2 = shown_text(&page_streams(&bytes)[1]);
+        assert!(shows(&p2, &format!("× BPA estimé haut 5.00 {PROPOSED} =")));
+        let pages = page_streams(&bytes);
+        let shown: Vec<_> = pages.iter().flat_map(|p| shown_text(p)).collect();
+        let start = winansi("Chiffres calculés avec un BPA estimé haut");
+        let marks = shown.iter().filter(|t| t.starts_with(&start)).count();
+        assert_eq!(marks, 3, "§4, §5 and the synthesis");
         // The markers take no room and never print.
         assert_eq!(text_width(&judged("18"), FONT), text_width("18*", FONT));
         assert_eq!(winansi(&judged("1 2")), winansi("1\u{00A0}2*"));
@@ -4832,22 +4889,28 @@ mod tests {
     #[test]
     fn the_scale_note_names_where_the_guides_and_the_projection_start() {
         let h = FORECAST_HORIZON_YEARS;
-        // The usual case: both start from the latest year's EPS — one start, named once.
-        let n = chart_scale_note(Some(2025), Some(2025), true, true);
+        // An entered estimate: both start from the latest year's EPS — one start, named once.
+        let n = chart_scale_note(Some(2025), Some(2025), true, true, None);
         assert!(n.contains(&format!(
             "{GUIDES_FROM} 2025 {GUIDES_SPAN} {h} {YEARS_OF_FORECAST}"
         )));
         assert!(!n.contains(PROJECTION_FROM) && !n.contains(PROJECTION_NONE));
         // The latest EPS not positive: the guides start years earlier (named); the projection,
         // whose base is the latest usable year, is not drawn, and the note says why.
-        let n = chart_scale_note(Some(2023), Some(2025), false, true);
+        let n = chart_scale_note(Some(2023), Some(2025), false, true, None);
         assert!(n.contains(&format!("{GUIDES_FROM} 2023")));
         assert!(n.contains(&format!("{PROJECTION_NONE} 2025 {NOT_POSITIVE}")));
         // A projection drawn from a start other than the guides' is named.
-        let n = chart_scale_note(Some(2025), Some(2024), true, true);
+        let n = chart_scale_note(Some(2025), Some(2024), true, true, None);
         assert!(n.contains(&format!("{PROJECTION_FROM} 2024")));
+        // On the trend line, the note says so even when the years agree, and marks a proposal.
+        let on = |s| chart_scale_note(Some(2025), Some(2025), true, true, Some(s));
+        let n = on(EstimateSource::JudgedGrowth);
+        assert!(n.contains(&format!("{PROJECTION_ON_LINE} 2025")));
+        assert!(!n.contains(PROJECTION_PROPOSED));
+        assert!(on(EstimateSource::Proposed).contains(PROJECTION_PROPOSED));
         // No estimate: nothing said about a projection; no positive EPS: no guides.
-        let n = chart_scale_note(None, Some(2025), false, false);
+        let n = chart_scale_note(None, Some(2025), false, false, None);
         assert!(n.contains(NO_POSITIVE_EPS) && !n.contains("projection"));
         // End to end: the last two EPS negative.
         let mut s = demo_study();

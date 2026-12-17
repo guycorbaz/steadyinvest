@@ -192,6 +192,7 @@ pub(super) fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ssg::NoTrendLine;
 
     fn d(mantissa: i64, scale: u32) -> Decimal {
         Decimal::new(mantissa, scale)
@@ -253,6 +254,10 @@ mod tests {
         let growth_with = |est_low: Option<Decimal>| GrowthOutputs {
             sales_cagr_pct: None,
             eps_cagr_pct: None,
+            sales_line: Err(NoTrendLine::TooFewYears { kept: 0 }),
+            eps_line: Err(NoTrendLine::TooFewYears { kept: 0 }),
+            eps_gap_pct: None,
+            estimated_high_eps_source: None,
             quarterly_sales_change_pct: None,
             quarterly_eps_change_pct: None,
             estimated_high_eps: None,

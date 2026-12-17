@@ -6,7 +6,8 @@
 //! price). The annualised-return fractional `powd` runs only behind the §9 positive-base
 //! guard (`current > 0` from the gate, `forecast_high > 0` checked here).
 
-use super::growth::{latest_usable, project};
+use super::growth::projected_eps;
+use super::types::GrowthOutputs;
 use super::types::{
     JudgmentInputs, MarketObservations, ReturnOutputs, RiskRewardOutputs, ValuationOutputs,
 };
@@ -14,15 +15,20 @@ use crate::method::FORECAST_HORIZON_YEARS;
 use crate::normalize::CanonicalFinancials;
 use rust_decimal::{Decimal, MathematicalOps};
 
-/// Mean of the projected yearly EPS over the horizon, from the latest usable EPS and the
-/// judged EPS growth (exact integer powers; recorded interpretation: spec §5 allows the
+/// Mean of the projected yearly EPS over the horizon, from the trend line's value and the
+/// judged EPS growth; unknown without a judged growth — the engine's proposal fills the high
+/// estimate only (exact integer powers; recorded interpretation: spec §5 allows the
 /// middle-year value as an alternative — the mean is the deterministic pick).
-fn avg_annual_eps(financials: &CanonicalFinancials, judgment: &JudgmentInputs) -> Option<Decimal> {
-    let base = latest_usable(financials)?.eps?;
+fn avg_annual_eps(
+    financials: &CanonicalFinancials,
+    growth: &GrowthOutputs,
+    judgment: &JudgmentInputs,
+) -> Option<Decimal> {
+    let line = growth.eps_line.as_ref().ok()?;
     let growth_pct = judgment.projected_eps_growth_pct?;
     let mut sum = Decimal::ZERO;
     for year in 1..=FORECAST_HORIZON_YEARS {
-        sum = sum.checked_add(project(base, growth_pct, year)?)?;
+        sum = sum.checked_add(projected_eps(financials, line, growth_pct, year)?)?;
     }
     sum.checked_div(Decimal::from(FORECAST_HORIZON_YEARS))
 }
@@ -41,6 +47,7 @@ fn annualized_appreciation_pct(current: Decimal, forecast_high: Decimal) -> Opti
 
 pub(super) fn compute(
     financials: &CanonicalFinancials,
+    growth: &GrowthOutputs,
     valuation: &ValuationOutputs,
     risk_reward: &RiskRewardOutputs,
     judgment: &JudgmentInputs,
@@ -71,7 +78,7 @@ pub(super) fn compute(
     let present_yield_pct = judgment
         .present_full_year_dividend
         .and_then(over_current_pct);
-    let avg_annual_eps = avg_annual_eps(financials, judgment);
+    let avg_annual_eps = avg_annual_eps(financials, growth, judgment);
     let avg_annual_dividend = avg_annual_eps
         .zip(valuation.avg_payout_pct)
         .and_then(|(eps, payout)| eps.checked_mul(payout)?.checked_div(Decimal::ONE_HUNDRED));

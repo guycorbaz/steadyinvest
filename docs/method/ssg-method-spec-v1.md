@@ -1,6 +1,6 @@
 # steadyinvest — SSG Method Specification (v1)
 
-**`method_version`: `ssg-1.4.0`**
+**`method_version`: `ssg-1.5.0`**
 **Status:** authoritative oracle for the calculation engine (`steadyinvest-core`) and its golden tests.
 **Independent project — not affiliated with NAIC / BetterInvesting.** This document specifies the
 *method* (formulas, ratios, thresholds — which are not protectable). It uses **neutral labels** and
@@ -26,6 +26,7 @@ scope here). All money/ratio math is **exact decimal** (`rust_decimal`), never `
 | `ssg-1.2.0` | **Additive: the historical inputs are defined (§0).** A year is the company's fiscal year; its high/low prices are the fiscal year's (not the calendar year's); its EPS is the reported diluted EPS (never an adjusted, non-GAAP one). The engine's formulas, thresholds and scales are unchanged; the provider mapping follows §0 from this version (found on a real NVDA.US fetch, 2026-09-26: calendar-year prices beside January-fiscal-year EPS, and EODHD's non-GAAP `epsActual`), so a study fetched under `ssg-1.2.0` can show other figures than the same study fetched before. A stored study keeps its figures until the user fetches again. |
 | `ssg-1.3.0` | **Verdict rule: an undefined U/D ratio meets the « U/D ≥ 3 » criterion (§1, §9).** When the current price is at or below the forecast low the downside is nil and the upside positive: the ratio is unbounded (∞ ≥ 3), the price deep in the buy range [NAIC], so the criterion is **met** — under `ssg-1.2.0` and before it was withheld (unmet by insufficiency). An *unknown* ratio (missing inputs, degenerate range) still withholds it. Formulas, thresholds and scales are unchanged; the rule is a fingerprinted constant (`core::method::UD_UNDEFINED_MEETS_TARGET`). A study priced at or below its forecast low can now be a quality-and-value candidate. A frozen verdict keeps the method it was frozen under and is never recomputed: beside a live verdict computed under `ssg-1.3.0` it reads as differing, the method named as the cause (FR68) (réconcilié 2026-10-03 : décision Guy H). |
 | `ssg-1.4.0` | **The zones, the prices outside the range and the dividend-supported low follow the Handbook (§4, §9; owner decisions, Guy 2026-12-16).** (1) Zones of **25 / 50 / 25 %** of the forecast range instead of equal thirds (Handbook p. 51; thirds were the 1996 form's): the Buy zone now ends where the upside/downside ratio is 3. (2) A price **below the forecast low** means the forecast is to review (Handbook p. 52) and one **above the forecast high** is beyond the Sell zone: neither has a favourable criterion. This reverses the `ssg-1.3.0` rule for a price below the low; at a price **equal** to the low the ratio stays undefined and its criterion met. (3) The dividend-supported low divides by the **highest** yield of the §3 window, not the average (Handbook p. 50). Fingerprinted: `outer_zone_share`, `PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA`, `DIVIDEND_SUPPORTED_YIELD`. |
+| `ssg-1.5.0` | **Growth comes from the trend line (§1; owner decisions, Guy 2026-12-16 and 17).** The historical growth of sales and of EPS is that of the least-squares line on the logarithms of at most the last ten years, instead of the rate between the first and last years. Every growth projection (§1 high EPS, §5 average EPS) starts from the line's value in the latest kept year, instead of that year's own EPS. Without a judged growth nor an entered EPS, the engine proposes the line extended as high estimate, marked as proposed: it never supports a full verdict (§5). A member can exclude years; a kept year of zero or less gives no line. Two warnings that block nothing: growth above 20 %, spread above 25 %. Fingerprinted: `GROWTH_METHOD`, `TREND_YEARS` and the two thresholds. |
 
 ---
 
@@ -103,22 +104,34 @@ deterministically, the following output set, organised by the five method sectio
 ### §1 — Growth (Visual Analysis)
 Inputs: yearly `sales`, `eps`, `high_price`, `low_price` (historical); recent quarter + year-ago
 quarter sales/EPS (optional). Outputs:
-- **Historical sales CAGR** and **historical EPS CAGR** over the available history (compound annual
-  growth rate). *Trend-line estimation is a user judgment in the UI; the engine computes the CAGR of
-  a given line / of the endpoints per the chosen method.* [Tutorial p9–10]
+- **Historical sales growth** and **historical EPS growth**: the yearly growth of the trend line of
+  each series *(from ssg-1.5.0; the rate between the first and last years before)*. The straight line
+  a member draws through the points of the logarithmic chart, calculated. [Tutorial p9–10]
 - **Recent quarterly % change** (sales, EPS): `(latest − year_ago) / year_ago × 100`. [Tutorial p6]
 - **Projected (judgment) future sales/EPS growth %** and the resulting **estimated high EPS** and
   **estimated low EPS** for the forecast horizon (default 5 years). EPS may be projected directly or
   via the revenue projection ("preferred procedure"). [Tutorial p10–11, p17–18]
 
 Normative details *(absorbed at ssg-1.1.0)*:
-- **Endpoints CAGR:** `n` = the calendar-year span between the **first and last usable years**
-  (`last.year − first.year`); gaps in the reported series compound across. `n = 0`, `start ≤ 0`,
-  `end ≤ 0` (zero is neither sign) or a sign-crossing ⇒ the CAGR is **unknown** — the §9 guard runs
-  **before** any fractional power is taken.
-- **Estimated high EPS:** a direct `estimated_high_eps` judgment wins; otherwise derived as
-  `latest_usable_eps × (1 + g_eps/100)^horizon` (exact integer power), the base being the EPS of the
-  **most recent usable year**.
+- **Trend line** *(from ssg-1.5.0)*: the least-squares straight line through `ln(value)` against the
+  fiscal year, over the **usable** years of the last **ten** fiscal years counted from the latest
+  usable one, without the years a member excludes. An excluded year is not replaced by an older one,
+  and the other years keep their dates. The same excluded years apply to sales and to EPS.
+  - **growth** = `exp(slope) − 1`; **spread** = `exp(σ) − 1`, σ being the population standard
+    deviation of the logarithmic distances to the line; **gap** = latest usable year's EPS ÷ the
+    line's value that year − 1. The three are percentages rounded to 6 decimals, so that the
+    approximations of `ln` and `exp` never cross a threshold.
+  - **No line, with its reason**: a kept year whose value is ≤ 0 (the year is named — among usable
+    years, the engine never leaves one out by itself; an unusable year, loss or not, is not in the line), fewer than two kept years, or figures out of range. The growth is
+    then unknown and nothing is projected from it.
+  - **Warnings** on the EPS line, which block nothing: growth **> 20 %** a year, spread **> 25 %**
+    (none at exactly the threshold).
+- **Estimated high EPS**, in this order: the EPS a member **entered**; else the line's value in its
+  latest kept year, grown at the **judged** rate up to the horizon (exact integer power); else the
+  line itself extended to the horizon, as a **proposal**. The horizon is five years after the latest
+  usable year, even when that year is excluded: the growth then covers the years between.
+- **The proposal fills the high estimate only.** The low estimate and the §5 average EPS wait for a
+  member's judgment.
 - **Estimated low EPS is direct-only:** a low-EPS judgment is not a growth projection; absent ⇒
   **unknown**.
   *Recorded guidance (2026-09-24, from use — non-normative, the engine is unchanged):* the
@@ -240,7 +253,7 @@ Quality flags are **methodology** signals (distinct from plausibility warnings).
 | `ptp_trend_declining` | 5-yr PTP trend is **down** (recent < earlier beyond the even-band) | warn |
 | `roe_trend_declining` | 5-yr ROE trend is **down** | warn |
 | `roe_low` | latest ROE < **10%** | info |
-| `eps_lags_sales` | EPS CAGR < sales CAGR (margin compression) | info |
+| `eps_lags_sales` | EPS growth < sales growth, both of the trend lines (margin compression) | info |
 | `high_debt` | total debt is sizeable vs the firm's own history (flag for review; no hard ratio in v1). **Not raisable in v1** *(absorbed at ssg-1.1.0)*: the canonical financials carry no debt field, so the engine has no input to compare — the key stays pinned in the catalog (a typed-key test asserts it is the only unraisable entry); adding a debt input is a future contract + normalize + engine change. | info |
 | `projected_high_pe_aggressive` | judged future **high P/E > 20** | warn |
 | `projected_high_pe_implausible` | judged future **high P/E > 25** → re-evaluate | warn |
@@ -339,6 +352,9 @@ The verdict is **degraded or withheld** when any load-bearing input is missing, 
 - the judgment inputs that determine the zones: `estimated_high_eps`, `estimated_low_eps`,
   `judged_avg_high_pe`, `judged_avg_low_pe` (or the selected forecast-low option), and `current_price`.
 
+When nobody entered nor judged the high estimate, the engine uses its own proposal (§1): the input is
+**proposed** and the verdict provisional at most, whatever the caller says of its validation *(from ssg-1.5.0)*.
+
 The `FullVerdict` type (Story 1.11) is constructible **only** when every load-bearing input is `✓`
 and not stale.
 
@@ -432,7 +448,7 @@ division-by-zero panic.
 |------|------|
 | **U/D denominator = 0** (`current_price = forecast_low`; the §4 constraint allows equality) | U/D is **undefined** → the U/D criterion is **met** (∞ ≥ 3: no downside left, the upside unbounded) — from `ssg-1.3.0`. An *unknown* ratio withholds it. Surface as a state, not a number: « ∞ » (« illimité » in the PDFs), never « — », which stays for an unknown ratio. |
 | **U/D denominator < 0** (`current_price < forecast_low`) | U/D is **unknown**, the forecast is **to review** and no criterion is met — from `ssg-1.4.0` (owner, 2026-12-16, reversing decision H of 2026-10-01). Also raises `low_price_above_current`. |
-| **CAGR base ≤ 0 or sign-crossing** (start EPS ≤ 0, or start/end opposite signs) | CAGR is **unknown/insufficient** (do not compute `(end/start)^(1/n)`); the affected growth output is `unknown`, never 0. |
+| **A kept year with a value ≤ 0** (from `ssg-1.5.0`; the first and last years only before) | No trend line: the growth is **unknown**, never 0, and the reason names the year. Nothing is projected until a member excludes it. |
 | **Current P/E with TTM EPS ≤ 0** (`Σ last 4 quarterly EPS ≤ 0`) | Current P/E **unknown** → relative value and `relative_value_high` are **unknown** (not computed); verdict's relative-value criterion is unmet-by-insufficiency. |
 | **Per-year P/E with EPS ≤ 0** | that year's P/E is `unknown` (`negative_or_zero_denominator`), excluded from the 5-yr P/E averages. |
 | **ROE with book value ≤ 0** | ROE `unknown` (`negative_or_zero_denominator`), excluded from the 5-yr ROE average/trend. |
@@ -441,7 +457,7 @@ division-by-zero panic.
 
 ## Change control
 Any edit to a formula, threshold, the banned-verb list, the tolerance, the rounding mode, or a display
-scale **must** bump `METHOD_VERSION` (next: `ssg-1.5.0` for additive, `ssg-2.0.0` for breaking).
+scale **must** bump `METHOD_VERSION` (next: `ssg-1.6.0` for additive, `ssg-2.0.0` for breaking).
 So must a change to a verdict rule (which criterion a state meets — the precedents are `ssg-1.3.0` and `ssg-1.4.0`,
 the undefined U/D ratio), mirrored by a fingerprinted `core::method` constant. The
 `core` change-detection test will fail until the version is bumped and the snapshot regenerated, and
