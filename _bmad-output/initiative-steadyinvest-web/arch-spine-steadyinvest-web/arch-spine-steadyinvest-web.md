@@ -253,7 +253,7 @@ crates/  core  contract  ingestion  report      moved from today's crates
          store  services  server                 new
 web/                                             SvelteKit, static build
 locales/ en  fr                                  Fluent catalogue
-docs/manual/                                     LaTeX sources, English
+docs/manual/                                     LaTeX sources, English, in the style of the Kesh manuals
 docker/                                          image and compose files
 ```
 
@@ -320,7 +320,6 @@ erDiagram
 | Decision | Owner | Revisit when |
 |---|---|---|
 | Pass or fail limits for "to check" interim periods | method rules | the epic is refined |
-| LaTeX template, from two or three samples | club installation | the epic is refined |
 | Password recovery, with or without e-mail | club installation | the epic is refined |
 | Which changes count as an abnormal year excluded by a member | shared studies | the epic is refined |
 | Whether a dividend adjusts a trailing stop | shared portfolio | the epic is refined |

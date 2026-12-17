@@ -91,7 +91,7 @@ One person installs, secures and restores steadyinvest with the administrator ma
 - Non-goal: more than one group per installation.
 - Non-goal: study, portfolio and alert screens, which belong to the later epics.
 - Non-goal: moving the French text of the study PDF into the catalogue; shared studies does it.
-- Touch point: Kesh — reference for the release chain and SMTP settings; no shared code.
+- Touch point: Kesh — reference for the release chain and SMTP settings; no shared code. The manuals start from a copy of its LaTeX style.
 
 ## References
 
@@ -102,7 +102,7 @@ One person installs, secures and restores steadyinvest with the administrator ma
 
 ## Notes
 
-- Open question: Which LaTeX template do the manuals use? Three one-page samples are in `manual-samples/`.
+- Decision: 2026-12-17, the manuals use the same LaTeX style as the Kesh manuals (owner).
 - Open question: Password recovery by an administrator, as drafted, or by a link sent by e-mail?
 - Proposed: no separate product document for this epic. The owner's decisions, the study and the shared architecture settle its rules.
 - Proposed: a short design document for the screens before the shared studies epic, because sign-in and settings need only simple forms.

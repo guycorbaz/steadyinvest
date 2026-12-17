@@ -11,7 +11,7 @@ Authority for this initiative. Where a study report differs, this file wins.
 - A club must be able to use it. The owner's own installation has one user, perhaps two (the owner and their spouse).
 - Two people never edit the same study at the same time.
 - Three access levels: read-only, studies, administrator. The studies level also records buys and sells, with the author.
-- The interface is in English and French, each user choosing. Manuals are in English, written in LaTeX with a modern template.
+- The interface is in English and French, each user choosing. Manuals are in English, written in LaTeX in the same style as the Kesh manuals (2026-12-17).
 - Full CI chain; images published to Docker Hub; manual PDFs attached to every GitHub release.
 - Market data from EODHD for now. SMTP is configurable.
 

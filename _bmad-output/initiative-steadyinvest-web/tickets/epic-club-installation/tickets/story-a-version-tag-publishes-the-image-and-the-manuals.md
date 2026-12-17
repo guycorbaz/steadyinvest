@@ -38,7 +38,7 @@ A version tag produces the public Docker image and a GitHub release with the two
 | E02-REQ-31, 33 | Pre-release tag | Image published with its version; `latest` unchanged | Real pre-release |
 | E02-REQ-32 | Image that cannot restore a backup | The release stops before publishing | Negative test on a branch |
 | E02-REQ-34 | Same pre-release | Both PDFs are attached and state the version | Real pre-release |
-| E02-REQ-34, template | Manual sources | LaTeX builds without missing characters or references | CI |
+| E02-REQ-34, style | Manual sources | LaTeX builds without missing characters or references; no page names Kesh | CI |
 | E02-REQ-35 | Each command of the administrator manual | It runs as written on an empty machine | Run by hand before the tag |
 
 Verify: With the administrator manual alone, the owner installs the pre-release from Docker Hub, adds a member and restores a backup.
@@ -51,7 +51,7 @@ Verify: With the administrator manual alone, the owner installs the pre-release 
 
 ## Notes
 
-- Open question: Which of the three samples in `manual-samples/` do the manuals use?
+- Decision: 2026-12-17, the manuals use the same LaTeX style as the Kesh manuals (owner). The repository gets its own copy of `docs/manual/shared/kesh-style.sty`, with the name, version and links of steadyinvest. Kesh itself does not change.
 - Step for a person: the owner adds the Docker Hub user name and token to the secrets of the steadyinvest repository. Kesh has them, steadyinvest does not.
 - Step for a person: the owner approves the first public pre-release, because a published image can be copied by anyone.
 - Assumption: The image is built for 64-bit Intel and AMD machines only, as for Kesh.
