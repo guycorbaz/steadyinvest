@@ -31,7 +31,8 @@ for address in $(hostname -I); do
     fail "answers on $address"
   fi
 done
-[ -z "$(compose port database 5432 2>/dev/null | grep -v '^:0$' || true)" ] || fail "database published"
+[ -n "$(docker port "$(compose ps -q server)")" ] || fail "this check sees no port at all"
+[ -z "$(docker port "$(compose ps -q database)")" ] || fail "database published"
 
 echo "The server does not run as root"
 [ "$(compose exec -T server id -u)" != 0 ] || fail "root"
