@@ -9,17 +9,21 @@ authors.workspace = true
 description = "Use cases and permissions, shared by every entry point."
 
 [dependencies]
+steadyinvest-mail = { workspace = true }
 steadyinvest-store = { workspace = true }
 argon2 = { workspace = true }
+fluent-bundle = { workspace = true }
 getrandom = { workspace = true }
 jiff = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
+unic-langid = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["time"] }
 steadyinvest-store = { workspace = true, features = ["testing"] }
+steadyinvest-mail = { workspace = true, features = ["testing"] }
 steadyinvest-core = { workspace = true }
 fluent-syntax = { workspace = true }

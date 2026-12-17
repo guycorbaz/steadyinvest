@@ -68,6 +68,23 @@ class Session {
 		useLanguage(language);
 	}
 
+	/** The temporary password is replaced: everything else opens. */
+	passwordChosen(): void {
+		if (this.installation?.member) this.installation.member.must_change_password = false;
+		this.arrived = true;
+	}
+
+	/** Run one command. Gives the refusal to show, or nothing: a session that has ended shows the
+	 * sign-in page instead. */
+	async attempt(work: () => Promise<void>): Promise<server.Refusal | null> {
+		try {
+			await work();
+			return null;
+		} catch (e) {
+			return this.noticeEnded(e) ? null : asRefusal(e);
+		}
+	}
+
 	/** When the server no longer knows the session, the sign-in page takes over. */
 	noticeEnded(e: unknown): boolean {
 		const refusal = asRefusal(e);

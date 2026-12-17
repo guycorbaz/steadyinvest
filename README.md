@@ -40,6 +40,7 @@ keeps its code and its guides; its planning documents stay in
 | `contract` | Versioned data contract, independent of storage and transport |
 | `ingestion` | Market data providers and normalization (accounting standards, splits, fiscal periods, currency) |
 | `report` | PDF output, readable in grayscale |
+| `mail` | Sending e-mail through the SMTP server of the group |
 | `store` | PostgreSQL storage, the only crate with SQL |
 | `services` | Use cases and permissions, shared by every entry point |
 | `server` | HTTP, sign-in and the files of the web application |

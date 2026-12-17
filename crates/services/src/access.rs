@@ -30,6 +30,10 @@ impl AccessLevel {
 pub enum Permission {
     /// A member's own settings, such as the language.
     OwnSettings,
+    /// Buying, selling, deposits: the portfolio uses it.
+    RecordTrades,
+    ManageMembers,
+    ManageMail,
 }
 
 impl Permission {
@@ -37,6 +41,8 @@ impl Permission {
     fn needs(self) -> AccessLevel {
         match self {
             Self::OwnSettings => AccessLevel::ReadOnly,
+            Self::RecordTrades => AccessLevel::Studies,
+            Self::ManageMembers | Self::ManageMail => AccessLevel::Administrator,
         }
     }
 }
@@ -48,13 +54,51 @@ pub enum Caller {
 }
 
 impl Caller {
-    /// The member behind this call, if their level holds the permission.
+    /// The member behind this call, if their level holds the permission. A temporary password opens
+    /// only their own settings, where they replace it.
     pub(crate) fn allowed(&self, permission: Permission) -> Result<&Member, Refusal> {
         let Self::Member(member) = self;
-        if member.access_level >= permission.needs() {
+        if member.must_change_password && permission != Permission::OwnSettings {
+            Err(Refusal::PasswordChangeNeeded)
+        } else if member.access_level >= permission.needs() {
             Ok(member)
         } else {
             Err(Refusal::NotAllowed)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Language;
+
+    fn may(access_level: AccessLevel, must_change_password: bool, p: Permission) -> bool {
+        let member = Member {
+            id: uuid::Uuid::nil(),
+            name: "Anna".to_string(),
+            access_level,
+            language: Language::English,
+            must_change_password,
+        };
+        Caller::Member(member).allowed(p).is_ok()
+    }
+
+    /// E02-REQ-16
+    #[test]
+    fn each_level_holds_its_permissions() {
+        use AccessLevel::{Administrator, ReadOnly, Studies};
+        for (permission, levels) in [
+            (Permission::OwnSettings, &AccessLevel::ALL[..]),
+            (Permission::RecordTrades, &[Studies, Administrator]),
+            (Permission::ManageMembers, &[Administrator]),
+            (Permission::ManageMail, &[Administrator]),
+        ] {
+            for level in [ReadOnly, Studies, Administrator] {
+                assert_eq!(may(level, false, permission), levels.contains(&level));
+                let own = permission == Permission::OwnSettings;
+                assert_eq!(may(level, true, permission), own, "temporary password");
+            }
         }
     }
 }

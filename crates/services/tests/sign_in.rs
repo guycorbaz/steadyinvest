@@ -1,50 +1,10 @@
 //! The first administrator, signing in and sessions, on a real PostgreSQL and with a set clock.
 
-use jiff::{SignedDuration, Timestamp};
-use std::sync::{Arc, Mutex};
-use steadyinvest_services::{AccessLevel, Caller, Clock, Language, Refusal, Services};
-use steadyinvest_store::testing::TestDatabase;
+mod common;
 
-const PASSWORD: &str = "correct horse battery";
-
-struct SetClock(Mutex<Timestamp>);
-
-impl SetClock {
-    fn advance(&self, by: SignedDuration) {
-        *self.0.lock().unwrap() += by;
-    }
-}
-
-impl Clock for SetClock {
-    fn now(&self) -> Timestamp {
-        *self.0.lock().unwrap()
-    }
-}
-
-async fn installation() -> (TestDatabase, Services, Arc<SetClock>) {
-    let db = TestDatabase::create().await;
-    let clock = Arc::new(SetClock(Mutex::new(
-        "2027-03-14T08:00:00Z".parse().unwrap(),
-    )));
-    let services = Services::new(db.store().await, clock.clone()).unwrap();
-    (db, services, clock)
-}
-
-async fn set_up(services: &Services) -> String {
-    let code = services.setup_code().await.unwrap().unwrap().shown();
-    let session = services
-        .set_up(&code, "Anna", PASSWORD.to_string(), Language::English)
-        .await
-        .unwrap();
-    session.token
-}
-
-async fn sign_in(services: &Services, name: &str, password: &str) -> Result<String, Refusal> {
-    services
-        .sign_in(name, password.to_string())
-        .await
-        .map(|s| s.token)
-}
+use common::{PASSWORD, installation, set_up, sign_in};
+use jiff::SignedDuration;
+use steadyinvest_services::{AccessLevel, Caller, Language, Refusal};
 
 /// E02-REQ-06
 #[tokio::test]

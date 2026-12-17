@@ -14,6 +14,7 @@ http=http://localhost:$STEADYINVEST_PORT
 https=https://localhost:$https_port
 export STEADYINVEST_PUBLIC_ADDRESS=$http
 unset STEADYINVEST_DATABASE_PASSWORD
+export STEADYINVEST_SMTP_PASSWORD=smtp-only-for-this-test-5b2c
 
 compose() { docker compose --env-file /dev/null -p "$project" -f compose.yaml "$@"; }
 # Read whole logs into a variable before searching: `logs | grep -q` can miss what it looks for.
@@ -63,6 +64,14 @@ export SETUP_CODE
 echo "A browser goes from the first page to signing out"
 browse "$http" first-day
 
+echo "The administrator manages accounts and e-mail, and each level sees its own actions"
+browse "$http" members
+
+echo "A copy of the database holds no SMTP password"
+dump=$(compose exec -T database pg_dump -U steadyinvest steadyinvest) || fail "no dump"
+[[ $dump == *"club@example.org"* ]] || fail "this check sees no e-mail settings"
+[[ $dump != *"$STEADYINVEST_SMTP_PASSWORD"* ]] || fail "SMTP password in the database"
+
 echo "The server stops cleanly, even with an unfinished request"
 exec 3<>"/dev/tcp/127.0.0.1/$STEADYINVEST_PORT"
 printf 'POST /app/sign-in HTTP/1.1\r\nHost: localhost\r\nOrigin: %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{' "$http" >&3
@@ -85,6 +94,15 @@ docker run -d --name "$proxy" --network host caddy:2 caddy reverse-proxy \
 for _ in $(seq 30); do curl -fsSk "$https/health" >/dev/null 2>&1 && break; sleep 1; done
 browse "$https" behind-https
 
+echo "A command on the machine helps an administrator who is locked out"
+reset() { compose exec -T server steadyinvest-server reset-password "$1" 2>&1; }
+if out=$(reset Nobody); then fail "reset of nobody"; fi
+[[ $out == *"Administrators: Anna"* ]] || fail "administrators not named: $out"
+out=$(reset Anna) || fail "reset: $out"
+TEMPORARY_PASSWORD=$(grep -oE '[A-Z2-9]{5}(-[A-Z2-9]{5}){3}' <<<"$out") || fail "no password: $out"
+export TEMPORARY_PASSWORD
+browse "$https" locked-out
+
 echo "With another database password, the server names the setting"
 good=$STEADYINVEST_DATABASE_PASSWORD
 if out=$(STEADYINVEST_DATABASE_PASSWORD=another compose run --rm --no-deps server 2>&1); then
@@ -97,5 +115,8 @@ echo "No password is in the logs"
 all=$first_log$(logs)
 [[ $all == *"first administrator created"* ]] || fail "this check sees no log"
 [[ $all != *"$good"* ]] || fail "database password in the log"
+[[ $all != *"$STEADYINVEST_SMTP_PASSWORD"* ]] || fail "SMTP password in the log"
+[[ $all != *"$TEMPORARY_PASSWORD"* ]] || fail "temporary password in the log"
+[[ $all != *@example.org* ]] || fail "e-mail address in the log"
 [[ ${all,,} != *"correct horse"* ]] || fail "member password in the log"
 echo "All checks passed"

@@ -1,26 +1,12 @@
 // The first day of an installation, in a browser set to French.
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
 
-const PASSWORD = 'correct horse battery';
 const code = process.env.SETUP_CODE ?? '';
 
 test.describe.configure({ mode: 'serial' });
 
-/** Accessibility, and nothing that the content rules of the page blocked. */
-async function expectSoundPage(page: Page) {
-	const { violations } = await new AxeBuilder({ page }).analyze();
-	expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
-}
-
-test.beforeEach(({ page }) => {
-	page.on('console', (m) => {
-		if (/Content Security Policy/i.test(m.text())) throw new Error(m.text());
-	});
-	page.on('pageerror', (e) => {
-		throw e;
-	});
-});
+test.beforeEach(({ page }) => failOnErrors(page));
 
 test('the first administrator is created with the code of the log', async ({ page }) => {
 	await page.goto('/');
@@ -55,15 +41,10 @@ test('the first administrator is created with the code of the log', async ({ pag
 
 test('the member signs in, chooses French and finds it again', async ({ page, browser }) => {
 	await page.goto('/');
-	const signIn = async (on: Page, password: string) => {
-		await on.getByLabel('Name').fill('anna');
-		await on.getByLabel('Password').fill(password);
-		await on.getByRole('button', { name: 'Sign in' }).click();
-	};
-	await signIn(page, 'wrong password');
+	await signIn(page, 'anna', 'wrong password');
 	await expect(page.getByRole('alert')).toHaveText('The name or the password is wrong.');
 	await expectSoundPage(page);
-	await signIn(page, PASSWORD);
+	await signIn(page, 'anna', PASSWORD);
 	await expect(page.getByRole('heading')).toHaveText('Welcome, Anna');
 
 	await page.getByLabel('Language').selectOption('fr');
@@ -81,7 +62,7 @@ test('the member signs in, chooses French and finds it again', async ({ page, br
 	// The choice belongs to the account: another browser starts in English and then shows French.
 	const other = await browser.newPage();
 	await other.goto('/');
-	await signIn(other, PASSWORD);
+	await signIn(other, 'anna', PASSWORD);
 	await expect(other.getByRole('heading')).toHaveText('Bienvenue, Anna');
 	await other.close();
 });

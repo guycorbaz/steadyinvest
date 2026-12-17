@@ -1,0 +1,34 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page } from '@playwright/test';
+
+export const PASSWORD = 'correct horse battery';
+
+/** Accessibility, and nothing that the content rules of the page blocked. */
+export async function expectSoundPage(page: Page) {
+	const { violations } = await new AxeBuilder({ page }).analyze();
+	expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+}
+
+/** Errors in the page, and what its content rules blocked, fail the test. */
+export function failOnErrors(page: Page) {
+	page.on('console', (m) => {
+		if (/Content Security Policy/i.test(m.text())) throw new Error(m.text());
+	});
+	page.on('pageerror', (e) => {
+		throw e;
+	});
+}
+
+export async function signIn(page: Page, name: string, password: string) {
+	await page.getByLabel('Name').fill(name);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/** The page that a temporary password opens. */
+export async function choosePassword(page: Page, password: string) {
+	await expect(page.getByRole('heading')).toHaveText('Choose your password');
+	await page.getByLabel('New password').fill(password);
+	await page.getByLabel('Confirm the password').fill(password);
+	await page.getByRole('button', { name: 'Change the password' }).click();
+}

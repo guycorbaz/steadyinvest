@@ -4,6 +4,7 @@
 FROM rust:1.100-trixie AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY locales locales
 COPY crates crates
 RUN cargo build --release --locked -p steadyinvest-server
 
@@ -16,7 +17,7 @@ COPY web ./
 RUN npm run build
 
 FROM debian:trixie-slim
-# The certificates let the server check the data provider.
+# The certificates let the server check the data provider and the SMTP server.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home steadyinvest

@@ -22,6 +22,15 @@ pub(crate) fn random_text() -> Result<String, Refusal> {
         .collect())
 }
 
+/// In groups of five, as people copy it.
+pub(crate) fn in_groups(text: &str) -> String {
+    let groups: Vec<&str> = (0..text.len())
+        .step_by(5)
+        .map(|i| &text[i..text.len().min(i + 5)])
+        .collect();
+    groups.join("-")
+}
+
 pub(crate) fn sha256(text: &str) -> [u8; 32] {
     Sha256::digest(text.as_bytes()).into()
 }

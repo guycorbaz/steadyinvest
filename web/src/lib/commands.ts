@@ -2,7 +2,13 @@
 import { hasText, t, type Language } from './text.svelte';
 
 export type AccessLevel = 'read_only' | 'studies' | 'administrator';
-export type Member = { name: string; access_level: AccessLevel; language: Language };
+export const ACCESS_LEVELS: AccessLevel[] = ['read_only', 'studies', 'administrator'];
+export type Member = {
+	name: string;
+	access_level: AccessLevel;
+	language: Language;
+	must_change_password: boolean;
+};
 export type Installation = { version: string; needs_setup: boolean; member: Member | null };
 
 export class Refusal extends Error {
@@ -54,3 +60,33 @@ export const signOut = () => ask<void>('POST', 'sign-out');
 export const setUp = (code: string, name: string, password: string, language: Language) =>
 	ask<{ member: Member }>('POST', 'setup', { code, name, password, language });
 export const saveLanguage = (language: Language) => ask<void>('PUT', 'language', { language });
+export const changePassword = (current: string | null, password: string) =>
+	ask<void>('PUT', 'password', { current, password });
+
+export type ListedMember = {
+	id: string;
+	name: string;
+	access_level: AccessLevel;
+	closed: boolean;
+	you: boolean;
+};
+export const readMembers = () => ask<{ members: ListedMember[] }>('GET', 'members');
+export const createMember = (name: string, access_level: AccessLevel) =>
+	ask<{ name: string; temporary_password: string }>('POST', 'members', { name, access_level });
+export const saveAccessLevel = (id: string, access_level: AccessLevel) =>
+	ask<void>('PUT', `members/${id}/access-level`, { access_level });
+export const resetPassword = (id: string) =>
+	ask<{ temporary_password: string }>('POST', `members/${id}/password`);
+export const closeMember = (id: string) => ask<void>('POST', `members/${id}/close`);
+
+export type MailSettings = {
+	host: string;
+	port: number;
+	encryption: string;
+	user: string;
+	sender: string;
+};
+export const readMail = () =>
+	ask<{ settings: MailSettings | null; password_set: boolean }>('GET', 'mail');
+export const saveMail = (settings: MailSettings) => ask<void>('PUT', 'mail', settings);
+export const sendTestMail = (to: string) => ask<void>('POST', 'mail/test', { to });

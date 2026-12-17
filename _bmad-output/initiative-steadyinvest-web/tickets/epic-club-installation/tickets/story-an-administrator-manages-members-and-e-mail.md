@@ -63,3 +63,9 @@ Verify: The owner creates one account for each level, signs in with each, and re
 
 - Decision: 2026-12-17, an administrator gives a temporary password to a member who lost theirs; no link by e-mail (owner).
 - Step for a person: the owner enters their own SMTP settings and confirms that the e-mail arrived.
+- Choice made while building: a new account also starts with a temporary password, shown once to the administrator.
+- Choice made while building: members can change their own password; their other sessions then end.
+- Choice made while building: closing an account is final, and its name cannot be given again, so that past records name one person.
+- Choice made while building: the test e-mail goes to an address typed for the test. Members have no e-mail address yet; the warnings epic needs one.
+- Known limit: the SMTP certificate must be known to the system. A server with a private certificate authority is refused with the reason.
+- The command on the machine is `docker compose exec server steadyinvest-server reset-password NAME`. It helps administrators only and does not disturb the running server.

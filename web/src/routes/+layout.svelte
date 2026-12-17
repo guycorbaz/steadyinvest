@@ -1,7 +1,9 @@
 <script lang="ts">
 	import '../app.css';
+	import { page } from '$app/state';
 	import { onMount, type Snippet } from 'svelte';
 	import LanguageChoice from '#lib/LanguageChoice.svelte';
+	import OwnPassword from '#lib/OwnPassword.svelte';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import SetUp from '#lib/SetUp.svelte';
 	import SignIn from '#lib/SignIn.svelte';
@@ -20,6 +22,16 @@
 		session.arrived = false;
 		main.focus();
 	}
+
+	const links = $derived([
+		...(session.installation?.member?.access_level === 'administrator'
+			? [
+					{ href: '/accounts', text: t('menu-accounts') },
+					{ href: '/mail', text: t('menu-mail') }
+				]
+			: []),
+		{ href: '/account', text: t('menu-own-account') }
+	]);
 
 	async function signOut() {
 		session.notice = null;
@@ -48,11 +60,24 @@
 	<SetUp />
 {:else if !session.installation.member}
 	<SignIn />
+{:else if session.installation.member.must_change_password}
+	<OwnPassword />
 {:else}
 	<div class="flex min-h-screen flex-col">
 		<header class="border-b border-line bg-white">
 			<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-				<a href="/" class="mr-auto text-lg font-semibold text-primary">{t('app-name')}</a>
+				<a href="/" class="text-lg font-semibold text-primary">{t('app-name')}</a>
+				<nav aria-label={t('menu')} class="mr-auto flex flex-wrap gap-x-4 gap-y-1 text-sm">
+					{#each links as link (link.href)}
+						<a
+							href={link.href}
+							aria-current={page.url.pathname === link.href ? 'page' : undefined}
+							class="underline-offset-4 hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+						>
+							{link.text}
+						</a>
+					{/each}
+				</nav>
 				{#if session.notice}
 					<p role="alert" class="text-sm text-error">{session.notice.text()}</p>
 				{/if}

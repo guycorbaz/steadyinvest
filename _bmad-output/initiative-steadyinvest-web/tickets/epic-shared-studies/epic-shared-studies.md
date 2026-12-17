@@ -49,3 +49,7 @@ A person alone or a small group completes validated studies in the browser.
 - decisions — {project-root}/_bmad-output/initiative-steadyinvest-web/owner-decisions.md
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r1-ux.md, sections 2 to 5
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-ux.md, sections 1 to 3
+
+## Notes
+
+- Frozen verdicts are compared digit for digit, and a library update can change the last digits of growth rates (about 2e-23, seen with rust_decimal 1.43 on 2026-12-17). Round the stored figures, or compare them with a tolerance, before the first study is stored.

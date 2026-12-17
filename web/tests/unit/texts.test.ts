@@ -27,6 +27,7 @@ test('the names put together at run time exist', () => {
 		(m) => `access-level-${m[1]!.replaceAll('_', '-')}`
 	);
 	expect(levels).toHaveLength(3);
+	levels.push(...levels.map((id) => id.replace('access-level', 'accounts-level')));
 	const languages = globSync('*', { cwd: '../locales' }).map((code) => `language-${code}`);
 	expect(languages).toHaveLength(2);
 	expect([...levels, ...languages].filter((id) => !texts.has(id))).toEqual([]);

@@ -3,11 +3,17 @@
 mod access;
 mod accounts;
 mod clock;
+mod mail;
+mod members;
 mod secret;
+mod texts;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, SESSION_DAYS, Session, SetupCode};
 pub use clock::{Clock, SystemClock};
+pub use mail::{MailSettings, MailState};
+pub use members::{ListedMember, NewAccount};
+pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{Access, Store, StoreError};
 
 use std::sync::Arc;
@@ -36,6 +42,31 @@ pub enum Refusal {
     PasswordTooLong { max: usize },
     #[error("the access level does not allow this")]
     NotAllowed,
+    /// The password is a temporary one: nothing else is open before it is replaced.
+    #[error("the password must be changed first")]
+    PasswordChangeNeeded,
+    #[error("the session has ended")]
+    SessionEnded,
+    #[error("the present password is wrong")]
+    WrongPassword,
+    #[error("the new password is the temporary one")]
+    SamePassword,
+    #[error("an account has this name")]
+    NameTaken,
+    #[error("no open account")]
+    UnknownMember,
+    #[error("the only administrator")]
+    LastAdministrator,
+    #[error("not the address of a server")]
+    InvalidServer,
+    #[error("not an e-mail address")]
+    InvalidAddress,
+    #[error("no e-mail settings")]
+    NoMailSettings,
+    #[error("no SMTP password in the settings of the server")]
+    NoMailPassword,
+    #[error(transparent)]
+    Mail(#[from] MailError),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error("internal: {0}")]
@@ -53,6 +84,8 @@ pub struct Services {
     /// Those who may wait for a slot. Beyond them the answer is "busy" at once, so that a flood of
     /// attempts neither piles up nor fills the database.
     sign_in_queue: Arc<Semaphore>,
+    /// From the settings of the server, never from the database.
+    smtp_password: Option<Arc<str>>,
 }
 
 /// About half a second of work.
@@ -66,7 +99,15 @@ impl Services {
             setup_code: Arc::new(SetupCode::random()?),
             password_slots: Arc::new(Semaphore::new(2)),
             sign_in_queue: Arc::new(Semaphore::new(SIGN_IN_QUEUE)),
+            smtp_password: None,
         })
+    }
+
+    pub fn with_smtp_password(self, password: Option<String>) -> Self {
+        Self {
+            smtp_password: password.map(Arc::from),
+            ..self
+        }
     }
 
     pub async fn database_answers(&self) -> bool {
