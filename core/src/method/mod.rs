@@ -19,6 +19,25 @@ pub const USABLE_YEARS_FLOOR: u32 = 5;
 /// Default forecast horizon, in years (spec §1/§4/§5).
 pub const FORECAST_HORIZON_YEARS: u32 = 5;
 
+/// The trend line reads at most the last this many fiscal years (owner decision 2026-12-16).
+pub const TREND_YEARS: i32 = 10;
+
+/// A trend line growing by more than 20 % a year raises a warning (owner decision 2026-12-16).
+pub fn growth_warning_pct() -> Decimal {
+    Decimal::new(20, 0)
+}
+
+/// Earnings whose typical distance to their trend line exceeds 25 % raise a warning (owner decision
+/// 2026-12-17).
+pub fn spread_warning_pct() -> Decimal {
+    Decimal::new(25, 0)
+}
+
+/// How the historical growth is measured and where a growth projection starts: the least-squares
+/// line on logarithms, from its value in the latest kept year. Until `ssg-1.4.0`: the rate between
+/// the first and last usable years, and the latest year's own EPS.
+pub const GROWTH_METHOD: &str = "least_squares_log";
+
 /// Number of price zones (Buy / Neutral / Sell) of the forecast range (spec §4).
 pub const ZONE_COUNT: u32 = 3;
 
@@ -218,6 +237,10 @@ pub fn method_fingerprint() -> String {
     p.push(format!("method_version={METHOD_VERSION}"));
     p.push(format!("usable_years_floor={USABLE_YEARS_FLOOR}"));
     p.push(format!("forecast_horizon_years={FORECAST_HORIZON_YEARS}"));
+    p.push(format!("growth_method={GROWTH_METHOD}"));
+    p.push(format!("trend_years={TREND_YEARS}"));
+    p.push(format!("growth_warning_pct={}", d(growth_warning_pct())));
+    p.push(format!("spread_warning_pct={}", d(spread_warning_pct())));
     p.push(format!("zone_count={ZONE_COUNT}"));
     p.push(format!("outer_zone_share={}", d(outer_zone_share())));
     p.push(format!(
@@ -286,7 +309,7 @@ mod tests {
     /// assertion prints the new value).
     #[test]
     fn method_fingerprint_is_pinned_to_version() {
-        const EXPECTED: &str = "bbe2e0df6d1a0248310c35c02528761beb63003089c6e6154d59a6d8265c63e9";
+        const EXPECTED: &str = "a99aa0eb3e069ce736f131411ac95b79996af98fb4142bcaac9d0d54c741c62a";
         assert_eq!(
             method_fingerprint(),
             EXPECTED,

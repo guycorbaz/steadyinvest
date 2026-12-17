@@ -21,15 +21,17 @@ mod growth;
 mod management;
 mod return_proj;
 mod risk_reward;
+mod trend;
 mod types;
 mod valuation;
 
-pub use growth::{EpsSeedBand, endpoints_cagr_pct, least_squares_log_eps_band, project};
+pub use growth::{endpoints_cagr_pct, project};
+pub use trend::{NoTrendLine, TrendLine, TrendWarning};
 pub use types::{
-    CalcFinding, CriterionFact, ForecastLowCandidates, ForecastLowOption, GrowthOutputs,
-    JudgmentInputs, ManagementOutputs, MarketObservations, PricePosition, QualityFlagKey,
-    ReturnOutputs, RiskRewardOutputs, SsgOutputs, Trend, UpsideDownside, ValuationOutputs,
-    VerdictFacts, YearRatios, YearValuation, Zone, ZoneBounds,
+    CalcFinding, CriterionFact, EstimateSource, ForecastLowCandidates, ForecastLowOption,
+    GrowthOutputs, JudgmentInputs, ManagementOutputs, MarketObservations, PricePosition,
+    QualityFlagKey, ReturnOutputs, RiskRewardOutputs, SsgOutputs, Trend, UpsideDownside,
+    ValuationOutputs, VerdictFacts, YearRatios, YearValuation, Zone, ZoneBounds,
 };
 
 use crate::method::{
@@ -57,8 +59,14 @@ pub fn compute(
     let valuation = valuation::compute(financials, observations, &mut findings);
     let risk_reward =
         risk_reward::compute(&growth, &valuation, judgment, observations, &mut findings);
-    let returns =
-        return_proj::compute(financials, &valuation, &risk_reward, judgment, observations);
+    let returns = return_proj::compute(
+        financials,
+        &growth,
+        &valuation,
+        &risk_reward,
+        judgment,
+        observations,
+    );
     let quality_flags = quality_flags(&growth, &management, &valuation, &risk_reward, judgment);
     let verdict_facts = verdict_facts(&valuation, &risk_reward, &returns);
     SsgOutputs {

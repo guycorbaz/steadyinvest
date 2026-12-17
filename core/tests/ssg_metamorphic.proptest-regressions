@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a6b93b85d3aab5baa10db43aa4c9af53bd1846cfc3dd9767737ea5578b5812b8 # shrinks to year_values = [[1, 1748, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1]], k_mantissa = 43, k_scale = 0, eps_estimate = 650964, high_pe_int = 1, low_pe = 1, range_third = 1, current = 1, dividend = 1, eps_growth_pct = 0, payout_fraction = 0, ttm = 1

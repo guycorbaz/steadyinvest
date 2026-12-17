@@ -10,12 +10,14 @@ use crate::method::{LOAD_BEARING_JUDGMENT_INPUTS, LOAD_BEARING_YEAR_FIELDS};
 
 /// Gate state of ONE load-bearing input (spec §5) — four neutral, fact-stating cases (FR13).
 ///
-/// The verdict is `Full` only when every gate is [`GateState::ValidatedFresh`]; the other three
+/// The verdict is `Full` only when every gate is [`GateState::ValidatedFresh`]; the other
 /// states each name the §5 degradation fact they stand for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateState {
     /// The input is absent (§5 "missing").
     Missing,
+    /// No member gave the input: the engine uses its own proposal (E01-REQ-13).
+    Proposed,
     /// The input is present but its review state is not ✓ (§5 "not validated (review ≠ ✓)").
     NotValidated,
     /// The input is present and validated but stale (§5 "stale").
@@ -95,6 +97,19 @@ impl InputGates {
             year_gates,
             judgment_gates,
         }
+    }
+
+    /// The high estimate is the engine's proposal, whatever the caller's gate says.
+    pub(super) fn with_proposed_high_eps(mut self) -> Self {
+        for (name, gate) in LOAD_BEARING_JUDGMENT_INPUTS
+            .iter()
+            .zip(&mut self.judgment_gates)
+        {
+            if *name == "estimated_high_eps" {
+                *gate = GateState::Proposed;
+            }
+        }
+        self
     }
 
     /// Per-usable-year gates, in the order supplied by the caller.
