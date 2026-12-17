@@ -67,5 +67,8 @@ Verify: The owner creates one account for each level, signs in with each, and re
 - Choice made while building: members can change their own password; their other sessions then end.
 - Choice made while building: closing an account is final, and its name cannot be given again, so that past records name one person.
 - Choice made while building: the test e-mail goes to an address typed for the test. Members have no e-mail address yet; the warnings epic needs one.
-- Known limit: the SMTP certificate must be known to the system. A server with a private certificate authority is refused with the reason.
+- Known limit: the SMTP certificate must be known to the system. A server with a private certificate authority is refused with the reason. Mounting the certificate of that authority and naming it in `SSL_CERT_FILE` makes it known; it then replaces the public ones.
 - The command on the machine is `docker compose exec server steadyinvest-server reset-password NAME`. It helps administrators only and does not disturb the running server.
+- Known limit: a temporary password does not expire. It has 100 random bits and stops working once replaced.
+- Known limit: an administrator can learn the SMTP password by sending a test to a server of their own. Administrators are trusted with it.
+- Known limit: ten wrong passwords for a name block both its sign-in and a change of its password for 15 minutes.

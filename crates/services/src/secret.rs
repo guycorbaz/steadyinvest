@@ -22,6 +22,15 @@ pub(crate) fn random_text() -> Result<String, Refusal> {
         .collect())
 }
 
+/// A code as it was given, whatever the case, spaces and hyphens it is typed with.
+pub(crate) fn read_code(typed: &str) -> String {
+    typed
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
 /// In groups of five, as people copy it.
 pub(crate) fn in_groups(text: &str) -> String {
     let groups: Vec<&str> = (0..text.len())

@@ -10,13 +10,16 @@ export STEADYINVEST_PORT=${STEADYINVEST_PORT:-18080}
 https_port=$((STEADYINVEST_PORT + 1))
 project=steadyinvest-image-test-$STEADYINVEST_PORT
 proxy=$project-proxy
+mailbox=$project-mailbox
+files=$(mktemp -d)
 http=http://localhost:$STEADYINVEST_PORT
 https=https://localhost:$https_port
 export STEADYINVEST_PUBLIC_ADDRESS=$http
 unset STEADYINVEST_DATABASE_PASSWORD
 export STEADYINVEST_SMTP_PASSWORD=smtp-only-for-this-test-5b2c
 
-compose() { docker compose --env-file /dev/null -p "$project" -f compose.yaml "$@"; }
+compose() { docker compose --env-file /dev/null -p "$project" "${compose_files[@]}" "$@"; }
+compose_files=(-f compose.yaml)
 # Read whole logs into a variable before searching: `logs | grep -q` can miss what it looks for.
 logs() { compose logs --no-color --no-log-prefix "$@" 2>&1; }
 fail() { echo "FAILED: $1" >&2; logs server >&2 || true; exit 1; }
@@ -24,10 +27,10 @@ up() { compose up -d --wait --wait-timeout 150 >/dev/null 2>&1 || fail "not heal
 health() { curl -fsS "http://127.0.0.1:$STEADYINVEST_PORT/health"; }
 browse() { (cd ../web && STEADYINVEST_URL=$1 npm run test:browser -- "$2") || fail "browser: $2"; }
 clean() {
-  docker rm -f "$proxy" >/dev/null 2>&1 || true
+  docker rm -f "$proxy" "$mailbox" >/dev/null 2>&1 || true
   compose down --volumes --timeout 5 >/dev/null 2>&1 || true
 }
-trap clean EXIT
+trap 'clean; rm -rf "$files"' EXIT
 clean
 
 echo "Without a database password, the server names the setting and stops"
@@ -64,6 +67,26 @@ export SETUP_CODE
 echo "A browser goes from the first page to signing out"
 browse "$http" first-day
 
+# An SMTP server that asks for encryption, with a certificate that only its own authority signed.
+(
+  cd "$files"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca.pem -subj "/CN=Test"
+  openssl req -newkey rsa:2048 -nodes -keyout key.pem -out request.pem -subj "/CN=mailbox"
+  openssl x509 -req -in request.pem -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 \
+    -out cert.pem -extfile <(echo "subjectAltName=DNS:mailbox")
+  echo "club:$STEADYINVEST_SMTP_PASSWORD" >users
+  cat >authority.yaml <<END
+services:
+  server:
+    environment: { SSL_CERT_FILE: /authority.pem }
+    volumes: ["$files/ca.pem:/authority.pem:ro"]
+END
+  chmod 755 . && chmod 644 ./*
+) 2>/dev/null
+docker run -d --name "$mailbox" --network "${project}_default" --network-alias mailbox \
+  -v "$files:/files:ro" axllent/mailpit:v1.35 --smtp-tls-cert /files/cert.pem \
+  --smtp-tls-key /files/key.pem --smtp-require-starttls --smtp-auth-file /files/users >/dev/null
+
 echo "The administrator manages accounts and e-mail, and each level sees its own actions"
 browse "$http" members
 
@@ -86,6 +109,7 @@ stopped=$(logs server)
 echo "Behind a proxy that adds HTTPS, the accounts are still there and a member signs in"
 first_log=$(logs)   # the new address makes a new container, and its log starts empty
 export STEADYINVEST_PUBLIC_ADDRESS=$https
+compose_files+=(-f "$files/authority.yaml")
 up "second start"
 state=$(curl -fsS "http://127.0.0.1:$STEADYINVEST_PORT/app/state")
 [[ $state == *'"needs_setup":false'* ]] || fail "accounts lost: $state"
@@ -93,6 +117,8 @@ docker run -d --name "$proxy" --network host caddy:2 caddy reverse-proxy \
   --from "$https" --to "127.0.0.1:$STEADYINVEST_PORT" --internal-certs --disable-redirects >/dev/null
 for _ in $(seq 30); do curl -fsSk "$https/health" >/dev/null 2>&1 && break; sleep 1; done
 browse "$https" behind-https
+received=$(docker exec "$mailbox" wget -qO- http://localhost:8025/api/v1/messages)
+[[ $received == *'"total":1,'* && $received == *"Bonjour Anna"* ]] || fail "not received: $received"
 
 echo "A command on the machine helps an administrator who is locked out"
 reset() { compose exec -T server steadyinvest-server reset-password "$1" 2>&1; }

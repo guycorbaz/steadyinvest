@@ -19,20 +19,22 @@ pub struct NewAccount {
     pub temporary_password: String,
 }
 
-fn outcome(change: Change) -> Result<(), Refusal> {
+pub(crate) fn outcome(change: Change) -> Result<(), Refusal> {
     match change {
         Change::Done => Ok(()),
         Change::Unknown => Err(Refusal::UnknownMember),
         Change::LastAdministrator => Err(Refusal::LastAdministrator),
+        Change::NotAllowed => Err(Refusal::NotAllowed),
+        Change::NameTaken => Err(Refusal::NameTaken),
     }
 }
 
 impl Services {
     async fn temporary_password(&self) -> Result<(String, String), Refusal> {
-        let password = in_groups(&random_text()?);
-        let typed = password.clone();
+        let code = random_text()?;
+        let password = in_groups(&code);
         let hash = self
-            .password_work(None, move || hash_password(&typed))
+            .password_work(None, move || hash_password(&code))
             .await??;
         Ok((password, hash))
     }
@@ -79,13 +81,8 @@ impl Services {
             access_level: access_level.code(),
             language: member.language.code(),
         };
-        if !self
-            .store
-            .add_member(&new, author, self.clock.now())
-            .await?
-        {
-            return Err(Refusal::NameTaken);
-        }
+        let now = self.clock.now();
+        outcome(self.store.add_member(&new, author, now).await?)?;
         Ok(NewAccount {
             member,
             temporary_password,
@@ -126,13 +123,11 @@ impl Services {
     ) -> Result<String, Refusal> {
         let (password, hash) = self.temporary_password().await?;
         let now = self.clock.now();
-        if !self
-            .store
-            .reset_password(member, &hash, author, now)
-            .await?
-        {
-            return Err(Refusal::UnknownMember);
-        }
+        outcome(
+            self.store
+                .reset_password(member, &hash, author, now)
+                .await?,
+        )?;
         Ok(password)
     }
 

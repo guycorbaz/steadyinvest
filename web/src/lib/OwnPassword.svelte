@@ -21,6 +21,7 @@
 	title={t('password-temporary-title')}
 	explanation={t('password-temporary-explanation')}
 	action={t('password-change')}
+	leave
 	{send}
 >
 	<NewPasswordFields label={t('password-new')} bind:password bind:again />

@@ -16,18 +16,36 @@ pub enum Change {
     Unknown,
     /// Nobody could manage the installation any more.
     LastAdministrator,
+    /// The author lost the right to do this since the command started.
+    NotAllowed,
+    /// An account has this name, perhaps a closed one.
+    NameTaken,
 }
 
-/// The open account `id` and whether it is the only administrator. Until the transaction ends, no
-/// other one can take an administrator away.
-async fn lock_member(
+/// Start a change by an administrator. Until it ends, no other one can take an administrator away.
+/// `false`: the author is not an administrator any more.
+pub(crate) async fn administrator_acts(
     db: &mut PgConnection,
-    id: Uuid,
-) -> Result<Option<(Member, bool)>, sqlx::Error> {
+    author: Uuid,
+) -> Result<bool, sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(LOCK_ADMINISTRATORS)
         .execute(&mut *db)
         .await?;
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM members WHERE id = $1 \
+         AND access_level = 'administrator' AND closed_at IS NULL)",
+    )
+    .bind(author)
+    .fetch_one(db)
+    .await
+}
+
+/// The open account `id` and whether it is the only administrator.
+async fn open_member(
+    db: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<(Member, bool)>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT *, access_level = 'administrator' AND NOT EXISTS (SELECT FROM members o \
          WHERE o.id <> m.id AND o.access_level = 'administrator' AND o.closed_at IS NULL) AS last \
@@ -62,17 +80,20 @@ impl Store {
             .collect()
     }
 
-    /// Add an account with a temporary password. `false` when the name is taken, even by a closed
-    /// account: past records must name one person.
+    /// Add an account with a temporary password. The name of a closed account stays taken: past
+    /// records must name one person.
     pub async fn add_member(
         &self,
         new: &NewMember,
         author: Uuid,
         now: Timestamp,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Change, StoreError> {
         let mut tx = self.pool.begin().await?;
+        if !administrator_acts(&mut tx, author).await? {
+            return Ok(Change::NotAllowed);
+        }
         if !insert_member(&mut tx, new, true, now).await? {
-            return Ok(false);
+            return Ok(Change::NameTaken);
         }
         let event = Event {
             member: new.id,
@@ -82,7 +103,7 @@ impl Store {
         };
         insert_event(&mut tx, event, now).await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(Change::Done)
     }
 
     pub async fn set_access_level(
@@ -93,7 +114,10 @@ impl Store {
         now: Timestamp,
     ) -> Result<Change, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let Some((member, last)) = lock_member(&mut tx, id).await? else {
+        if !administrator_acts(&mut tx, author).await? {
+            return Ok(Change::NotAllowed);
+        }
+        let Some((member, last)) = open_member(&mut tx, id).await? else {
             return Ok(Change::Unknown);
         };
         if member.access_level == access_level {
@@ -126,7 +150,10 @@ impl Store {
         now: Timestamp,
     ) -> Result<Change, StoreError> {
         let mut tx = self.pool.begin().await?;
-        match lock_member(&mut tx, id).await? {
+        if !administrator_acts(&mut tx, author).await? {
+            return Ok(Change::NotAllowed);
+        }
+        match open_member(&mut tx, id).await? {
             None => return Ok(Change::Unknown),
             Some((_, true)) => return Ok(Change::LastAdministrator),
             Some(_) => {}
@@ -149,15 +176,20 @@ impl Store {
     }
 
     /// Give an open account a temporary password. Its sessions end, and earlier failed attempts are
-    /// forgotten. `false` when there is no such account.
+    /// forgotten. Without author, the command on the machine does it.
     pub async fn reset_password(
         &self,
         id: Uuid,
         password_hash: &str,
         author: Option<Uuid>,
         now: Timestamp,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Change, StoreError> {
         let mut tx = self.pool.begin().await?;
+        if let Some(author) = author
+            && !administrator_acts(&mut tx, author).await?
+        {
+            return Ok(Change::NotAllowed);
+        }
         let name_key: Option<String> = sqlx::query_scalar(
             "UPDATE members SET password_hash = $2, password_temporary = true \
              WHERE id = $1 AND closed_at IS NULL RETURNING name_key",
@@ -167,7 +199,7 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?;
         let Some(name_key) = name_key else {
-            return Ok(false);
+            return Ok(Change::Unknown);
         };
         end_sessions(&mut tx, id).await?;
         sqlx::query("DELETE FROM sign_in_failures WHERE name_key = $1")
@@ -182,7 +214,7 @@ impl Store {
         };
         insert_event(&mut tx, event, now).await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(Change::Done)
     }
 
     /// The key of the member's name and their password hash, while the account is open.

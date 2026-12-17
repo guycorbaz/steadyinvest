@@ -89,6 +89,16 @@ test('a reset and a closing end the sessions of that member', async ({ browser }
 	anna.once('dialog', (d) => d.dismiss());
 	await anna.getByRole('button', { name: 'Close the account of Chloe' }).click();
 	await expect(anna.getByLabel('Access level of Chloe')).toBeVisible();
+	// Dora takes her own rights away: the page keeps nothing she may no longer use.
+	const dora = await open(browser, 'Dora', PASSWORD);
+	await dora.getByRole('link', { name: 'Accounts' }).click();
+	await dora.getByLabel('Access level of Dora').selectOption('studies');
+	dora.once('dialog', (d) => d.accept());
+	await dora.getByRole('button', { name: 'Save the access level of Dora' }).click();
+	await expect(dora.getByRole('alert').first()).toHaveText('Your access level does not allow this.');
+	await expect(dora.getByRole('listitem')).toHaveCount(0);
+	await dora.context().close();
+
 	for (const name of ['Chloe', 'Dora']) {
 		anna.once('dialog', (d) => d.accept());
 		await anna.getByRole('button', { name: `Close the account of ${name}` }).click();
@@ -100,9 +110,17 @@ test('a reset and a closing end the sessions of that member', async ({ browser }
 
 	// Anna is the only administrator left.
 	await anna.getByLabel('Access level of Anna').selectOption('studies');
+	anna.once('dialog', (d) => d.accept());
+	await anna.getByRole('button', { name: 'Save the access level of Anna' }).click();
 	await expect(anna.getByRole('alert').first()).toContainText('This is the only administrator.');
 	await expect(anna.getByLabel('Access level of Anna')).toHaveValue('administrator');
+	// Choosing changes nothing before it is saved.
 	await anna.getByLabel('Access level of Ben').selectOption('read_only');
+	await anna.reload();
+	await expect(anna.getByLabel('Access level of Ben')).toHaveValue('studies');
+	await anna.getByLabel('Access level of Ben').selectOption('read_only');
+	await anna.getByRole('button', { name: 'Save the access level of Ben' }).click();
+	await expect(anna.getByText('Ben now has this access level: read-only.')).toBeVisible();
 	await anna.reload();
 	await expect(anna.getByLabel('Access level of Ben')).toHaveValue('read_only');
 	await expectSoundPage(anna);
@@ -111,17 +129,19 @@ test('a reset and a closing end the sessions of that member', async ({ browser }
 test('the e-mail settings are kept, and a test tells why it failed', async () => {
 	await anna.getByRole('link', { name: 'E-mail' }).click();
 	await expect(anna.getByText('SMTP password: configured.')).toBeVisible();
-	await anna.getByLabel('SMTP server').fill('server');
-	await anna.getByLabel('Port').fill('1');
+	await anna.getByLabel('SMTP server').fill('mailbox');
+	await anna.getByLabel('Port').fill('1025');
 	await anna.getByLabel('User').fill('club');
 	await anna.getByLabel('Sender address').fill('club@example.org');
 	await anna.getByRole('button', { name: 'Save' }).click();
 	await expect(anna.getByText('The settings are saved.')).toBeVisible();
 	await anna.reload();
-	await expect(anna.getByLabel('SMTP server')).toHaveValue('server');
+	await expect(anna.getByLabel('SMTP server')).toHaveValue('mailbox');
 	await anna.getByLabel('Send to').fill('anna@example.org');
 	await anna.getByRole('button', { name: 'Send a test e-mail' }).click();
-	await expect(anna.getByText('The SMTP server does not answer. Reason:')).toBeVisible();
+	// Nobody has told this server to trust the certificate of the mailbox.
+	await expect(anna.getByText('No encrypted connection with the SMTP server.')).toBeVisible();
+	await expect(anna.getByText('UnknownIssuer')).toBeVisible();
 	await expectSoundPage(anna);
 });
 

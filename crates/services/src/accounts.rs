@@ -1,6 +1,8 @@
 //! The first administrator, signing in and out, and the member's language.
 
-use crate::secret::{hash_password, in_groups, password_matches, random, random_text, sha256};
+use crate::secret::{
+    hash_password, in_groups, password_matches, random, random_text, read_code, sha256,
+};
 use crate::{AccessLevel, Caller, Permission, Refusal, Services};
 use jiff::{SignedDuration, Timestamp};
 use std::sync::LazyLock;
@@ -87,14 +89,9 @@ impl SetupCode {
         in_groups(&self.0)
     }
 
-    /// Case, spaces and hyphens do not matter. Hashes are compared, so the time taken tells nothing.
+    /// Hashes are compared, so the time taken tells nothing.
     fn is(&self, typed: &str) -> bool {
-        let typed: String = typed
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_uppercase())
-            .collect();
-        sha256(&typed) == sha256(&self.0)
+        sha256(&read_code(typed)) == sha256(&self.0)
     }
 }
 
@@ -216,12 +213,18 @@ impl Services {
         if password.chars().count() > PASSWORD_MAX {
             return Err(Refusal::WrongSignIn);
         }
-        let place = self.count_attempt(&name_key).await?;
+        let place = self.queue_place()?;
+        self.count_attempt(&name_key).await?;
         let (member, hash) = match self.store.member_to_sign_in(&name_key).await? {
             Some((member, hash)) => (Some(member), Some(hash)),
             None => (None, None),
         };
         let kept_hash = hash.clone();
+        // A temporary password is a code that someone copied by hand.
+        let password = match &member {
+            Some(member) if member.password_temporary => read_code(&password),
+            _ => password,
+        };
         let matches = self
             .password_work(Some(place), move || {
                 match (hash.as_ref(), NOBODY.as_ref()) {
@@ -257,14 +260,13 @@ impl Services {
         })
     }
 
-    /// Count one attempt at the password of this name, and take the place in the queue that its
-    /// calculation needs.
-    async fn count_attempt(&self, name_key: &str) -> Result<OwnedSemaphorePermit, Refusal> {
-        let place = self
-            .sign_in_queue
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Refusal::Busy)?;
+    fn queue_place(&self) -> Result<OwnedSemaphorePermit, Refusal> {
+        let queue = self.sign_in_queue.clone();
+        queue.try_acquire_owned().map_err(|_| Refusal::Busy)
+    }
+
+    /// Count one attempt at the password of this name.
+    async fn count_attempt(&self, name_key: &str) -> Result<(), Refusal> {
         let now = self.clock.now();
         let forget_before = now - ATTEMPTS_WINDOW - ATTEMPTS_WINDOW;
         if let Some(end) = self
@@ -276,7 +278,7 @@ impl Services {
                 minutes: minutes_until(end, now),
             });
         }
-        Ok(place)
+        Ok(())
     }
 
     fn sessions_used_since(&self) -> Timestamp {
@@ -328,13 +330,16 @@ impl Services {
         let Some((name_key, old_hash)) = self.store.own_password(member.id).await? else {
             return Err(Refusal::SessionEnded);
         };
-        let place = self.count_attempt(&name_key).await?;
+        let place = self.queue_place()?;
         let temporary = member.must_change_password;
+        if !temporary {
+            self.count_attempt(&name_key).await?;
+        }
         let hash = old_hash.clone();
         let new_hash = self
             .password_work(Some(place), move || {
                 if temporary {
-                    if password_matches(&new, &hash) {
+                    if password_matches(&read_code(&new), &hash) {
                         return Err(Refusal::SamePassword);
                     }
                 } else if !current.is_some_and(|c| password_matches(&c, &hash)) {

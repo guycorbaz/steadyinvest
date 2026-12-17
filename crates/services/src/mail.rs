@@ -1,5 +1,6 @@
 //! The e-mail settings of the group, and the test e-mail.
 
+use crate::members::outcome;
 use crate::texts::text;
 use crate::{Caller, Permission, Refusal, Services};
 use steadyinvest_mail::{self as mail, Account, Encryption, Message, Server};
@@ -106,7 +107,7 @@ impl Services {
             sender: settings.sender,
         };
         let now = self.clock.now();
-        Ok(self.store.add_mail_settings(&new, author, now).await?)
+        outcome(self.store.add_mail_settings(&new, author, now).await?)
     }
 
     /// Send a test e-mail to this address, in the caller's language. Returns once the SMTP server

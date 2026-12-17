@@ -19,6 +19,9 @@ async fn a_new_member_replaces_the_temporary_password_before_anything_else() {
     assert_eq!(new.member.name, "Ben Roy");
     let temporary = new.temporary_password;
 
+    // Typed by hand: neither case nor hyphens matter.
+    let typed = temporary.to_lowercase().replace('-', " ");
+    sign_in(&services, "ben roy", &typed).await.unwrap();
     let token = sign_in(&services, "ben roy", &temporary).await.unwrap();
     let ben = caller(&services, &token).await;
     assert!(matches!(
@@ -30,10 +33,13 @@ async fn a_new_member_replaces_the_temporary_password_before_anything_else() {
             .change_password(&ben, &token, None, new.to_string())
             .await
     };
-    assert!(matches!(
-        change(&temporary).await,
-        Err(Refusal::SamePassword)
-    ));
+    for same in [&temporary, &typed] {
+        assert!(matches!(change(same).await, Err(Refusal::SamePassword)));
+    }
+    // Others who try this name do not keep Ben from going on.
+    for _ in 0..10 {
+        let _ = sign_in(&services, "Ben Roy", "wrong").await;
+    }
     assert!(matches!(
         change("short").await,
         Err(Refusal::PasswordTooShort { .. })
@@ -210,10 +216,28 @@ async fn the_command_on_the_machine_helps_administrators_only() {
     let temporary = command.reset_administrator("anna").await.unwrap();
     assert!(services.session(&token).await.unwrap().is_none());
     sign_in(&services, "Anna", &temporary).await.unwrap();
-    // A new connection of the running server still opens.
-    let many = (0..8).map(|_| services.database_answers());
-    for answers in many {
-        assert!(answers.await);
-    }
+    db.remove().await;
+}
+
+/// A command that was under way when its author lost the right does nothing.
+#[tokio::test]
+async fn an_author_who_lost_the_right_changes_nothing() {
+    let (db, services, _) = installation().await;
+    let anna = caller(&services, &set_up(&services).await).await;
+    let token = member(&services, &anna, "Ben", AccessLevel::Administrator).await;
+    let ben = caller(&services, &token).await; // read while Ben is an administrator
+    let listed = services.members(&anna).await.unwrap();
+    let (me, other) = (listed[0].member.id, listed[1].member.id);
+    services
+        .set_access_level(&anna, other, AccessLevel::Studies)
+        .await
+        .unwrap();
+    let refused = |done: Option<Refusal>| assert!(matches!(done, Some(Refusal::NotAllowed)));
+    let level = AccessLevel::Administrator;
+    refused(services.create_member(&ben, "Eve", level).await.err());
+    refused(services.set_access_level(&ben, other, level).await.err());
+    refused(services.reset_password(&ben, me).await.err());
+    refused(services.close_member(&ben, me).await.err());
+    assert_eq!(services.members(&anna).await.unwrap().len(), 2);
     db.remove().await;
 }

@@ -9,6 +9,7 @@ authors.workspace = true
 description = "Sending e-mail through the SMTP server of the group."
 
 [dependencies]
+base64 = { workspace = true }
 lettre = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["time"] }

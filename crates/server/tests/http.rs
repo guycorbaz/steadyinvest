@@ -301,17 +301,13 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
 /// E02-REQ-16 and 20 — over the full list of commands.
 #[tokio::test]
 async fn a_command_above_the_level_is_refused_and_changes_nothing() {
-    let routes = include_str!("../src/routes.rs");
-    let methods = routes
-        .lines()
-        .filter(|l| l.trim_start().starts_with(".route(\"/") && !l.contains("/health"))
-        .map(|l| {
-            ["get(", "post(", "put(", "delete(", "patch("]
-                .iter()
-                .map(|m| l.matches(m).count())
-                .sum::<usize>()
-        })
-        .sum::<usize>();
+    let source = include_str!("../src/routes.rs");
+    let (_, routes) = source.split_once("let commands = Router::new()").unwrap();
+    let (routes, _) = routes.split_once(".fallback(").unwrap();
+    let methods: usize = ["get(", "post(", "put(", "delete(", "patch("]
+        .iter()
+        .map(|method| routes.matches(method).count())
+        .sum();
     assert_eq!(
         commands("").len(),
         methods,

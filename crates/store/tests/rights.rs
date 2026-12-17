@@ -85,3 +85,31 @@ async fn a_second_start_keeps_the_data_and_replaces_the_role_password() {
     assert_eq!(kept, 1);
     db.remove().await;
 }
+
+/// E02-REQ-21 — a command on the machine must not lock the running server out.
+#[tokio::test]
+async fn a_command_beside_the_server_leaves_its_password_alone() {
+    let db = TestDatabase::create().await;
+    // Connections that are busy at the same time, so that the server opens new ones.
+    let all_open = async |store: &Store| {
+        let busy: Vec<_> = (0..8)
+            .map(|_| {
+                let store = store.clone();
+                tokio::spawn(async move { store.run_as_application("SELECT pg_sleep(0.3)").await })
+            })
+            .collect();
+        let mut opened = 0;
+        for one in busy {
+            opened += usize::from(one.await.unwrap().is_ok());
+        }
+        opened == 8
+    };
+    let running = db.store().await;
+    Store::beside(&db.access).await.unwrap();
+    assert!(all_open(&running).await);
+    // What this check is for: a full start replaces the password.
+    let running = db.store().await;
+    db.store().await;
+    assert!(!all_open(&running).await);
+    db.remove().await;
+}

@@ -9,53 +9,72 @@
 
 	let members = $state<server.ListedMember[]>([]);
 	let refusal = $state<server.Refusal | null>(null);
-	/** Shown once: the server keeps no readable copy. */
-	let given = $state<{ name: string; password: string } | null>(null);
+	/** What the last command did. A temporary password is there once: the server keeps no copy. */
+	let done = $state<{ text: string; password?: string; hint?: string } | null>(null);
+	/** Levels chosen and not yet saved: arrow keys alone change nothing. */
+	let chosen = $state<Record<string, server.AccessLevel>>({});
 	let name = $state('');
 	let level = $state<server.AccessLevel>('read_only');
 
 	const code = (l: server.AccessLevel) => l.replaceAll('_', '-');
 	const button = 'rounded border border-field px-3 py-1 text-sm hover:bg-surface';
+	// The control that was used may be gone, or far below: go on from the result.
+	const focus = (box: HTMLElement) => box.focus();
 
 	async function read() {
+		members = [];
 		members = (await server.readMembers()).members;
+		chosen = {};
 	}
 
-	/** Run a command on one account, then show the accounts as the server knows them. */
-	async function change(member: server.ListedMember, work: () => Promise<void>) {
-		given = null;
+	function temporary(name: string, password: string) {
+		done = {
+			text: t('accounts-temporary', { name }),
+			password,
+			hint: t('accounts-temporary-once', { name })
+		};
+	}
+
+	/** Run a command, then show the accounts as the server knows them. */
+	async function change(work: () => Promise<void>) {
+		done = null;
 		refusal = await session.attempt(work);
-		// An administrator may have lowered or closed their own account.
-		if (!refusal && member.you) await session.read();
 		refusal = (await session.attempt(read)) ?? refusal;
 	}
 
-	function reset(member: server.ListedMember) {
-		if (!confirm(t('accounts-reset-question', { name: member.name }))) return;
-		change(member, async () => {
-			const answer = await server.resetPassword(member.id);
-			given = { name: member.name, password: answer.temporary_password };
+	function reset({ id, name }: server.ListedMember) {
+		if (!confirm(t('accounts-reset-question', { name }))) return;
+		change(async () => temporary(name, (await server.resetPassword(id)).temporary_password));
+	}
+
+	function close({ id, name, you }: server.ListedMember) {
+		if (!confirm(t('accounts-close-question', { name }))) return;
+		change(async () => {
+			await server.closeMember(id);
+			if (you) {
+				session.ended = new server.Refusal('own_account_closed');
+				await session.read();
+			}
+			done = { text: t('accounts-closed-now', { name }) };
 		});
 	}
 
-	function close(member: server.ListedMember) {
-		if (!confirm(t('accounts-close-question', { name: member.name }))) return;
-		change(member, () => server.closeMember(member.id));
-	}
-
-	function setLevel(member: server.ListedMember, list: HTMLSelectElement) {
-		const chosen = list.value as server.AccessLevel;
-		list.value = member.access_level; // until the server has accepted it
-		change(member, () => server.saveAccessLevel(member.id, chosen));
+	function saveLevel({ id, name, you }: server.ListedMember, level: server.AccessLevel) {
+		if (you && !confirm(t('accounts-level-own-question'))) return;
+		change(async () => {
+			await server.saveAccessLevel(id, level);
+			if (you) await session.read();
+			done = { text: t('accounts-level-saved', { name, level: t(`access-level-${code(level)}`) }) };
+		});
 	}
 
 	async function create() {
-		given = null;
+		done = null;
 		const answer = await server.createMember(name, level);
-		given = { name: answer.name, password: answer.temporary_password };
+		temporary(answer.name, answer.temporary_password);
 		name = '';
 		level = 'read_only';
-		await read();
+		members = (await server.readMembers()).members;
 	}
 
 	onMount(async () => {
@@ -73,12 +92,18 @@
 	{/if}
 </div>
 <div role="status">
-	{#if given}
-		<div class="mt-4 rounded border border-primary bg-white px-4 py-3">
-			<p class="text-sm font-medium">{t('accounts-temporary', { name: given.name })}</p>
-			<p class="my-1 font-mono text-lg select-all">{given.password}</p>
-			<p class="text-sm">{t('accounts-temporary-once', { name: given.name })}</p>
-		</div>
+	{#if done}
+		{#key done}
+			<div
+				tabindex="-1"
+				{@attach focus}
+				class="mt-4 rounded border border-primary bg-white px-4 py-3 text-sm"
+			>
+				<p class="font-medium">{done.text}</p>
+				{#if done.password}<p class="my-1 font-mono text-lg select-all">{done.password}</p>{/if}
+				{#if done.hint}<p>{done.hint}</p>{/if}
+			</div>
+		{/key}
 	{/if}
 </div>
 
@@ -95,14 +120,23 @@
 				{:else}
 					<select
 						aria-label={t('accounts-access-level-of', { name: member.name })}
-						value={member.access_level}
-						onchange={(event) => setLevel(member, event.currentTarget)}
+						bind:value={
+							() => chosen[member.id] ?? member.access_level, (l) => (chosen[member.id] = l)
+						}
 						class="rounded border border-field bg-white px-2 py-1 text-sm"
 					>
 						{#each server.ACCESS_LEVELS as l (l)}
 							<option value={l}>{t(`access-level-${code(l)}`)}</option>
 						{/each}
 					</select>
+					{#if (chosen[member.id] ?? member.access_level) !== member.access_level}
+						<button
+							type="button"
+							aria-label={t('accounts-level-save-of', { name: member.name })}
+							onclick={() => saveLevel(member, chosen[member.id]!)}
+							class={button}>{t('accounts-level-save')}</button
+						>
+					{/if}
 					{#if !member.you}
 						<button
 							type="button"

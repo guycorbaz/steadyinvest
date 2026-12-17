@@ -3,6 +3,7 @@
 #[cfg(feature = "testing")]
 pub mod testing;
 
+use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 use lettre::message::{Mailbox, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
@@ -15,10 +16,6 @@ use tokio::time::timeout;
 const SEND_WAIT: Duration = Duration::from_secs(20);
 /// What is kept of the server's own words.
 const REASON_MAX: usize = 300;
-
-/// lettre reports these as failed connections: a refused certificate, a server that offers no
-/// STARTTLS, and one that answers in clear where TLS is expected.
-const ENCRYPTION_WORDS: [&str; 3] = ["certificate", "STARTTLS", "corrupt message"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encryption {
@@ -125,29 +122,66 @@ fn parameters(server: &Server) -> Result<TlsParameters, MailError> {
 fn explain(server: &Server, error: &SmtpError) -> MailError {
     let text = error.to_string();
     let code = error.status().map(|c| c.to_string());
+    let lower = text.to_lowercase();
+    // lettre reports a refused certificate, a server without STARTTLS and an answer in clear where TLS
+    // is expected as failed connections. Servers name TLS when they ask for it or cannot start it.
+    let about_encryption = error.is_tls()
+        || [
+            "certificate",
+            "tls",
+            "corrupt message",
+            "incompatible",
+            "protocolversion",
+        ]
+        .iter()
+        .any(|word| lower.contains(word));
+    let no_sign_in = lower.contains("authentication mechanism");
     let fault = match code.as_deref() {
+        Some("538") => Fault::Encryption,
+        Some("454" | "530") if about_encryption => Fault::Encryption,
         // Authentication: RFC 4954, section 6.
-        Some("432" | "454" | "530" | "534" | "535" | "538") => Fault::SignIn,
+        Some("432" | "454" | "530" | "534" | "535") => Fault::SignIn,
         Some(_) => Fault::Refused,
-        None if error.is_tls() || ENCRYPTION_WORDS.iter().any(|w| text.contains(w)) => {
-            Fault::Encryption
-        }
+        // Many servers offer no sign-in before the connection is encrypted.
+        None if no_sign_in && server.encryption == Encryption::None => Fault::Encryption,
+        None if no_sign_in => Fault::SignIn,
+        None if about_encryption => Fault::Encryption,
         None if error.is_client() || error.is_response() => Fault::Refused,
         None => Fault::Unreachable,
     };
     let password = server.account.as_ref().map(|a| a.password.as_str());
     MailError {
         fault,
-        reason: without(&text, password),
+        reason: without(&text, password.unwrap_or_default()),
     }
 }
 
-/// On one line, short, and without the password, should the server repeat it.
-fn without(text: &str, password: Option<&str>) -> String {
-    let text = match password {
-        Some(password) if !password.is_empty() => text.replace(password, "•••"),
-        _ => text.to_string(),
-    };
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    line.chars().take(REASON_MAX).collect()
+/// On one line, short, and without the password, should the server repeat it: as it is, or in the
+/// base64 in which it travelled.
+fn without(text: &str, password: &str) -> String {
+    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !password.is_empty() {
+        text = text.replace(password, HIDDEN);
+        let encoded = |c: char| c.is_ascii_alphanumeric() || "+/=".contains(c);
+        let runs: Vec<String> = text
+            .split(|c: char| !encoded(c))
+            .filter(|run| holds(run, password))
+            .map(str::to_string)
+            .collect();
+        for run in runs {
+            text = text.replace(&run, HIDDEN);
+        }
+    }
+    text.chars().take(REASON_MAX).collect()
+}
+
+const HIDDEN: &str = "•••";
+
+/// Whether this base64 text holds the password, alone or after the user.
+fn holds(run: &str, password: &str) -> bool {
+    let run = run.trim_start_matches('=').trim_end_matches('=');
+    !run.is_empty()
+        && STANDARD_NO_PAD
+            .decode(run)
+            .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(password))
 }

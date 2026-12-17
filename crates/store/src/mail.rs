@@ -1,6 +1,7 @@
 //! The e-mail settings. Each change adds a record; the latest one applies.
 
-use crate::{Store, StoreError};
+use crate::members::administrator_acts;
+use crate::{Change, Store, StoreError};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
 use sqlx::Row;
@@ -42,7 +43,11 @@ impl Store {
         new: &MailSettings,
         author: Uuid,
         now: Timestamp,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Change, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        if !administrator_acts(&mut tx, author).await? {
+            return Ok(Change::NotAllowed);
+        }
         sqlx::query(
             "INSERT INTO mail_settings \
              (id, host, port, encryption, user_name, sender, author_id, saved_at) \
@@ -56,8 +61,9 @@ impl Store {
         .bind(&new.sender)
         .bind(author)
         .bind(now.to_sqlx())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(())
+        tx.commit().await?;
+        Ok(Change::Done)
     }
 }

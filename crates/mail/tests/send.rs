@@ -68,16 +68,55 @@ async fn each_failure_has_its_kind_and_never_the_password() {
     assert_eq!(refused.fault, Fault::Refused);
     assert!(refused.reason.contains("no such mailbox"), "{refused}");
 
-    // The server offers no encryption: nothing is sent, the password least of all.
-    let clear = fault(Answers::default(), Encryption::StartTls).await;
-    assert_eq!(clear.fault, Fault::Encryption, "{clear}");
-
-    // TLS from the start, where the server begins in clear.
-    let mixed = fault(Answers::default(), Encryption::Tls).await;
-    assert_eq!(mixed.fault, Fault::Encryption, "{mixed}");
-
     let nobody = try_with(1, Encryption::None).await.unwrap_err();
     assert_eq!(nobody.fault, Fault::Unreachable, "{nobody}");
+}
+
+/// Whatever the server repeats of the sign-in.
+#[tokio::test]
+async fn an_encoded_password_is_hidden_too() {
+    // base64 of "\0club\0smtp-s3cret" and of "smtp-s3cret"
+    for echo in ["AGNsdWIAc210cC1zM2NyZXQ=", "c210cC1zM2NyZXQ="] {
+        for text in [format!("AUTH PLAIN {echo}"), format!("got:{echo}.")] {
+            let sign_in = Some(format!("535 bad credentials {text}"));
+            let answers = Answers {
+                sign_in,
+                ..Answers::default()
+            };
+            let error = fault(answers, Encryption::None).await;
+            assert!(error.reason.contains("bad credentials"), "{error}");
+            assert!(error.reason.contains("•••"), "{error}");
+            assert!(!error.reason.contains("zM2NyZXQ"), "{error}");
+        }
+    }
+}
+
+/// The connection is in clear and should not be, or the other way round.
+#[tokio::test]
+async fn a_wrong_choice_of_encryption_is_named_and_the_password_stays_here() {
+    for encryption in [Encryption::StartTls, Encryption::Tls] {
+        let smtp = TestSmtp::start(Answers::default()).await;
+        let error = try_with(smtp.port, encryption).await.unwrap_err();
+        assert_eq!(error.fault, Fault::Encryption, "{error}");
+        assert!(!smtp.commands().contains(&"AUTH".to_string()));
+    }
+    let no_sign_in = Answers {
+        offer: Some("STARTTLS".to_string()),
+        ..Answers::default()
+    };
+    let error = fault(no_sign_in, Encryption::None).await;
+    assert_eq!(error.fault, Fault::Encryption, "{error}");
+    for refusal in [
+        "530 Must issue a STARTTLS command first",
+        "538 Encryption required for requested authentication mechanism",
+    ] {
+        let answers = Answers {
+            sign_in: Some(refusal.to_string()),
+            ..Answers::default()
+        };
+        let error = fault(answers, Encryption::None).await;
+        assert_eq!(error.fault, Fault::Encryption, "{error}");
+    }
 }
 
 #[test]
