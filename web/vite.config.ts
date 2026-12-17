@@ -3,7 +3,8 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 
-// The server to use with `npm run dev`.
+// The server to use with `npm run dev`. Start it with
+// STEADYINVEST_PUBLIC_ADDRESS=http://localhost:5173, or it refuses every change.
 const server = process.env.STEADYINVEST_DEV_SERVER ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({

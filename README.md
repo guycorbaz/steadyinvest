@@ -21,7 +21,8 @@ docker compose logs server    # shows the setup code of the first administrator
 ```
 
 Then open <http://localhost:8080>. The server speaks HTTP and answers on this machine only; a reverse
-proxy such as Traefik makes it reachable from other machines and can add HTTPS.
+proxy such as Traefik makes it reachable from other machines and can add HTTPS. The comments of
+[`docker/compose.yaml`](docker/compose.yaml) say how to connect it.
 
 - [Plan of the web version](_bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md)
 - [Owner decisions](_bmad-output/initiative-steadyinvest-web/owner-decisions.md)

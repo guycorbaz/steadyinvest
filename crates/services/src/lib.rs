@@ -21,6 +21,9 @@ pub enum Refusal {
     WrongSignIn,
     #[error("too many attempts for this name")]
     TooManyAttempts { minutes: i64 },
+    /// Too many people sign in at this moment.
+    #[error("too many sign-ins at once")]
+    Busy,
     #[error("wrong setup code")]
     WrongSetupCode,
     #[error("the installation already has an administrator")]
@@ -47,7 +50,13 @@ pub struct Services {
     setup_code: Arc<SetupCode>,
     /// Reading a password takes memory and time on purpose: two at once are enough for a group.
     password_slots: Arc<Semaphore>,
+    /// Those who may wait for a slot. Beyond them the answer is "busy" at once, so that a flood of
+    /// attempts neither piles up nor fills the database.
+    sign_in_queue: Arc<Semaphore>,
 }
+
+/// About half a second of work.
+const SIGN_IN_QUEUE: usize = 20;
 
 impl Services {
     pub fn new(store: Store, clock: Arc<dyn Clock>) -> Result<Self, Refusal> {
@@ -56,6 +65,7 @@ impl Services {
             clock,
             setup_code: Arc::new(SetupCode::random()?),
             password_slots: Arc::new(Semaphore::new(2)),
+            sign_in_queue: Arc::new(Semaphore::new(SIGN_IN_QUEUE)),
         })
     }
 

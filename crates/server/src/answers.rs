@@ -43,6 +43,7 @@ impl From<Refusal> for Answer {
                 Self::new(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts")
                     .with(json!({ "minutes": minutes }))
             }
+            Refusal::Busy => Self::new(StatusCode::SERVICE_UNAVAILABLE, "busy"),
             Refusal::WrongSetupCode => Self::new(StatusCode::FORBIDDEN, "wrong_setup_code"),
             Refusal::AlreadySetUp => Self::new(StatusCode::CONFLICT, "already_set_up"),
             Refusal::InvalidName { max } => bad("invalid_name").with(json!({ "max": max })),

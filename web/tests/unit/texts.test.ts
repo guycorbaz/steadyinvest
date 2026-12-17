@@ -22,6 +22,16 @@ test('the pages use texts that exist', () => {
 	expect(used.filter((id) => !texts.has(id))).toEqual([]);
 });
 
+test('the names put together at run time exist', () => {
+	const levels = [...read('../crates/services/src/access.rs').matchAll(/=> "(\w+)",/g)].map(
+		(m) => `access-level-${m[1]!.replaceAll('_', '-')}`
+	);
+	expect(levels).toHaveLength(3);
+	const languages = globSync('*', { cwd: '../locales' }).map((code) => `language-${code}`);
+	expect(languages).toHaveLength(2);
+	expect([...levels, ...languages].filter((id) => !texts.has(id))).toEqual([]);
+});
+
 test('each refusal has a text', () => {
 	const own = pages.flatMap((page) =>
 		[...read(page).matchAll(/new (?:server\.)?Refusal\('(\w+)'/g)].map((m) => m[1]!)

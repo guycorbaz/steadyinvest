@@ -13,6 +13,8 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::{Instant, sleep, timeout};
 use tracing_subscriber::EnvFilter;
 
+/// What requests under way get to finish when the server stops; Docker kills it after ten seconds.
+const STOP_WAIT: Duration = Duration::from_secs(5);
 /// PostgreSQL starts at the same time and needs a few seconds, more on its first start.
 const DATABASE_WAIT: Duration = Duration::from_secs(90);
 
@@ -27,7 +29,7 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(false)
@@ -69,11 +71,21 @@ async fn open(access: &Access) -> Result<Store, StoreError> {
 
 async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let version = env!("CARGO_PKG_VERSION");
-    let store = open(&settings.database).await?;
+    let store = match open(&settings.database).await {
+        Err(e) if e.is_wrong_access() => {
+            return Err(format!(
+                "PostgreSQL refuses STEADYINVEST_DATABASE_PASSWORD or STEADYINVEST_DATABASE_USER. \
+                 It keeps the password of its first start ({e})"
+            )
+            .into());
+        }
+        store => store?,
+    };
     let services = Services::new(store, Arc::new(SystemClock))?;
     let address = settings.public_address;
     if let Some(code) = services.setup_code().await? {
-        tracing::info!(
+        // A warning, so that a quieter log still shows it.
+        tracing::warn!(
             "no account yet: open {} and enter the setup code {}",
             address.origin(),
             code.shown()
@@ -84,23 +96,42 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let app = steadyinvest_server::app(services, address, &settings.web_folder);
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            tokio::select! {
-                _ = terminate.recv() => {}
-                _ = interrupt.recv() => {}
+    let (stopping, stop) = tokio::sync::oneshot::channel();
+    let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        tracing::info!("stopping on request");
+        let _ = stopping.send(());
+    });
+    tokio::select! {
+        done = async { serving.await } => done?,
+        () = async {
+            // Without a request to stop, this side waits forever.
+            if stop.await.is_err() {
+                std::future::pending::<()>().await;
             }
-            tracing::info!("the server stops on request");
-        })
-        .await?;
+            sleep(STOP_WAIT).await;
+        } => tracing::warn!("a request did not finish in time"),
+    }
+    tracing::info!("the server has stopped");
     Ok(())
 }
 
+/// The address this server answers on, as seen from the same container.
+fn own_address(listen: Option<SocketAddr>) -> SocketAddr {
+    let local = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    match listen {
+        Some(l) if l.ip().is_unspecified() => SocketAddr::new(local, l.port()),
+        Some(l) => l,
+        None => SocketAddr::new(local, 8080),
+    }
+}
+
 async fn health(listen: Option<SocketAddr>) -> ExitCode {
-    let port = listen.map_or(8080, |l| l.port());
     let ask = async {
-        let local = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-        let mut stream = TcpStream::connect(local).await?;
+        let mut stream = TcpStream::connect(own_address(listen)).await?;
         stream
             .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
             .await?;

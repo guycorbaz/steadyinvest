@@ -9,11 +9,11 @@
 	let password = $state('');
 
 	async function send() {
-		session.enter((await signIn(name, password)).member);
+		await session.enter((await signIn(name, password)).member);
 	}
 </script>
 
-<FormPage title={t('sign-in-title')} action={t('sign-in-action')} {send}>
+<FormPage title={t('sign-in-title')} action={t('sign-in-action')} notice={session.ended} {send}>
 	<Field label={t('name')} bind:value={name} autocomplete="username" autocapitalize="none" />
 	<Field label={t('password')} bind:value={password} type="password" autocomplete="current-password" />
 </FormPage>

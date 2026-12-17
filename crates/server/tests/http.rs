@@ -242,6 +242,7 @@ async fn the_application_is_served_at_every_other_address() {
             .contains("immutable")
     );
     let missing = here.get("/_app/immutable/b.js", "").await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
     assert_eq!(missing.headers["cache-control"], "no-cache");
     here.db.remove().await;
 }

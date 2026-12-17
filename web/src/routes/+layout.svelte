@@ -16,6 +16,13 @@
 		document.documentElement.lang = language();
 	});
 
+	// The form that had the focus is gone: a screen reader goes on from the new page.
+	function welcome(main: HTMLElement) {
+		if (!session.arrived) return;
+		session.arrived = false;
+		main.focus();
+	}
+
 	async function signOut() {
 		leaving = null;
 		try {
@@ -60,7 +67,7 @@
 				</button>
 			</div>
 		</header>
-		<main class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</main>
+		<main tabindex="-1" {@attach welcome} class="mx-auto w-full max-w-5xl flex-1 px-4 py-8 outline-none">{@render children()}</main>
 		<footer
 			class="mx-auto flex w-full max-w-5xl flex-wrap justify-between gap-2 px-4 py-6 text-sm text-muted"
 		>

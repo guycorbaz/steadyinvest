@@ -38,7 +38,7 @@ test('the first administrator is created with the code of the log', async ({ pag
 		await page.getByLabel('Setup code').fill(typed);
 		await page.getByLabel('Name').fill('Anna');
 		await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-		await page.getByLabel('Password, once more').fill(again);
+		await page.getByLabel('Confirm the password').fill(again);
 		await page.getByRole('button', { name: 'Create the account' }).click();
 	};
 	await fill('AAAAA-AAAAA-AAAAA-AAAAA');
@@ -49,6 +49,7 @@ test('the first administrator is created with the code of the log', async ({ pag
 	await fill(code);
 	await expect(page.getByRole('heading')).toHaveText('Welcome, Anna');
 	await expect(page.getByText('Your access level: administrator')).toBeVisible();
+	await expect(page.getByRole('main')).toBeFocused();
 	await expectSoundPage(page);
 });
 
@@ -83,6 +84,31 @@ test('the member signs in, chooses French and finds it again', async ({ page, br
 	await signIn(other, PASSWORD);
 	await expect(other.getByRole('heading')).toHaveText('Bienvenue, Anna');
 	await other.close();
+});
+
+test('a language chosen before signing in becomes the choice of the member', async ({ page }) => {
+	await page.goto('/');
+	await page.getByLabel('Language').selectOption('fr');
+	await page.getByLabel('Langue').selectOption('en'); // Anna's account says French
+	await page.getByLabel('Name').fill('Anna');
+	await page.getByLabel('Password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByRole('heading')).toHaveText('Welcome, Anna');
+	await page.reload();
+	await expect(page.getByRole('heading')).toHaveText('Welcome, Anna');
+
+	// The session ends elsewhere: the next change says so and asks to sign in again.
+	await page.context().clearCookies();
+	await page.getByLabel('Language').selectOption('fr');
+	await expect(page.getByRole('heading')).toHaveText('Sign in');
+	await expect(page.getByRole('alert')).toHaveText('Your session has ended. Sign in again.');
+
+	// Back to French for the next installation test.
+	await page.getByLabel('Language').selectOption('fr');
+	await page.getByLabel('Nom').fill('Anna');
+	await page.getByLabel('Mot de passe').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Se connecter' }).click();
+	await expect(page.getByRole('heading')).toHaveText('Bienvenue, Anna');
 });
 
 test('a server that does not answer is named, and the page recovers', async ({ page }) => {

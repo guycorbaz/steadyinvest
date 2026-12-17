@@ -18,10 +18,11 @@ lint:
 
 # Check the web application (needs Node 22.17 or later).
 web:
-    cd web && npm ci --no-audit --no-fund && npm run check && npm test
+    cd web && npm ci --no-audit --no-fund && npm run check && npm test && npm audit --audit-level=high
 
 # Build the image, start it on an empty database and spend its first day in a browser.
-image:
+image: web
+    cd web && npx playwright install chromium
     docker build -f docker/Dockerfile -t gcorbaz/steadyinvest:test .
     docker/test-image.sh test
 

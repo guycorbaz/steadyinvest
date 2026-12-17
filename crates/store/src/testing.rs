@@ -40,6 +40,25 @@ impl TestDatabase {
         Self { access, server }
     }
 
+    /// Hand the database over to a user who is not a superuser but may create roles, as on a
+    /// PostgreSQL that the installation shares with others.
+    pub async fn give_to_plain_owner(&mut self) {
+        let name = self.access.database.clone();
+        let mut db = PgConnection::connect_with(&self.server.options())
+            .await
+            .expect("the PostgreSQL server of the tests answers");
+        for statement in [
+            format!("CREATE ROLE {name}_owner LOGIN CREATEROLE PASSWORD 'plain'"),
+            format!("ALTER DATABASE {name} OWNER TO {name}_owner"),
+        ] {
+            db.execute(AssertSqlSafe(statement))
+                .await
+                .expect("create a plain owner");
+        }
+        self.access.user = format!("{name}_owner");
+        self.access.password = "plain".to_string();
+    }
+
     pub async fn store(&self) -> Store {
         Store::open(&self.access).await.expect("open the store")
     }
@@ -53,6 +72,7 @@ impl TestDatabase {
         for statement in [
             format!("DROP DATABASE {name} WITH (FORCE)"),
             format!("DROP ROLE IF EXISTS {name}_app"),
+            format!("DROP ROLE IF EXISTS {name}_owner"),
         ] {
             db.execute(AssertSqlSafe(statement))
                 .await

@@ -1,7 +1,7 @@
 # Textes de l'application web, dans le même ordre que la version anglaise.
 
 app-name = steadyinvest
-app-notice = Outil éducatif. Il énonce des faits et ne remplace pas un conseiller financier.
+app-notice = Outil pédagogique. Il énonce des faits et ne remplace pas un conseiller financier.
 app-version = Version { $version }
 loading = Chargement…
 try-again = Réessayer
@@ -12,7 +12,7 @@ language-fr = Français
 
 page-not-found = Il n'y a pas de page à cette adresse
 page-failed = Cette page n'a pas pu être affichée
-back-home = Retour à la première page
+back-home = Retour à l'accueil
 
 name = Nom
 password = Mot de passe
@@ -24,19 +24,20 @@ sign-out = Se déconnecter
 setup-title = Créer le premier administrateur
 setup-explanation = Cette installation n'a pas encore de compte. Le code d'installation est dans le journal du serveur.
 setup-code = Code d'installation
-setup-password-again = Mot de passe, une seconde fois
+setup-password-again = Confirmez le mot de passe
 setup-password-hint = Au moins { $min } caractères. Une courte phrase convient bien.
 setup-action = Créer le compte
 
 home-title = Bienvenue, { $name }
 home-empty = Il n'y a encore rien ici. Les études et le portefeuille arrivent avec les prochaines versions.
-home-access-level = Votre niveau d'accès : { $level }
+home-access-level = Votre niveau d'accès : { $level }
 access-level-read-only = consultation
 access-level-studies = études
 access-level-administrator = administrateur
 
-error-wrong-sign-in = Le nom ou le mot de passe est faux.
+error-wrong-sign-in = Le nom ou le mot de passe est incorrect.
 error-too-many-attempts = Trop d'essais pour ce nom. Réessayez dans { $minutes } minutes.
+error-busy = Beaucoup de personnes se connectent en ce moment. Réessayez dans quelques secondes.
 error-wrong-setup-code = Ce n'est pas le code d'installation. Le code actuel est dans le dernier journal du serveur.
 error-already-set-up = Il existe déjà un administrateur. Rechargez la page pour vous connecter.
 error-invalid-name = Le nom doit avoir entre 1 et { $max } caractères.
