@@ -71,7 +71,7 @@ Verify: On a machine with Docker only, the owner starts the server, creates the 
 
 ## Notes
 
-- Assumption: The owner answered "in English" for this story. It is read as English first, with French still offered, as decided on 2026-12-16.
+- Decision: 2026-12-17, English is the default language and each member can choose French (owner).
 - Decision: 2026-12-17, the owner approved the code: the first-administrator page asks for a code from the server log. Otherwise, the first person on the network to open the page could take the installation.
 - Assumption: A session ends after 30 days without use.
 - Assumption: A password has at least 12 characters and no other rule.

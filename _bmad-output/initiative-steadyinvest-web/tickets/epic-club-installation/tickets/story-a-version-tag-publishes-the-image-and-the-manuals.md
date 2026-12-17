@@ -51,6 +51,7 @@ Verify: With the administrator manual alone, the owner installs the pre-release 
 
 ## Notes
 
+- The backup chapter says to copy the backup files to another place. It warns that a copy of the folder of a running PostgreSQL may be unusable.
 - Decision: 2026-12-17, the manuals use the same LaTeX style as the Kesh manuals (owner). The repository gets its own copy of `docs/manual/shared/kesh-style.sty`, with the name, version and links of steadyinvest. Kesh itself does not change.
 - Step for a person: the owner adds the Docker Hub user name and token to the secrets of the steadyinvest repository. Kesh has them, steadyinvest does not.
 - Step for a person: the owner approves the first public pre-release, because a published image can be copied by anyone.
