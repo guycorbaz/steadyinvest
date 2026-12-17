@@ -20,7 +20,8 @@
 		...(session.installation?.member?.access_level === 'administrator'
 			? [
 					{ href: '/accounts', text: t('menu-accounts') },
-					{ href: '/mail', text: t('menu-mail') }
+					{ href: '/mail', text: t('menu-mail') },
+					{ href: '/backups', text: t('menu-backups') }
 				]
 			: []),
 		{ href: '/account', text: t('menu-own-account') }

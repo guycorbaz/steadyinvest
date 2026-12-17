@@ -51,14 +51,18 @@ async fn a_wrong_password_is_told_apart_from_a_database_that_is_absent() {
     let mut db = TestDatabase::create().await;
     let good = db.access.password.clone();
     db.access.password = "wrong".to_string();
-    let wrong = Store::open(&db.access).await.err().unwrap();
+    let open = async |db: &TestDatabase| {
+        let opened = Store::open(&db.access, &db.backups(), jiff::Timestamp::now()).await;
+        opened.err().unwrap()
+    };
+    let wrong = open(&db).await;
     assert!(
         wrong.is_wrong_access() && !wrong.is_unreachable(),
         "{wrong}"
     );
     db.access.password = good;
     let port = std::mem::replace(&mut db.access.port, 1);
-    let absent = Store::open(&db.access).await.err().unwrap();
+    let absent = open(&db).await;
     assert!(
         absent.is_unreachable() && !absent.is_wrong_access(),
         "{absent}"

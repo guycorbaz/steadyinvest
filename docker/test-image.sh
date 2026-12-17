@@ -15,6 +15,8 @@ files=$(mktemp -d)
 http=http://localhost:$STEADYINVEST_PORT
 https=https://localhost:$https_port
 export STEADYINVEST_PUBLIC_ADDRESS=$http
+export STEADYINVEST_BACKUPS=$files/backups
+export DOWNLOADS=$files/downloads
 unset STEADYINVEST_DATABASE_PASSWORD
 export SMTP_PASSWORD=smtp-only-for-this-test-5b2c
 
@@ -25,12 +27,17 @@ logs() { compose logs --no-color --no-log-prefix "$@" 2>&1; }
 fail() { echo "FAILED: $1" >&2; logs server >&2 || true; exit 1; }
 up() { compose up -d --wait --wait-timeout 150 >/dev/null 2>&1 || fail "not healthy: $1"; }
 health() { curl -fsS "http://127.0.0.1:$STEADYINVEST_PORT/health"; }
-browse() { (cd ../web && STEADYINVEST_URL=$1 npm run test:browser -- "$2") || fail "browser: $2"; }
+browse() { (cd ../web && STEADYINVEST_URL=$1 npm run test:browser -- "/$2.test.ts") || fail "browser: $2"; }
 clean() {
   docker rm -f "$proxy" "$mailbox" >/dev/null 2>&1 || true
   compose down --volumes --timeout 5 >/dev/null 2>&1 || true
 }
-trap 'clean; rm -rf "$files"' EXIT
+# Run a command as root on the files of this test: the backup folder belongs to the server's user.
+as_root() {
+  docker run --rm --user root --network none -v "$files:/files" --entrypoint "$1" \
+    "gcorbaz/steadyinvest:$STEADYINVEST_VERSION" "${@:2}"
+}
+trap 'clean; as_root rm -rf /files/backups; rm -rf "$files"' EXIT
 clean
 
 echo "Without a database password, the server names the setting and stops"
@@ -81,14 +88,76 @@ services:
     environment: { SSL_CERT_FILE: /authority.pem }
     volumes: ["$files/ca.pem:/authority.pem:ro"]
 END
-  chmod 755 . && chmod 644 ./*
-) 2>/dev/null
+  cat >full.yaml <<END
+services:
+  server:
+    volumes: [{ type: tmpfs, target: /backups, tmpfs: { size: 8192, mode: 0o1777 } }]
+END
+  chmod 755 . && chmod 644 ca.pem cert.pem key.pem users authority.yaml full.yaml
+) 2>/dev/null || fail "no certificates"
 docker run -d --name "$mailbox" --network "${project}_default" --network-alias mailbox \
   -v "$files:/files:ro" axllent/mailpit:v1.35 --smtp-tls-cert /files/cert.pem \
   --smtp-tls-key /files/key.pem --smtp-require-starttls --smtp-auth-file /files/users >/dev/null
 
 echo "The administrator manages accounts and e-mail, and each level sees its own actions"
 browse "$http" members
+
+first_log=   # of the containers that this test replaces
+echo "An administrator makes a backup and downloads it"
+for _ in $(seq 70); do
+  [[ $(logs server) == *"nightly backup written"* ]] && break
+  sleep 1
+done
+browse "$http" backups
+[ "$(ls "$DOWNLOADS" | wc -l)" = 2 ] || fail "no downloads"
+for backup in $(ls "$DOWNLOADS"); do
+  kept=$(compose exec -T server sha256sum "/backups/$backup") || fail "no file in the folder"
+  [ "${kept%% *}" = "$(sha256sum <"$DOWNLOADS/$backup" | cut -d' ' -f1)" ] || fail "other content"
+done
+backup=$(cd "$DOWNLOADS" && ls *-requested.backup)
+
+echo "A backup that cannot be written is shown"
+as_root chown root /files/backups
+export REASON="denied"
+browse "$http" no-backup
+as_root chown 10001 /files/backups
+# Compose gives a container that it replaces the mounts of the old one: remove it first.
+first_log+=$(logs)
+compose rm --stop --force server >/dev/null 2>&1
+small=("${compose_files[@]}" -f "$files/full.yaml")
+docker compose --env-file /dev/null -p "$project" "${small[@]}" up -d --wait server \
+  >/dev/null 2>&1 || fail "not healthy: full folder"
+REASON="No space left" browse "$http" no-backup
+[ -z "$(compose exec -T server ls -A /backups)" ] || fail "a partial file stays"
+first_log+=$(logs)
+compose rm --stop --force server >/dev/null 2>&1
+up "the usual folder again"
+
+echo "A running server, a missing confirmation, a damaged file and a missing safety copy stop a restore"
+restore() { compose run --rm -T server restore "$1" 2>&1 <<<"$2"; }
+if out=$(restore "$backup" RESTORE); then fail "restored under a running server"; fi
+[[ $out == *"docker compose stop server"* ]] || fail "running server: $out"
+compose stop server >/dev/null 2>&1
+if out=$(restore "$backup" yes); then fail "restored without confirmation"; fi
+[[ $out == *"Nothing has changed: not confirmed"* ]] || fail "confirmation: $out"
+as_root sh -c "head -c 5000 '/files/backups/$backup' >/files/backups/cut; chmod 644 /files/backups/cut"
+if out=$(restore cut RESTORE); then fail "restored a cut file"; fi
+[[ $out == *"Nothing has changed: cut: the file is damaged"* ]] || fail "cut file: $out"
+as_root chown root /files/backups   # the safety copy fails
+if out=$(compose run --rm -T --no-deps server restore "$backup" 2>&1 <<<RESTORE); then
+  fail "restored without the safety copy"
+fi
+[[ $out == *"Type WITHOUT COPY"* && $out == *"not confirmed"* ]] || fail "copy: $out"
+out=$(compose run --rm -T --no-deps server restore "$backup" 2>&1 <<<$'RESTORE\nWITHOUT COPY') ||
+  fail "restore without copy: $out"
+up "start after the restores"
+[ "$(stat -c %u "$files/backups")" = 10001 ] || fail "the folder is not given to the server"
+
+echo "A folder that the server can use keeps its owner"
+as_root chown 12345 /files/backups
+as_root chmod 777 /files/backups
+compose up -d --wait --force-recreate backup-folder >/dev/null 2>&1 || true
+[ "$(stat -c %u "$files/backups")" = 12345 ] || fail "the folder changed its owner"
 
 echo "A copy of the database holds no SMTP password"
 dump=$(compose exec -T database pg_dump -U steadyinvest steadyinvest) || fail "no dump"
@@ -112,7 +181,7 @@ stopped=$(logs server)
 [[ $stopped == *"a request did not finish in time"* ]] || fail "the request was not under way"
 
 echo "Behind a proxy that adds HTTPS, the accounts are still there and a member signs in"
-first_log=$(logs)   # the new address makes a new container, and its log starts empty
+first_log+=$(logs)   # the new address makes a new container, and its log starts empty
 export STEADYINVEST_PUBLIC_ADDRESS=$https
 compose_files+=(-f "$files/authority.yaml")
 up "second start"
@@ -142,8 +211,19 @@ fi
 [[ $out == *"refuses STEADYINVEST_DATABASE_PASSWORD"* ]] || fail "setting not named: $out"
 [[ $out != *another* ]] || fail "password shown"
 
-echo "No password is in the logs"
 all=$first_log$(logs)
+
+echo "On a new installation, the backup brings the members back"
+docker rm -f "$mailbox" >/dev/null
+compose down --volumes --timeout 5 >/dev/null 2>&1
+as_root find /files/backups -type f -delete
+as_root cp "/files/downloads/$backup" "/files/backups/copy.backup"
+out=$(restore copy.backup RESTORE) || fail "restore: $out"
+up "start after the restore"
+browse "$https" restored
+all+=$(logs)
+
+echo "No password is in the logs"
 [[ $all == *"first administrator created"* ]] || fail "this check sees no log"
 [[ $all != *"$good"* ]] || fail "database password in the log"
 [[ $all != *"$SMTP_PASSWORD"* ]] || fail "SMTP password in the log"

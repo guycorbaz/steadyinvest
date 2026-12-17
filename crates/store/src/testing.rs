@@ -1,12 +1,16 @@
 //! A throwaway database for each test.
 
-use crate::{Access, Store};
+use crate::{Access, Backups, MIGRATIONS, Store};
+use jiff::Timestamp;
+use sqlx::migrate::Migrator;
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub struct TestDatabase {
     pub access: Access,
+    /// The backup folder, removed with the database.
+    pub folder: PathBuf,
     /// An empty folder, for what a server keeps outside the database.
     pub private_folder: PathBuf,
     server: Access,
@@ -40,10 +44,14 @@ impl TestDatabase {
             database,
             ..server.clone()
         };
-        let private_folder = std::env::temp_dir().join(format!("steadyinvest-{}", access.database));
+        let name = format!("steadyinvest-{}", access.database);
+        let folder = std::env::temp_dir().join(&name);
+        let private_folder = std::env::temp_dir().join(name + "-private");
+        std::fs::create_dir(&folder).expect("create the backup folder");
         std::fs::create_dir(&private_folder).expect("create the private folder");
         Self {
             access,
+            folder,
             private_folder,
             server,
         }
@@ -68,12 +76,49 @@ impl TestDatabase {
         self.access.password = "plain".to_string();
     }
 
-    pub async fn store(&self) -> Store {
-        Store::open(&self.access).await.expect("open the store")
+    /// With the PostgreSQL tools of the version that the tests use: `docker/postgres-tools`, or the
+    /// folder that a variable names.
+    pub fn backups(&self) -> Backups {
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docker/postgres-tools");
+        let tools = std::env::var("STEADYINVEST_TEST_POSTGRES_TOOLS").map_or(own, PathBuf::from);
+        Backups {
+            folder: self.folder.clone(),
+            tools: Some(tools),
+            access: self.access.clone(),
+        }
     }
 
-    /// Remove the database, its role and the folder. A failed test leaves them for a look.
+    pub async fn store(&self) -> Store {
+        let opened = Store::open(&self.access, &self.backups(), Timestamp::now()).await;
+        opened.expect("open the store").0
+    }
+
+    /// Give the database the structure that an earlier version left.
+    pub async fn migrate_up_to(&self, version: i64) {
+        let mut db = PgConnection::connect_with(&self.access.options())
+            .await
+            .expect("the test database answers");
+        let known = MIGRATIONS.iter().filter(|m| m.version <= version);
+        let earlier = Migrator {
+            migrations: known.cloned().collect::<Vec<_>>().into(),
+            ..Migrator::DEFAULT
+        };
+        earlier.run(&mut db).await.expect("apply the migrations");
+    }
+
+    /// Run one statement as the owner.
+    pub async fn run_as_owner(&self, statement: &str) {
+        let mut db = PgConnection::connect_with(&self.access.options())
+            .await
+            .expect("the test database answers");
+        db.execute(AssertSqlSafe(statement.to_string()))
+            .await
+            .expect(statement);
+    }
+
+    /// Remove the database, its role and the folders. A failed test leaves them for a look.
     pub async fn remove(self) {
+        std::fs::remove_dir_all(&self.folder).expect("remove the backup folder");
         std::fs::remove_dir_all(&self.private_folder).expect("remove the private folder");
         let name = &self.access.database;
         let mut db = PgConnection::connect_with(&self.server.options())

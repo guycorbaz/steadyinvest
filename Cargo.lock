@@ -2295,6 +2295,7 @@ dependencies = [
  "steadyinvest-store",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "unic-langid",
  "uuid",
 ]
@@ -2306,6 +2307,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jiff",
  "jiff-sqlx",
+ "sha2",
  "sqlx",
  "steadyinvest-store",
  "thiserror 2.0.21",

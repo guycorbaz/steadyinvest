@@ -92,3 +92,13 @@ export const readMail = () =>
 export const saveMail = (settings: MailSettings & { password: string }) =>
 	ask<void>('PUT', 'mail', settings);
 export const sendTestMail = (to: string) => ask<void>('POST', 'mail/test', { to });
+
+export type BackupFile = { name: string; kind: string; at: string; bytes: number };
+export type BackupState = {
+	last: { at: string; reason: string | null } | null;
+	files: BackupFile[];
+	folder_reason: string | null;
+};
+export const readBackups = () => ask<BackupState>('GET', 'backups');
+export const requestBackup = () => ask<{ name: string }>('POST', 'backups');
+export const backupAddress = (name: string) => `/app/backups/${encodeURIComponent(name)}`;

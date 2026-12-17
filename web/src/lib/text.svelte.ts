@@ -53,3 +53,13 @@ export function t(id: string, values: Record<string, FluentVariable> = {}): stri
 export function hasText(id: string): boolean {
 	return bundles.en.hasMessage(id);
 }
+
+/** A moment in the language of the reader and the time zone of the browser. */
+export function moment(at: string): string {
+	// English with the day first, as the group is European.
+	const format = new Intl.DateTimeFormat(current === 'en' ? 'en-GB' : 'fr-CH', {
+		dateStyle: 'long',
+		timeStyle: 'short'
+	});
+	return format.format(new Date(at));
+}

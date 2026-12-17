@@ -2,6 +2,7 @@
 
 mod access;
 mod accounts;
+mod backups;
 mod clock;
 mod mail;
 mod members;
@@ -11,15 +12,18 @@ mod texts;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, SESSION_DAYS, Session, SetupCode};
+pub use backups::{BackupState, NIGHTLY_KEPT};
 pub use clock::{Clock, SystemClock};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
-pub use steadyinvest_store::{Access, Store, StoreError};
+pub use steadyinvest_store::{
+    Access, BackupError, BackupFile, BackupRun, Backups, Kind, Store, StoreError,
+};
 
 use secrets::SmtpSecret;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::Semaphore;
 
 /// Why a command was refused. The web application holds the sentence of each code.
@@ -70,6 +74,12 @@ pub enum Refusal {
     NoMailPassword,
     #[error("the private folder of the server cannot be used: {0}")]
     PrivateFolder(String),
+    #[error("a backup is running")]
+    BackupRunning,
+    #[error("no such backup")]
+    UnknownBackup,
+    #[error(transparent)]
+    Backup(#[from] BackupError),
     #[error(transparent)]
     Mail(#[from] MailError),
     #[error(transparent)]
@@ -92,6 +102,9 @@ pub struct Services {
     /// Never in the database.
     smtp_secret: SmtpSecret,
     one_mail_change: Arc<Semaphore>,
+    backups: Option<Backups>,
+    one_backup: Arc<Semaphore>,
+    last_run: Arc<Mutex<Option<BackupRun>>>,
 }
 
 /// About half a second of work.
@@ -112,7 +125,17 @@ impl Services {
             sign_in_queue: Arc::new(Semaphore::new(SIGN_IN_QUEUE)),
             smtp_secret: SmtpSecret::new(private_folder),
             one_mail_change: Arc::new(Semaphore::new(1)),
+            backups: None,
+            one_backup: Arc::new(Semaphore::new(1)),
+            last_run: Arc::default(),
         })
+    }
+
+    pub fn with_backups(self, backups: Backups) -> Self {
+        Self {
+            backups: Some(backups),
+            ..self
+        }
     }
 
     pub async fn database_answers(&self) -> bool {

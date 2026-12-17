@@ -46,4 +46,5 @@ Thumbs.db
 # ── Tooling runtime noise (story-automator skill) ────────────────
 __pycache__/
 .claude/.story-automator-active
+/docker/backups/
 /private/

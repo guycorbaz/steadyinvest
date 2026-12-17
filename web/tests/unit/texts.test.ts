@@ -28,6 +28,9 @@ test('the names put together at run time exist', () => {
 	);
 	expect(levels).toHaveLength(3);
 	levels.push(...levels.map((id) => id.replace('access-level', 'accounts-level')));
+	const kinds = [...read('../crates/store/src/backup.rs').matchAll(/=> "([a-z-]+)",/g)];
+	expect(kinds).toHaveLength(4);
+	levels.push(...kinds.map((m) => `backups-kind-${m[1]}`));
 	const languages = globSync('*', { cwd: '../locales' }).map((code) => `language-${code}`);
 	expect(languages).toHaveLength(2);
 	expect([...levels, ...languages].filter((id) => !texts.has(id))).toEqual([]);

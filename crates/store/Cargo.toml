@@ -16,9 +16,10 @@ testing = []
 getrandom = { workspace = true }
 jiff = { workspace = true }
 jiff-sqlx = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "process", "time"] }
 uuid = { workspace = true }
 
 [dev-dependencies]

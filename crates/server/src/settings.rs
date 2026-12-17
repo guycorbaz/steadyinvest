@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use steadyinvest_services::Access;
+use steadyinvest_services::{Access, Backups};
 
 const PREFIX: &str = "STEADYINVEST_";
 
@@ -13,6 +13,9 @@ pub struct Settings {
     pub web_folder: PathBuf,
     /// For the SMTP password, which an administrator types in the application.
     pub private_folder: PathBuf,
+    pub backup_folder: PathBuf,
+    /// The folder of `pg_dump`, `pg_restore` and `psql`, when the system does not find the right ones.
+    pub postgres_tools: Option<PathBuf>,
 }
 
 /// The address members type in their browser, as `scheme://host[:port]`.
@@ -61,6 +64,14 @@ impl PublicAddress {
 }
 
 impl Settings {
+    pub fn backups(&self) -> Backups {
+        Backups {
+            folder: self.backup_folder.clone(),
+            tools: self.postgres_tools.clone(),
+            access: self.database.clone(),
+        }
+    }
+
     /// Every problem at once, each naming its setting and never its value.
     pub fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, Vec<String>> {
         let mut problems = Vec::new();
@@ -136,6 +147,10 @@ impl Settings {
                 private_folder: value("PRIVATE_FOLDER")
                     .unwrap_or("private".to_string())
                     .into(),
+                backup_folder: value("BACKUP_FOLDER")
+                    .unwrap_or("backups".to_string())
+                    .into(),
+                postgres_tools: value("POSTGRES_TOOLS").map(PathBuf::from),
             }),
             _ => Err(problems),
         }
