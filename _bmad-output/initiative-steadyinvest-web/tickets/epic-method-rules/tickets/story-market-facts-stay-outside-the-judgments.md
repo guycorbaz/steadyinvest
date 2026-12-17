@@ -7,7 +7,7 @@ covers: [E01-REQ-02, E01-REQ-03, E01-REQ-04, E01-REQ-05]
 invariants: [INV-2, INV-5]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md]
 after: [1]
-refined: false
+refined: true
 hitl: false
 risk: high
 ---
@@ -53,7 +53,7 @@ Verify: The tests show LVMH at 21.98 over twelve months and the judgments unchan
 
 ## Notes
 
-- Assumption: Periods contradict their year when their sales or net profit differ from the yearly total by more than 2 %. The owner confirms.
-- Assumption: Trailing EPS comes from interim net profit and shares. When the periods are to check, the trailing EPS is unknown and the reason is given.
-- Assumption: Test files hold only the few figures needed, not complete EODHD answers, because the repository is public.
+- Decision: 2026-12-17, approved by the owner: Periods contradict their year when their sales or net profit differ from the yearly total by more than 2 %.
+- Decision: 2026-12-17, approved by the owner: Trailing EPS comes from interim net profit and shares. When the periods are to check, the trailing EPS is unknown and the reason is given.
+- Decision: 2026-12-17, approved by the owner: Test files hold only the few figures needed, not complete EODHD answers, because the repository is public.
 - Extra check for the high risk: a review searches for every remaining path by which a fact could enter a stored judgment.

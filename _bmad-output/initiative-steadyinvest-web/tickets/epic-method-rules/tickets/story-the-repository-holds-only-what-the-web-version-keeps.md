@@ -6,7 +6,7 @@ parent: epic-method-rules
 covers: [E01-REQ-01]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md]
 after: []
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
@@ -45,7 +45,7 @@ Verify: From a clean checkout, the full CI passes without installing the Slint s
 
 ## Notes
 
-- Assumption: The tag is named `desktop-final` and points to `main` just before the deletion.
-- Assumption: Guides that only describe the desktop application or its MCP server are deleted too. The tag keeps them.
+- Decision: 2026-12-17, approved by the owner: The tag is named `desktop-final` and points to `main` just before the deletion.
+- Decision: 2026-12-17, approved by the owner: Guides that only describe the desktop application or its MCP server are deleted too. The tag keeps them.
 - The test that compares the reference cases with their copy in the desktop application loses its purpose and is removed. The test that replays the reference cases stays.
 - The project skill `verify` drives the desktop application and goes with it.

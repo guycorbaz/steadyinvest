@@ -10,7 +10,7 @@ sources:
   - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
 companions:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
-refined: false
+refined: true
 risk: high
 ---
 

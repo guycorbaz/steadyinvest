@@ -7,7 +7,7 @@ covers: [E01-REQ-10, E01-REQ-11, E01-REQ-12, E01-REQ-13, E01-REQ-14, E01-REQ-15,
 invariants: [INV-2, INV-5]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md]
 after: [2, 3]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
@@ -63,7 +63,7 @@ Verify: The owner reads the twelve real examples: growth, spread, gap, projectio
 
 - Decision: 2026-12-17, the irregularity warning appears above a spread of 25 % (owner).
 - Definition: the spread is `exp(σ) − 1`, where σ is the population standard deviation of the logarithmic distances to the line.
-- Assumption: A loss year gives no line until a member excludes it. The engine never excludes a year alone.
-- Assumption: Sales use the same calculation as earnings. The displayed historical growth is the growth of the line.
-- Assumption: The default fills the high estimate only. The low estimate stays a member's judgment. The owner confirms.
+- Decision: 2026-12-17, approved by the owner: A loss year gives no line until a member excludes it. The engine never excludes a year alone.
+- Decision: 2026-12-17, approved by the owner: Sales use the same calculation as earnings. The displayed historical growth is the growth of the line.
+- Decision: 2026-12-17, approved by the owner: The default fills the high estimate only. The low estimate stays a member's judgment.
 - Step for a person: the owner reads the twelve examples.

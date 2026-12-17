@@ -7,7 +7,7 @@ covers: [E01-REQ-06, E01-REQ-07, E01-REQ-08, E01-REQ-09]
 invariants: [INV-5]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md]
 after: [1, 2]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
@@ -57,6 +57,6 @@ Verify: The owner reads a table of the eleven reference cases, before and after,
 ## Notes
 
 - Decision: 2026-12-16, a price below the forecast low is a forecast to review. This reverses decision H of 2026-10-01 (owner).
-- Assumption: At a price equal to the forecast low, the criterion stays met, because the decision only concerns a price below it.
-- Assumption: "The period" for the highest yield is the five years used for the average P/E values (Handbook, p. 50).
+- Decision: 2026-12-17, approved by the owner: At a price equal to the forecast low, the criterion stays met, because the decision only concerns a price below it.
+- Decision: 2026-12-17, approved by the owner: "The period" for the highest yield is the five years used for the average P/E values (Handbook, p. 50).
 - Step for a person: the owner reads the before-and-after table.
