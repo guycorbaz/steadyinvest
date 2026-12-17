@@ -1,0 +1,88 @@
+//! PostgreSQL storage. This is the only crate that contains SQL.
+//!
+//! The server holds two accesses. The **owner** of the database applies the migrations and gives the
+//! rights; the **application** role does everything else and cannot change or delete history.
+
+mod accounts;
+mod rights;
+#[cfg(feature = "testing")]
+pub mod testing;
+
+pub use accounts::{Member, NewMember};
+
+use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
+use sqlx::{ConnectOptions, Connection, PgConnection};
+use std::time::Duration;
+
+/// How to reach the database as its owner.
+#[derive(Clone)]
+pub struct Access {
+    pub host: String,
+    pub port: u16,
+    pub database: String,
+    pub user: String,
+    pub password: String,
+}
+
+impl Access {
+    /// Statements are not logged: one of them sets a password.
+    fn options(&self) -> PgConnectOptions {
+        PgConnectOptions::new()
+            .host(&self.host)
+            .port(self.port)
+            .database(&self.database)
+            .username(&self.user)
+            .password(&self.password)
+            .application_name("steadyinvest")
+            .disable_statement_logging()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("database: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("database structure: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("no random numbers: {0}")]
+    Random(getrandom::Error),
+}
+
+impl StoreError {
+    /// The database does not answer yet. It may still be starting.
+    pub fn is_unreachable(&self) -> bool {
+        match self {
+            Self::Database(sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut) => true,
+            // 57P03: "the database system is starting up".
+            Self::Database(sqlx::Error::Database(e)) => e.code().as_deref() == Some("57P03"),
+            _ => false,
+        }
+    }
+}
+
+/// The database, reached as the application role.
+#[derive(Clone)]
+pub struct Store {
+    pool: PgPool,
+}
+
+impl Store {
+    /// Apply the migrations, set the rights, then connect as the application role.
+    pub async fn open(access: &Access) -> Result<Self, StoreError> {
+        let mut owner = PgConnection::connect_with(&access.options()).await?;
+        sqlx::migrate!().run(&mut owner).await?;
+        let (user, password) = rights::prepare(&mut owner, &access.database).await?;
+        owner.close().await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(8)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_with(access.options().username(&user).password(&password))
+            .await?;
+        Ok(Self { pool })
+    }
+
+    /// Whether the database answers.
+    pub async fn answers(&self) -> bool {
+        sqlx::query("SELECT 1").execute(&self.pool).await.is_ok()
+    }
+}
