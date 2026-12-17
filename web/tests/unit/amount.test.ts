@@ -9,5 +9,7 @@ test('an amount keeps its digits and takes the separators of the language', () =
 	expect(amount('-1000')).toBe('-1,000');
 	useLanguage('fr');
 	expect(amount('84.50')).toBe('84,50');
-	expect(amount('12345.6')).toBe('12\u202f345,6');
+	// The group separator of fr-CH differs between versions of ICU: the one of this machine.
+	const group = new Intl.NumberFormat('fr-CH').formatToParts(1000).find((p) => p.type === 'group');
+	expect(amount('12345.6')).toBe(`12${group?.value}345,6`);
 });
