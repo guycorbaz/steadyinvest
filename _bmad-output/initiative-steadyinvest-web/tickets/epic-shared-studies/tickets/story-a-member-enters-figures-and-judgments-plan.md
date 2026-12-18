@@ -3,7 +3,7 @@ title: "A member enters figures and judgments"
 type: feature
 ticket: 3
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: '47deec755b8461c5439c754089a0b23abd875f1b'
 route: full
 route_source: auto
