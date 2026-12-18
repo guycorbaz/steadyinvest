@@ -198,6 +198,39 @@ async fn a_run_of_a_wrong_clock_in_the_future_stops_nothing() {
     db.remove().await;
 }
 
+/// E02-REQ-36 — the start answers before the backup ends; the state says that one runs, then gives
+/// its result under the moment of the start.
+#[tokio::test]
+async fn a_requested_backup_starts_at_once_and_ends_under_its_moment() {
+    let (db, services, _) = installation().await;
+    let backups = quick(db.backups());
+    // This pg_dump waits for a word from the test.
+    let go = db.folder.join("go");
+    let tool = backups.tools.clone().unwrap().join("pg_dump");
+    let script = format!(
+        "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\necho data\n",
+        go.display()
+    );
+    std::fs::write(&tool, script).unwrap();
+    let services = services.with_backups(backups);
+    let anna = caller(&services, &set_up(&services).await).await;
+    assert!(!services.backup_state(&anna).await.unwrap().running);
+
+    let (at, work) = services.start_backup(&anna).unwrap();
+    assert!(services.backup_state(&anna).await.unwrap().running);
+    assert!(matches!(
+        services.start_backup(&anna),
+        Err(Refusal::BackupRunning)
+    ));
+    std::fs::write(&go, "").unwrap();
+    let file = work.await.unwrap().unwrap();
+    let state = services.backup_state(&anna).await.unwrap();
+    assert!(!state.running);
+    let last = state.last.unwrap();
+    assert_eq!((last.at, last.result), (at, Ok(file.name)));
+    db.remove().await;
+}
+
 /// E02-REQ-25 and 28 — on a new machine, a restored backup brings no record of past backups: the
 /// night's backup is written that same day, and the page names no file that is not there.
 #[tokio::test]

@@ -19,7 +19,7 @@ mod validation;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
-pub use backups::{BackupState, NIGHTLY_KEPT};
+pub use backups::{BackupState, NIGHTLY_KEPT, StartedBackup};
 pub use clock::{Clock, SystemClock};
 pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,

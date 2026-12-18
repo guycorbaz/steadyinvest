@@ -598,12 +598,23 @@ async fn an_administrator_makes_and_downloads_a_backup() {
     let none = here.get("/app/backups", &admin).await.body;
     assert_eq!(
         none,
-        json!({ "last": null, "files": [], "folder_reason": null })
+        json!({ "last": null, "files": [], "folder_reason": null, "running": false })
     );
-    let made = here.send("POST", "/app/backups", &admin, json!({})).await;
-    let name = made.body["name"].as_str().unwrap().to_string();
-    let state = here.get("/app/backups", &admin).await.body;
+    // The answer comes at once; the page then follows the run until it ends.
+    let started = here.send("POST", "/app/backups", &admin, json!({})).await;
+    assert_eq!(started.status, StatusCode::ACCEPTED);
+    let mut state = Value::Null;
+    for _ in 0..3000 {
+        state = here.get("/app/backups", &admin).await.body;
+        if state["running"] == false {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(state["running"], false, "the backup ends within a minute");
+    assert_eq!(state["last"]["at"], started.body["at"]);
     assert_eq!(state["last"]["reason"], Value::Null);
+    let name = state["files"][0]["name"].as_str().unwrap().to_string();
     assert_eq!(state["files"][0]["name"], name);
     assert_eq!(state["files"][0]["kind"], "requested");
 
