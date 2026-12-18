@@ -8,8 +8,11 @@ use crate::studies::{CellView, StudyView};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use steadyinvest_contract::ForecastLowOption;
+use steadyinvest_core::method::{growth_warning_pct, spread_warning_pct};
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
-use steadyinvest_core::ssg::{NoTrendLine, Trend, TrendLine, UpsideDownside};
+use steadyinvest_core::ssg::{
+    EstimateSource, NoTrendLine, PricePosition, Trend, TrendLine, UpsideDownside, Zone,
+};
 use steadyinvest_store::Fact;
 
 /// A figure rounded for display, with all its decimals (`12.30`).
@@ -133,6 +136,40 @@ fn line(line: &Result<TrendLine, NoTrendLine>) -> Value {
     }
 }
 
+/// The proposed growth of a line as the page shows it, and as "Accept" stores it (E03-REQ-72):
+/// what the member saw becomes their judgment.
+pub(crate) fn proposed_growth(line: &TrendLine) -> Decimal {
+    round_for_display(line.growth_pct, DisplayField::Percent)
+}
+
+/// The proposal beside a growth judgment (E03-REQ-68 to 71), while that judgment is empty: the
+/// growth of the line and its warnings, never blocking. `irregular` is said of earnings only.
+fn proposal(
+    line: &Result<TrendLine, NoTrendLine>,
+    judged: Option<steadyinvest_contract::Money>,
+    earnings: bool,
+) -> Value {
+    let (Ok(line), None) = (line, judged) else {
+        return Value::Null;
+    };
+    // The thresholds of the engine (`TrendLine::warnings`), applied to the values as shown: "20.0 %"
+    // never stands beside "Above 20 % a year".
+    let growth = proposed_growth(line);
+    let spread = round_for_display(line.spread_pct, DisplayField::Percent);
+    let mut warnings = Vec::new();
+    if growth > growth_warning_pct() {
+        warnings.push("fast_growth");
+    }
+    if earnings && spread > spread_warning_pct() {
+        warnings.push("irregular");
+    }
+    json!({
+        "growth": shown(growth, DisplayField::Percent),
+        "spread": shown(spread, DisplayField::Percent),
+        "warnings": warnings,
+    })
+}
+
 fn option_letter(option: ForecastLowOption) -> &'static str {
     match option {
         ForecastLowOption::AvgLowPeTimesEps => "a",
@@ -142,9 +179,44 @@ fn option_letter(option: ForecastLowOption) -> &'static str {
     }
 }
 
+/// The upside/downside ratio: a number, `unbounded` without downside (∞), or `unknown` (—).
+fn ratio_json(ratio: UpsideDownside) -> Value {
+    match ratio {
+        UpsideDownside::Ratio(d) => {
+            json!({ "kind": "ratio", "value": shown(d, DisplayField::Ratio) })
+        }
+        UpsideDownside::Undefined => json!({ "kind": "unbounded" }),
+        UpsideDownside::Unknown => json!({ "kind": "unknown" }),
+    }
+}
+
+/// The verdict bar (E03-REQ-77 to 82): where the price stands, the ratio, the projected return,
+/// and whether the verdict is full or provisional, with why. A zone is a name, never advice.
+fn verdict_json(view: &StudyView) -> Value {
+    let (Some(out), Some(integrity)) = (&view.outputs, &view.integrity) else {
+        return Value::Null;
+    };
+    let r = &out.risk_reward;
+    let position = match (r.price_position, r.present_price_zone) {
+        (Some(PricePosition::ForecastToReview), _) => json!("forecast_to_review"),
+        (Some(PricePosition::BeyondSellZone), _) => json!("above_forecast_high"),
+        (Some(PricePosition::InRange), Some(Zone::Buy)) => json!("buy"),
+        (Some(PricePosition::InRange), Some(Zone::Neutral)) => json!("hold"),
+        (Some(PricePosition::InRange), Some(Zone::Sell)) => json!("sell"),
+        _ => Value::Null,
+    };
+    json!({
+        "position": position,
+        "ratio": ratio_json(r.upside_downside),
+        "return": opt(out.returns.projected_total_annualized_return_pct, DisplayField::Percent),
+        "integrity": if integrity.full { "full" } else { "provisional" },
+        "reasons": integrity.reasons,
+    })
+}
+
 /// Sections 1 to 5 (method spec, lettered as on the form).
 fn figures(view: &StudyView) -> Value {
-    use DisplayField::{PeRatio, PerShare, Percent, Price, Ratio};
+    use DisplayField::{PeRatio, PerShare, Percent, Price};
     let Some(out) = &view.outputs else {
         return Value::Null;
     };
@@ -193,11 +265,7 @@ fn figures(view: &StudyView) -> Value {
             "high": shown(z.forecast_high, Price),
         })
     });
-    let ratio = match r.upside_downside {
-        UpsideDownside::Ratio(d) => json!({ "kind": "ratio", "value": shown(d, Ratio) }),
-        UpsideDownside::Undefined => json!({ "kind": "unbounded" }),
-        UpsideDownside::Unknown => json!({ "kind": "unknown" }),
-    };
+    let ratio = ratio_json(r.upside_downside);
     let c = &r.low_candidates;
     json!({
         "low_confidence": out.low_confidence,
@@ -208,6 +276,10 @@ fn figures(view: &StudyView) -> Value {
             "eps_line": line(&g.eps_line),
             "projected_sales_growth": opt(money(j.projected_sales_growth_pct), Percent),
             "projected_eps_growth": opt(money(j.projected_eps_growth_pct), Percent),
+            "sales_proposal": proposal(&g.sales_line, j.projected_sales_growth_pct, false),
+            "eps_proposal": proposal(&g.eps_line, j.projected_eps_growth_pct, true),
+            // The latest usable year's EPS against the line, percent (E03-REQ-76).
+            "eps_gap": opt(g.eps_gap_pct, Percent),
         },
         "s2": {
             "rows": s2_rows,
@@ -231,6 +303,13 @@ fn figures(view: &StudyView) -> Value {
         "s4": {
             "high_pe": opt(money(j.judged_avg_high_pe), PeRatio),
             "high_eps": opt(g.estimated_high_eps, PerShare),
+            // Typed, grown at a judged rate, or the engine's proposal (AD-6).
+            "high_eps_source": match g.estimated_high_eps_source {
+                Some(EstimateSource::Entered) => json!("entered"),
+                Some(EstimateSource::JudgedGrowth) => json!("judged_growth"),
+                Some(EstimateSource::Proposed) => json!("proposed"),
+                None => Value::Null,
+            },
             "forecast_high": opt(r.forecast_high, Price),
             "low_pe": opt(money(j.judged_avg_low_pe), PeRatio),
             "low_eps": opt(g.estimated_low_eps, PerShare),
@@ -284,6 +363,7 @@ pub fn study_json(view: &StudyView) -> Value {
             "source": source(p),
             "author": p.author,
             "at": p.first_seen_at.to_string(),
+            "stale": view.price_stale,
         })
     });
     let trailing = view.trailing_eps.as_ref().map(|t| {
@@ -327,5 +407,6 @@ pub fn study_json(view: &StudyView) -> Value {
         "folded": view.folded,
         "years": years,
         "figures": figures(view),
+        "verdict": verdict_json(view),
     })
 }

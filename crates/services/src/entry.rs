@@ -55,6 +55,8 @@ const JUDGMENTS: [&str; 11] = [
     "rationale",
 ];
 const YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;
+/// The judgments that a line proposes (AD-6).
+const PROPOSED: [&str; 2] = ["projected_sales_growth_pct", "projected_eps_growth_pct"];
 
 /// One confirmed entry of the lock holder.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -85,6 +87,9 @@ pub enum Entry {
     Rationale { text: String },
     /// A price typed by the member (E03-REQ-44).
     Price { value: String },
+    /// The proposed growth of a line taken as the member's judgment (E03-REQ-72): the server
+    /// calculates it again; the page names only the field.
+    Accept { field: String },
 }
 
 /// The lock given to a member.
@@ -720,6 +725,35 @@ impl Services {
                 rationale_now = text;
                 judged = Some("rationale");
                 "rationale".to_string()
+            }
+            Entry::Accept { field } => {
+                let field = PROPOSED
+                    .iter()
+                    .find(|f| **f == field)
+                    .ok_or(Refusal::InvalidEntry)?;
+                // The line of the study as it stands, excluded years left out (E03-REQ-74); the
+                // price plays no part in it.
+                let years = crate::studies::years(stored);
+                let (outputs, _) =
+                    crate::studies::figures(stored, &judgment, &years, None, None, false)
+                        .ok_or(Refusal::NoProposal)?;
+                let line = if *field == "projected_eps_growth_pct" {
+                    &outputs.growth.eps_line
+                } else {
+                    &outputs.growth.sales_line
+                };
+                let value = line
+                    .as_ref()
+                    .map(crate::form::proposed_growth)
+                    .map_err(|_| Refusal::NoProposal)?;
+                let slot = slot(&mut judgment, field).ok_or(Refusal::InvalidEntry)?;
+                // A judged growth hides the proposal: nothing is proposed beside it any more.
+                if slot.is_some() {
+                    return Err(Refusal::NoProposal);
+                }
+                *slot = Some(Money::from(value));
+                judged = Some(*field);
+                format!("accept:{field}")
             }
             Entry::Price { value } => {
                 let value = number(value)?;

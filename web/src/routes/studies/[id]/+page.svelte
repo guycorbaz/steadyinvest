@@ -14,6 +14,8 @@
 	import Entry from '#lib/Entry.svelte';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
+	import { gapText, proposalText, ratioText, verdictSummary, warningTexts } from '#lib/verdict.ts';
+	import VerdictBar from './VerdictBar.svelte';
 
 	type Kind = server.YearlyKind;
 	const id = $derived(page.params.id ?? '');
@@ -75,6 +77,8 @@
 	let newYear = $state('');
 	let details = $state<{ field: server.JudgmentField; read: server.JudgmentDetails } | null>(null);
 	let allChecked = $state(false);
+	/** The verdict said to screen readers, politely, once a recalculation ends (screens, section 6). */
+	let announced = $state('');
 	const decimal = $derived(numberFormat() === 'space' ? ',' : '.');
 	const openedCell = $derived(
 		opened && study
@@ -160,6 +164,7 @@
 		typing = null;
 		details = null;
 		extraYears = [];
+		announced = '';
 		attempt(read).then((r) => (refusal = r));
 	});
 
@@ -380,7 +385,9 @@
 			allChecked = false;
 			let refused: server.Refusal;
 			try {
+				const before = study ? verdictSummary(study) : '';
 				study = await work(held, version);
+				announce(before);
 				status = { kind: 'saved', at: new Date().toISOString() };
 				signedOut = false;
 				offline = false;
@@ -425,6 +432,19 @@
 		const next = queue.then(run, run);
 		queue = next;
 		return next;
+	}
+
+	/** Say the verdict once when a recalculation changed it: after a saved entry here, after the
+	 * end of a drag in the chart of story 3.6, never during one. */
+	function announce(before: string) {
+		if (!study) return;
+		const now = verdictSummary(study);
+		if (now !== before) announced = now;
+	}
+
+	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */
+	function acceptProposal(field: 'projected_sales_growth_pct' | 'projected_eps_growth_pct') {
+		void save({ kind: 'accept', field });
 	}
 
 	function save(entry: server.Entry): Promise<boolean> {
@@ -652,7 +672,10 @@
 		done = null;
 		refusal = await attempt(async () => {
 			await server.refreshPrice(id);
+			const before = study ? verdictSummary(study) : '';
 			await read();
+			// A new price recalculates the verdict: said once, like after an entry.
+			announce(before);
 			done = t('study-price-refreshed');
 		});
 		refreshing = false;
@@ -712,12 +735,6 @@
 		if (trend === 'up') return t('study-trend-up');
 		if (trend === 'even') return t('study-trend-even');
 		if (trend === 'down') return t('study-trend-down');
-		return none();
-	}
-
-	function ratioText(ratio: server.Figures['s4']['ratio']): string {
-		if (ratio.kind === 'ratio') return amount(ratio.value);
-		if (ratio.kind === 'unbounded') return '∞';
 		return none();
 	}
 
@@ -1001,9 +1018,13 @@
 		{/if}
 	</div>
 
+	<!-- E03-REQ-77 — the verdict bar stays in view at the top of the study, with the tools of the
+	     lock holder below it. -->
+	<div class="sticky top-0 z-10 mt-4 flex flex-col gap-2 bg-surface pb-1">
+		<VerdictBar {study} />
 	{#if editing}
 		<!-- The tools of the lock holder, and the status line of the entries (E03-REQ-37). -->
-		<div class="sticky top-0 z-10 mt-4 rounded-lg border border-line bg-white px-4 py-2 text-sm">
+		<div class="rounded-lg border border-line bg-white px-4 py-2 text-sm">
 			<div class="flex flex-wrap items-center gap-2">
 				<button
 					type="button"
@@ -1052,6 +1073,8 @@
 			<p class="mt-1 text-muted">{t('study-editing-hint')}</p>
 		</div>
 	{/if}
+	</div>
+	<p id="verdict-announced" class="sr-only" aria-live="polite">{announced}</p>
 
 	<!-- E03-REQ-45 to 51 — the judgments of the study, typed by the lock holder. -->
 	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
@@ -1088,6 +1111,39 @@
 						onclick={() => showDetails(field)}>{t('study-j-details')}</button
 					>
 				</dd>
+				{#if f && (field === 'projected_sales_growth_pct' || field === 'projected_eps_growth_pct')}
+					<!-- E03-REQ-68 to 76 — while the growth is not judged, the line's growth is proposed
+					     beside it, with its warnings in text, never blocking; without a line, the reason.
+					     The proposal is never a judgment until the lock holder accepts or types one. -->
+					{@const earnings = field === 'projected_eps_growth_pct'}
+					{@const proposal = earnings ? f.s1.eps_proposal : f.s1.sales_proposal}
+					{@const line = earnings ? f.s1.eps_line : f.s1.sales_line}
+					{@const gap = earnings ? f.s1.eps_gap : null}
+					{@const reason = value == null && !proposal && !('growth' in line)}
+					{#if (value == null && proposal) || reason || gap != null}
+						<dd class="col-span-3 -mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+							{#if value == null && proposal}
+								<span class="underline decoration-dotted underline-offset-4">{proposalText(proposal)}</span>
+								{#if editing}
+									<button
+										type="button"
+										class="rounded border border-field px-2 hover:bg-surface"
+										aria-label={t('study-accept-of', { judgment: judgmentName(field) })}
+										onclick={() => acceptProposal(field)}>{t('study-accept')}</button
+									>
+								{/if}
+								{#each warningTexts(proposal) as warning (warning)}
+									<span class="rounded border border-field px-1">{warning}</span>
+								{/each}
+							{:else if reason}
+								<span>{lineText(line)}</span>
+							{/if}
+							{#if gap != null}
+								<span>{gapText(gap)}</span>
+							{/if}
+						</dd>
+					{/if}
+				{/if}
 			{/each}
 			<dt>{judgmentName('forecast_low_option')}</dt>
 			<dd>

@@ -415,3 +415,35 @@ study-show-them = Les afficher
 study-signed-out = Votre session est terminée : ce que vous saisissez ici n'est pas enregistré. Connectez-vous de nouveau dans un autre onglet, puis choisissez Réessayer ; ou connectez-vous sur cette page, ce qui quitte cette étude.
 study-sign-in-here = Se connecter sur cette page
 study-offline = Le serveur ne répond pas : ce que vous saisissez maintenant n'est pas enregistré tant qu'il ne répond pas.
+
+# La projection proposée à côté des jugements de croissance (E03-REQ-68 à 76) et la barre du
+# verdict (E03-REQ-77 à 82). Les zones sont des noms de bandes de la fourchette prévue, jamais des conseils.
+study-proposed = Proposé : { $growth } % par an
+study-accept = Accepter
+study-accept-of = Accepter la valeur proposée : { $judgment }
+study-warning-fast-growth = Plus de 20 % par an
+study-warning-irregular = Bénéfices trop irréguliers pour une droite (dispersion { $spread } %)
+study-gap-below = Dernier bénéfice par action { $gap } % sous la droite
+study-gap-above = Dernier bénéfice par action { $gap } % au-dessus de la droite
+study-gap-on = Dernier bénéfice par action sur la droite
+verdict-title = Verdict de l'étude
+verdict-zone-buy = Zone d'achat
+verdict-zone-hold = Zone de conservation
+verdict-zone-sell = Zone de vente
+verdict-below-low = Prévision à revoir
+verdict-above-high = Au-dessus du prix haut prévu
+verdict-zone-unknown = Zone inconnue
+verdict-price = Cours { $value } { $currency } du { $date }
+verdict-no-price = Pas de cours
+verdict-ratio = Hausse/baisse { $ratio }
+verdict-return = Rendement prévu { $value } par an
+verdict-provisional = Provisoire
+verdict-full = Toutes les données vérifiées
+verdict-data-of = données du { $date }
+verdict-reason-missing = une donnée manque
+verdict-reason-to-review = chiffres non vérifiés
+verdict-reason-proposed = une valeur proposée
+verdict-reason-stale = cours de plus de 7 jours
+verdict-reason-low-confidence = moins de 5 années complètes
+verdict-unavailable = Pas de verdict : les chiffres de cette étude ne se calculent pas ensemble.
+error-no-proposal = Il n'y a pas de droite, donc rien n'est proposé. Saisissez une valeur.

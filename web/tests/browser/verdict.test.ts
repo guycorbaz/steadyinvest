@@ -1,0 +1,151 @@
+// Anna types five years into the empty study that `studies.test.ts` created, sees the proposed
+// growth with its gap to the line, accepts it, types the other judgments and prices in each zone
+// and outside the range, then checks every figure. The verdict bar stays in view, names zones and
+// never advises; it is hatched and "Provisoire" until every input is checked. Her number format is
+// `1 234,56` since `studies.test.ts`. A price 8 days old is checked by the services tests, which
+// set the server's clock.
+import { expect, test, type Page } from '@playwright/test';
+import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+
+/** Do something that sends one change, and wait until the server answered and the page says so. */
+async function saving(page: Page, action: () => Promise<void>) {
+	const answered = page.waitForResponse((r) => /\/entries$/.test(r.url()));
+	await action();
+	expect((await answered).status()).toBe(200);
+	await expect(page.getByText(/^Enregistré à \d\d:\d\d$/)).toBeVisible();
+}
+
+const KINDS = {
+	sales: 'Ventes',
+	eps: 'Bénéfice par action',
+	high: 'Cours haut',
+	low: 'Cours bas'
+} as const;
+const YEARS = [2020, 2021, 2022, 2023, 2024];
+const FIGURES: Record<keyof typeof KINDS, string[]> = {
+	sales: ['100', '110', '121', '133', '146'],
+	// The last year far below the line (E03-REQ-76).
+	eps: ['4', '4,4', '4,8', '5,3', '3'],
+	high: ['80', '90', '95', '100', '110'],
+	low: ['50', '55', '60', '65', '70']
+};
+
+async function typeCell(page: Page, kind: keyof typeof KINDS, year: number, value: string) {
+	const name = `${KINDS[kind]} ${year}`;
+	await page.getByRole('button', { name: new RegExp(`\\(${name}\\)$`) }).focus();
+	await page.keyboard.press('Enter');
+	await page.getByRole('textbox', { name, exact: true }).fill(value);
+	await saving(page, () => page.keyboard.press('Enter'));
+}
+
+test('the proposed growth, the verdict bar in each zone, and a verdict provisional until checked', async ({
+	page
+}) => {
+	failOnErrors(page);
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
+	await page.getByRole('link', { name: 'Example Hand AG' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Hand AG');
+	const bar = page.getByRole('region', { name: "Verdict de l'étude" });
+	const zone = bar.locator('[data-position]');
+	await expect(zone).toHaveText('Zone inconnue');
+	await expect(bar).toContainText('Pas de cours');
+	await expect(bar).toContainText('Hausse/baisse —');
+
+	await page.getByRole('button', { name: 'Modifier' }).click();
+	for (const year of YEARS) {
+		await page.getByLabel('Année à ajouter').fill(String(year));
+		await page.getByRole('button', { name: 'Ajouter une année' }).click();
+	}
+	for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) {
+		for (const [i, year] of YEARS.entries()) await typeCell(page, kind, year, FIGURES[kind][i]!);
+	}
+
+	// E03-REQ-68, 69, 76 — the proposal beside the empty growth, and the gap of the latest EPS.
+	const growth = page.getByLabel('Croissance estimée du bénéfice par action, % par an', {
+		exact: true
+	});
+	await expect(growth).toHaveValue('');
+	const proposed = page.getByText(/^Proposé : \d+,\d % par an$/);
+	await expect(proposed.first()).toBeVisible();
+	await expect(page.getByText(/^Dernier bénéfice par action \d+,\d % sous la droite$/)).toBeVisible();
+	await expectSoundPage(page);
+
+	// E03-REQ-72 — Accept makes it Anna's judgment.
+	await saving(page, () =>
+		page
+			.getByRole('button', {
+				name: 'Accepter la valeur proposée : Croissance estimée du bénéfice par action, % par an'
+			})
+			.click()
+	);
+	await expect(growth).toHaveValue(/^-?\d+,\d$/);
+	await page.getByRole('button', { name: 'Détails de Croissance estimée du bénéfice par action, % par an' }).click();
+	await expect(
+		page
+			.getByRole('region', { name: 'Détails de Croissance estimée du bénéfice par action, % par an' })
+			.getByText('Anna', { exact: true })
+	).toBeVisible();
+
+	// A range from 50 to 200: zones up to 87,50, 162,50 and 200.
+	for (const [label, value] of [
+		['C/B moyen haut', '20'],
+		['C/B moyen bas', '10'],
+		['Bénéfice par action estimé haut', '10'],
+		['Bénéfice par action estimé bas', '5']
+	] as const) {
+		await page.getByLabel(label, { exact: true }).fill(value);
+		await saving(page, () => page.keyboard.press('Tab'));
+	}
+
+	// E03-REQ-77 to 81 — the price in each zone and outside the range.
+	const live = page.locator('#verdict-announced');
+	for (const [price, position, ratio] of [
+		['60', "Zone d'achat", '14,0'],
+		['100', 'Zone de conservation', '2,0'],
+		['180', 'Zone de vente', '0,2'],
+		['50', "Zone d'achat", '∞'],
+		['40', 'Prévision à revoir', '—'],
+		['250', 'Au-dessus du prix haut prévu', null]
+	] as const) {
+		await page.getByLabel('Saisir le cours').fill(price);
+		await saving(page, () => page.keyboard.press('Enter'));
+		await expect(zone).toHaveText(position);
+		await expect(bar).toContainText(new RegExp(`Cours ${price},00 CHF du \\d\\d\\.\\d\\d\\.\\d{4}`));
+		if (ratio) await expect(bar).toContainText(`Hausse/baisse ${ratio}`);
+		await expect(bar).toContainText(/Rendement prévu .+ par an/);
+		// Said once to screen readers, politely.
+		await expect(live).toContainText(position);
+		// E03-REQ-82 — figures not checked: hatched, "Provisoire" in text with the date of its data.
+		await expect(zone).toHaveAttribute('data-integrity', 'provisional');
+		await expect(bar).toContainText(/Provisoire · données du \d\d\.\d\d\.\d{4} · chiffres non vérifiés/);
+	}
+	// E03-REQ-79, 80 — no zone colour outside the range; above the high, a signal by its shape.
+	await expect(zone).toHaveClass(/signal/);
+	await expect(zone).not.toHaveClass(/full/);
+	await page.getByLabel('Saisir le cours').fill('100');
+	await saving(page, () => page.keyboard.press('Enter'));
+	// Out of the field, so that N moves to the next figure to check.
+	await page.getByRole('heading', { level: 1 }).click();
+
+	// Every figure checked: the full colour of the zone (E03-REQ-82).
+	for (let i = 0; i < YEARS.length * 4; i += 1) {
+		await page.keyboard.press('n');
+		await saving(page, () => page.keyboard.press(' '));
+	}
+	await expect(zone).toHaveAttribute('data-integrity', 'full');
+	await expect(zone).toHaveClass(/full/);
+	await expect(bar).toContainText('Toutes les données vérifiées');
+	await expect(bar).not.toContainText('Provisoire');
+	await expectSoundPage(page);
+
+	// E03-REQ-78 — a zone is a name, never advice, in either language.
+	await expect(bar).not.toContainText(/\b(achetez|acheter|vendez|vendre|conservez|conserver)\b/i);
+	// E03-REQ-77 — the bar stays in view while the study scrolls.
+	await page.getByRole('heading', { name: /Potentiel à 5 ans/ }).scrollIntoViewIfNeeded();
+	await expect(bar).toBeInViewport();
+
+	await page.getByRole('button', { name: 'Terminer la modification' }).click();
+	await expect(zone).toHaveText('Zone de conservation');
+});

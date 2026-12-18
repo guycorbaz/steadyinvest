@@ -12,7 +12,8 @@
 //!
 //! Recorded interpretations:
 //! - **`judgment_to_gate_state`**: a present judgment value is `ValidatedFresh` (the user's own typed
-//!   number, not provider data awaiting sign-off); `None` → `Missing`.
+//!   number, not provider data awaiting sign-off); `None` → `Missing`. The high EPS counts as given
+//!   when it is typed or when the EPS growth is judged (web story 3.5).
 //!   Exception (2026-10-01): the current price goes through **`price_to_gate_state`** — a fetched
 //!   price flagged stale by a failed refresh is `Stale` (FR12 / FR23, method spec §5).
 //! - **`to_observations`**: only the facts in the study's native currency enter; v1 carries no
@@ -27,6 +28,7 @@ use steadyinvest_contract::{
     FrozenVerdict, FrozenZone, FrozenZoneBounds, Judgment, MarketFacts, Money, PriceFact, Study,
     Timestamp,
 };
+use steadyinvest_core::method::LOAD_BEARING_JUDGMENT_INPUTS;
 use steadyinvest_core::normalize::{
     self, CanonicalFinancials, CanonicalYear, Finding, NormalizeError, RawAmount, RawFinancials,
     RawYear, YearUsability,
@@ -211,8 +213,12 @@ pub fn to_input_gates(
     let j = &study.judgment;
     // LOAD_BEARING_JUDGMENT_INPUTS order: estimated_high_eps, estimated_low_eps, judged_avg_high_pe,
     // judged_avg_low_pe, current_price.
+    // A judged EPS growth gives the high estimate as much as a typed one does: the engine grows
+    // the line at that rate (`EstimateSource::JudgedGrowth`). `StudySnapshot::new` closes the
+    // gate again when the engine's own proposal is used; `build_frame` closes it when no high
+    // estimate comes out (a judged growth without a line).
     let judgment_gates = [
-        judgment_to_gate_state(j.estimated_high_eps),
+        judgment_to_gate_state(j.estimated_high_eps.or(j.projected_eps_growth_pct)),
         judgment_to_gate_state(j.estimated_low_eps),
         judgment_to_gate_state(j.judged_avg_high_pe),
         judgment_to_gate_state(j.judged_avg_low_pe),
@@ -255,8 +261,24 @@ pub fn build_frame(study: &Study, facts: &MarketFacts) -> Result<StudyFrame, Nor
     // verdict share a single coherent frame (no second normalize, the Story-2.7 invariant).
     let plausibility = canonical.findings.clone();
     let series = canonical.years.clone();
+    let mut snapshot = StudySnapshot::new(&canonical, &judgment, &observations, gates.clone());
+    // A judged growth opened the gate of the high estimate, but without a line the engine derives
+    // none: the input is missing, and the verdict is never full (nor frozen). Same inputs, same
+    // digest; only the gate changes.
+    if snapshot.outputs().growth.estimated_high_eps.is_none()
+        && snapshot.gates().judgment_gate("estimated_high_eps") == Some(GateState::ValidatedFresh)
+    {
+        let mut judgments = *gates.judgment_gates();
+        for (name, gate) in LOAD_BEARING_JUDGMENT_INPUTS.iter().zip(&mut judgments) {
+            if *name == "estimated_high_eps" {
+                *gate = GateState::Missing;
+            }
+        }
+        let gates = InputGates::new(gates.year_gates().to_vec(), judgments);
+        snapshot = StudySnapshot::new(&canonical, &judgment, &observations, gates);
+    }
     Ok(StudyFrame {
-        snapshot: StudySnapshot::new(&canonical, &judgment, &observations, gates),
+        snapshot,
         plausibility,
         series,
     })
@@ -782,5 +804,60 @@ pub(crate) mod tests {
             judgment_to_gate_state(Some(money_of("1"))),
             GateState::ValidatedFresh
         );
+    }
+
+    /// A high EPS from a judged growth opens its gate like a typed one; without either, the
+    /// engine's proposal keeps it open (`Proposed`).
+    #[test]
+    fn a_judged_growth_gives_the_high_estimate_its_gate() {
+        let mut study = full_study();
+        study.years = (2016..=2025)
+            .map(|y| {
+                let mut year = study.years[0].clone();
+                year.year = y;
+                year.eps = cell(&format!("{}", y - 2010));
+                year
+            })
+            .collect();
+        study.judgment.estimated_high_eps = None;
+        let snap = build_snapshot(&study, &full_facts()).unwrap();
+        assert_eq!(
+            snap.gates().judgment_gate("estimated_high_eps"),
+            Some(GateState::Proposed)
+        );
+        assert!(matches!(snap.verdict(), Verdict::Provisional(_)));
+        study.judgment.projected_eps_growth_pct = Some(money_of("7"));
+        let snap = build_snapshot(&study, &full_facts()).unwrap();
+        assert_eq!(
+            snap.gates().judgment_gate("estimated_high_eps"),
+            Some(GateState::ValidatedFresh)
+        );
+        assert!(matches!(snap.verdict(), Verdict::Full(_)));
+
+        // A loss in a kept year: no line, no high estimate, never a full verdict.
+        let mut loss = study.clone();
+        loss.years[9].eps = cell("-1");
+        let snap = build_snapshot(&loss, &full_facts()).unwrap();
+        assert_eq!(snap.outputs().growth.estimated_high_eps, None);
+        assert_eq!(
+            snap.gates().judgment_gate("estimated_high_eps"),
+            Some(GateState::Missing)
+        );
+        assert!(matches!(snap.verdict(), Verdict::Withheld(_)));
+        assert!(
+            freeze(
+                &loss,
+                &full_facts(),
+                &Timestamp("2026-03-09T09:30:00Z".to_string())
+            )
+            .is_err()
+        );
+
+        // Too few kept years once the others are excluded.
+        let mut few = study.clone();
+        few.judgment.excluded_years = (2016..=2024).collect();
+        let snap = build_snapshot(&few, &full_facts()).unwrap();
+        assert_eq!(snap.outputs().growth.estimated_high_eps, None);
+        assert!(matches!(snap.verdict(), Verdict::Withheld(_)));
     }
 }

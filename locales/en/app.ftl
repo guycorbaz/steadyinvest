@@ -416,3 +416,35 @@ study-show-them = Show them
 study-signed-out = Your session has ended: what you type here is not saved. Sign in again in another tab, then choose Retry; or sign in on this page, which leaves this study.
 study-sign-in-here = Sign in on this page
 study-offline = The server does not answer: what you type now is not saved until it answers again.
+
+# The proposed projection beside the growth judgments (E03-REQ-68 to 76) and the verdict bar
+# (E03-REQ-77 to 82). Zones are names of the bands of the forecast range, never advice.
+study-proposed = Proposed: { $growth } % a year
+study-accept = Accept
+study-accept-of = Accept the proposed { $judgment }
+study-warning-fast-growth = Above 20 % a year
+study-warning-irregular = Earnings too irregular for a line (spread { $spread } %)
+study-gap-below = Latest earnings per share { $gap } % below the line
+study-gap-above = Latest earnings per share { $gap } % above the line
+study-gap-on = Latest earnings per share on the line
+verdict-title = Verdict of the study
+verdict-zone-buy = Buy zone
+verdict-zone-hold = Hold zone
+verdict-zone-sell = Sell zone
+verdict-below-low = Forecast to review
+verdict-above-high = Above the forecast high
+verdict-zone-unknown = Zone unknown
+verdict-price = Price { $value } { $currency } of { $date }
+verdict-no-price = No price
+verdict-ratio = Upside/downside { $ratio }
+verdict-return = Projected return { $value } a year
+verdict-provisional = Provisional
+verdict-full = Every input checked
+verdict-data-of = data of { $date }
+verdict-reason-missing = an input is missing
+verdict-reason-to-review = figures not checked
+verdict-reason-proposed = a proposed value
+verdict-reason-stale = price older than 7 days
+verdict-reason-low-confidence = fewer than 5 complete years
+verdict-unavailable = No verdict: the figures of this study cannot be calculated together.
+error-no-proposal = There is no line, so nothing is proposed. Type a value.

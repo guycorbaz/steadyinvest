@@ -104,6 +104,8 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 - The least-squares default appears beside the growth judgments as « Proposed: 8.4 % a year », dotted on the chart.
 - Beside it, in text and never blocking (owner decisions): « Above 20 % a year » when the proposed growth exceeds 20 %, and « Earnings too irregular for a line (spread 31 %) » when the typical spread exceeds 25 %.
 - « Accept » takes the proposed value as the member's judgment. Typing a value or dragging the line does the same with the member's value. Either way the judgment then belongs to that member.
+- « Accept » stores the value as shown, with one decimal; the server calculates it again and the page sends only which growth is accepted (story 3.5, 2026-12-18). A growth judged this way makes the high estimate a member's input: the verdict can be in full colour.
+- A verdict that misses an input is shown hatched with « Provisional » too, and the bar names what it rests on: figures not checked, a proposed value, a price older than 7 days, an input missing, fewer than 5 complete years (story 3.5).
 
 ### Validation
 

@@ -57,6 +57,20 @@ const NEUTRAL: [&str; 8] = [
     "investissement",
 ];
 
+/// The names of the three zones (screens, section 5): names of the bands of the forecast range,
+/// never advice. Only these whole phrases are set aside; the same verbs elsewhere still count.
+const ZONES_EN: [&str; 3] = ["buy zone", "hold zone", "sell zone"];
+const ZONES_FR: [&str; 3] = ["zone d'achat", "zone de conservation", "zone de vente"];
+
+/// The words of a text in lower case, each zone name replaced by a space.
+fn without_zone_names(words: &str, zones: &[&str]) -> String {
+    let mut lower = words.to_lowercase();
+    for zone in zones {
+        lower = lower.replace(zone, " ");
+    }
+    lower
+}
+
 /// Each text of one file, with the values it takes and its plain words.
 type Texts = BTreeMap<String, (BTreeSet<String>, String)>;
 
@@ -138,24 +152,31 @@ fn problems(english: &Texts, french: &Texts) -> Vec<String> {
             (_, None) => found.push(format!("{id}: missing in French")),
         }
     }
-    for (texts, banned, orders, starts) in [
+    for (texts, banned, orders, starts, zones) in [
         (
             english,
             &BANNED_VERBS_EN[..],
             &ORDERS_EN[..],
             &ADVICE_EN[..],
+            &ZONES_EN[..],
         ),
-        (french, &BANNED_VERBS_FR[..], &ORDERS_FR[..], &ADVICE_FR[..]),
+        (
+            french,
+            &BANNED_VERBS_FR[..],
+            &ORDERS_FR[..],
+            &ADVICE_FR[..],
+            &ZONES_FR[..],
+        ),
     ] {
         for (id, (_, words)) in texts {
+            let lower = without_zone_names(words, zones);
             for verb in banned
                 .iter()
                 .chain(orders)
-                .filter(|v| contains_word(words, v))
+                .filter(|v| contains_word(&lower, v))
             {
                 found.push(format!("{id}: \"{verb}\" reads as advice"));
             }
-            let lower = words.to_lowercase();
             for word in lower.split(|c: char| !c.is_alphanumeric()) {
                 let advises = starts.iter().any(|s| word.starts_with(s));
                 if advises && !banned.contains(&word) && !NEUTRAL.contains(&word) {
@@ -211,6 +232,24 @@ fn each_kind_of_problem_is_found() {
     for advice in ["Buying is wise", "Consider it", "We recommended it"] {
         let found = check(&format!("a = {advice}\n"), "a = Texte\n");
         assert_eq!(found.len(), 1, "{advice}: {found:?}");
+    }
+    // The zone names are names (screens, section 5); advice beside them is still found.
+    assert!(
+        check(
+            "a = Buy zone · in the hold zone · Sell zone\n",
+            "a = Zone d'achat · dans la zone de conservation · Zone de vente\n"
+        )
+        .is_empty()
+    );
+    for (en, fr) in [
+        ("a = Buy in the buy zone\n", "a = Texte\n"),
+        ("a = Hold it, hold zone\n", "a = Texte\n"),
+        ("a = Text\n", "a = Achetez dans la zone d'achat\n"),
+        ("a = Text\n", "a = Conservez, zone de conservation\n"),
+        ("a = Text\n", "a = Signal d'achat\n"),
+    ] {
+        let found = check(en, fr);
+        assert_eq!(found.len(), 1, "{en}{fr}: {found:?}");
     }
     let plural = "a = { $n ->\n    [one] Buy it\n   *[other] Wait\n }\n";
     assert_eq!(check(plural, "a = { $n }\n").len(), 1, "inside a variant");

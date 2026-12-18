@@ -10,6 +10,12 @@
 	--color-surface: #f8fafc;
 	--color-error: #b91c1c;
 	--color-error-soft: #fef2f2;
+	/* The three zones, and only them, in saturated colour (Okabe-Ito; screens, section 1). */
+	--color-zone-buy: #009e73;
+	--color-zone-hold: #e69f00;
+	--color-zone-sell: #d55e00;
+	/* The edge of the hold zone, darker so that it stands out 3.7:1 on white. */
+	--color-zone-hold-edge: #b37a00;
 }
 
 @layer base {
