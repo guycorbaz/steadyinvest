@@ -92,7 +92,7 @@ async fn a_fetched_company_is_described_followed_and_kept() {
 
     // A new server on the same database.
     let services = Services::new(
-        here.db.store().await,
+        here.db.shared_store().await,
         here.clock.clone(),
         here.db.private_folder.clone(),
     )
