@@ -2255,12 +2255,14 @@ dependencies = [
 name = "steadyinvest-report"
 version = "0.1.0-rc.1"
 dependencies = [
+ "fluent-bundle",
  "jiff",
  "pdf-writer",
  "rust_decimal",
  "serde_json",
  "steadyinvest-contract",
  "steadyinvest-core",
+ "unic-langid",
  "uuid",
 ]
 
