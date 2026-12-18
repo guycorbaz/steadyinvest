@@ -89,3 +89,6 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
   summary: Until story 3.4 a lock never ends unless its holder finishes (no idle release, no administrator end), so a forgotten lock blocks the study for everyone else; story 3.4 must ship before any release tag.
   evidence: `study_edit_session_ends.reason` accepts only `finished` and `replaced`; nothing else ends a session (independent review of PR #315).
   done (story 3.4, 2026-12-18): a lock ends `idle` 15 minutes after its last input, recorded by the server from its own clock whenever the lock is looked at or written, and an administrator can end another member's lock (`end_lock_of`); migration 0007 widens the reasons.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-two-members-share-a-study-one-editor-at-a-time-plan.md`
+  summary: The holder band tells studies and read-only members alike "You can read it." (`study-held`); once notes exist (story 3.8), the studies level gets the screens' "You can read it and add a note."
+  evidence: E03-REQ-52 asks for the text of each level; promising a note before notes exist would be false (INV-8). The ticket note could not be added: story 3.8 already has a plan file.

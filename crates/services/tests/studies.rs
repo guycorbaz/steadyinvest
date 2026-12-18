@@ -371,8 +371,11 @@ async fn a_study_survives_a_restart_and_its_watchlist_line_goes_without_touching
         ("Bob", "remove")
     );
 
+    // A full start, as a new server makes it: the role gets a new password, so only this store
+    // is used from here on.
+    let restarted = here.db.store().await;
     let services = Services::new(
-        here.db.shared_store().await,
+        restarted.clone(),
         here.clock.clone(),
         here.db.private_folder.clone(),
     )

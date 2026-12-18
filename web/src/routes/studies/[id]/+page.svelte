@@ -39,7 +39,10 @@
 			study.editor.session === mySession
 	);
 	/** How this tab's session ended (E03-REQ-58): its fields stay, read-only, until closed. */
-	let ended = $state<NonNullable<server.LockState['ended']> | null>(null);
+	type Ended =
+		| NonNullable<server.LockState['ended']>
+		| { at: null; reason: 'unknown'; by: null };
+	let ended = $state<Ended | null>(null);
 	/** The fields of the entry are shown: editable while editing, read-only once the lock ended. */
 	const fieldsShown = $derived(editing || ended !== null);
 	/** The end of the lock without more input, and the server's clock, from the last poll. */
@@ -53,6 +56,8 @@
 	/** The last input sent as a signal, or saved, in this tab (E03-REQ-54). */
 	let lastSignal = 0;
 	let polling = false;
+	/** Changes whenever this tab takes or drops a lock: an answer to a poll sent before is stale. */
+	let epoch = 0;
 	type Status =
 		| { kind: 'saving' }
 		| { kind: 'saved'; at: string }
@@ -103,6 +108,7 @@
 		}
 	}
 	function hold(held: Held | null) {
+		epoch += 1;
 		remember(held);
 		token = held?.token ?? null;
 		mySession = held?.session ?? null;
@@ -140,7 +146,7 @@
 		typing = null;
 		details = null;
 		extraYears = [];
-		session.attempt(read).then((r) => (refusal = r));
+		attempt(read).then((r) => (refusal = r));
 	});
 
 	/** E03-REQ-64, 65 — every 5 seconds while the page is visible, at once when it shows again,
@@ -167,16 +173,36 @@
 		};
 	});
 
+	/** Run one command. A session that ended hands the page to the sign-in page, unless fields of
+	 * an entry are shown: they are never lost that way (E03-REQ-59). */
+	async function attempt(work: () => Promise<void>): Promise<server.Refusal | null> {
+		try {
+			await work();
+			return null;
+		} catch (e) {
+			const refused = asRefusal(e);
+			if (refused.code !== 'not_signed_in') return refused;
+			if (fieldsShown) signedOut = true;
+			else session.noticeEnded(refused);
+			return null;
+		}
+	}
+
 	/** Ask for the lock and the version. Never input (E03-REQ-55). `now` asks even while the
 	 * regular poll is under way, whose answer may predate what the page just learned. */
 	async function poll(now = false) {
 		if (!study || (polling && !now)) return;
 		polling = true;
+		const asked = { id, epoch };
 		try {
-			applyLock(await server.readLock(id, mySession));
+			const state = await server.readLock(id, mySession);
+			// An answer for another study, or from before this tab took or dropped a lock, is stale.
+			if (asked.id !== id || asked.epoch !== epoch) return;
+			applyLock(state);
 			offline = false;
 			signedOut = false;
 		} catch (e) {
+			if (asked.id !== id) return;
 			const refused = asRefusal(e);
 			if (refused.code === 'not_signed_in') {
 				// Open fields are never lost to the sign-in page: the member chooses (E03-REQ-59).
@@ -193,7 +219,8 @@
 		const open = state.editor;
 		// This tab's session is no longer the open one: say when and why (E03-REQ-58, 60, 63).
 		if (token !== null && (!open?.you || open.session !== mySession)) {
-			ended = state.ended ?? { at: state.now, reason: 'finished', by: null };
+			// No reason is invented when the server gave none (checklist §1).
+			ended = state.ended ?? { at: null, reason: 'unknown', by: null };
 			hold(null);
 			status = null;
 		}
@@ -231,7 +258,7 @@
 
 	/** E03-REQ-66 — the reader asks for the newer version; the focus stays where it is. */
 	async function showNewer() {
-		refusal = await session.attempt(read);
+		refusal = await attempt(read);
 	}
 
 	/** E03-REQ-61, 62 — an administrator ends the session they see, after confirming it with the
@@ -248,7 +275,7 @@
 		const question = t('study-end-question', { name: open.name, time: when(open.last_input) });
 		if (!confirm(question)) return;
 		const session_ = open.session;
-		refusal = await session.attempt(async () => {
+		refusal = await attempt(async () => {
 			await server.endLockOf(id, session_);
 			done = t('study-ended-by-you', { name: open.name });
 		});
@@ -262,7 +289,8 @@
 			: shortMoment(at);
 	}
 
-	function endedText(end: NonNullable<server.LockState['ended']>): string {
+	function endedText(end: Ended): string {
+		if (end.at === null) return t('study-ended-unknown');
 		const time = when(end.at);
 		if (end.reason === 'idle') return t('study-ended-idle', { time });
 		if (end.reason === 'administrator') return t('study-ended-administrator', { name: end.by ?? '', time });
@@ -279,7 +307,7 @@
 	/** E03-REQ-31 — "Edit" takes the lock for this member. */
 	async function startEditing() {
 		done = null;
-		refusal = await session.attempt(async () => {
+		refusal = await attempt(async () => {
 			const lock = await server.takeLock(id);
 			hold({ token: lock.token, session: lock.session });
 			status = null;
@@ -295,7 +323,7 @@
 		const held = token;
 		if (!held) return;
 		await queue;
-		const failed = await session.attempt(() => server.endLock(id, held));
+		const failed = await attempt(() => server.endLock(id, held));
 		if (failed && failed.code !== 'no_lock') {
 			refusal = failed;
 			return;
@@ -304,7 +332,7 @@
 		endsAt = null;
 		status = null;
 		typing = null;
-		refusal = await session.attempt(read);
+		refusal = await attempt(read);
 	}
 
 	/** E03-REQ-35, 37 — a change sent with the lock and the version; the study comes back
@@ -323,6 +351,8 @@
 			try {
 				study = await work(held, version);
 				status = { kind: 'saved', at: new Date().toISOString() };
+				signedOut = false;
+				offline = false;
 				// A confirmed entry is input on the server (E03-REQ-55).
 				lastSignal = Date.now();
 				return true;
@@ -352,12 +382,12 @@
 				refusal = refused;
 				await poll(true);
 				if (token !== null) {
-					ended = { at: new Date().toISOString(), reason: 'finished', by: null };
+					ended = { at: null, reason: 'unknown', by: null };
 					hold(null);
 				}
 			} else if (refused.code === 'stale_version') {
 				// Another version is saved: the page shows it; the fields keep what was typed.
-				await session.attempt(read);
+				await attempt(read);
 			}
 			return false;
 		};
@@ -533,7 +563,7 @@
 
 	/** E03-REQ-51 — who set a judgment, when, under which method, from which facts. */
 	async function showDetails(field: server.JudgmentField) {
-		refusal = await session.attempt(async () => {
+		refusal = await attempt(async () => {
 			details = { field, read: await server.readJudgment(id, field) };
 		});
 	}
@@ -586,7 +616,7 @@
 		if (refreshing) return;
 		refreshing = true;
 		done = null;
-		refusal = await session.attempt(async () => {
+		refusal = await attempt(async () => {
 			await server.refreshPrice(id);
 			await read();
 			done = t('study-price-refreshed');
@@ -599,7 +629,7 @@
 		const before = folded;
 		const fold = !folded.includes(section);
 		folded = fold ? [...folded, section] : folded.filter((s) => s !== section);
-		const failed = await session.attempt(() => server.saveFold(id, section, fold));
+		const failed = await attempt(() => server.saveFold(id, section, fold));
 		// The page shows only what the server kept.
 		if (failed) {
 			folded = before;

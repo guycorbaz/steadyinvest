@@ -674,9 +674,11 @@ async fn random_entries_are_read_again_by_new_services_and_rebuild_the_study() {
     let last = read(&here.services, &bob, id).await;
     assert_eq!(Model::of(&last), state);
 
-    // New services over the same database: the same study, every revision with Bob as its author.
+    // A new server over the same database: the same study, every revision with Bob as its author.
+    // A full start gives the role a new password, so only this store is used from here on.
+    let restarted = here.db.store().await;
     let services = Services::new(
-        here.db.shared_store().await,
+        restarted.clone(),
         here.clock.clone(),
         here.db.private_folder.clone(),
     )
@@ -687,13 +689,7 @@ async fn random_entries_are_read_again_by_new_services_and_rebuild_the_study() {
     )
     .await;
     assert_eq!(read(&services, &bob, id).await, last);
-    let authors = here
-        .db
-        .shared_store()
-        .await
-        .revision_authors(id)
-        .await
-        .unwrap();
+    let authors = restarted.revision_authors(id).await.unwrap();
     assert_eq!(authors.len() as i64, last["version"].as_i64().unwrap());
     assert!(authors.iter().all(|(_, name, _)| name == "Bob"));
     here.db.remove().await;
