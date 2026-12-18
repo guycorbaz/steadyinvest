@@ -59,8 +59,8 @@ test('each level signs in, and only an administrator sees accounts and settings'
 		const manages = level === 'administrator';
 		await expect(links).toHaveText(
 			manages
-				? ['Watchlist', 'Accounts', 'E-mail', 'Backups', 'Data provider', 'My account']
-				: ['Watchlist', 'My account']
+				? ['Studies', 'Watchlist', 'Accounts', 'E-mail', 'Backups', 'Data provider', 'My account']
+				: ['Studies', 'Watchlist', 'My account']
 		);
 		if (!manages) {
 			for (const path of ['/accounts', '/mail', '/backups', '/provider']) {
@@ -179,7 +179,8 @@ test('a member changes their own password', async () => {
 		await anna.getByRole('button', { name: 'Change the password' }).click();
 	};
 	await change('wrong', 'correct horse stable');
-	await expect(anna.getByRole('alert')).toHaveText('The current password is wrong.');
+	// The form of the number format, above, says nothing.
+	await expect(anna.getByRole('alert')).toHaveText(['', 'The current password is wrong.']);
 	await expectSoundPage(anna);
 	await change(PASSWORD, 'correct horse stable');
 	await expect(anna.getByText('The password is changed.')).toBeVisible();

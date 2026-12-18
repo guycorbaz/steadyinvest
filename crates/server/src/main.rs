@@ -121,8 +121,12 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
         }
         opened => opened?,
     };
-    let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?
+    let mut services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?
         .with_backups(backups.clone());
+    if let Some(address) = &settings.eodhd_address {
+        tracing::warn!("EODHD is asked at another address, set by STEADYINVEST_EODHD_ADDRESS");
+        services = services.with_eodhd_address(address);
+    }
     if let Some(file) = before_update {
         tracing::info!(file = file.name, "backup written before the update");
         services.record_backup_before_update(&file).await?;

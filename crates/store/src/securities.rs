@@ -19,6 +19,8 @@ pub struct Profile {
     pub quote_currency: String,
     pub statement_currency: Option<String>,
     pub provider: String,
+    /// The provider's code when it quotes in hundredths (`GBX`…); prices are already converted.
+    pub listing_subunit: Option<String>,
 }
 
 /// A fact as a fetch gives it.
@@ -33,6 +35,7 @@ pub struct NewFact {
 /// A stored fact, one of its revisions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fact {
+    pub id: Uuid,
     pub kind: String,
     pub period: String,
     pub revision: i32,
@@ -40,6 +43,8 @@ pub struct Fact {
     pub currency: String,
     pub provider: String,
     pub first_seen_at: Timestamp,
+    /// The member who asked for the fetch that brought it; `None` before anyone was recorded.
+    pub author: Option<String>,
 }
 
 /// The latest price of a security, with its session date.
@@ -56,9 +61,12 @@ pub struct WatchLine {
     pub symbol: String,
     pub profile: Option<Profile>,
     pub price: Option<Price>,
-    /// The member who added it, and when.
+    /// The member who added it, and when; for a studied security that nobody added, who
+    /// created its study, and when.
     pub followed_by: String,
     pub followed_at: Timestamp,
+    /// Its study, when it has one.
+    pub study: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +78,7 @@ pub enum WatchChange {
     Unchanged,
 }
 
-async fn lock(db: &mut PgConnection, symbol: &str) -> Result<(), sqlx::Error> {
+pub(crate) async fn lock(db: &mut PgConnection, symbol: &str) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
         .bind(LOCK_SECURITY)
         .bind(symbol)
@@ -79,19 +87,12 @@ async fn lock(db: &mut PgConnection, symbol: &str) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-async fn security(db: &mut PgConnection, symbol: &str) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar("SELECT id FROM securities WHERE symbol = $1")
-        .bind(symbol)
-        .fetch_optional(db)
-        .await
-}
-
-async fn latest_profile(
+pub(crate) async fn latest_profile(
     db: &mut PgConnection,
     security: Uuid,
 ) -> Result<Option<Profile>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT name, exchange, quote_currency, statement_currency, provider \
+        "SELECT name, exchange, quote_currency, statement_currency, provider, listing_subunit \
          FROM security_profiles WHERE security_id = $1 ORDER BY seen_at DESC, id DESC LIMIT 1",
     )
     .bind(security)
@@ -104,40 +105,147 @@ async fn latest_profile(
             quote_currency: r.try_get("quote_currency")?,
             statement_currency: r.try_get("statement_currency")?,
             provider: r.try_get("provider")?,
+            listing_subunit: r.try_get("listing_subunit")?,
         })
     })
     .transpose()
 }
 
+pub(crate) async fn security(
+    db: &mut PgConnection,
+    symbol: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM securities WHERE symbol = $1")
+        .bind(symbol)
+        .fetch_optional(db)
+        .await
+}
+
+pub(crate) async fn insert_security(
+    db: &mut PgConnection,
+    symbol: &str,
+    now: Timestamp,
+) -> Result<Uuid, sqlx::Error> {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO securities (id, symbol, created_at) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(symbol)
+        .bind(now.to_sqlx())
+        .execute(db)
+        .await?;
+    Ok(id)
+}
+
+/// Add a new revision of each fact whose value or currency changed; an unchanged fact adds nothing.
+async fn add_facts(
+    db: &mut PgConnection,
+    security: Uuid,
+    facts: &[NewFact],
+    provider: &str,
+    member: Option<Uuid>,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (kind, period) kind, period, revision, value, currency \
+         FROM facts WHERE security_id = $1 ORDER BY kind, period, revision DESC",
+    )
+    .bind(security)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut latest = HashMap::new();
+    for r in rows {
+        let key: (String, String) = (r.try_get("kind")?, r.try_get("period")?);
+        let value: (i32, Decimal, String) = (
+            r.try_get("revision")?,
+            r.try_get("value")?,
+            r.try_get("currency")?,
+        );
+        latest.insert(key, value);
+    }
+    for fact in facts {
+        let key = (fact.kind.clone(), fact.period.clone());
+        let revision = match latest.get(&key) {
+            // Decimal equality is by value: 1.50 and 1.5 are one fact.
+            Some((_, value, currency)) if *value == fact.value && *currency == fact.currency => {
+                continue;
+            }
+            Some((revision, _, _)) => revision + 1,
+            None => 1,
+        };
+        sqlx::query(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at, member_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(security)
+        .bind(&fact.kind)
+        .bind(&fact.period)
+        .bind(revision)
+        .bind(fact.value)
+        .bind(&fact.currency)
+        .bind(provider)
+        .bind(now.to_sqlx())
+        .bind(member)
+        .execute(&mut *db)
+        .await?;
+        latest.insert(key, (revision, fact.value, fact.currency.clone()));
+    }
+    Ok(())
+}
+
+fn fact(r: &sqlx::postgres::PgRow) -> Result<Fact, sqlx::Error> {
+    let at: jiff_sqlx::Timestamp = r.try_get("first_seen_at")?;
+    Ok(Fact {
+        id: r.try_get("id")?,
+        kind: r.try_get("kind")?,
+        period: r.try_get("period")?,
+        revision: r.try_get("revision")?,
+        value: r.try_get("value")?,
+        currency: r.try_get("currency")?,
+        provider: r.try_get("provider")?,
+        first_seen_at: at.to_jiff(),
+        author: r.try_get("author")?,
+    })
+}
+
+/// Every revision of every fact of a security, in order, with the name of who brought it.
+pub(crate) async fn facts_of(
+    db: &mut PgConnection,
+    security: Uuid,
+) -> Result<Vec<Fact>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT f.*, m.name AS author FROM facts f LEFT JOIN members m ON m.id = f.member_id \
+         WHERE f.security_id = $1 ORDER BY f.kind, f.period, f.revision",
+    )
+    .bind(security)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(fact).collect()
+}
+
 impl Store {
     /// Store a fetch: the security on its first fetch, the profile when it changed, and a new
-    /// revision of each fact whose value or currency changed (E03-REQ-09, E03-REQ-10).
+    /// revision of each fact whose value or currency changed (E03-REQ-09, E03-REQ-10). `member` is
+    /// who asked for it.
     pub async fn record_fetch(
         &self,
         symbol: &str,
         profile: &Profile,
         facts: &[NewFact],
+        member: Option<Uuid>,
         now: Timestamp,
     ) -> Result<Uuid, StoreError> {
         let mut tx = self.pool.begin().await?;
         lock(&mut tx, symbol).await?;
         let id = match security(&mut tx, symbol).await? {
             Some(id) => id,
-            None => {
-                let id = Uuid::now_v7();
-                sqlx::query("INSERT INTO securities (id, symbol, created_at) VALUES ($1, $2, $3)")
-                    .bind(id)
-                    .bind(symbol)
-                    .bind(now.to_sqlx())
-                    .execute(&mut *tx)
-                    .await?;
-                id
-            }
+            None => insert_security(&mut tx, symbol, now).await?,
         };
         if latest_profile(&mut tx, id).await?.as_ref() != Some(profile) {
             sqlx::query(
                 "INSERT INTO security_profiles (id, security_id, name, exchange, quote_currency, \
-                 statement_currency, provider, seen_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                 statement_currency, provider, seen_at, listing_subunit) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(Uuid::now_v7())
             .bind(id)
@@ -147,57 +255,33 @@ impl Store {
             .bind(&profile.statement_currency)
             .bind(&profile.provider)
             .bind(now.to_sqlx())
+            .bind(&profile.listing_subunit)
             .execute(&mut *tx)
             .await?;
         }
-        let rows = sqlx::query(
-            "SELECT DISTINCT ON (kind, period) kind, period, revision, value, currency \
-             FROM facts WHERE security_id = $1 ORDER BY kind, period, revision DESC",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
-        let mut latest = HashMap::new();
-        for r in rows {
-            let key: (String, String) = (r.try_get("kind")?, r.try_get("period")?);
-            let value: (i32, Decimal, String) = (
-                r.try_get("revision")?,
-                r.try_get("value")?,
-                r.try_get("currency")?,
-            );
-            latest.insert(key, value);
-        }
-        for fact in facts {
-            let key = (fact.kind.clone(), fact.period.clone());
-            let revision = match latest.get(&key) {
-                // Decimal equality is by value: 1.50 and 1.5 are one fact.
-                Some((_, value, currency))
-                    if *value == fact.value && *currency == fact.currency =>
-                {
-                    continue;
-                }
-                Some((revision, _, _)) => revision + 1,
-                None => 1,
-            };
-            sqlx::query(
-                "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
-                 provider, first_seen_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-            )
-            .bind(Uuid::now_v7())
-            .bind(id)
-            .bind(&fact.kind)
-            .bind(&fact.period)
-            .bind(revision)
-            .bind(fact.value)
-            .bind(&fact.currency)
-            .bind(&profile.provider)
-            .bind(now.to_sqlx())
-            .execute(&mut *tx)
-            .await?;
-            latest.insert(key, (revision, fact.value, fact.currency.clone()));
-        }
+        add_facts(&mut tx, id, facts, &profile.provider, member, now).await?;
         tx.commit().await?;
         Ok(id)
+    }
+
+    /// Store facts of a security that a fetch already brought, such as a new price (E03-REQ-27).
+    /// `false` when no fetch brought the security.
+    pub async fn record_facts(
+        &self,
+        symbol: &str,
+        facts: &[NewFact],
+        provider: &str,
+        member: Option<Uuid>,
+        now: Timestamp,
+    ) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, symbol).await?;
+        let Some(id) = security(&mut tx, symbol).await? else {
+            return Ok(false);
+        };
+        add_facts(&mut tx, id, facts, provider, member, now).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// The latest profile of a fetched security.
@@ -211,28 +295,11 @@ impl Store {
 
     /// Every revision of every fact of a security, in order.
     pub async fn facts(&self, symbol: &str) -> Result<Vec<Fact>, StoreError> {
-        let rows = sqlx::query(
-            "SELECT f.* FROM facts f JOIN securities s ON s.id = f.security_id \
-             WHERE s.symbol = $1 ORDER BY kind, period, revision",
-        )
-        .bind(symbol)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.iter()
-            .map(|r| {
-                let at: jiff_sqlx::Timestamp = r.try_get("first_seen_at")?;
-                Ok(Fact {
-                    kind: r.try_get("kind")?,
-                    period: r.try_get("period")?,
-                    revision: r.try_get("revision")?,
-                    value: r.try_get("value")?,
-                    currency: r.try_get("currency")?,
-                    provider: r.try_get("provider")?,
-                    first_seen_at: at.to_jiff(),
-                })
-            })
-            .collect::<Result<_, sqlx::Error>>()
-            .map_err(Into::into)
+        let mut db = self.pool.acquire().await?;
+        let Some(id) = security(&mut db, symbol).await? else {
+            return Ok(Vec::new());
+        };
+        Ok(facts_of(&mut db, id).await?)
     }
 
     /// Add a security to the watchlist (`follow`) or remove it there, with the member's name and
@@ -249,9 +316,12 @@ impl Store {
         let Some(id) = security(&mut tx, symbol).await? else {
             return Ok(WatchChange::UnknownSecurity);
         };
+        // A studied security is listed until someone removes it there (E03-REQ-12).
         let listed: bool = sqlx::query_scalar(
-            "SELECT coalesce((SELECT kind = 'follow' FROM watchlist_events WHERE security_id = $1 \
-             ORDER BY happened_at DESC, id DESC LIMIT 1), false)",
+            "SELECT coalesce((SELECT kind = 'follow' OR t.created_at > e.happened_at \
+             FROM watchlist_events e LEFT JOIN studies t ON t.security_id = e.security_id \
+             WHERE e.security_id = $1 ORDER BY e.happened_at DESC, e.id DESC LIMIT 1), \
+             EXISTS (SELECT FROM studies WHERE security_id = $1))",
         )
         .bind(id)
         .fetch_one(&mut *tx)
@@ -297,20 +367,28 @@ impl Store {
             .map_err(Into::into)
     }
 
-    /// The securities whose latest watchlist record adds them, by symbol (E03-REQ-12, E03-REQ-13).
+    /// The securities whose latest watchlist record adds them, and the studied securities that
+    /// nobody removed there since the study, by symbol (E03-REQ-12, E03-REQ-13). A line that the
+    /// study lists names the creator of the study and its date.
     pub async fn watchlist(&self) -> Result<Vec<WatchLine>, StoreError> {
         let rows = sqlx::query(
-            "SELECT s.symbol, w.happened_at, m.name AS member_name, \
+            "SELECT s.symbol, \
+             CASE WHEN w.kind = 'follow' THEN w.happened_at ELSE t.created_at END AS happened_at, \
+             m.name AS member_name, t.id AS study_id, \
              p.name, p.exchange, p.quote_currency, p.statement_currency, p.provider, \
-             f.value, f.currency, f.period \
+             p.listing_subunit, f.value, f.currency, f.period \
              FROM securities s \
-             JOIN LATERAL (SELECT * FROM watchlist_events e WHERE e.security_id = s.id \
-               ORDER BY happened_at DESC, id DESC LIMIT 1) w ON w.kind = 'follow' \
-             JOIN members m ON m.id = w.member_id \
+             LEFT JOIN LATERAL (SELECT * FROM watchlist_events e WHERE e.security_id = s.id \
+               ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
+             LEFT JOIN studies t ON t.security_id = s.id \
+             JOIN members m ON m.id = \
+               CASE WHEN w.kind = 'follow' THEN w.member_id ELSE t.created_by END \
              LEFT JOIN LATERAL (SELECT * FROM security_profiles x WHERE x.security_id = s.id \
                ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
              LEFT JOIN LATERAL (SELECT * FROM facts y WHERE y.security_id = s.id \
                AND y.kind = 'price' ORDER BY period DESC, revision DESC LIMIT 1) f ON true \
+             WHERE w.kind = 'follow' OR (t.id IS NOT NULL \
+               AND (w.kind IS NULL OR t.created_at > w.happened_at)) \
              ORDER BY s.symbol",
         )
         .fetch_all(&self.pool)
@@ -326,6 +404,7 @@ impl Store {
                         quote_currency,
                         statement_currency: r.try_get("statement_currency")?,
                         provider: r.try_get("provider")?,
+                        listing_subunit: r.try_get("listing_subunit")?,
                     }),
                     None => None,
                 };
@@ -344,6 +423,7 @@ impl Store {
                     price,
                     followed_by: r.try_get("member_name")?,
                     followed_at: at.to_jiff(),
+                    study: r.try_get("study_id")?,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()

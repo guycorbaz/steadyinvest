@@ -292,6 +292,22 @@ pub async fn fetch_price(
     Ok(price_in_major_unit(dated, listing_subunit))
 }
 
+/// The last close of `ticker` since `from` (`YYYY-MM-DD`) with one request to EODHD, converted
+/// like [`fetch_price`] (E03-REQ-27). Another provider answers as [`fetch_price`] does.
+pub async fn fetch_close(
+    provider: &Provider,
+    ticker: &str,
+    api_key: Option<&str>,
+    listing_subunit: Option<&str>,
+    from: &str,
+) -> Result<Option<DatedClose>, IngestionError> {
+    let dated = match provider {
+        Provider::Eodhd(p) => p.fetch_last_close(ticker, api_key, from).await?,
+        other => other.fetch_latest_price(ticker, api_key).await?,
+    };
+    Ok(price_in_major_unit(dated, listing_subunit))
+}
+
 /// PURE: [`fetch_price`]'s conversion — a close quoted in a known hundredths code becomes the
 /// major unit (÷ 100, exact); one that cannot be stated so is absent, never the raw hundredths.
 fn price_in_major_unit(

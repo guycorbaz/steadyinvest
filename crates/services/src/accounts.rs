@@ -43,6 +43,34 @@ impl Language {
     }
 }
 
+/// How a member reads numbers (E03-REQ-29), apart from the language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NumberFormat {
+    /// 1'234.56
+    #[default]
+    Apostrophe,
+    /// 1,234.56
+    Comma,
+    /// 1 234,56
+    Space,
+}
+
+impl NumberFormat {
+    pub const ALL: [Self; 3] = [Self::Apostrophe, Self::Comma, Self::Space];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Apostrophe => "apostrophe",
+            Self::Comma => "comma",
+            Self::Space => "space",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.code() == code)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Member {
     pub id: Uuid,
@@ -51,6 +79,7 @@ pub struct Member {
     pub language: Language,
     /// The password is a temporary one.
     pub must_change_password: bool,
+    pub number_format: NumberFormat,
 }
 
 impl TryFrom<store::Member> for Member {
@@ -63,6 +92,8 @@ impl TryFrom<store::Member> for Member {
             access_level: AccessLevel::from_code(&m.access_level)
                 .ok_or_else(|| unknown("access level"))?,
             language: Language::from_code(&m.language).ok_or_else(|| unknown("language"))?,
+            number_format: NumberFormat::from_code(&m.number_format)
+                .ok_or_else(|| unknown("number format"))?,
             name: m.name,
             must_change_password: m.password_temporary,
         })
@@ -187,6 +218,7 @@ impl Services {
             access_level: AccessLevel::Administrator,
             language,
             must_change_password: false,
+            number_format: NumberFormat::default(),
         };
         let new = store::NewMember {
             id: member.id,
@@ -312,6 +344,18 @@ impl Services {
     pub async fn set_language(&self, caller: &Caller, language: Language) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::OwnSettings)?;
         Ok(self.store.set_language(member.id, language.code()).await?)
+    }
+
+    pub async fn set_number_format(
+        &self,
+        caller: &Caller,
+        format: NumberFormat,
+    ) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::OwnSettings)?;
+        Ok(self
+            .store
+            .set_number_format(member.id, format.code())
+            .await?)
     }
 }
 

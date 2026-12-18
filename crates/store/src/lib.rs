@@ -10,6 +10,7 @@ mod members;
 mod rights;
 mod runs;
 mod securities;
+mod studies;
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -19,6 +20,7 @@ pub use mail::MailSettings;
 pub use members::Change;
 pub use runs::BackupRun;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
+pub use studies::{Creation, NewStudy, Revision, StoredStudy, StudyLine, YEARLY_KINDS};
 
 use jiff::Timestamp;
 use sqlx::migrate::Migrator;

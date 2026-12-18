@@ -5,10 +5,12 @@ use sqlx::{AssertSqlSafe, Connection, PgConnection};
 
 /// What the application may do beyond reading and adding records. A table that is not listed is
 /// history: a new table is protected until someone lists it here.
-const CHANGEABLE: [(&str, &str); 3] = [
+const CHANGEABLE: [(&str, &str); 4] = [
     ("members", "UPDATE"),
     ("sessions", "UPDATE, DELETE"),
     ("sign_in_failures", "DELETE"),
+    // A member's preference, not a record.
+    ("study_folds", "UPDATE"),
 ];
 
 /// Create the application role if needed, give it its rights and a new password.

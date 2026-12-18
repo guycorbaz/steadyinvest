@@ -1,6 +1,6 @@
 // Who is signed in, and the state of the installation.
 import * as server from './commands';
-import { useLanguage, type Language } from './text.svelte';
+import { useLanguage, useNumberFormat, type Language, type NumberFormat } from './text.svelte';
 
 class Session {
 	installation = $state<server.Installation | null>(null);
@@ -18,7 +18,10 @@ class Session {
 		this.refusal = null;
 		try {
 			const installation = await server.readInstallation();
-			if (installation.member) useLanguage(installation.member.language);
+			if (installation.member) {
+				useLanguage(installation.member.language);
+				useNumberFormat(installation.member.number_format);
+			}
 			this.installation = installation;
 		} catch (e) {
 			this.refusal = asRefusal(e);
@@ -32,6 +35,7 @@ class Session {
 		this.notice = null;
 		this.arrived = true;
 		useLanguage(member.language);
+		useNumberFormat(member.number_format);
 		this.installation = { ...this.installation, needs_setup: false, member };
 		// A choice made on the sign-in page is a choice of this member, for good.
 		const chosen = this.#chosen;
@@ -78,6 +82,14 @@ class Session {
 			this.#chosen = language;
 		}
 		useLanguage(language);
+	}
+
+	/** How this member reads numbers, kept with their account (E03-REQ-29). */
+	async chooseNumberFormat(format: NumberFormat): Promise<void> {
+		await server.saveNumberFormat(format);
+		const member = this.installation?.member;
+		if (member) member.number_format = format;
+		useNumberFormat(format);
 	}
 
 	/** The temporary password is replaced: everything else opens. */

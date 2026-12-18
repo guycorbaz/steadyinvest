@@ -115,7 +115,14 @@
 					{#each securities as line (line.symbol)}
 						<tr>
 							<th scope="row" class="px-3 py-2 font-normal">
-								<span class="font-medium">{line.symbol}</span>
+								{#if line.study}
+									<a
+										href="/studies/{line.study}"
+										class="font-medium text-primary underline-offset-4 hover:underline">{line.symbol}</a
+									>
+								{:else}
+									<span class="font-medium">{line.symbol}</span>
+								{/if}
 								{#if line.company?.name}<span class="block text-muted">{line.company.name}</span>{/if}
 							</th>
 							<td class="px-3 py-2 whitespace-nowrap">

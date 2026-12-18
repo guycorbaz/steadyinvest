@@ -1,0 +1,278 @@
+//! The SSG form of a study as the web application reads it (E03-REQ-21): the header, the fact
+//! cells with their source and details, and sections 1 to 5 with the figures of the engine.
+//!
+//! Figures leave the server as decimal strings rounded for display (AD-10): the page changes only
+//! their separators. Words are codes; the sentences are in the catalogue (AD-16).
+
+use crate::studies::{CellView, StudyView};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use steadyinvest_contract::ForecastLowOption;
+use steadyinvest_core::rounding::{DisplayField, round_for_display};
+use steadyinvest_core::ssg::{NoTrendLine, Trend, TrendLine, UpsideDownside};
+use steadyinvest_store::Fact;
+
+/// A figure rounded for display, with all its decimals (`12.30`).
+fn shown(value: Decimal, field: DisplayField) -> String {
+    let rounded = round_for_display(value, field);
+    format!("{:.*}", field.scale() as usize, rounded)
+}
+
+fn opt(value: Option<Decimal>, field: DisplayField) -> Value {
+    value.map_or(Value::Null, |v| json!(shown(v, field)))
+}
+
+/// How each yearly figure is shown.
+fn field_of(kind: &str) -> DisplayField {
+    match kind {
+        "sales" | "pre_tax_profit" => DisplayField::LargeMonetary,
+        "high_price" | "low_price" => DisplayField::Price,
+        _ => DisplayField::PerShare,
+    }
+}
+
+/// `provider` for a fetched fact, `typed` for one a member typed (E03-REQ-23).
+fn source(fact: &Fact) -> &'static str {
+    if fact.provider == "member" {
+        "typed"
+    } else {
+        "provider"
+    }
+}
+
+fn revision_json(fact: &Fact) -> Value {
+    json!({
+        "value": fact.value.to_string(),
+        "currency": fact.currency,
+        "at": fact.first_seen_at.to_string(),
+        "author": fact.author,
+        "revision": fact.revision,
+    })
+}
+
+/// A cell: its shown value, its source, and its details (E03-REQ-23, E03-REQ-24).
+fn cell_json(kind: &str, cell: &CellView) -> Value {
+    let fact = &cell.fact;
+    json!({
+        "value": shown(fact.value, field_of(kind)),
+        "exact": fact.value.to_string(),
+        "currency": fact.currency,
+        "source": source(fact),
+        "provider": fact.provider,
+        "author": fact.author,
+        "at": fact.first_seen_at.to_string(),
+        "revision": fact.revision,
+        "earlier": cell.earlier.iter().map(revision_json).collect::<Vec<_>>(),
+    })
+}
+
+fn trend(trend: Option<Trend>) -> Value {
+    match trend {
+        Some(Trend::Up) => json!("up"),
+        Some(Trend::Even) => json!("even"),
+        Some(Trend::Down) => json!("down"),
+        None => Value::Null,
+    }
+}
+
+fn line(line: &Result<TrendLine, NoTrendLine>) -> Value {
+    match line {
+        Ok(l) => json!({
+            "growth": shown(l.growth_pct, DisplayField::Percent),
+            "spread": shown(l.spread_pct, DisplayField::Percent),
+            "first": l.years.first(),
+            "last": l.years.last(),
+        }),
+        Err(NoTrendLine::NotPositive { year }) => json!({ "reason": "not_positive", "year": year }),
+        Err(NoTrendLine::TooFewYears { kept }) => {
+            json!({ "reason": "too_few_years", "kept": kept })
+        }
+        Err(NoTrendLine::OutOfRange) => json!({ "reason": "out_of_range" }),
+    }
+}
+
+fn option_letter(option: ForecastLowOption) -> &'static str {
+    match option {
+        ForecastLowOption::AvgLowPeTimesEps => "a",
+        ForecastLowOption::AvgLowPriceLast5y => "b",
+        ForecastLowOption::RecentSevereLow => "c",
+        ForecastLowOption::DividendSupported => "d",
+    }
+}
+
+/// Sections 1 to 5 (method spec, lettered as on the form).
+fn figures(view: &StudyView) -> Value {
+    use DisplayField::{PeRatio, PerShare, Percent, Price, Ratio};
+    let Some(out) = &view.outputs else {
+        return Value::Null;
+    };
+    let j = &view.judgment;
+    let money = |m: Option<steadyinvest_contract::Money>| m.map(|m| m.as_decimal());
+    let year_cell = |year: i32, kind: &str| {
+        view.years
+            .iter()
+            .find(|y| y.year == year)
+            .and_then(|y| y.cells.iter().find(|(k, _)| *k == kind))
+            .and_then(|(_, c)| c.as_ref())
+            .map(|c| c.fact.value)
+    };
+    let g = &out.growth;
+    let m = &out.management;
+    let v = &out.valuation;
+    let r = &out.risk_reward;
+    let ret = &out.returns;
+    let s2_rows: Vec<Value> = m
+        .per_year
+        .iter()
+        .map(|y| json!({ "year": y.year, "a": opt(y.ptp_pct, Percent), "b": opt(y.roe_pct, Percent) }))
+        .collect();
+    let s3_rows: Vec<Value> = v
+        .per_year
+        .iter()
+        .map(|y| {
+            json!({
+                "year": y.year,
+                "a": opt(year_cell(y.year, "high_price"), Price),
+                "b": opt(year_cell(y.year, "low_price"), Price),
+                "c": opt(year_cell(y.year, "eps"), PerShare),
+                "d": opt(y.high_pe, PeRatio),
+                "e": opt(y.low_pe, PeRatio),
+                "f": opt(year_cell(y.year, "dividend_per_share"), PerShare),
+                "g": opt(y.payout_pct, Percent),
+                "h": opt(y.high_yield_pct, Percent),
+            })
+        })
+        .collect();
+    let zones = r.zones.as_ref().map(|z| {
+        json!({
+            "low": shown(z.forecast_low, Price),
+            "buy_top": shown(z.buy_top, Price),
+            "hold_top": shown(z.neutral_top, Price),
+            "high": shown(z.forecast_high, Price),
+        })
+    });
+    let ratio = match r.upside_downside {
+        UpsideDownside::Ratio(d) => json!({ "kind": "ratio", "value": shown(d, Ratio) }),
+        UpsideDownside::Undefined => json!({ "kind": "unbounded" }),
+        UpsideDownside::Unknown => json!({ "kind": "unknown" }),
+    };
+    let c = &r.low_candidates;
+    json!({
+        "low_confidence": out.low_confidence,
+        "s1": {
+            "sales_growth": opt(g.sales_cagr_pct, Percent),
+            "eps_growth": opt(g.eps_cagr_pct, Percent),
+            "sales_line": line(&g.sales_line),
+            "eps_line": line(&g.eps_line),
+            "projected_sales_growth": opt(money(j.projected_sales_growth_pct), Percent),
+            "projected_eps_growth": opt(money(j.projected_eps_growth_pct), Percent),
+        },
+        "s2": {
+            "rows": s2_rows,
+            "avg_a": opt(m.avg_ptp_pct, Percent),
+            "avg_b": opt(m.avg_roe_pct, Percent),
+            "avg_a_years": m.ptp_avg_years,
+            "avg_b_years": m.roe_avg_years,
+            "trend_a": trend(m.ptp_trend),
+            "trend_b": trend(m.roe_trend),
+        },
+        "s3": {
+            "rows": s3_rows,
+            "avg_d": opt(v.avg_high_pe, PeRatio),
+            "avg_e": opt(v.avg_low_pe, PeRatio),
+            "avg_g": opt(v.avg_payout_pct, Percent),
+            "avg_h": opt(v.avg_high_yield_pct, Percent),
+            "avg_pe": opt(v.avg_pe, PeRatio),
+            "current_pe": opt(v.current_pe, PeRatio),
+            "relative_value": opt(v.relative_value_pct, Percent),
+        },
+        "s4": {
+            "high_pe": opt(money(j.judged_avg_high_pe), PeRatio),
+            "high_eps": opt(g.estimated_high_eps, PerShare),
+            "forecast_high": opt(r.forecast_high, Price),
+            "low_pe": opt(money(j.judged_avg_low_pe), PeRatio),
+            "low_eps": opt(g.estimated_low_eps, PerShare),
+            "candidates": {
+                "a": opt(c.avg_low_pe_times_eps, Price),
+                "b": opt(c.avg_low_price_last_5y, Price),
+                "c": opt(c.recent_severe_low, Price),
+                "d": opt(c.dividend_supported, Price),
+            },
+            "option": option_letter(j.forecast_low_option),
+            "forecast_low": opt(r.forecast_low, Price),
+            "zones": zones,
+            "ratio": ratio,
+            "target": opt(ret.projected_appreciation_pct, Percent),
+        },
+        "s5": {
+            "present_yield": opt(ret.present_yield_pct, Percent),
+            "avg_yield": opt(ret.avg_yield_pct, Percent),
+            "avg_eps": opt(ret.avg_annual_eps, PerShare),
+            "avg_dividend": opt(ret.avg_annual_dividend, PerShare),
+            "appreciation": opt(ret.projected_appreciation_pct, Percent),
+            "annual_appreciation": opt(ret.projected_annualized_appreciation_pct, Percent),
+            "total_return": opt(ret.projected_total_annualized_return_pct, Percent),
+        },
+    })
+}
+
+/// The whole study as the page reads it.
+pub fn study_json(view: &StudyView) -> Value {
+    let s = &view.stored;
+    let years: Vec<Value> = view
+        .years
+        .iter()
+        .map(|y| {
+            let cells: serde_json::Map<String, Value> = y
+                .cells
+                .iter()
+                .map(|(kind, cell)| {
+                    let value = cell.as_ref().map_or(Value::Null, |c| cell_json(kind, c));
+                    (kind.to_string(), value)
+                })
+                .collect();
+            json!({ "year": y.year, "cells": cells })
+        })
+        .collect();
+    let price = view.price.as_ref().map(|p| {
+        json!({
+            "value": shown(p.value, DisplayField::Price),
+            "currency": p.currency,
+            "date": p.period,
+            "source": source(p),
+            "author": p.author,
+            "at": p.first_seen_at.to_string(),
+        })
+    });
+    let trailing = view.trailing_eps.as_ref().map(|t| {
+        let (start, end) = t.period.split_once('/').unwrap_or(("", ""));
+        json!({
+            "value": shown(t.value, DisplayField::PerShare),
+            "currency": t.currency,
+            "start": start,
+            "end": end,
+        })
+    });
+    json!({
+        "id": s.id,
+        "symbol": s.symbol,
+        "company_name": s.company_name,
+        "exchange": s.exchange,
+        "quote_currency": s.quote_currency,
+        "statement_currency": s.statement_currency,
+        "created_by": s.created_by,
+        "created_at": s.created_at.to_string(),
+        "revision": {
+            "number": s.revision.number,
+            "author": s.revision.author,
+            "at": s.revision.at.to_string(),
+        },
+        // Validation comes with its own story: every study is a draft until then.
+        "state": "draft",
+        "price": price,
+        "trailing_eps": trailing,
+        "folded": view.folded,
+        "years": years,
+        "figures": figures(view),
+    })
+}

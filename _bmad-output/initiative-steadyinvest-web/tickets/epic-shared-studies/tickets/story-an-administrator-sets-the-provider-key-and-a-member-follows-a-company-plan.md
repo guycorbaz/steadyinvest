@@ -3,7 +3,7 @@ title: "An administrator sets the provider key and a member follows a company"
 type: feature
 ticket: 1
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: '85b1b58cd3bdaf22281d6f13a38a0fe068326d18'
 route: full
 route_source: auto

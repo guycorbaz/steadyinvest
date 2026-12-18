@@ -18,6 +18,8 @@ pub struct Member {
     pub access_level: String,
     pub language: String,
     pub password_temporary: bool,
+    /// `apostrophe`, `comma` or `space`.
+    pub number_format: String,
 }
 
 pub struct NewMember {
@@ -36,6 +38,7 @@ pub(crate) fn member(row: &PgRow) -> Result<Member, sqlx::Error> {
         access_level: row.try_get("access_level")?,
         language: row.try_get("language")?,
         password_temporary: row.try_get("password_temporary")?,
+        number_format: row.try_get("number_format")?,
     })
 }
 
@@ -291,6 +294,15 @@ impl Store {
         sqlx::query("UPDATE members SET language = $2 WHERE id = $1")
             .bind(member)
             .bind(language)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_number_format(&self, member: Uuid, format: &str) -> Result<(), StoreError> {
+        sqlx::query("UPDATE members SET number_format = $2 WHERE id = $1")
+            .bind(member)
+            .bind(format)
             .execute(&self.pool)
             .await?;
         Ok(())

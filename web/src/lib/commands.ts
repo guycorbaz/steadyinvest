@@ -1,5 +1,5 @@
 // Calls to the server. A refusal carries a code and its values, never a sentence.
-import { hasText, t, type Language } from './text.svelte';
+import { hasText, t, type Language, type NumberFormat } from './text.svelte';
 
 export type AccessLevel = 'read_only' | 'studies' | 'administrator';
 export const ACCESS_LEVELS: AccessLevel[] = ['read_only', 'studies', 'administrator'];
@@ -8,8 +8,13 @@ export type Member = {
 	access_level: AccessLevel;
 	language: Language;
 	must_change_password: boolean;
+	number_format: NumberFormat;
 };
-export type Installation = { version: string; needs_setup: boolean; member: Member | null };
+export type Installation = {
+	version: string;
+	needs_setup: boolean;
+	member: Member | null;
+};
 
 export class Refusal extends Error {
 	constructor(
@@ -60,6 +65,8 @@ export const signOut = () => ask<void>('POST', 'sign-out');
 export const setUp = (code: string, name: string, password: string, language: Language) =>
 	ask<{ member: Member }>('POST', 'setup', { code, name, password, language });
 export const saveLanguage = (language: Language) => ask<void>('PUT', 'language', { language });
+export const saveNumberFormat = (number_format: NumberFormat) =>
+	ask<void>('PUT', 'number-format', { number_format });
 export const changePassword = (current: string | null, password: string) =>
 	ask<void>('PUT', 'password', { current, password });
 
@@ -72,7 +79,10 @@ export type ListedMember = {
 };
 export const readMembers = () => ask<{ members: ListedMember[] }>('GET', 'members');
 export const createMember = (name: string, access_level: AccessLevel) =>
-	ask<{ name: string; temporary_password: string }>('POST', 'members', { name, access_level });
+	ask<{ name: string; temporary_password: string }>('POST', 'members', {
+		name,
+		access_level
+	});
 export const saveAccessLevel = (id: string, access_level: AccessLevel) =>
 	ask<void>('PUT', `members/${id}/access-level`, { access_level });
 export const resetPassword = (id: string) =>
@@ -93,7 +103,12 @@ export const saveMail = (settings: MailSettings & { password: string }) =>
 	ask<void>('PUT', 'mail', settings);
 export const sendTestMail = (to: string) => ask<void>('POST', 'mail/test', { to });
 
-export type BackupFile = { name: string; kind: string; at: string; bytes: number };
+export type BackupFile = {
+	name: string;
+	kind: string;
+	at: string;
+	bytes: number;
+};
 export type BackupState = {
 	last: { at: string; reason: string | null } | null;
 	files: BackupFile[];
@@ -122,10 +137,178 @@ export type WatchedSecurity = {
 	zone: string | null;
 	followed_by: string;
 	followed_at: string;
+	study: string | null;
 };
+/** `study`: the study the security already has. */
 export const lookUp = (ticker: string) =>
-	ask<Company & { symbol: string }>('POST', 'securities/fetch', { ticker });
+	ask<Company & { symbol: string; study: string | null }>('POST', 'securities/fetch', { ticker });
 export const readWatchlist = () => ask<{ securities: WatchedSecurity[] }>('GET', 'watchlist');
 export const follow = (ticker: string) => ask<void>('POST', 'watchlist', { ticker });
-export const stopFollowing = (ticker: string) =>
-	ask<void>('POST', 'watchlist/remove', { ticker });
+export const stopFollowing = (ticker: string) => ask<void>('POST', 'watchlist/remove', { ticker });
+
+/** Columns that later stories fill are `null` until then. */
+export type StudyLine = {
+	id: string;
+	symbol: string;
+	company_name: string | null;
+	state: 'draft' | 'validated' | 'changed';
+	zone: string | null;
+	ratio: string | null;
+	validated_at: string | null;
+	editor: string | null;
+	notes: number | null;
+	created_by: string;
+	created_at: string;
+};
+export const readStudies = () => ask<{ studies: StudyLine[] }>('GET', 'studies');
+export type NewStudy = {
+	ticker: string;
+	empty?: boolean;
+	currency?: string;
+	company_name?: string;
+};
+export const createStudy = (study: NewStudy) =>
+	ask<{ id: string; existed: boolean }>('POST', 'studies', study);
+
+/** One revision of a figure, for the details of a cell. */
+export type FactRevision = {
+	value: string;
+	currency: string;
+	at: string;
+	author: string | null;
+	revision: number;
+};
+/** A fact cell: `value` rounded for display, `exact` as stored. */
+export type FactCell = FactRevision & {
+	exact: string;
+	source: 'provider' | 'typed';
+	provider: string;
+	earlier: FactRevision[];
+};
+export const YEARLY_KINDS = [
+	'sales',
+	'eps',
+	'high_price',
+	'low_price',
+	'dividend_per_share',
+	'pre_tax_profit',
+	'book_value_per_share'
+] as const;
+export type YearlyKind = (typeof YEARLY_KINDS)[number];
+export type StudyYear = {
+	year: number;
+	cells: Record<YearlyKind, FactCell | null>;
+};
+/** A line through the years, or the reason there is none. */
+export type Line =
+	| { growth: string; spread: string; first: number; last: number }
+	| { reason: 'not_positive'; year: number }
+	| { reason: 'too_few_years'; kept: number }
+	| { reason: 'out_of_range' };
+type Figure = string | null;
+export type Trend = 'up' | 'even' | 'down' | null;
+export type Figures = {
+	low_confidence: boolean;
+	s1: {
+		sales_growth: Figure;
+		eps_growth: Figure;
+		sales_line: Line;
+		eps_line: Line;
+		projected_sales_growth: Figure;
+		projected_eps_growth: Figure;
+	};
+	s2: {
+		rows: { year: number; a: Figure; b: Figure }[];
+		avg_a: Figure;
+		avg_b: Figure;
+		avg_a_years: number;
+		avg_b_years: number;
+		trend_a: Trend;
+		trend_b: Trend;
+	};
+	s3: {
+		rows: {
+			year: number;
+			a: Figure;
+			b: Figure;
+			c: Figure;
+			d: Figure;
+			e: Figure;
+			f: Figure;
+			g: Figure;
+			h: Figure;
+		}[];
+		avg_d: Figure;
+		avg_e: Figure;
+		avg_g: Figure;
+		avg_h: Figure;
+		avg_pe: Figure;
+		current_pe: Figure;
+		relative_value: Figure;
+	};
+	s4: {
+		high_pe: Figure;
+		high_eps: Figure;
+		forecast_high: Figure;
+		low_pe: Figure;
+		low_eps: Figure;
+		candidates: { a: Figure; b: Figure; c: Figure; d: Figure };
+		option: 'a' | 'b' | 'c' | 'd';
+		forecast_low: Figure;
+		zones: {
+			low: string;
+			buy_top: string;
+			hold_top: string;
+			high: string;
+		} | null;
+		ratio: { kind: 'ratio'; value: string } | { kind: 'unbounded' } | { kind: 'unknown' };
+		target: Figure;
+	};
+	s5: {
+		present_yield: Figure;
+		avg_yield: Figure;
+		avg_eps: Figure;
+		avg_dividend: Figure;
+		appreciation: Figure;
+		annual_appreciation: Figure;
+		total_return: Figure;
+	};
+};
+/** Every figure comes from the server (AD-10): the page calculates nothing. */
+export type Study = {
+	id: string;
+	symbol: string;
+	company_name: string | null;
+	exchange: string | null;
+	quote_currency: string;
+	statement_currency: string | null;
+	created_by: string;
+	created_at: string;
+	revision: { number: number; author: string; at: string };
+	state: 'draft' | 'validated' | 'changed';
+	price: {
+		value: string;
+		currency: string;
+		date: string;
+		source: 'provider' | 'typed';
+		author: string | null;
+		at: string;
+	} | null;
+	trailing_eps: {
+		value: string;
+		currency: string;
+		start: string;
+		end: string;
+	} | null;
+	folded: number[];
+	years: StudyYear[];
+	figures: Figures | null;
+};
+export const readStudy = (id: string) => ask<Study>('GET', `studies/${encodeURIComponent(id)}`);
+export const refreshPrice = (id: string) =>
+	ask<void>('POST', `studies/${encodeURIComponent(id)}/price`);
+export const saveFold = (id: string, section: number, folded: boolean) =>
+	ask<void>('PUT', `studies/${encodeURIComponent(id)}/folds`, {
+		section,
+		folded
+	});

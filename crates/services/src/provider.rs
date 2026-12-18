@@ -1,6 +1,7 @@
 //! The data provider: its key, the fetch of a company and the watchlist (E03-REQ-01 to 15).
 
 use crate::{Caller, Permission, Refusal, Services};
+use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use steadyinvest_ingestion::{
@@ -25,6 +26,8 @@ pub struct ProviderState {
 pub struct Company {
     pub symbol: String,
     pub profile: Profile,
+    /// Its study, when it has one: the page opens it instead of creating another (E03-REQ-16).
+    pub study: Option<uuid::Uuid>,
 }
 
 /// Why a fetch failed, as the member reads it (E03-REQ-07).
@@ -59,7 +62,7 @@ fn checked_key(key: &str) -> Result<&str, Refusal> {
 
 /// A symbol with its exchange suffix, such as `NESN.SW`, in capitals. It goes into a request
 /// address: anything else is refused before any request.
-fn checked_ticker(ticker: &str) -> Result<String, Refusal> {
+pub(crate) fn checked_ticker(ticker: &str) -> Result<String, Refusal> {
     let ticker = ticker.trim().to_ascii_uppercase();
     let plain = |c: char| c.is_ascii_alphanumeric() || ".-_".contains(c);
     let well_formed = ticker.rsplit_once('.').is_some_and(|(code, exchange)| {
@@ -181,46 +184,67 @@ impl Services {
         Ok(())
     }
 
-    /// Fetch a company and store its facts (E03-REQ-04 to 09). One fetch asks once for the
-    /// fundamentals; following the company afterwards asks the provider nothing.
-    pub async fn look_up(&self, caller: &Caller, ticker: &str) -> Result<Company, Refusal> {
-        caller.allowed(Permission::FollowSecurities)?;
-        let symbol = checked_ticker(ticker)?;
-        let key = self.provider_key.read()?.ok_or(Refusal::NoProviderKey)?;
-        // Within the server's own limit for a request: past it, the member gets a reason, not a
-        // bare time-out. A request cut here still counts for the pause. Whether one request of
-        // THIS fetch had left tells a queue of other fetches from a provider that is slow.
+    /// The saved key, or the reason there is none.
+    pub(crate) fn provider_key(&self) -> Result<String, Refusal> {
+        self.provider_key.read()?.ok_or(Refusal::NoProviderKey)
+    }
+
+    /// Run requests to the provider within the server's own limit for a request: past it, the
+    /// member gets a reason, not a bare time-out. A request cut here still counts for the pause.
+    /// Whether one request of THIS work had left tells a queue of other fetches from a provider
+    /// that is slow.
+    pub(crate) async fn within_wait<T>(
+        &self,
+        symbol: &str,
+        key: &str,
+        work: impl Future<Output = Result<T, IngestionError>>,
+    ) -> Result<T, Refusal> {
         let departed = Arc::new(AtomicBool::new(false));
+        tokio::time::timeout(FETCH_WAIT, watch_departures(departed.clone(), work))
+            .await
+            .map_err(|_| {
+                let departed = departed.load(Ordering::SeqCst);
+                tracing::warn!(
+                    ticker = symbol,
+                    departed,
+                    "a fetch from the data provider took too long"
+                );
+                if departed {
+                    Refusal::ProviderUnreachable
+                } else {
+                    Refusal::ProviderBusy
+                }
+            })?
+            .map_err(|e| refusal(&e, key, symbol))
+    }
+
+    /// Fetch a company and store its facts (E03-REQ-04 to 09). One fetch asks once for the
+    /// fundamentals; following the company or creating its study afterwards asks the provider
+    /// nothing.
+    pub async fn look_up(&self, caller: &Caller, ticker: &str) -> Result<Company, Refusal> {
+        let member = caller.allowed(Permission::FollowSecurities)?.id;
+        let symbol = checked_ticker(ticker)?;
+        let key = self.provider_key()?;
         let fetching = fetch_canonical(&self.eodhd, &symbol, Some(&key));
-        let fetched =
-            tokio::time::timeout(FETCH_WAIT, watch_departures(departed.clone(), fetching))
-                .await
-                .map_err(|_| {
-                    let departed = departed.load(Ordering::SeqCst);
-                    tracing::warn!(
-                        ticker = symbol,
-                        departed,
-                        "a fetch from the data provider took too long"
-                    );
-                    if departed {
-                        Refusal::ProviderUnreachable
-                    } else {
-                        Refusal::ProviderBusy
-                    }
-                })?
-                .map_err(|e| refusal(&e, &key, &symbol))?;
+        let fetched = self.within_wait(&symbol, &key, fetching).await?;
         let profile = Profile {
             name: fetched.company.name.clone(),
             exchange: fetched.company.exchange.clone(),
             quote_currency: fetched.native_currency.clone(),
             statement_currency: fetched.statement_currency.clone(),
             provider: fetched.provider.to_string(),
+            listing_subunit: fetched.listing_subunit.clone(),
         };
         let now = self.clock.now();
         self.store
-            .record_fetch(&symbol, &profile, &facts(&fetched), now)
+            .record_fetch(&symbol, &profile, &facts(&fetched), Some(member), now)
             .await?;
-        Ok(Company { symbol, profile })
+        let study = self.store.study_of(&symbol).await?;
+        Ok(Company {
+            symbol,
+            profile,
+            study,
+        })
     }
 
     /// Add a fetched security to the watchlist, with the member's name and the date (E03-REQ-11).

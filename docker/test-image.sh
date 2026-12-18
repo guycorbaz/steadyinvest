@@ -11,6 +11,7 @@ https_port=$((STEADYINVEST_PORT + 1))
 project=steadyinvest-image-test-$STEADYINVEST_PORT
 proxy=$project-proxy
 mailbox=$project-mailbox
+eodhd=$project-eodhd
 files=$(mktemp -d)
 http=http://localhost:$STEADYINVEST_PORT
 https=https://localhost:$https_port
@@ -19,11 +20,18 @@ export STEADYINVEST_BACKUPS=$files/backups
 export DOWNLOADS=$files/downloads
 unset STEADYINVEST_DATABASE_PASSWORD
 export SMTP_PASSWORD=smtp-only-for-this-test-5b2c
-# Never a real key: no step of this test asks EODHD anything.
+# Never a real key, and never the real EODHD: the server asks a stand-in that serves the answers
+# of eodhd-stand-in/, written for this test for a company that does not exist.
 export PROVIDER_KEY=TestKey.only-for-this-test-9c4e
 
 compose() { docker compose --env-file /dev/null -p "$project" "${compose_files[@]}" "$@"; }
-compose_files=(-f compose.yaml)
+compose_files=(-f compose.yaml -f "$files/eodhd.yaml")
+cat >"$files/eodhd.yaml" <<END
+services:
+  server:
+    environment: { STEADYINVEST_EODHD_ADDRESS: "http://eodhd" }
+END
+chmod 755 "$files" && chmod 644 "$files/eodhd.yaml"
 # Read whole logs into a variable before searching: `logs | grep -q` can miss what it looks for.
 logs() { compose logs --no-color --no-log-prefix "$@" 2>&1; }
 fail() { echo "FAILED: $1" >&2; logs server >&2 || true; exit 1; }
@@ -31,7 +39,7 @@ up() { compose up -d --wait --wait-timeout 150 >/dev/null 2>&1 || fail "not heal
 health() { curl -fsS "http://127.0.0.1:$STEADYINVEST_PORT/health"; }
 browse() { (cd ../web && STEADYINVEST_URL=$1 npm run test:browser -- "/$2.test.ts") || fail "browser: $2"; }
 clean() {
-  docker rm -f "$proxy" "$mailbox" >/dev/null 2>&1 || true
+  docker rm -f "$proxy" "$mailbox" "$eodhd" >/dev/null 2>&1 || true
   compose down --volumes --timeout 5 >/dev/null 2>&1 || true
 }
 # Run a command as root on the files of this test: the backup folder belongs to the server's user.
@@ -106,6 +114,12 @@ browse "$http" members
 
 echo "An administrator saves the EODHD key, which no page shows again"
 browse "$http" provider
+
+echo "A member creates a study from a fetch and an empty one, and reads them"
+docker run -d --name "$eodhd" --network "${project}_default" --network-alias eodhd \
+  -v "$PWD/eodhd-stand-in:/srv:ro" -v "$PWD/eodhd-stand-in.Caddyfile:/etc/caddy/Caddyfile:ro" \
+  caddy:2 >/dev/null
+browse "$http" studies
 
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
@@ -225,7 +239,7 @@ fi
 all=$first_log$(logs)
 
 echo "On a new installation, the backup brings the members back"
-docker rm -f "$mailbox" >/dev/null
+docker rm -f "$mailbox" "$eodhd" >/dev/null
 compose down --volumes --timeout 5 >/dev/null 2>&1
 as_root find /files/backups -type f -delete
 as_root cp "/files/downloads/$backup" "/files/backups/copy.backup"
