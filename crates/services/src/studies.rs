@@ -366,6 +366,13 @@ impl Services {
             .date()
             .to_string();
         let symbol = &stored.symbol;
+        // A venue that quotes in hundredths: without the unit a fetch learned, the close could be
+        // stored 100 times too high (AD-11). The quote is refused before asking.
+        if stored.listing_subunit.is_none()
+            && steadyinvest_ingestion::ticker::hundredths_venue(symbol)
+        {
+            return Err(Refusal::UnknownSecurity);
+        }
         let work = fetch_close(
             &self.eodhd,
             symbol,

@@ -50,10 +50,15 @@
 
 	/** The fold state is kept for this member and this study (E03-REQ-22). */
 	async function toggle(section: number) {
+		const before = folded;
 		const fold = !folded.includes(section);
 		folded = fold ? [...folded, section] : folded.filter((s) => s !== section);
 		const failed = await session.attempt(() => server.saveFold(id, section, fold));
-		if (failed) refusal = failed;
+		// The page shows only what the server kept.
+		if (failed) {
+			folded = before;
+			refusal = failed;
+		}
 	}
 
 	function kindName(kind: Kind): string {
@@ -292,18 +297,19 @@
 															type="button"
 															class={cellClass}
 															aria-pressed={opened?.year === year.year && opened?.kind === kind}
-															aria-label={t('study-cell-label', {
-																figure: kindName(kind),
-																year: String(year.year),
-																value: amount(cell.value),
-																source: sourceName(cell)
-															})}
 															onclick={() => (opened = { year: year.year, kind, cell })}
 														>
-															{amount(cell.value)}<sup class="ml-0.5 text-[0.6rem] text-muted"
+															{amount(cell.value)}<sup aria-hidden="true" class="ml-0.5 text-[0.6rem] text-muted"
 																>{cell.source === 'typed'
 																	? t('study-mark-typed')
 																	: t('study-mark-provider')}</sup
+															>
+															<span class="sr-only"
+																>{t('study-cell-label', {
+																	figure: kindName(kind),
+																	year: String(year.year),
+																	source: sourceName(cell)
+																})}</span
 															>
 														</button>
 													{:else}

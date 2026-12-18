@@ -200,6 +200,7 @@ impl Store {
 
     /// Add a revision with these judgments; it uses the same facts as the one before. `None` when
     /// there is no such study.
+    #[cfg(feature = "testing")]
     pub async fn add_study_revision(
         &self,
         study: Uuid,

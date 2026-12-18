@@ -204,7 +204,10 @@ study-s1-historical-eps = (3) Historical earnings per share growth
 study-s1-projected-eps = (4) Projected earnings per share growth
 study-line = line { $first }–{ $last }: { $growth } % a year, spread { $spread } %
 study-line-not-positive = no line: the figure of { $year } is zero or less
-study-line-too-few-years = no line: { $kept } year kept, two are needed
+study-line-too-few-years = no line: { $kept ->
+        [one] { $kept } year kept
+       *[other] { $kept } years kept
+    }, two are needed
 study-line-out-of-range = no line: the figures are too large
 study-trend-up = up
 study-trend-even = even
@@ -216,7 +219,7 @@ study-mark-provider = EOD
 study-mark-typed = typed
 study-year = Year
 study-missing = missing
-study-cell-label = { $figure } { $year }: { $value }, { $source }
+study-cell-label = ({ $figure } { $year }, { $source })
 study-kind-sales = Sales
 study-kind-eps = Earnings per share
 study-kind-high-price = High price

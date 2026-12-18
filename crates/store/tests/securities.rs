@@ -286,3 +286,41 @@ async fn an_empty_study_needs_a_currency_when_nothing_describes_the_security() {
     assert_eq!(store.folded(anna, id).await.unwrap(), [3]);
     db.remove().await;
 }
+
+#[tokio::test]
+async fn a_study_created_after_a_removal_lists_the_security_again() {
+    let db = TestDatabase::create().await;
+    let store = db.store().await;
+    let anna = anna(&store).await;
+    let now = at("2027-03-14T09:00:00Z");
+    let hour = SignedDuration::from_hours(1);
+    store
+        .record_fetch("NESN.SW", &profile(), &[], Some(anna), now)
+        .await
+        .unwrap();
+    let watch = |follow, at| store.watch("NESN.SW", anna, follow, at);
+    assert_eq!(watch(true, now).await.unwrap(), WatchChange::Done);
+    assert_eq!(watch(false, now + hour).await.unwrap(), WatchChange::Done);
+    assert!(store.watchlist().await.unwrap().is_empty());
+    let new = NewStudy {
+        quote_currency: Some("CHF"),
+        ..new_study("NESN.SW", false)
+    };
+    let created = store
+        .create_study(&new, anna, now + hour * 2)
+        .await
+        .unwrap();
+    assert!(matches!(created, Creation::Created(_)));
+    assert_eq!(store.watchlist().await.unwrap().len(), 1);
+    // Listed: following again changes nothing; a removal after the study hides it.
+    assert_eq!(
+        watch(true, now + hour * 3).await.unwrap(),
+        WatchChange::Unchanged
+    );
+    assert_eq!(
+        watch(false, now + hour * 4).await.unwrap(),
+        WatchChange::Done
+    );
+    assert!(store.watchlist().await.unwrap().is_empty());
+    db.remove().await;
+}

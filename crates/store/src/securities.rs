@@ -318,8 +318,9 @@ impl Store {
         };
         // A studied security is listed until someone removes it there (E03-REQ-12).
         let listed: bool = sqlx::query_scalar(
-            "SELECT coalesce((SELECT kind = 'follow' FROM watchlist_events WHERE security_id = $1 \
-             ORDER BY happened_at DESC, id DESC LIMIT 1), \
+            "SELECT coalesce((SELECT kind = 'follow' OR t.created_at > e.happened_at \
+             FROM watchlist_events e LEFT JOIN studies t ON t.security_id = e.security_id \
+             WHERE e.security_id = $1 ORDER BY e.happened_at DESC, e.id DESC LIMIT 1), \
              EXISTS (SELECT FROM studies WHERE security_id = $1))",
         )
         .bind(id)
@@ -383,7 +384,8 @@ impl Store {
                ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
              LEFT JOIN LATERAL (SELECT * FROM facts y WHERE y.security_id = s.id \
                AND y.kind = 'price' ORDER BY period DESC, revision DESC LIMIT 1) f ON true \
-             WHERE w.kind = 'follow' OR (w.kind IS NULL AND t.id IS NOT NULL) \
+             WHERE w.kind = 'follow' OR (t.id IS NOT NULL \
+               AND (w.kind IS NULL OR t.created_at > w.happened_at)) \
              ORDER BY s.symbol",
         )
         .fetch_all(&self.pool)

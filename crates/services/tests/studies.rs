@@ -169,6 +169,27 @@ async fn an_empty_study_holds_no_fact() {
     here.db.remove().await;
 }
 
+/// AD-11 — a venue that quotes in hundredths: without a fetch, the unit of a close is unknown,
+/// so the price of an empty study there is refused before EODHD is asked.
+#[tokio::test]
+async fn a_price_in_hundredths_needs_a_fetch_first() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let request = StudyRequest {
+        ticker: "VOD.LSE".to_string(),
+        empty: true,
+        currency: Some("GBP".to_string()),
+        company_name: None,
+    };
+    let opened = here.services.create_study(&bob, &request).await.unwrap();
+    assert!(matches!(
+        here.services.refresh_price(&bob, opened.id).await,
+        Err(Refusal::UnknownSecurity)
+    ));
+    assert!(here.eodhd.seen().is_empty(), "nothing is asked");
+    here.db.remove().await;
+}
+
 /// E03-REQ-25, 26 — a new fetch keeps the facts the study uses; price and trailing EPS follow.
 #[tokio::test]
 async fn a_new_fetch_keeps_the_facts_of_the_study_and_the_price_follows() {

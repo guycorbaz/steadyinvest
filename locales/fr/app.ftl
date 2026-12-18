@@ -203,7 +203,10 @@ study-s1-historical-eps = (3) Croissance historique du bénéfice par action
 study-s1-projected-eps = (4) Croissance estimée du bénéfice par action
 study-line = droite { $first }–{ $last } : { $growth } % par an, dispersion { $spread } %
 study-line-not-positive = pas de droite : le chiffre de { $year } est nul ou négatif
-study-line-too-few-years = pas de droite : { $kept } année retenue, il en faut deux
+study-line-too-few-years = pas de droite : { $kept ->
+        [one] { $kept } année retenue
+       *[other] { $kept } années retenues
+    }, il en faut deux
 study-line-out-of-range = pas de droite : les chiffres sont trop grands
 study-trend-up = en hausse
 study-trend-even = stable
@@ -215,7 +218,7 @@ study-mark-provider = EOD
 study-mark-typed = saisi
 study-year = Année
 study-missing = manquant
-study-cell-label = { $figure } { $year } : { $value }, { $source }
+study-cell-label = ({ $figure } { $year }, { $source })
 study-kind-sales = Ventes
 study-kind-eps = Bénéfice par action
 study-kind-high-price = Cours haut
