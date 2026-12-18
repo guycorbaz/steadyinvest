@@ -73,14 +73,50 @@ export function day(date: string): string {
 	return format.format(new Date(`${date}T00:00:00Z`));
 }
 
+export const NUMBER_FORMATS = ['apostrophe', 'comma', 'space'] as const;
+export type NumberFormat = (typeof NUMBER_FORMATS)[number];
+
+/** The separators of each number format (E03-REQ-29): group, then decimal. */
+const SEPARATORS: Record<NumberFormat, [string, string]> = {
+	apostrophe: ["'", '.'],
+	comma: [',', '.'],
+	space: ['\u00a0', ',']
+};
+
+let shownFormat = $state<NumberFormat>('apostrophe');
+
+export function numberFormat(): NumberFormat {
+	return shownFormat;
+}
+
+export function useNumberFormat(chosen: NumberFormat): void {
+	shownFormat = NUMBER_FORMATS.includes(chosen) ? chosen : 'apostrophe';
+}
+
 /** An exact decimal as the server sends it (`"12345.60"`), with the separators of the reader's
- * language. Only the characters change: no floating point touches the value (AD-10). */
+ * number format. Only the characters change: no floating point touches the value (AD-10). */
 export function amount(value: string): string {
-	const parts = new Intl.NumberFormat(current === 'en' ? 'en-GB' : 'fr-CH').formatToParts(1000.5);
-	const group = parts.find((p) => p.type === 'group')?.value ?? '';
-	const decimal = parts.find((p) => p.type === 'decimal')?.value ?? '.';
+	return amountIn(shownFormat, value);
+}
+
+/** An exact decimal in a given number format. */
+export function amountIn(chosen: NumberFormat, value: string): string {
+	const [group, decimal] = SEPARATORS[chosen];
 	const [whole = '', fraction] = value.split('.');
 	const sign = whole.startsWith('-') ? '-' : '';
 	const digits = whole.replace('-', '').replace(/\B(?=(\d{3})+$)/g, group);
 	return sign + digits + (fraction === undefined ? '' : decimal + fraction);
+}
+
+/** A day (`2026-12-17`) as `17.12.2026`. */
+export function shortDay(date: string): string {
+	const [year, month, day] = date.split('-');
+	return `${day}.${month}.${year}`;
+}
+
+/** A moment as `17.12.2026 14:05`, in the time zone of the browser. */
+export function shortMoment(at: string): string {
+	const d = new Date(at);
+	const two = (n: number) => String(n).padStart(2, '0');
+	return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }

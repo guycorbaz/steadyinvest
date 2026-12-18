@@ -17,6 +17,7 @@
 	});
 
 	const links = $derived([
+		{ href: '/studies', text: t('menu-studies') },
 		{ href: '/watchlist', text: t('menu-watchlist') },
 		...(session.installation?.member?.access_level === 'administrator'
 			? [
