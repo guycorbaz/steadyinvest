@@ -361,25 +361,6 @@ async fn last_validation(
     }))
 }
 
-/// The state that the latest revision of a study records.
-async fn latest_state(db: &mut PgConnection, study: Uuid) -> Result<RevisionState, sqlx::Error> {
-    let row = sqlx::query(
-        "SELECT id, number, judgment::text AS judgment, rationale, basis::text AS basis \
-         FROM study_revisions WHERE study_id = $1 ORDER BY number DESC LIMIT 1",
-    )
-    .bind(study)
-    .fetch_one(&mut *db)
-    .await?;
-    let id: Uuid = row.try_get("id")?;
-    Ok(RevisionState {
-        number: row.try_get("number")?,
-        judgment: row.try_get("judgment")?,
-        rationale: row.try_get("rationale")?,
-        basis: row.try_get("basis")?,
-        facts: pinned(db, id).await?,
-    })
-}
-
 /// The open editing session of a study: the latest one, if it has no end. Its last input is the
 /// latest of its start, its revisions and its activity signals (E03-REQ-55).
 async fn editor(db: &mut PgConnection, study: Uuid) -> Result<Option<Editor>, sqlx::Error> {
@@ -407,6 +388,38 @@ async fn editor(db: &mut PgConnection, study: Uuid) -> Result<Option<Editor>, sq
         })
     })
     .transpose()
+}
+
+/// The open session of each study being edited, as `editor` gives it for one study.
+async fn open_editors(db: &mut PgConnection) -> Result<HashMap<Uuid, Editor>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (s.study_id) s.study_id, s.id, s.member_id, s.token, s.started_at, \
+         m.name, GREATEST(s.started_at, \
+         (SELECT max(r.created_at) FROM study_revisions r WHERE r.session_id = s.id), \
+         (SELECT max(a.at) FROM study_edit_activity a WHERE a.session_id = s.id)) AS last_input \
+         FROM study_edit_sessions s JOIN members m ON m.id = s.member_id \
+         WHERE NOT EXISTS (SELECT FROM study_edit_session_ends e WHERE e.session_id = s.id) \
+         ORDER BY s.study_id, s.started_at DESC, s.id DESC",
+    )
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            let since: jiff_sqlx::Timestamp = r.try_get("started_at")?;
+            let last: jiff_sqlx::Timestamp = r.try_get("last_input")?;
+            Ok((
+                r.try_get("study_id")?,
+                Editor {
+                    session: r.try_get("id")?,
+                    member: r.try_get("member_id")?,
+                    token: r.try_get("token")?,
+                    name: r.try_get("name")?,
+                    since: since.to_jiff(),
+                    last_input: last.to_jiff(),
+                },
+            ))
+        })
+        .collect()
 }
 
 /// End the open session of a study when it had no input for the idle time (E03-REQ-57). It ends
@@ -1000,7 +1013,7 @@ impl Store {
     }
 
     /// Every study, by symbol, with its latest state, its latest validation and its editor
-    /// (E03-REQ-20).
+    /// (E03-REQ-20). A fixed number of queries, whatever the number of studies.
     pub async fn studies(&self) -> Result<Vec<StudyLine>, StoreError> {
         let mut db = self.pool.acquire().await?;
         let rows = sqlx::query(
@@ -1010,19 +1023,96 @@ impl Store {
         )
         .fetch_all(&mut *db)
         .await?;
+        // The latest revision of each study.
+        let latest = sqlx::query(
+            "SELECT DISTINCT ON (study_id) study_id, id, number, judgment::text AS judgment, \
+             rationale, basis::text AS basis FROM study_revisions \
+             ORDER BY study_id, number DESC",
+        )
+        .fetch_all(&mut *db)
+        .await?;
+        // The latest validation of each validated study.
+        let validations = sqlx::query(
+            "SELECT DISTINCT ON (r.study_id) r.study_id, r.id, r.number, r.created_at, \
+             v.verdict::text AS verdict, r.judgment::text AS judgment, r.rationale, m.name \
+             FROM study_revisions r JOIN study_validations v ON v.revision_id = r.id \
+             JOIN members m ON m.id = r.author_id ORDER BY r.study_id, r.number DESC",
+        )
+        .fetch_all(&mut *db)
+        .await?;
+        // The facts that those revisions pin, in one read.
+        let mut revisions: Vec<Uuid> = Vec::with_capacity(latest.len() + validations.len());
+        for r in latest.iter().chain(validations.iter()) {
+            revisions.push(r.try_get("id")?);
+        }
+        let pins = sqlx::query(
+            "SELECT revision_id, fact_id, tag FROM study_revision_facts \
+             WHERE revision_id = ANY($1) ORDER BY revision_id, fact_id",
+        )
+        .bind(&revisions)
+        .fetch_all(&mut *db)
+        .await?;
+        let mut pinned: HashMap<Uuid, Vec<Pinned>> = HashMap::new();
+        for r in &pins {
+            pinned
+                .entry(r.try_get("revision_id")?)
+                .or_default()
+                .push(Pinned {
+                    fact: r.try_get("fact_id")?,
+                    tag: r.try_get("tag")?,
+                });
+        }
+        let mut states: HashMap<Uuid, RevisionState> = HashMap::new();
+        for r in &latest {
+            let id: Uuid = r.try_get("id")?;
+            states.insert(
+                r.try_get("study_id")?,
+                RevisionState {
+                    number: r.try_get("number")?,
+                    judgment: r.try_get("judgment")?,
+                    rationale: r.try_get("rationale")?,
+                    basis: r.try_get("basis")?,
+                    facts: pinned.get(&id).cloned().unwrap_or_default(),
+                },
+            );
+        }
+        let mut validated: HashMap<Uuid, Validation> = HashMap::new();
+        for r in &validations {
+            let id: Uuid = r.try_get("id")?;
+            let at: jiff_sqlx::Timestamp = r.try_get("created_at")?;
+            validated.insert(
+                r.try_get("study_id")?,
+                Validation {
+                    number: r.try_get("number")?,
+                    author: r.try_get("name")?,
+                    at: at.to_jiff(),
+                    verdict: r.try_get("verdict")?,
+                    judgment: r.try_get("judgment")?,
+                    rationale: r.try_get("rationale")?,
+                    facts: pinned
+                        .get(&id)
+                        .map(|p| p.iter().map(|p| p.fact).collect())
+                        .unwrap_or_default(),
+                },
+            );
+        }
+        let mut editors = open_editors(&mut db).await?;
         let mut lines = Vec::with_capacity(rows.len());
         for r in &rows {
             let id: Uuid = r.try_get("id")?;
             let at: jiff_sqlx::Timestamp = r.try_get("created_at")?;
+            let latest = states
+                .remove(&id)
+                .ok_or_else(|| sqlx::Error::Protocol(format!("study {id} has no revision")))?;
             lines.push(StudyLine {
                 id,
                 symbol: r.try_get("symbol")?,
                 company_name: r.try_get("company_name")?,
                 created_by: r.try_get("created_by")?,
                 created_at: at.to_jiff(),
-                latest: latest_state(&mut db, id).await?,
-                validation: last_validation(&mut db, id).await?,
-                editor: editor(&mut db, id).await?,
+                latest,
+                validation: validated.remove(&id),
+                editor: editors.remove(&id),
             });
         }
         Ok(lines)
