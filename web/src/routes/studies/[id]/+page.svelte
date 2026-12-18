@@ -5,7 +5,10 @@
      server sends the study back, calculated again.
      E03-REQ-52 to 66 — a visible page asks for the lock and the version every 5 seconds: the others
      see who edits, the holder sees the end coming, a lock that ended says when and why, and a
-     reader is told of a newer version without values changing under their eyes. -->
+     reader is told of a newer version without values changing under their eyes.
+     E03-REQ-83 to 90 — the charts of sections 1 and 3: the lock holder drags a judgment line or
+     moves it with the arrow keys; the server previews each move, one request at a time, and the
+     value is stored once, by an ordinary entry, when the line is released. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
@@ -15,6 +18,8 @@
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
 	import { gapText, proposalText, ratioText, verdictSummary, warningTexts } from '#lib/verdict.ts';
+	import GrowthChart from './GrowthChart.svelte';
+	import PeChart from './PeChart.svelte';
 	import VerdictBar from './VerdictBar.svelte';
 
 	type Kind = server.YearlyKind;
@@ -28,7 +33,13 @@
 	let opened = $state<{ year: number; kind: Kind } | null>(null);
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
 	const administrator = $derived(session.installation?.member?.access_level === 'administrator');
-	const f = $derived(study?.figures ?? null);
+	/** A preview of the study while a line moves (E03-REQ-87): shown, never stored. */
+	let preview = $state<server.Study | null>(null);
+	/** The line that moves, and the value it shows, not stored yet (E03-REQ-85). */
+	let moving = $state<{ field: server.LineJudgment; value: string } | null>(null);
+	/** The study as shown: the preview of a moving line, or the study as stored. */
+	const shown = $derived(preview ?? study);
+	const f = $derived(shown?.figures ?? null);
 
 	/** The token and the session of this tab's editing session, kept while the tab lives (AD-8). */
 	let token = $state<string | null>(null);
@@ -139,6 +150,7 @@
 			}
 		}
 		study = fresh;
+		dropPreview();
 		folded = study.folded;
 		newer = null;
 		// A reload keeps editing when this tab's session is still the open one.
@@ -165,6 +177,7 @@
 		details = null;
 		extraYears = [];
 		announced = '';
+		dropPreview();
 		attempt(read).then((r) => (refusal = r));
 	});
 
@@ -244,6 +257,7 @@
 			ended = state.ended ?? { at: null, reason: 'unknown', by: null };
 			hold(null);
 			status = null;
+			dropPreview();
 		}
 		study.editor = open
 			? { name: open.name, since: open.since, you: open.you, session: open.session }
@@ -440,6 +454,65 @@
 		if (!study) return;
 		const now = verdictSummary(study);
 		if (now !== before) announced = now;
+	}
+
+	/** The preview in flight, the move that waits for it, and a count that a stored entry raises:
+	 * an answer to a preview sent before it is dropped. */
+	let flight: Promise<void> | null = null;
+	let nextMove: { field: server.LineJudgment; value: string } | null = null;
+	let generation = 0;
+
+	function dropPreview() {
+		generation += 1;
+		nextMove = null;
+		moving = null;
+		preview = null;
+	}
+
+	/** The value a line and its fields show: where it is moved to, else as stored. */
+	function lineValue(field: server.DecimalJudgment): string | null {
+		return moving?.field === field ? moving.value : (study?.judgment.values[field] ?? null);
+	}
+
+	/** E03-REQ-85, 87 — a line moves: the line and its fields show the value at once; the server
+	 * previews it, one request at a time, the last value last. A drag is input (E03-REQ-54). */
+	function moveLine(field: server.LineJudgment, value: string) {
+		if (!editing) return;
+		moving = { field, value };
+		void signal();
+		nextMove = { field, value };
+		if (!flight) flight = previewMoves().finally(() => (flight = null));
+	}
+
+	async function previewMoves() {
+		while (nextMove) {
+			const asked = nextMove;
+			nextMove = null;
+			const held = token;
+			const at = study;
+			if (!held || !at) return;
+			const sent = generation;
+			try {
+				const seen = await server.preview(id, held, at.version, asked.field, asked.value);
+				if (sent === generation && moving) preview = seen;
+			} catch (e) {
+				// A lost lock shows at once; any other refusal waits for the release, whose entry
+				// says what became of it.
+				const code = asRefusal(e).code;
+				if (code === 'no_lock' || code === 'not_signed_in') void poll(true);
+			}
+		}
+	}
+
+	/** E03-REQ-86, 90 — the line is released: its value is stored by an ordinary entry, after the
+	 * preview in flight, and the verdict is said once. */
+	async function settleLine(field: server.LineJudgment, value: string) {
+		nextMove = null;
+		if (flight) await flight;
+		generation += 1;
+		await save({ kind: 'judgment', field, value });
+		if (moving?.field === field && moving.value === value) moving = null;
+		if (!moving) preview = null;
 	}
 
 	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */
@@ -781,6 +854,28 @@
 
 <svelte:window onkeydown={pageKey} oninput={pageInput} />
 
+<!-- Screens, section 6 — every draggable line has a labelled number field beside its chart: drag
+     and type stay in step (E03-REQ-85). -->
+{#snippet lineFields(fields: server.LineJudgment[])}
+	{#if fieldsShown}
+		<p class="mt-2 text-muted">{t('chart-edit-hint')}</p>
+		<div class="mt-2 flex flex-wrap gap-4">
+			{#each fields as field (field)}
+				<label class="flex flex-col">
+					<span>{t('chart-line-of', { judgment: judgmentName(field) })}</span>
+					<Entry
+						id="line-{field}"
+						value={editable(lineValue(field), decimal)}
+						readonly={!editing}
+						confirm={(text) => confirmJudgment(field, text)}
+						class="w-32 rounded border border-field px-2 py-1 text-right read-only:bg-surface"
+					/>
+				</label>
+			{/each}
+		</div>
+	{/if}
+{/snippet}
+
 <svelte:head>
 	<title>{study ? (study.company_name ?? study.symbol) : t('studies-title')} · {t('app-name')}</title>
 </svelte:head>
@@ -1021,7 +1116,7 @@
 	<!-- E03-REQ-77 — the verdict bar stays in view at the top of the study, with the tools of the
 	     lock holder below it. -->
 	<div class="sticky top-0 z-10 mt-4 flex flex-col gap-2 bg-surface pb-1">
-		<VerdictBar {study} />
+		<VerdictBar study={shown ?? study} />
 	{#if editing}
 		<!-- The tools of the lock holder, and the status line of the entries (E03-REQ-37). -->
 		<div class="rounded-lg border border-line bg-white px-4 py-2 text-sm">
@@ -1082,7 +1177,7 @@
 		<p class="text-sm text-muted">{t('study-judgments-rule')}</p>
 		<dl class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm">
 			{#each server.DECIMAL_JUDGMENTS as field (field)}
-				{@const value = study.judgment.values[field]}
+				{@const value = lineValue(field)}
 				<dt>
 					{#if fieldsShown}
 						<label for="j-{field}">{judgmentName(field)}</label>
@@ -1327,10 +1422,28 @@
 								<dd>{pct(f.s1.projected_sales_growth)}</dd>
 								<dt>{t('study-s1-historical-eps')}</dt>
 								<dd>{pct(f.s1.eps_growth)} · {lineText(f.s1.eps_line)}</dd>
-								<dt>{t('study-s1-projected-eps')}</dt>
-								<dd>{pct(f.s1.projected_eps_growth)}</dd>
-							</dl>
-						{/if}
+										<dt>{t('study-s1-projected-eps')}</dt>
+										<dd>{pct(f.s1.projected_eps_growth)}</dd>
+									</dl>
+								{/if}
+								{#if shown?.chart && study.chart}
+									<GrowthChart
+										chart={shown.chart}
+										frame={study.chart}
+										values={{
+											projected_sales_growth_pct: lineValue('projected_sales_growth_pct'),
+											projected_eps_growth_pct: lineValue('projected_eps_growth_pct')
+										}}
+										{editing}
+										names={{
+											projected_sales_growth_pct: judgmentName('projected_sales_growth_pct'),
+											projected_eps_growth_pct: judgmentName('projected_eps_growth_pct')
+										}}
+										onmove={moveLine}
+										onsettle={settleLine}
+									/>
+									{@render lineFields(['projected_sales_growth_pct', 'projected_eps_growth_pct'])}
+								{/if}
 						<h3 class="mt-4 font-semibold">{t('study-facts')}</h3>
 						{#if rows.length === 0}
 							<p class="mt-2">{t('study-no-facts')}</p>
@@ -1586,6 +1699,30 @@
 								</tr>
 							</tbody>
 						</table>
+						{#if study.figures}
+							<PeChart
+								s3={f.s3}
+								frame={{
+									s3: study.figures.s3,
+									values: {
+										judged_avg_high_pe: study.judgment.values.judged_avg_high_pe,
+										judged_avg_low_pe: study.judgment.values.judged_avg_low_pe
+									}
+								}}
+								values={{
+									judged_avg_high_pe: lineValue('judged_avg_high_pe'),
+									judged_avg_low_pe: lineValue('judged_avg_low_pe')
+								}}
+								{editing}
+								names={{
+									judged_avg_high_pe: judgmentName('judged_avg_high_pe'),
+									judged_avg_low_pe: judgmentName('judged_avg_low_pe')
+								}}
+								onmove={moveLine}
+								onsettle={settleLine}
+							/>
+							{@render lineFields(['judged_avg_high_pe', 'judged_avg_low_pe'])}
+						{/if}
 						<dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
 							<dt>{t('study-s3-average-pe')}</dt>
 							<dd>{n(f.s3.avg_pe)}</dd>

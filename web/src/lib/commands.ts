@@ -307,6 +307,34 @@ export const DECIMAL_JUDGMENTS = [
 	'present_full_year_dividend'
 ] as const;
 export type DecimalJudgment = (typeof DECIMAL_JUDGMENTS)[number];
+/** The judgments drawn as lines that the lock holder drags on the charts (E03-REQ-85). */
+export type LineJudgment =
+	| 'judged_avg_high_pe'
+	| 'judged_avg_low_pe'
+	| 'projected_sales_growth_pct'
+	| 'projected_eps_growth_pct';
+/** A growth on the semi-log chart, from the line's latest kept year to the horizon: judged, or
+ * proposed while the growth is not judged (E03-REQ-84). */
+export type Projection = {
+	from: { year: number; value: string };
+	to: { year: number; value: string };
+	growth: string;
+	proposed: boolean;
+} | null;
+/** The chart of section 1, from the frame of the verdict (E03-REQ-83). */
+export type Chart = {
+	series: {
+		year: number;
+		usable: boolean;
+		sales: Figure;
+		eps: Figure;
+		high_price: Figure;
+		low_price: Figure;
+	}[];
+	horizon: number | null;
+	sales: Projection;
+	eps: Projection;
+};
 export type JudgmentField = DecimalJudgment | 'forecast_low_option' | 'excluded_years' | 'rationale';
 export type ForecastLowOption = 'a' | 'b' | 'c' | 'd';
 export type Basis = { author: string; at: string; revision: number; method_version: string };
@@ -356,6 +384,7 @@ export type Study = {
 	folded: number[];
 	years: StudyYear[];
 	figures: Figures | null;
+	chart: Chart | null;
 	verdict: Verdict | null;
 };
 export const readStudy = (id: string) => ask<Study>('GET', `studies/${encodeURIComponent(id)}`);
@@ -426,6 +455,19 @@ export type Entry =
 /** The answer is the study, calculated again (E03-REQ-49). */
 export const enter = (id: string, token: string, version: number, entry: Entry) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/entries`, { token, version, entry });
+/** E03-REQ-87 — the study calculated with a line where it is dragged; the server stores nothing. */
+export const preview = (
+	id: string,
+	token: string,
+	version: number,
+	field: LineJudgment,
+	value: string
+) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/preview`, {
+		token,
+		version,
+		entry: { kind: 'judgment', field, value }
+	});
 export const undo = (id: string, token: string, version: number) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/undo`, { token, version });
 
