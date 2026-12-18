@@ -1249,7 +1249,6 @@
 					{#if blockers.length === 0}
 						<p>{t('validation-nothing-blocks')}</p>
 					{:else}
-						<p class="sr-only">{t('validation-blockers')}</p>
 						<ul class="flex flex-wrap gap-x-3 gap-y-1" aria-label={t('validation-blockers')}>
 							{#each blockers as item (item.key)}
 								<li class="flex items-center gap-1">
