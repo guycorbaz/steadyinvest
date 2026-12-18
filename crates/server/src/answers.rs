@@ -83,6 +83,16 @@ impl From<Refusal> for Answer {
             Refusal::UnknownSection => bad("unknown_section"),
             Refusal::InvalidCurrency => bad("invalid_currency"),
             Refusal::NoRecentPrice => Self::new(StatusCode::NOT_FOUND, "no_recent_price"),
+            Refusal::StudyLocked { by, since } => Self::new(StatusCode::CONFLICT, "study_locked")
+                .with(json!({ "name": by, "since": since })),
+            Refusal::NoLock => Self::new(StatusCode::CONFLICT, "no_lock"),
+            Refusal::StaleVersion => Self::new(StatusCode::CONFLICT, "stale_version"),
+            Refusal::InvalidEntry => bad("invalid_entry"),
+            Refusal::InvalidNumber => bad("invalid_number"),
+            Refusal::RationaleTooLong { max } => {
+                bad("rationale_too_long").with(json!({ "max": max }))
+            }
+            Refusal::NothingToUndo => Self::new(StatusCode::CONFLICT, "nothing_to_undo"),
             Refusal::BackupRunning => Self::new(StatusCode::CONFLICT, "backup_running"),
             Refusal::UnknownBackup => Self::new(StatusCode::NOT_FOUND, "unknown_backup"),
             Refusal::Backup(e) => {

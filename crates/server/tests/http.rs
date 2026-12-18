@@ -345,6 +345,32 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "section": 1, "folded": true }),
             Some("read_only"),
         ),
+        ("POST", study("/lock"), json!({}), studies),
+        (
+            "POST",
+            study("/lock/end"),
+            json!({ "token": member }),
+            studies,
+        ),
+        (
+            "POST",
+            study("/entries"),
+            json!({ "token": member, "version": 1,
+                "entry": { "kind": "rationale", "text": "x" } }),
+            studies,
+        ),
+        (
+            "POST",
+            study("/undo"),
+            json!({ "token": member, "version": 1 }),
+            studies,
+        ),
+        (
+            "GET",
+            study("/judgments/rationale"),
+            json!({}),
+            Some("read_only"),
+        ),
     ]
 }
 

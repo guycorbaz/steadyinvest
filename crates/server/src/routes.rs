@@ -20,8 +20,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, Language, MailSettings, Member, NumberFormat, Profile, Refusal, Services,
-    Session, StudyRequest,
+    AccessLevel, Caller, Entry, Language, MailSettings, Member, NumberFormat, Profile, Refusal,
+    Services, Session, StudyRequest,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -76,6 +76,11 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}", get(study))
         .route("/studies/{id}/price", post(refresh_price))
         .route("/studies/{id}/folds", put(fold))
+        .route("/studies/{id}/lock", post(take_lock))
+        .route("/studies/{id}/lock/end", post(end_lock))
+        .route("/studies/{id}/entries", post(enter))
+        .route("/studies/{id}/undo", post(undo))
+        .route("/studies/{id}/judgments/{field}", get(judgment_details))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
         .method_not_allowed_fallback(async || {
             Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
@@ -783,4 +788,115 @@ async fn fold(
         .fold(&caller, id(study)?, sent.section, sent.folded)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// E03-REQ-31 — "Edit": the lock, its token and the version of the study.
+async fn take_lock(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let taken = shared.services.take_lock(&caller, id(study)?).await?;
+    Ok(Json(
+        json!({ "token": taken.token, "version": taken.version }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct Lock {
+    token: Uuid,
+}
+
+async fn end_lock(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Lock>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .end_lock(&caller, id(study)?, sent.token)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A change of the study names the lock token and the version it was made on (AD-8).
+#[derive(Deserialize)]
+struct Change {
+    token: Uuid,
+    version: i32,
+    #[serde(default)]
+    entry: Option<Entry>,
+}
+
+/// E03-REQ-35, E03-REQ-49 — one confirmed entry; the answer is the study, recalculated.
+async fn enter(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Change>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let entry = sent.entry.ok_or_else(Answer::invalid_request)?;
+    let view = shared
+        .services
+        .enter(&caller, id(study)?, sent.token, sent.version, &entry)
+        .await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+/// E03-REQ-67 — undo the caller's latest entry of this editing session.
+async fn undo(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Change>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let view = shared
+        .services
+        .undo(&caller, id(study)?, sent.token, sent.version)
+        .await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+/// E03-REQ-51 — who set a judgment, when, under which method, from which facts.
+async fn judgment_details(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    path: Result<InPath<(Uuid, String)>, PathRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let InPath((study, field)) = path.map_err(|_| Answer::invalid_request())?;
+    let details = shared
+        .services
+        .judgment_details(&caller, study, &field)
+        .await?;
+    let facts: Vec<Value> = details
+        .facts
+        .iter()
+        .map(|f| {
+            json!({
+                "kind": f.kind,
+                "period": f.period,
+                "value": f.value.to_string(),
+                "currency": f.currency,
+                "revision": f.revision,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "basis": details.basis.map(|b| json!({
+            "author": b.author,
+            "at": b.at,
+            "revision": b.revision,
+            "method_version": b.method_version,
+        })),
+        "facts": facts,
+    })))
 }
