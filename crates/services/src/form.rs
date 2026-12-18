@@ -8,10 +8,11 @@ use crate::studies::{CellView, StudyView};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use steadyinvest_contract::ForecastLowOption;
-use steadyinvest_core::method::{growth_warning_pct, spread_warning_pct};
+use steadyinvest_core::method::{FORECAST_HORIZON_YEARS, growth_warning_pct, spread_warning_pct};
+use steadyinvest_core::normalize::YearUsability;
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
 use steadyinvest_core::ssg::{
-    EstimateSource, NoTrendLine, PricePosition, Trend, TrendLine, UpsideDownside, Zone,
+    EstimateSource, NoTrendLine, PricePosition, Trend, TrendLine, UpsideDownside, Zone, project,
 };
 use steadyinvest_store::Fact;
 
@@ -337,6 +338,82 @@ fn figures(view: &StudyView) -> Value {
     })
 }
 
+/// The projection of a growth on the semi-log chart (E03-REQ-83, 84): from the line's value in
+/// its latest kept year to the horizon, at the judged growth, or along the line itself while the
+/// growth is not judged, then only proposed (AD-6). As the engine projects the high EPS
+/// (`ssg::growth::projected_eps`): same start, same number of years.
+fn projection(
+    line: &Result<TrendLine, NoTrendLine>,
+    judged: Option<steadyinvest_contract::Money>,
+    horizon: Option<i32>,
+    field: DisplayField,
+) -> Value {
+    let (Ok(line), Some(horizon)) = (line, horizon) else {
+        return Value::Null;
+    };
+    let start = line.last_year();
+    let ends = || {
+        let from = line.value_in(start)?;
+        let (growth, to) = match judged {
+            Some(growth) => {
+                let years = u32::try_from(horizon.checked_sub(start)?).ok()?;
+                (
+                    growth.as_decimal(),
+                    project(from, growth.as_decimal(), years)?,
+                )
+            }
+            None => (proposed_growth(line), line.value_in(horizon)?),
+        };
+        Some((from, growth, to))
+    };
+    let Some((from, growth, to)) = ends() else {
+        return Value::Null;
+    };
+    json!({
+        "from": { "year": start, "value": shown(from, field) },
+        "to": { "year": horizon, "value": shown(to, field) },
+        "growth": shown(growth, DisplayField::Percent),
+        "proposed": judged.is_none(),
+    })
+}
+
+/// The semi-log chart of section 1 (E03-REQ-83, 84, 89): the yearly series of the frame of the
+/// verdict, the horizon five years after the latest usable year, and both projections. The page
+/// only places these figures; it calculates none.
+fn chart(view: &StudyView) -> Value {
+    let Some(out) = &view.outputs else {
+        return Value::Null;
+    };
+    let series: Vec<Value> = view
+        .series
+        .iter()
+        .map(|y| {
+            json!({
+                "year": y.year,
+                "usable": matches!(y.usability, YearUsability::Usable),
+                "sales": opt(y.sales, field_of("sales")),
+                "eps": opt(y.eps, field_of("eps")),
+                "high_price": opt(y.high_price, field_of("high_price")),
+                "low_price": opt(y.low_price, field_of("low_price")),
+            })
+        })
+        .collect();
+    let horizon = view
+        .series
+        .iter()
+        .rev()
+        .find(|y| matches!(y.usability, YearUsability::Usable))
+        .and_then(|y| y.year.checked_add(FORECAST_HORIZON_YEARS as i32));
+    let j = &view.judgment;
+    let g = &out.growth;
+    json!({
+        "series": series,
+        "horizon": horizon,
+        "sales": projection(&g.sales_line, j.projected_sales_growth_pct, horizon, field_of("sales")),
+        "eps": projection(&g.eps_line, j.projected_eps_growth_pct, horizon, field_of("eps")),
+    })
+}
+
 /// The whole study as the page reads it.
 pub fn study_json(view: &StudyView) -> Value {
     let s = &view.stored;
@@ -407,6 +484,7 @@ pub fn study_json(view: &StudyView) -> Value {
         "folded": view.folded,
         "years": years,
         "figures": figures(view),
+        "chart": chart(view),
         "verdict": verdict_json(view),
     })
 }

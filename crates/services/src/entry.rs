@@ -57,6 +57,13 @@ const JUDGMENTS: [&str; 11] = [
 const YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;
 /// The judgments that a line proposes (AD-6).
 const PROPOSED: [&str; 2] = ["projected_sales_growth_pct", "projected_eps_growth_pct"];
+/// The judgments drawn as lines that a member drags on the charts (E03-REQ-85).
+const LINES: [&str; 4] = [
+    "judged_avg_high_pe",
+    "judged_avg_low_pe",
+    "projected_sales_growth_pct",
+    "projected_eps_growth_pct",
+];
 
 /// One confirmed entry of the lock holder.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -481,6 +488,36 @@ impl Services {
             .await
     }
 
+    /// The study calculated as if a line judgment had this value, while its line is dragged
+    /// (E03-REQ-87): nothing is stored, no revision is added (INV-1). Only the lock holder, on
+    /// the latest version, previews (AD-8); the value is stored later by an ordinary entry.
+    pub async fn preview(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+        token: Uuid,
+        version: i32,
+        entry: &Entry,
+    ) -> Result<StudyView, Refusal> {
+        let member = caller.allowed(Permission::EditStudies)?.id;
+        let (stored, typed_currency) = self.stored_study(id).await?;
+        self.holds(&stored, member, token, version)?;
+        // A line is moved, never cleared: only a value of one of the four lines.
+        match entry {
+            Entry::Judgment {
+                field,
+                value: Some(_),
+            } if LINES.contains(&field.as_str()) => {}
+            _ => return Err(Refusal::InvalidEntry),
+        }
+        let judgment = match self.change(&stored, entry)? {
+            Some(change) => change.judgment,
+            None => serde_json::from_str(&stored.revision.judgment)
+                .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?,
+        };
+        self.view(member, stored, judgment, typed_currency).await
+    }
+
     /// Restore the state before the caller's latest entry of this editing session that is not
     /// undone, as a new revision (E03-REQ-67). A typed price is a fact and stays.
     pub async fn undo(
@@ -734,13 +771,12 @@ impl Services {
                 // The line of the study as it stands, excluded years left out (E03-REQ-74); the
                 // price plays no part in it.
                 let years = crate::studies::years(stored);
-                let (outputs, _) =
-                    crate::studies::figures(stored, &judgment, &years, None, None, false)
-                        .ok_or(Refusal::NoProposal)?;
+                let figures = crate::studies::figures(stored, &judgment, &years, None, None, false)
+                    .ok_or(Refusal::NoProposal)?;
                 let line = if *field == "projected_eps_growth_pct" {
-                    &outputs.growth.eps_line
+                    &figures.outputs.growth.eps_line
                 } else {
-                    &outputs.growth.sales_line
+                    &figures.outputs.growth.sales_line
                 };
                 let value = line
                     .as_ref()

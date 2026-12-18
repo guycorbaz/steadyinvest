@@ -107,6 +107,9 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 - « Accept » stores the value as shown, with one decimal; the server calculates it again and the page sends only which growth is accepted (story 3.5, 2026-12-18). A growth judged this way makes the high estimate a member's input: the verdict can be in full colour.
 - A verdict that misses an input is shown hatched with « Provisional » too, and the bar names what it rests on: figures not checked, a proposed value, a price older than 7 days, an input missing, fewer than 5 complete years (story 3.5).
 
+- The charts (story 3.6, 2026-12-18): section 1 is the semi-log chart of sales, EPS and the price range of each year, each growth dashed from the latest point of its line to five years after the latest complete year, dotted « Proposed » while not judged, with a 5–30 % guide fan; section 3 draws the high and low P/E by year with their averages and the judged P/E as lines. An unset P/E line starts at the average, hollow, « not set ». Lines move by 0.1 (growth % a year, P/E).
+- While a line moves, the server previews each position without storing it, one request at a time; the value is stored once, by the ordinary entry, when the line is released, when the arrow keys rest (0.8 s) or when the line loses the focus (story 3.6).
+
 ### Validation
 
 - In edit mode, a panel beside « Validate » lists what still blocks it, for example « 3 cells to review · 1 proposed value · rationale empty ». Each item leads to its place. « Validate » stays disabled until the list is empty.

@@ -130,6 +130,9 @@ browse "$http" shared
 echo "A member accepts the proposed growth and reads the verdict bar in each zone"
 browse "$http" verdict
 
+echo "A member drags, moves with the keys and types the judgment lines of the charts"
+browse "$http" chart
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do

@@ -10,6 +10,7 @@ use steadyinvest_contract::{
     PriceOrigin, Provenance, Review, Source, Study, TrailingEpsFact, YearData,
 };
 use steadyinvest_core::SsgOutputs;
+use steadyinvest_core::normalize::CanonicalYear;
 use steadyinvest_core::verdict::{GateState, Verdict};
 use steadyinvest_ingestion::fetch_close;
 use steadyinvest_store::{
@@ -75,6 +76,8 @@ pub struct StudyView {
     pub outputs: Option<SsgOutputs>,
     /// How far the verdict of that frame can be trusted (E03-REQ-82); `None` with the outputs.
     pub integrity: Option<Integrity>,
+    /// The yearly series of that same frame, as the semi-log chart draws them (E03-REQ-83).
+    pub series: Vec<CanonicalYear>,
     /// The price is older than [`PRICE_STALE_DAYS`].
     pub price_stale: bool,
     /// The sections that this member keeps folded.
@@ -332,9 +335,18 @@ fn market_facts(price: Option<&Fact>, trailing: Option<&Fact>, price_stale: bool
     }
 }
 
+/// The figures of the engine for a study, from one frame (E03-REQ-28).
+#[derive(Debug, Clone)]
+pub struct Figures {
+    pub outputs: SsgOutputs,
+    /// The integrity of the verdict of the same frame (E03-REQ-82).
+    pub integrity: Integrity,
+    /// The canonical yearly series of the same frame, for the chart (E03-REQ-83).
+    pub series: Vec<CanonicalYear>,
+}
+
 /// The figures of the engine for a study (E03-REQ-28): the facts the study uses, its judgments,
-/// the latest price and trailing earnings; with the integrity of the verdict of the same frame
-/// (E03-REQ-82). `None` when the facts cannot be brought into one frame.
+/// the latest price and trailing earnings. `None` when the facts cannot be brought into one frame.
 pub fn figures(
     stored: &StoredStudy,
     judgment: &Judgment,
@@ -342,14 +354,15 @@ pub fn figures(
     price: Option<&Fact>,
     trailing: Option<&Fact>,
     price_stale: bool,
-) -> Option<(SsgOutputs, Integrity)> {
+) -> Option<Figures> {
     let study = engine_study(stored, judgment, years);
     let facts = market_facts(price, trailing, price_stale);
     match steadyinvest_report::form::build_frame(&study, &facts) {
-        Ok(frame) => Some((
-            frame.snapshot.outputs().clone(),
-            Integrity::of(frame.snapshot.verdict()),
-        )),
+        Ok(frame) => Some(Figures {
+            outputs: frame.snapshot.outputs().clone(),
+            integrity: Integrity::of(frame.snapshot.verdict()),
+            series: frame.series,
+        }),
         Err(e) => {
             tracing::warn!(study = %stored.id, error = %e, "the facts of a study do not form a frame");
             None
@@ -405,22 +418,37 @@ impl Services {
         let (stored, typed_currency) = self.stored_study(id).await?;
         let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
+        self.view(member, stored, judgment, typed_currency).await
+    }
+
+    /// The study as stored, read with these judgments: its own, or those of a preview that is
+    /// never stored (E03-REQ-87).
+    pub(crate) async fn view(
+        &self,
+        member: Uuid,
+        stored: StoredStudy,
+        judgment: Judgment,
+        typed_currency: Option<String>,
+    ) -> Result<StudyView, Refusal> {
         let years = years(&stored);
         let price = latest(&stored.facts, "price");
         let trailing_eps = latest(&stored.facts, "trailing_eps");
         let price_stale = price
             .as_ref()
             .is_some_and(|p| price_is_stale(p, self.clock.now()));
-        let (outputs, integrity) = figures(
+        let figures = figures(
             &stored,
             &judgment,
             &years,
             price.as_ref(),
             trailing_eps.as_ref(),
             price_stale,
-        )
-        .unzip();
-        let folded = self.store.folded(member, id).await?;
+        );
+        let (outputs, integrity, series) = match figures {
+            Some(f) => (Some(f.outputs), Some(f.integrity), f.series),
+            None => (None, None, Vec::new()),
+        };
+        let folded = self.store.folded(member, stored.id).await?;
         let editing = stored.editor.as_ref().is_some_and(|e| e.member == member);
         let bases = crate::entry::bases(&stored.revision.basis)?;
         Ok(StudyView {
@@ -431,6 +459,7 @@ impl Services {
             trailing_eps,
             outputs,
             integrity,
+            series,
             price_stale,
             folded,
             editing,
