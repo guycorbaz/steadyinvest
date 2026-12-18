@@ -3,14 +3,14 @@ title: "A member creates a study and reads it"
 type: feature
 ticket: 2
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: 'e792cb018c46b9377ff145b25d6cf681b1402435'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
@@ -63,11 +63,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `store` -- migration 0005, studies store, watchlist with studied securities, fold upsert, number format; store tests (rights list).
-- [ ] `ingestion` -- `fetch_close` with one request; unit test.
-- [ ] `services` -- studies use cases, form JSON, permissions; tests: create/partial/empty/one per security/fetch again/refresh counting requests/golden cases/two currencies/restart/watchlist/levels.
-- [ ] `server` -- routes `/studies`, `/studies/{id}`, `/studies/{id}/price`, `/studies/{id}/folds`, `/number-format`; levels test.
-- [ ] `web` -- Studies list, New study, Study page (header, sections 1–5 foldable with summaries, lettered columns, source marks, cell details), number format in My account; catalogue EN/FR; unit and browser tests; image test with a static EODHD stand-in.
+- [x] `store` -- migration 0005, studies store, watchlist with studied securities, fold upsert, number format; store tests (rights list).
+- [x] `ingestion` -- `fetch_close` with one request; unit test.
+- [x] `services` -- studies use cases, form JSON, permissions; tests: create/partial/empty/one per security/fetch again/refresh counting requests/golden cases/two currencies/restart/watchlist/levels.
+- [x] `server` -- routes `/studies`, `/studies/{id}`, `/studies/{id}/price`, `/studies/{id}/folds`, `/number-format`; levels test.
+- [x] `web` -- Studies list, New study, Study page (header, sections 1–5 foldable with summaries, lettered columns, source marks, cell details), number format in My account; catalogue EN/FR; unit and browser tests; image test with a static EODHD stand-in.
 
 **Acceptance Criteria:**
 - WHEN the server restarts, the study shall be present and unchanged.
@@ -75,9 +75,30 @@ context:
 
 ## Implementation Notes
 
+- Implemented directly in this session (no implementation subagent), commits per layer on `feat/create-and-read-study`.
+- A year shows when any pinned fact falls in it: the price bars of the year under way make a row with prices only, its statement cells "missing" (E03-REQ-18). The service tests expect it.
+- The golden test loads each of the 11 golden cases as a study (facts, judgment, quarterly changes) and checks that the server's figures equal the engine's, then `golden::check`.
+- Refresh price records a new `price` fact with the member; the fold state is the only changeable study table (`study_folds`, in `CHANGEABLE`).
+- Number format replaces the language-based separators everywhere `amount()` is used (watchlist price included); dates on the study page are dd.mm.yyyy.
+- Cell names for screen readers: the value, then "(figure year, source)" in a hidden span, so the visible text starts the name (axe `label-content-name-mismatch`).
+- The image test starts a `caddy:2` file server as `eodhd` on the compose network, serving `docker/eodhd-stand-in/` (synthetic answers for a company that does not exist), and sets `STEADYINVEST_EODHD_ADDRESS` from the start; the server logs a warning when that setting is used.
+- The user manual has sections Number format and Studies.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Lens `quick` (one context-free reviewer, 7 findings):
+
+| # | Finding | Verdict | Route | Evidence / handling |
+|---|---------|---------|-------|---------------------|
+| 1 | Refresh of an empty study on a hundredths venue (VOD.LSE) stores pence as GBP | medium | patch | `listing_subunit` is None without a profile; now refused before the fetch (`UnknownSecurity`), test `a_price_in_hundredths_needs_a_fetch_first` |
+| 2 | An empty study inserts a `securities` row, so a never-fetched security can be followed | low | rejected | A studied security is listed anyway (E03-REQ-12); following it adds a line already shown; guarding needs a new branch |
+| 3 | Empty study then fetch in another currency: price dropped silently, no two-currency notice | medium | defer | Which currency wins is an owner decision; recorded in deferred-work.md for story 3.3 |
+| 4 | A removal before the study hides a newly studied security | medium | patch | Watchlist and `watch` now list a study created after the latest event; store test `a_study_created_after_a_removal_lists_the_security_again` |
+| 5 | A refused fold save leaves the page in a state the server did not keep | low | patch | `toggle` restores the previous state on refusal |
+| 6 | `study-line-too-few-years` not pluralised | low | patch | Plural selector in both catalogues |
+| 7 | `add_study_revision` public write without a rights check, tests only | low | patch | Behind the `testing` feature |
 
 ## Design Notes
 
@@ -93,3 +114,9 @@ context:
 - `cargo fmt --all --check`; `cargo clippy --all-targets --all-features --locked -- -D warnings` -- clean
 - `cd web && npm run check && npm test` -- pass
 - `docker build -q -f docker/Dockerfile -t gcorbaz/steadyinvest:e3s2 . && STEADYINVEST_PORT=18232 docker/test-image.sh e3s2` -- "All checks passed"
+
+**Verification record (2026-12-18, after the review patches):**
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` -- clean
+- `cargo test --workspace --locked` -- all pass (store 6 securities tests, services 9 studies tests incl. the 11 golden cases)
+- `npm run check`, `npm test` -- 0 warnings, 6 tests pass
+- `docker build … e3s2 && STEADYINVEST_PORT=18232 docker/test-image.sh e3s2` -- "All checks passed" (studies browser test against the EODHD stand-in); image removed
