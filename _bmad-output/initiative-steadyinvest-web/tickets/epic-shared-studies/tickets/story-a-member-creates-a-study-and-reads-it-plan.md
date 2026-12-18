@@ -120,3 +120,11 @@ Lens `quick` (one context-free reviewer, 7 findings):
 - `cargo test --workspace --locked` -- all pass (store 6 securities tests, services 9 studies tests incl. the 11 golden cases)
 - `npm run check`, `npm test` -- 0 warnings, 6 tests pass
 - `docker build … e3s2 && STEADYINVEST_PORT=18232 docker/test-image.sh e3s2` -- "All checks passed" (studies browser test against the EODHD stand-in); image removed
+
+**Independent review of PR #314 (lead session), handled on the same branch:**
+- Watchlist line listed by a study after a removal named the remover and the removal date: now the creator of the study and its date (`CASE` on the latest record); services test `a_study_after_a_removal_lists_the_security_under_its_creator`.
+- Section 2 average row: the year count is shown per column.
+- `aria-controls` of a section title points to a container that stays when folded.
+- E03-REQ-24: services test `a_cell_lists_its_earlier_revisions` (revision 2 with revision 1 listed: value, author, date).
+- Browser test: the stand-in serves a later session to "Refresh price" (Caddyfile routes `/eod` with `from` to `refresh/`); the test checks the new price and date.
+- Decision for story 3.3 (lead session, owner's mandate): when a later fetch brings a currency other than the one typed on an empty study, the provider's currency wins and the page says so. Recorded in deferred-work.md; not built here.

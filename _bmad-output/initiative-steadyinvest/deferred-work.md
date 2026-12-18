@@ -77,3 +77,4 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-creates-a-study-and-reads-it-plan.md`
   summary: An empty study keeps its typed quote currency and no statement currency after a later fetch; when the fetch gives another currency, the price and trailing EPS are dropped from the figures without a word.
   evidence: `studies` rows are history (quote_currency fixed at creation); `engine_study` passes `stored.quote_currency` to `Study::new` and `report::form` drops observations in another currency. Which currency wins (typed or fetched) is an owner decision; story 3.3 (entry) is the natural place.
+  decision (lead session, on the owner's mandate, 2026-12-18): when a later fetch brings a currency other than the one typed on an empty study, the provider's currency wins and the page says so. To build in story 3.3, not in 3.2.
