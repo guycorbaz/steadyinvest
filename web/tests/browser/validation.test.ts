@@ -175,7 +175,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await gina.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(gina.getByRole('button', { name: 'Finish editing' })).toBeVisible();
 
-	// The list: every column filled but the notes, which come with their own story.
+	// The list: every column filled; no note yet.
 	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
 	await expect(row.getByRole('cell')).toHaveText([
 		'HAND.SW',
@@ -184,7 +184,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 		/^(\d+,\d|∞|—)$/,
 		`${today()}, Anna`,
 		'Gina',
-		'—'
+		'0'
 	]);
 	await expectSoundPage(page);
 	// E03-REQ-13 — the watchlist: the zone of the validation.
