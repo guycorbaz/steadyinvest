@@ -8,6 +8,7 @@ mod entry;
 mod form;
 mod mail;
 mod members;
+mod notes;
 mod provider;
 mod secret;
 mod secrets;
@@ -23,9 +24,10 @@ pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
     SIGNAL_GAP, lock_json,
 };
-pub use form::{study_json, verdict_position, verdict_ratio};
+pub use form::{history_json, notes_json, study_json, verdict_position, verdict_ratio};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
+pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use provider::{Company, ProviderRefusal, ProviderState};
 pub use steadyinvest_ingestion::{EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
@@ -146,6 +148,21 @@ pub enum Refusal {
     /// A ✓ cell is protected: its figure is typed or cleared only once the ✓ is cleared (E03-REQ-40).
     #[error("the figure is checked")]
     CheckedCell,
+    /// A note without text (E03-REQ-106).
+    #[error("the note is empty")]
+    EmptyNote,
+    #[error("the note is too long")]
+    NoteTooLong { max: usize },
+    #[error("no such note")]
+    UnknownNote,
+    /// A note is corrected once, by the next one (E03-REQ-108).
+    #[error("the note has a correction already")]
+    NoteCorrected,
+    /// Not a concern, or withdrawn already (E03-REQ-110).
+    #[error("no open concern")]
+    NoOpenConcern,
+    #[error("no such revision")]
+    UnknownRevision,
     #[error("something blocks the validation")]
     ValidationBlocked(Vec<Blocker>),
     #[error("the private folder of the server cannot be used: {0}")]

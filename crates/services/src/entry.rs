@@ -500,9 +500,9 @@ impl Services {
         version: i32,
         entry: &Entry,
     ) -> Result<StudyView, Refusal> {
-        let member = caller.allowed(Permission::EditStudies)?.id;
+        let member = caller.allowed(Permission::EditStudies)?;
         let (stored, typed_currency) = self.stored_study(id).await?;
-        self.holds(&stored, member, token, version)?;
+        self.holds(&stored, member.id, token, version)?;
         // A line is moved, never cleared: only a value of one of the four lines.
         match entry {
             Entry::Judgment {
@@ -516,7 +516,10 @@ impl Services {
             None => serde_json::from_str(&stored.revision.judgment)
                 .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?,
         };
-        self.view(member, stored, judgment, typed_currency).await
+        // The notes are not read again for each move: the page keeps those of the study.
+        let now = self.clock.now();
+        self.view_at(member, stored, judgment, typed_currency, now, false)
+            .await
     }
 
     /// Restore the state before the caller's latest entry of this editing session that is not

@@ -45,6 +45,11 @@ pub enum Permission {
     ManageProvider,
     /// Ending another member's lock of a study (E03-REQ-61).
     EndLocks,
+    /// Adding a note to a study, correcting one's own, withdrawing one's own concern
+    /// (E03-REQ-106 to 110).
+    WriteNotes,
+    /// Withdrawing the concern of a closed account (E03-REQ-111).
+    WithdrawConcernsOfClosedAccounts,
 }
 
 impl Permission {
@@ -52,12 +57,15 @@ impl Permission {
     fn needs(self) -> AccessLevel {
         match self {
             Self::OwnSettings | Self::ReadStudies => AccessLevel::ReadOnly,
-            Self::RecordTrades | Self::FollowSecurities | Self::EditStudies => AccessLevel::Studies,
+            Self::RecordTrades | Self::FollowSecurities | Self::EditStudies | Self::WriteNotes => {
+                AccessLevel::Studies
+            }
             Self::ManageMembers
             | Self::ManageMail
             | Self::ManageBackups
             | Self::ManageProvider
-            | Self::EndLocks => AccessLevel::Administrator,
+            | Self::EndLocks
+            | Self::WithdrawConcernsOfClosedAccounts => AccessLevel::Administrator,
         }
     }
 }
@@ -83,6 +91,14 @@ impl Caller {
     }
 }
 
+impl Member {
+    /// Whether this member's level holds the permission: for what a page offers them.
+    pub(crate) fn may(&self, permission: Permission) -> bool {
+        !self.must_change_password && self.access_level >= permission.needs()
+            || permission == Permission::OwnSettings
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,7 +113,10 @@ mod tests {
             must_change_password,
             number_format: Default::default(),
         };
-        Caller::Member(member).allowed(p).is_ok()
+        let offered = member.may(p);
+        let allowed = Caller::Member(member).allowed(p).is_ok();
+        assert_eq!(offered, allowed, "{p:?}");
+        allowed
     }
 
     /// E02-REQ-16
@@ -115,6 +134,11 @@ mod tests {
             (Permission::ManageBackups, &[Administrator]),
             (Permission::ManageProvider, &[Administrator]),
             (Permission::EndLocks, &[Administrator]),
+            (Permission::WriteNotes, &[Studies, Administrator]),
+            (
+                Permission::WithdrawConcernsOfClosedAccounts,
+                &[Administrator],
+            ),
         ] {
             for level in [ReadOnly, Studies, Administrator] {
                 assert_eq!(may(level, false, permission), levels.contains(&level));

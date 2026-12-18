@@ -85,6 +85,13 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}/validation", post(validate))
         .route("/studies/{id}/preview", post(preview))
         .route("/studies/{id}/judgments/{field}", get(judgment_details))
+        .route("/studies/{id}/notes", post(add_note))
+        .route(
+            "/studies/{id}/notes/{note}/withdrawal",
+            post(withdraw_concern),
+        )
+        .route("/studies/{id}/history", get(history))
+        .route("/studies/{id}/revisions/{number}", get(revision))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
         .method_not_allowed_fallback(async || {
             Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
@@ -717,7 +724,7 @@ async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
         .into_iter()
         .map(|listed| {
             // E03-REQ-20 — the zone and the ratio of the latest validation, its date, who edits
-            // now; notes come with their own story.
+            // now, the number of notes.
             let validated = listed.validation.as_ref();
             json!({
                 "id": listed.line.id,
@@ -729,7 +736,7 @@ async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
                 "validated_at": validated.map(|v| v.at.to_string()),
                 "validated_by": validated.map(|v| v.by.clone()),
                 "editor": listed.editor,
-                "notes": null,
+                "notes": listed.line.notes,
                 "created_by": listed.line.created_by,
                 "created_at": listed.line.created_at.to_string(),
             })
@@ -1008,4 +1015,75 @@ async fn judgment_details(
         })),
         "facts": facts,
     })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewNote {
+    text: String,
+    #[serde(default)]
+    concern: bool,
+    #[serde(default)]
+    corrects: Option<Uuid>,
+}
+
+/// E03-REQ-106, 108, 109 — a note, without the lock; with `corrects`, the correction of one's own
+/// note. The answer is the notes of the study.
+async fn add_note(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<NewNote>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let notes = shared
+        .services
+        .add_note(&caller, id(study)?, &sent.text, sent.concern, sent.corrects)
+        .await?;
+    Ok(Json(
+        json!({ "notes": steadyinvest_services::notes_json(&notes) }),
+    ))
+}
+
+/// E03-REQ-110, 111 — withdraw a concern; the note stays. The answer is the notes of the study.
+async fn withdraw_concern(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    path: Result<InPath<(Uuid, Uuid)>, PathRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let InPath((study, note)) = path.map_err(|_| Answer::invalid_request())?;
+    let notes = shared
+        .services
+        .withdraw_concern(&caller, study, note)
+        .await?;
+    Ok(Json(
+        json!({ "notes": steadyinvest_services::notes_json(&notes) }),
+    ))
+}
+
+/// E03-REQ-113 — the revisions, notes and withdrawals of a study, newest first.
+async fn history(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let items = shared.services.history(&caller, id(study)?).await?;
+    Ok(Json(
+        json!({ "items": steadyinvest_services::history_json(&items) }),
+    ))
+}
+
+/// E03-REQ-114 — an earlier revision of a study, for reading, with its verdict.
+async fn revision(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    path: Result<InPath<(Uuid, i32)>, PathRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let InPath((study, number)) = path.map_err(|_| Answer::invalid_request())?;
+    let view = shared.services.revision(&caller, study, number).await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
 }

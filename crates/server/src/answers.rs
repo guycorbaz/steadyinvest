@@ -95,6 +95,12 @@ impl From<Refusal> for Answer {
             Refusal::NothingToUndo => Self::new(StatusCode::CONFLICT, "nothing_to_undo"),
             Refusal::NoProposal => Self::new(StatusCode::CONFLICT, "no_proposal"),
             Refusal::CheckedCell => Self::new(StatusCode::CONFLICT, "checked_cell"),
+            Refusal::EmptyNote => bad("empty_note"),
+            Refusal::NoteTooLong { max } => bad("note_too_long").with(json!({ "max": max })),
+            Refusal::UnknownNote => Self::new(StatusCode::NOT_FOUND, "unknown_note"),
+            Refusal::NoteCorrected => Self::new(StatusCode::CONFLICT, "note_corrected"),
+            Refusal::NoOpenConcern => Self::new(StatusCode::CONFLICT, "no_open_concern"),
+            Refusal::UnknownRevision => Self::new(StatusCode::NOT_FOUND, "unknown_revision"),
             Refusal::ValidationBlocked(blockers) => {
                 let blockers: Vec<Value> = blockers.iter().map(|b| b.json()).collect();
                 Self::new(StatusCode::CONFLICT, "validation_blocked")

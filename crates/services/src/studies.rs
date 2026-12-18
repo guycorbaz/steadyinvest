@@ -2,7 +2,7 @@
 //! (E03-REQ-16 to 30).
 
 use crate::provider::checked_ticker;
-use crate::{Caller, Permission, Refusal, Services};
+use crate::{Caller, Member, Permission, Refusal, Services};
 use jiff::SignedDuration;
 use std::collections::BTreeMap;
 use steadyinvest_contract::{
@@ -113,6 +113,9 @@ pub struct StudyView {
     pub record: Option<FrozenVerdict>,
     /// The latest validation, if any (E03-REQ-98).
     pub validation: Option<crate::validation::ValidationView>,
+    /// The notes, oldest first, with what this member may do with each (E03-REQ-106 to 110).
+    /// Empty for an earlier revision.
+    pub notes: Vec<crate::notes::NoteView>,
 }
 
 impl StudyView {
@@ -432,6 +435,22 @@ pub(crate) fn freeze(
         .map(|v| steadyinvest_report::frozen::rounded(&v))
 }
 
+/// The currencies that apply to a study: the provider's quote currency wins over the one typed
+/// for an empty study, which is given back; a study without its statement currency takes the
+/// provider's.
+pub(crate) fn currencies(stored: &mut StoredStudy) -> Option<String> {
+    let typed = match stored.provider_quote_currency.clone() {
+        Some(provider) if provider != stored.quote_currency => {
+            Some(std::mem::replace(&mut stored.quote_currency, provider))
+        }
+        _ => None,
+    };
+    if stored.statement_currency.is_none() {
+        stored.statement_currency = stored.provider_statement_currency.clone();
+    }
+    typed
+}
+
 impl Services {
     /// Create the study of a security, from the facts of its fetch or empty; or give the study it
     /// has (E03-REQ-16, 17, 19). Creating asks the provider nothing.
@@ -503,7 +522,7 @@ impl Services {
 
     /// A study for reading, with the figures the server calculates (E03-REQ-21 to 28).
     pub async fn study(&self, caller: &Caller, id: Uuid) -> Result<StudyView, Refusal> {
-        let member = caller.allowed(Permission::ReadStudies)?.id;
+        let member = caller.allowed(Permission::ReadStudies)?;
         let (stored, typed_currency) = self.stored_study(id).await?;
         let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
@@ -514,17 +533,31 @@ impl Services {
     /// never stored (E03-REQ-87).
     pub(crate) async fn view(
         &self,
-        member: Uuid,
+        member: &Member,
         stored: StoredStudy,
         judgment: Judgment,
         typed_currency: Option<String>,
     ) -> Result<StudyView, Refusal> {
+        let now = self.clock.now();
+        self.view_at(member, stored, judgment, typed_currency, now, true)
+            .await
+    }
+
+    /// The study read at the moment `now`: the present one, or the time of an earlier revision
+    /// (E03-REQ-114), against which its price is fresh or stale. `with_notes` reads its notes.
+    pub(crate) async fn view_at(
+        &self,
+        member: &Member,
+        stored: StoredStudy,
+        judgment: Judgment,
+        typed_currency: Option<String>,
+        now: jiff::Timestamp,
+        with_notes: bool,
+    ) -> Result<StudyView, Refusal> {
         let years = years(&stored);
         let price = latest(&stored.facts, "price");
         let trailing_eps = latest(&stored.facts, "trailing_eps");
-        let price_stale = price
-            .as_ref()
-            .is_some_and(|p| price_is_stale(p, self.clock.now()));
+        let price_stale = price.as_ref().is_some_and(|p| price_is_stale(p, now));
         let figures = figures(
             &stored,
             &judgment,
@@ -532,7 +565,7 @@ impl Services {
             price.as_ref(),
             trailing_eps.as_ref(),
             price_stale,
-            self.clock.now(),
+            now,
         );
         let (outputs, integrity, series, open_gates, record) = match figures {
             Some(f) => (
@@ -553,9 +586,17 @@ impl Services {
             )?),
             None => None,
         };
-        let folded = self.store.folded(member, stored.id).await?;
-        let editing = stored.editor.as_ref().is_some_and(|e| e.member == member);
+        let folded = self.store.folded(member.id, stored.id).await?;
+        let editing = stored
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.member == member.id);
         let bases = crate::entry::bases(&stored.revision.basis)?;
+        let notes = if with_notes {
+            self.notes_of(member, stored.id).await?
+        } else {
+            Vec::new()
+        };
         Ok(StudyView {
             stored,
             judgment,
@@ -573,6 +614,7 @@ impl Services {
             open_gates,
             record,
             validation,
+            notes,
         })
     }
 
@@ -587,15 +629,7 @@ impl Services {
         // The lock that a read shows has had input within the idle time (E03-REQ-57).
         self.store.release_idle(id, self.lock_time()).await?;
         let mut stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
-        let typed = match stored.provider_quote_currency.clone() {
-            Some(provider) if provider != stored.quote_currency => {
-                Some(std::mem::replace(&mut stored.quote_currency, provider))
-            }
-            _ => None,
-        };
-        if stored.statement_currency.is_none() {
-            stored.statement_currency = stored.provider_statement_currency.clone();
-        }
+        let typed = currencies(&mut stored);
         Ok((stored, typed))
     }
 
