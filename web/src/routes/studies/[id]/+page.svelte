@@ -30,6 +30,7 @@
 		criterionText,
 		gapText,
 		proposalText,
+		proposedSource,
 		ratioText,
 		verdictSummary,
 		warningTexts
@@ -78,7 +79,23 @@
 	/** The fields of the entry are shown: editable while editing, read-only once the lock ended. */
 	const fieldsShown = $derived(editing || ended !== null);
 	/** The end of the lock without more input, and the server's clock, from the last poll. */
-	let endsAt = $state<{ at: string; left: number } | null>(null);
+	let endsAt = $state<{ at: string; left: number; received: number } | null>(null);
+	/** The clock of the countdown, ticking each second while an end is known. */
+	let clock = $state(Date.now());
+	$effect(() => {
+		if (!endsAt) return;
+		clock = Date.now();
+		const timer = setInterval(() => (clock = Date.now()), 1000);
+		return () => clearInterval(timer);
+	});
+	/** The time left before the end, from the server's clock at the last poll. */
+	function countdown(end: { left: number; received: number }): string {
+		const left = Math.max(0, Math.round((end.left - (clock - end.received)) / 1000));
+		return t('study-time-left', {
+			minutes: String(Math.floor(left / 60)),
+			seconds: String(left % 60).padStart(2, '0')
+		});
+	}
 	/** A newer version than the one shown, and who saved it (E03-REQ-66). */
 	let newer = $state<string | null>(null);
 	/** The session of this member ended on the server while fields are shown (E03-REQ-59). */
@@ -285,7 +302,11 @@
 			: null;
 		endsAt =
 			open?.you && open.ends_at && open.session === mySession
-				? { at: open.ends_at, left: Date.parse(open.ends_at) - Date.parse(state.now) }
+				? {
+						at: open.ends_at,
+						left: Date.parse(open.ends_at) - Date.parse(state.now),
+						received: Date.now()
+					}
 				: null;
 		// The values shown stay; a band offers the newer version (E03-REQ-66).
 		newer = !editing && state.version > study.version ? state.saved_by : null;
@@ -562,6 +583,13 @@
 		);
 	}
 
+	/** The height of the sticky block, so that a place brought into view clears it (app.css). */
+	let stickyHeight = $state(0);
+	$effect(() => {
+		document.documentElement.style.setProperty('--sticky-height', `${stickyHeight}px`);
+		return () => document.documentElement.style.removeProperty('--sticky-height');
+	});
+
 	/** E03-REQ-109 — the concerns not withdrawn, beside the verdict. */
 	const concerns = $derived(study?.notes.filter((n) => n.concern && n.withdrawal === null) ?? []);
 
@@ -591,8 +619,9 @@
 		let target: string;
 		switch (place.kind) {
 			case 'proposed':
-				// The proposal is accepted or replaced beside the growth of the EPS.
-				target = 'j-projected_eps_growth_pct';
+				// The proposal is accepted or replaced beside the judgment that gives it: the item
+				// names that judgment (UX review 2026-12-18, item 1).
+				target = `j-${proposedSource(place.field)}`;
 				break;
 			case 'empty_judgment':
 				target = `j-${place.field}`;
@@ -609,7 +638,15 @@
 				target = 'add-year';
 		}
 		await tick();
-		document.getElementById(target)?.focus();
+		reveal(document.getElementById(target));
+	}
+
+	/** Focus a place and bring it into view below the sticky verdict bar: `scroll-margin-top`
+	 * (app.css) keeps it clear of the bar (UX review, item 11). */
+	function reveal(element: HTMLElement | null) {
+		if (!element) return;
+		element.focus({ preventScroll: true });
+		element.scrollIntoView({ block: 'nearest' });
 	}
 
 	function undoLast() {
@@ -645,7 +682,7 @@
 
 	async function focusCell(year: number, kind: Kind) {
 		await tick();
-		document.getElementById(`cell-${year}-${kind}`)?.focus();
+		reveal(document.getElementById(`cell-${year}-${kind}`));
 	}
 
 	async function confirmJudgment(field: server.DecimalJudgment, text: string) {
@@ -1002,17 +1039,20 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
 				<!-- E03-REQ-117 — any reader downloads the study, in their own language; a refusal is
-				     said on the page. E03-REQ-116 — not on a narrow screen, which keeps the summary only. -->
+				     said on the page. A phone reads it too (UX review 2026-12-18, item 18). -->
 				<button
 					type="button"
 					onclick={downloadPdf}
 					disabled={downloading}
 					title={t('study-pdf-hint')}
-					class="text-sm text-primary underline disabled:opacity-60 max-sm:hidden"
+					class="min-h-6 text-sm text-primary underline disabled:opacity-60 max-sm:min-h-8"
 				>
 					{t('study-pdf')}
 				</button>
-				<p class="rounded border border-field px-2 py-1 text-sm max-sm:hidden">{stateText(study.state)}</p>
+				<!-- The state as a filled tag, not a button (UX review, item 6). -->
+				<p class="rounded-full bg-line px-3 py-0.5 text-sm font-medium max-sm:hidden" data-state-tag>
+					{stateText(study.state)}
+				</p>
 			</div>
 		</div>
 		<!-- E03-REQ-116 — a narrow screen keeps the name of the study, not its details. -->
@@ -1069,7 +1109,7 @@
 		{/if}
 		{#if changes}
 			<!-- E03-REQ-116 — no entry on a narrow screen: no "Edit", no typed price. -->
-			<div class="mt-3 flex flex-wrap items-end gap-2 max-sm:hidden">
+			<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:hidden">
 				<button
 					type="button"
 					onclick={refresh}
@@ -1079,7 +1119,8 @@
 					{t('study-refresh-price')}
 				</button>
 				{#if fieldsShown}
-					<label class="flex flex-col text-sm">
+					<!-- The label stands on the line of its field and of "Refresh price" (UX review, item 17). -->
+					<label class="flex items-center gap-2 text-sm">
 						<span>{t('study-typed-price')}</span>
 						<Entry
 							id="typed-price"
@@ -1093,19 +1134,16 @@
 				{#if editing}
 					<!-- The tools of the holder follow below the header. -->
 				{:else if study.editor && !study.editor.you}
-					<!-- E03-REQ-53 — another member holds the lock: "Edit" is there, disabled, with the
-					     reason beside it. -->
+					<!-- E03-REQ-53 — another member holds the lock: "Edit" is there, disabled; its reason
+					     is the holder band just below, said once (UX review 2026-12-18, item 7). -->
 					<button
 						type="button"
 						disabled
-						aria-describedby="edit-blocked"
-						class="rounded bg-primary px-3 py-1 text-sm text-white disabled:opacity-60"
+						aria-describedby="holder-band"
+						class="rounded border border-field bg-white px-3 py-1 text-sm text-muted"
 					>
 						{t('study-edit')}
 					</button>
-					<span id="edit-blocked" class="self-center text-sm">
-						{t('study-edit-blocked', { name: study.editor.name })}
-					</span>
 				{:else if !study.editor}
 					<button
 						type="button"
@@ -1139,9 +1177,17 @@
 			</p>
 		{/if}
 		{#if editing && endsAt && endsAt.left <= 120_000}
-			<!-- E03-REQ-56 — two minutes before the end without input. -->
-			<p class="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2">
+			<!-- E03-REQ-56 — two minutes before the end without input: a warning by its word, its sign
+			     and its colour, never by colour alone, with a countdown that a screen reader does not
+			     hear each second (UX review 2026-12-18, item 8). The zone hues stay for the zones. -->
+			<p
+				class="mt-4 flex flex-wrap items-center gap-2 rounded-lg border-2 border-error bg-error-soft px-4 py-2"
+				data-warning
+			>
+				<span aria-hidden="true" class="text-error">⚠</span>
+				<strong>{t('study-attention')}</strong>
 				{t('study-ends-at', { time: when(endsAt.at) })}
+				<span aria-hidden="true" class="tabular-nums" data-countdown>{countdown(endsAt)}</span>
 				<button
 					type="button"
 					onclick={keepEditing}
@@ -1178,7 +1224,7 @@
 						{t('study-edit-here')}
 					</button>
 				{:else if administrator}
-					{t('study-held-admin', { name: study.editor.name, since: when(study.editor.since) })}
+					<span id="holder-band">{t('study-held-admin', { name: study.editor.name, since: when(study.editor.since) })}</span>
 					<button
 						type="button"
 						onclick={endTheirEditing}
@@ -1188,10 +1234,10 @@
 					</button>
 				{:else if changes}
 					<!-- E03-REQ-52 — the studies level reads and adds a note (E03-REQ-106). -->
-					{t('study-held-note', { name: study.editor.name, since: when(study.editor.since) })}
+					<span id="holder-band">{t('study-held-note', { name: study.editor.name, since: when(study.editor.since) })}</span>
 				{:else}
 					<!-- E03-REQ-52 — the read-only level reads. -->
-					{t('study-held', { name: study.editor.name, since: when(study.editor.since) })}
+					<span id="holder-band">{t('study-held', { name: study.editor.name, since: when(study.editor.since) })}</span>
 				{/if}
 			</p>
 		{/if}
@@ -1238,7 +1284,11 @@
 
 	<!-- E03-REQ-77 — the verdict bar stays in view at the top of the study, with the tools of the
 	     lock holder below it. -->
-	<div class="sticky top-0 z-10 mt-4 flex flex-col gap-2 bg-surface pb-1">
+	<div
+		class="sticky top-0 z-10 mt-4 flex flex-col gap-2 bg-surface pb-1"
+		bind:offsetHeight={stickyHeight}
+		data-sticky
+	>
 		<VerdictBar study={shown ?? study} />
 		{#if concerns.length > 0}
 			<!-- E03-REQ-109, 112 — each concern stands beside the verdict until it is withdrawn; it
@@ -1250,7 +1300,8 @@
 			>
 				<ul class="flex flex-col gap-1">
 					{#each concerns as concern (concern.id)}
-						<li class="truncate">
+						<!-- The whole concern wraps, on a phone too (UX review, item 5). -->
+						<li class="break-words">
 							<a class="underline underline-offset-4" href="#note-{concern.id}"
 								>{t('notes-concern-of', { name: concern.author, date: shortMoment(concern.at) })}</a
 							>
@@ -1297,7 +1348,7 @@
 							<button
 								type="button"
 								onclick={status.retry}
-								class="rounded border border-field px-2 hover:bg-surface"
+								class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 							>
 								{t('study-retry')}
 							</button>
@@ -1310,14 +1361,16 @@
 			</div>
 			<p class="mt-1 text-muted">{t('study-editing-hint')}</p>
 			<!-- E03-REQ-91, 92 — what blocks the validation, each item leading to its place;
-			     "Validate" waits until the list is empty. -->
+			     "Validate" waits until the list is empty. A visible title with the count, one item a
+			     line, and a disabled "Validate" in grey outline with readable text (UX review
+			     2026-12-18, item 2). -->
 			<div class="mt-2 flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-line pt-2">
 				<button
 					type="button"
 					onclick={validateStudy}
 					disabled={blockers.length > 0}
 					aria-describedby="validation-blockers"
-					class="rounded bg-primary px-3 py-1 text-white hover:opacity-90 disabled:opacity-60"
+					class="rounded border border-primary bg-primary px-3 py-1 text-white hover:opacity-90 disabled:border-field disabled:bg-white disabled:text-muted disabled:hover:opacity-100"
 				>
 					{t('validation-validate')}
 				</button>
@@ -1325,7 +1378,10 @@
 					{#if blockers.length === 0}
 						<p>{t('validation-nothing-blocks')}</p>
 					{:else}
-						<ul class="flex flex-wrap gap-x-3 gap-y-1" aria-label={t('validation-blockers')}>
+						<p id="validation-blockers-title" class="font-semibold">
+							{t('validation-blockers-title', { count: blockers.length })}
+						</p>
+						<ul class="mt-1 flex flex-col gap-1" aria-labelledby="validation-blockers-title">
 							{#each blockers as item (item.key)}
 								<li class="flex items-center gap-1">
 									{#if item.place.kind === 'already_validated' || item.place.kind === 'not_full'}
@@ -1343,7 +1399,7 @@
 											type="button"
 											onclick={refresh}
 											disabled={refreshing}
-											class="rounded border border-field px-2 hover:bg-surface disabled:opacity-60"
+											class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface disabled:opacity-60"
 										>
 											{t('study-refresh-price')}
 										</button>
@@ -1398,7 +1454,7 @@
 				<dd>
 					<button
 						type="button"
-						class="rounded border border-field px-2 hover:bg-surface"
+						class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 						aria-label={t('study-j-details-of', { judgment: judgmentName(field) })}
 						onclick={() => showDetails(field)}>{t('study-j-details')}</button
 					>
@@ -1419,7 +1475,7 @@
 								{#if editing}
 									<button
 										type="button"
-										class="rounded border border-field px-2 hover:bg-surface max-sm:hidden"
+										class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface max-sm:hidden"
 										aria-label={t('study-accept-of', { judgment: judgmentName(field) })}
 										onclick={() => acceptProposal(field)}>{t('study-accept')}</button
 									>
@@ -1446,8 +1502,9 @@
 					<fieldset onfocusout={optionLeave} class="max-sm:hidden">
 						<legend class="sr-only">{judgmentName('forecast_low_option')}</legend>
 						{#each ['a', 'b', 'c', 'd'] as const as letter (letter)}
-							<label class="flex items-center gap-2">
+							<label class="flex min-h-6 items-center gap-2">
 								<input
+									class="size-4"
 									type="radio"
 									name="forecast-low-option"
 									value={letter}
@@ -1466,7 +1523,7 @@
 			<dd>
 				<button
 					type="button"
-					class="rounded border border-field px-2 hover:bg-surface"
+					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 					aria-label={t('study-j-details-of', { judgment: judgmentName('forecast_low_option') })}
 					onclick={() => showDetails('forecast_low_option')}>{t('study-j-details')}</button
 				>
@@ -1482,8 +1539,9 @@
 					<fieldset class="flex flex-wrap gap-x-4 max-sm:hidden">
 						<legend class="sr-only">{judgmentName('excluded_years')}</legend>
 						{#each study.years as year (year.year)}
-							<label class="flex items-center gap-1">
+							<label class="flex min-h-6 items-center gap-2">
 								<input
+									class="size-4"
 									type="checkbox"
 									checked={study.judgment.excluded_years.includes(year.year)}
 									onchange={(e) =>
@@ -1502,7 +1560,7 @@
 			<dd>
 				<button
 					type="button"
-					class="rounded border border-field px-2 hover:bg-surface"
+					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 					aria-label={t('study-j-details-of', { judgment: judgmentName('excluded_years') })}
 					onclick={() => showDetails('excluded_years')}>{t('study-j-details')}</button
 				>
@@ -1532,7 +1590,7 @@
 			<dd>
 				<button
 					type="button"
-					class="rounded border border-field px-2 hover:bg-surface"
+					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 					aria-label={t('study-j-details-of', { judgment: judgmentName('rationale') })}
 					onclick={() => showDetails('rationale')}>{t('study-j-details')}</button
 				>
@@ -1550,7 +1608,7 @@
 						</h3>
 						<button
 							type="button"
-							class="rounded border border-field px-2 hover:bg-white"
+							class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-white"
 							onclick={() => (details = null)}>{t('study-details-close')}</button
 						>
 					</div>
@@ -1693,6 +1751,12 @@
 							<p class="mt-1 text-muted">
 								{t('study-facts-hint', { mark: t('study-mark-provider') })}
 							</p>
+							<!-- A figure not checked yet is tinted and underlined dotted: never by colour
+							     alone, and not "?", which means "to review" (UX review 2026-12-18, item 9). -->
+							<p class="mt-1 text-muted">
+								<span class="unchecked rounded px-1 text-ink" aria-hidden="true">123</span>
+								{t('study-facts-unchecked')}
+							</p>
 							<table class="mt-2 w-full border-collapse">
 								<thead class="border-b border-line">
 									<tr>
@@ -1729,7 +1793,7 @@
 														<button
 															type="button"
 															id="cell-{year.year}-{kind}"
-															class={cellClass}
+															class="{cellClass} {cell.tag ? '' : 'unchecked'}"
 															aria-pressed={opened?.year === year.year && opened?.kind === kind}
 															onclick={() => (opened = { year: year.year, kind })}
 															onfocus={() => editing && (opened = { year: year.year, kind })}
@@ -1759,7 +1823,10 @@
 																			year: String(year.year),
 																			source: sourceName(cell)
 																		})}</span
-															>
+															>{#if !cell.tag}<!-- The tint said in words to a screen reader. --><span
+																	class="sr-only"
+																	data-unchecked-word>{' '}{t('study-cell-unchecked')}</span
+																>{/if}
 														</button>
 													{:else if editing}
 														<button
@@ -1801,7 +1868,7 @@
 											</h4>
 											<button
 												type="button"
-												class="rounded border border-field px-2 text-sm hover:bg-white"
+												class="rounded border border-field min-h-6 px-2 text-sm max-sm:min-h-8 hover:bg-white"
 												onclick={() => (opened = null)}>{t('study-details-close')}</button
 											>
 										</div>

@@ -76,8 +76,9 @@
 		<h2 id="empty" class="text-lg font-semibold">{t('studies-empty-study')}</h2>
 		<p class="text-sm text-muted">{t('studies-empty-explanation')}</p>
 		<Form action={t('studies-create-empty')} send={createEmpty}>
+			<!-- Its own label: two fields of the page never share one (UX review, item 15). -->
 			<Field
-				label={t('watchlist-ticker')}
+				label={t('studies-empty-ticker')}
 				bind:value={emptyTicker}
 				autocomplete="off"
 				autocapitalize="characters"

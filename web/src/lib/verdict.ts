@@ -71,7 +71,8 @@ export function integrityText(
 	if (price) parts.push(t('verdict-data-of', { date: shortDay(price.date) }));
 	if (verdict.reasons.length > 0) parts.push(reasonsText(verdict.reasons));
 	if (state === 'draft') parts.push(t('verdict-reason-draft'));
-	if (state === 'changed') parts.push(t('verdict-reason-changed'));
+	// A changed study says so once, in its state line below, with who validated and who changed
+	// it (UX review 2026-12-18, item 6).
 	return parts.join(' · ');
 }
 
@@ -96,13 +97,17 @@ export function returnText(verdict: Verdict): string {
 export function verdictSummary(study: Study): string {
 	const verdict = study.verdict;
 	if (!verdict) return t('verdict-unavailable');
-	return [
+	const parts = [
 		positionText(verdict.position),
 		priceText(study.price),
 		t('verdict-ratio', { ratio: ratioText(verdict.ratio) }),
 		returnText(verdict),
 		integrityText(verdict, study.price, study.state)
-	].join(' · ');
+	];
+	// The state by its short name only: the names and days of the state line would make the live
+	// region read an unchanged verdict again after each entry of another member.
+	if (study.state === 'changed') parts.push(t('study-state-changed'));
+	return parts.join(' · ');
 }
 
 /** The proposed growth (E03-REQ-69). */
@@ -126,13 +131,27 @@ export function gapText(gap: string): string {
 	return t('study-gap-above', { gap: amount(gap) });
 }
 
-/** The state of a study in text (E03-REQ-101): draft, or who validated it and when, or since
- * which validation it changed. */
+/** The state of a study in text (E03-REQ-101): draft, or who validated it and when; once changed,
+ * also who changed it last and when (the latest revision). */
 export function stateText(study: Study): string {
 	const v = study.validation;
 	if (!v) return t('validation-draft');
-	if (study.state === 'changed') return t('validation-changed-since', { date: momentDay(v.at) });
+	if (study.state === 'changed') {
+		return t('validation-changed-by', {
+			name: v.by,
+			date: momentDay(v.at),
+			changer: study.revision.author,
+			changed: momentDay(study.revision.at)
+		});
+	}
 	return t('validation-validated-by', { name: v.by, date: momentDay(v.at) });
+}
+
+/** The judgment that a proposed blocker leads to: the high estimate is proposed because the EPS
+ * growth that gives it is not judged, so the item leads to that growth (UX review, item 1). Keyed
+ * by the field's identity (checklist §2). */
+export function proposedSource(field: string): string {
+	return field === 'estimated_high_eps' ? 'projected_eps_growth_pct' : field;
 }
 
 /** The name of each of the four criteria (E03-REQ-103). */
@@ -229,7 +248,10 @@ export function blockerItems(
 		let text: string;
 		switch (b.kind) {
 			case 'proposed':
-				text = t('validation-blocker-proposed', { judgment: judgment(b.field) });
+				text = t('validation-blocker-proposed', {
+					judgment: judgment(proposedSource(b.field)),
+					result: judgment(b.field)
+				});
 				break;
 			case 'empty_judgment':
 				text = t('validation-blocker-empty', { judgment: judgment(b.field) });

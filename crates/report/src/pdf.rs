@@ -400,6 +400,9 @@ pub(crate) struct Doc<'w> {
     // another height would start its content stream with a translate mapping that flip onto it.
     page_w: f32,
     page_h: f32,
+    /// The print day and the revision that each page's footer names beside its number
+    /// ([`Doc::stamp`]); `None` prints the notice alone.
+    stamp: Option<(String, String)>,
 }
 
 impl<'w> Doc<'w> {
@@ -419,7 +422,13 @@ impl<'w> Doc<'w> {
             grid_font: FONT,
             page_w,
             page_h,
+            stamp: None,
         }
+    }
+
+    /// Name the print day and the revision in each page's footer, with « Page x of y ».
+    pub(crate) fn stamp(&mut self, printed: &str, revision: &str) {
+        self.stamp = Some((printed.to_string(), revision.to_string()));
     }
 
     /// The usable width (the right margin's x) — layouts author against it, never the constant.
@@ -1289,7 +1298,12 @@ impl<'w> Doc<'w> {
     ) {
         const PAD: f32 = 7.0;
         let (x0, w) = (MARGIN, self.right() - MARGIN);
-        let room = w - 2.0 * PAD;
+        // A hatched box keeps its text clear of the hatched strip.
+        let inset = match fill {
+            BoxFill::Hatched(_) => HATCH_STRIP + PAD,
+            _ => PAD,
+        };
+        let room = w - inset - PAD;
         let wrapped: Vec<String> = lines
             .iter()
             .flat_map(|l| wrap_to_width(l, room, FONT))
@@ -1299,7 +1313,9 @@ impl<'w> Doc<'w> {
         let top = self.y;
         match fill {
             BoxFill::Full(ink) => fill_rect_ink(&mut self.cur, x0, top, w, h, tint(ink, 0.17)),
-            BoxFill::Hatched(ink) => hatch(&mut self.cur, x0, top, w, h, tint(ink, 0.22)),
+            // Only a strip on the left: the hatching never lies behind the text (UX review
+            // 2026-12-18, item 16).
+            BoxFill::Hatched(ink) => hatch(&mut self.cur, x0, top, HATCH_STRIP, h, tint(ink, 0.22)),
             BoxFill::Plain => {}
         }
         let [r, g, b] = edge;
@@ -1312,7 +1328,7 @@ impl<'w> Doc<'w> {
         let mut y = top + PAD + HEAD_FONT;
         text_bold(
             &mut self.cur,
-            x0 + PAD,
+            x0 + inset,
             y,
             HEAD_FONT,
             &fit_in(head, room, HEAD_FONT, true),
@@ -1320,15 +1336,19 @@ impl<'w> Doc<'w> {
         y += 4.0;
         for line in &wrapped {
             y += LINE_H;
-            text(&mut self.cur, x0 + PAD, y - (LINE_H - FONT), FONT, line);
+            text(&mut self.cur, x0 + inset, y - (LINE_H - FONT), FONT, line);
         }
         self.y = top + h + 6.0;
     }
 
     /// Stamp the footer notice on a page's content (FR64 — every page): the application's own
-    /// notice, as every screen shows it.
-    fn footer(content: &mut Content, page_h: f32, notice: &str) {
+    /// notice, as every screen shows it, and on the right the page's number, the print day and
+    /// the revision when the document has them.
+    fn footer(content: &mut Content, page_w: f32, page_h: f32, notice: &str, stamp: Option<&str>) {
         text(content, MARGIN, page_h - MARGIN, 8.0, notice);
+        if let Some(stamp) = stamp {
+            text_right(content, page_w - MARGIN, page_h - MARGIN, 8.0, stamp);
+        }
     }
 
     /// The number of pages closed so far (tests).
@@ -1375,8 +1395,22 @@ impl<'w> Doc<'w> {
         pdf.type1_font(dingbats).base_font(Name(b"ZapfDingbats"));
 
         let (page_w, page_h) = (self.page_w, self.page_h);
+        let count = self.pages.len().to_string();
+        let say = self.say;
+        let stamp = self.stamp.take();
         for (i, mut content) in self.pages.into_iter().enumerate() {
-            Doc::footer(&mut content, page_h, &notice);
+            let line = stamp.as_ref().map(|(printed, revision)| {
+                say.with(
+                    "pdf-footer",
+                    &[
+                        ("page", &(i + 1).to_string()),
+                        ("pages", &count),
+                        ("date", printed),
+                        ("revision", revision),
+                    ],
+                )
+            });
+            Doc::footer(&mut content, page_w, page_h, &notice, line.as_deref());
             {
                 let mut page = pdf.page(page_ids[i]);
                 page.parent(tree)
@@ -1868,7 +1902,9 @@ fn fill_rect_ink(content: &mut Content, x: f32, top_y: f32, w: f32, h: f32, ink:
     content.set_fill_gray(0.0);
 }
 
-/// [`text`] CENTERED on `cx` (the real Helvetica widths, [`text_width`]).
+/// The width of the hatched strip on the left of a provisional verdict box (points).
+const HATCH_STRIP: f32 = 18.0;
+
 /// How the verdict box is filled: the zone's hue in full, or hatched.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum BoxFill {
@@ -2345,6 +2381,8 @@ pub(crate) mod tests {
             state: &crate::study::StudyState::Draft,
             concerns: &[],
             setters: &std::collections::BTreeMap::new(),
+            revision: 1,
+            printed_on: jiff::civil::date(2026, 3, 12),
         };
         crate::study::render_study_pdf(&input, english().0)
     }
@@ -3482,6 +3520,8 @@ pub(crate) mod tests {
             state: &crate::study::StudyState::Draft,
             concerns: &[],
             setters: &std::collections::BTreeMap::new(),
+            revision: 1,
+            printed_on: jiff::civil::date(2026, 3, 12),
         };
         let mut doc = Doc::new(english());
         doc.y = PAGE_H - BOTTOM - (HEAD_FONT + 5.0 * LINE_H + 20.0);

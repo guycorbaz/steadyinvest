@@ -29,7 +29,11 @@
 <div class="flex flex-wrap items-center justify-between gap-4">
 	<h1 class="text-2xl font-semibold">{t('studies-title')}</h1>
 	{#if changes}
-		<a href="/studies/new" class="rounded bg-primary px-4 py-2 font-medium text-white hover:bg-primary-dark">
+		<!-- A phone reads and adds notes; a study is created on a wider screen (UX review, item 4). -->
+		<a
+			href="/studies/new"
+			class="rounded bg-primary px-4 py-2 font-medium text-white hover:bg-primary-dark max-sm:hidden"
+		>
 			{t('studies-new')}
 		</a>
 	{/if}
@@ -44,7 +48,44 @@
 	{#if studies.length === 0}
 		<p class="mt-8">{t('studies-empty')}</p>
 	{:else}
-		<div class="mt-8 overflow-x-auto">
+		<!-- Below 640 px, each study is a card: no column is cut (UX review, item 3). -->
+		<ul class="mt-6 space-y-3 sm:hidden" aria-label={t('studies-title')}>
+			{#each studies as line (line.id)}
+				<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-card>
+					<a
+						href="/studies/{line.id}"
+						class="font-medium text-primary underline-offset-4 hover:underline"
+					>
+						{line.company_name ?? line.symbol}
+					</a>
+					<span class="text-muted">· {line.symbol}</span>
+					<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+						<dt class="text-muted">{t('studies-state')}</dt>
+						<dd>{stateOf(line)}</dd>
+						<dt class="text-muted">{t('studies-zone')}</dt>
+						<dd>{line.zone ? positionText(line.zone) : t('study-none')}</dd>
+						<dt class="text-muted">{t('studies-ratio')}</dt>
+						<dd>{line.ratio ? ratioText(line.ratio) : t('study-none')}</dd>
+						<dt class="text-muted">{t('studies-validated')}</dt>
+						<dd>
+							{line.validated_at
+								? t('studies-validated-on', {
+										date: momentDay(line.validated_at),
+										name: line.validated_by ?? ''
+									})
+								: t('study-none')}
+						</dd>
+						{#if line.editor}
+							<dt class="text-muted">{t('studies-editor')}</dt>
+							<dd>{line.editor}</dd>
+						{/if}
+						<dt class="text-muted">{t('studies-notes')}</dt>
+						<dd class="tabular-nums">{line.notes}</dd>
+					</dl>
+				</li>
+			{/each}
+		</ul>
+		<div class="mt-8 overflow-x-auto max-sm:hidden">
 			<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
 				<thead class="border-b border-line">
 					<tr>

@@ -2,7 +2,7 @@
 # app.ftl, as the screen says it. `crates/services/tests/catalogue.rs` checks both languages.
 
 pdf-pair = { $label }: { $value }
-pdf-state-changed = Changed since the validation of { $date } by { $name }
+pdf-footer = Page { $page } of { $pages } · printed on { $date } · revision { $revision }
 pdf-judgment-set = { $judgment }: { $value } (set by { $name } on { $date })
 pdf-judged-note = * a value judged by a member
 pdf-proposed = (proposed, not judged yet)

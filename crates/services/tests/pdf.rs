@@ -289,11 +289,18 @@ async fn a_draft_and_a_changed_study_say_their_state() {
     )
     .await;
     let changed = here.services.study_pdf(&bob, id).await.unwrap();
+    // Who validated and who changed it last, with their days (UX review 2026-12-18).
     assert!(writes(
         &changed.bytes,
-        "Changed since the validation of 14.03.2027 by Bob"
+        "Validated by Bob on 14.03.2027, latest revision by Bob on 15.03.2027"
     ));
     assert!(writes(&changed.bytes, "Provisional"));
+    // Each page names its number, the print day and the revision printed.
+    assert!(writes(&changed.bytes, "Page 1 of "));
+    assert!(writes(
+        &changed.bytes,
+        " · printed on 15.03.2027 · revision "
+    ));
     here.db.remove().await;
 }
 

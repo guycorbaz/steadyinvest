@@ -101,8 +101,23 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
   summary: A note or a withdrawn concern reaches another open page only when it reads the study again (its own entry, "Show them", a reload); the lock poll does not announce it.
   evidence: A note adds no revision (INV-3), so the version that the 5-second poll compares does not move. A count of notes in the lock state would let the page read the notes again; left to the UX review at the end of epic 3.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-exports-the-study-as-a-pdf-in-their-language-plan.md`
-  summary: The study PDF dates recorded events (creation, validation, concerns, judgments) by their UTC day, so an event between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
+  summary: The study PDF dates recorded events (creation, validation, concerns, judgments) and its print day (page footer) by their UTC day, so an event between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
   evidence: `services::pdf::utc_day` uses `TimeZone::UTC`, as every day the server states today (typed price, "Refresh price"); the screen shows moments in the browser's zone. Settle with the installation time zone setting (none exists yet), together with the typed-price entry above.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-exports-the-study-as-a-pdf-in-their-language-plan.md`
   summary: The study PDF uses the standard Helvetica (WinAnsi): a note or a name holding a character outside Latin-1 (Greek, Cyrillic, CJK, most emoji) prints as « ? ».
   evidence: `report::pdf::winansi_byte` maps the rest to « ? »; only « ∞ » and « ✓ » come from Symbol and ZapfDingbats. Embedding a Unicode font (with its licence and the image size) is the fix if members write in other scripts.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — a negative upside/downside ratio ("-0.1" when the price is above the forecast high) reads oddly; show "— (price above forecast high)" or the NAIC "x to 1" wording.
+  evidence: Ergonomics review of the built epic-3 screens, 2026-12-18, section "For the owner" (screenshots 10, 11b, 13b). A NAIC display choice, not applied by the UX pass.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — the PDF chart graduates only the EPS axis, sales and price have their own unlabelled log scales; the NAIC form uses one shared semi-log grid.
+  evidence: Ergonomics review of the built epic-3 screens, 2026-12-18, section "For the owner" (screenshots 13, 13b). A method/form choice, not applied by the UX pass.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — French number format: the default `1'234.56` (owner decision) may call for a default per language (`1 234,56` for French).
+  evidence: Ergonomics review of the built epic-3 screens, 2026-12-18, section "For the owner" (French screenshots). An owner decision, not applied by the UX pass.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: Text reconciliation — E03-REQ-116 (a phone shows only the verdict bar, judgments, notes and "Add a note") and E03-REQ-53 ("Edit" disabled "with the reason beside it") no longer match the built screens after the ergonomics pass of 2026-12-18 ("Download as PDF" on a phone; the holder band below is the reason of the disabled "Edit", by `aria-describedby`).
+  evidence: Review of the UX pass; the requirement texts are validated by the owner, so the pass did not rewrite them. The screens document and the manuals state the built behaviour.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — the changed state names the author of the latest revision ("latest revision by B"), which may be a check or a price, not the change of a judgment or a fact that made the study changed; naming the author of the latest counting change would need the server to find that revision.
+  evidence: Review of the UX pass: `ValidationView::of_judgment` (crates/services/src/validation.rs) does not count tags, price or trailing EPS, while every one is a revision. The wording was made exact ("latest revision by") rather than "last changed by".

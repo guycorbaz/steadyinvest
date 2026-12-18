@@ -21,15 +21,18 @@ function study(state: Study['state'], differences: string[] = []): Study {
 	return {
 		state,
 		validation:
-			state === 'draft' ? null : { by: 'Anna', at: AT, revision: 9, differences, rows: [] }
+			state === 'draft' ? null : { by: 'Anna', at: AT, revision: 9, differences, rows: [] },
+		revision: { number: 12, author: 'Ben', at: AT }
 	} as unknown as Study;
 }
 
-test('the state says who validated and when, or since which validation it changed', () => {
+test('the state says who validated and when, and once changed who changed it last', () => {
 	useLanguage('en');
 	expect(stateText(study('draft'))).toBe('Draft, never validated');
 	expect(stateText(study('validated'))).toBe('Validated by Anna on 18.12.2026');
-	expect(stateText(study('changed'))).toBe('Changed since the validation of 18.12.2026');
+	expect(stateText(study('changed'))).toBe(
+		'Validated by Anna on 18.12.2026, latest revision by Ben on 18.12.2026'
+	);
 	useLanguage('fr');
 	expect(stateText(study('validated'))).toBe('Validée par Anna le 18.12.2026');
 });
@@ -96,7 +99,7 @@ test('the panel counts the figures of each kind and names each judgment, each wi
 	expect(items.map((i) => i.text)).toEqual([
 		'Figures to review: 3',
 		'Figures not checked: 1',
-		'Proposed value: «estimated_high_eps»',
+		'Proposed value used: «projected_eps_growth_pct» (gives «estimated_high_eps»)',
 		'Judgment empty: «judged_avg_low_pe»',
 		'Rationale empty',
 		'Price older than 7 days: refresh it or type it'

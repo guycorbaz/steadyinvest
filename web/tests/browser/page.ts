@@ -32,3 +32,9 @@ export async function choosePassword(page: Page, password: string) {
 	await page.getByLabel('Confirm the password').fill(password);
 	await page.getByRole('button', { name: 'Change the password' }).click();
 }
+
+/** An administrator's page, from the Administration menu of the top bar. */
+export async function openAdministration(page: Page, name: string) {
+	await page.getByRole('button', { name: 'Administration' }).click();
+	await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+}

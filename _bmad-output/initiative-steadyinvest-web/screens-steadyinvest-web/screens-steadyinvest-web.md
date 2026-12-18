@@ -20,7 +20,7 @@ The owner asked for a short screen design before the shared studies epic. The ow
 The owner validated these rules for the desktop application. They stay, adapted to the browser:
 
 - **The study is the SSG form.** One page with the header and sections 1 to 5 from top to bottom, each one foldable, with a one-line summary when folded. Lettered columns, the visible grid and the semi-log chart stay. Fold state is kept per member and per study. A PDF shows every section.
-  Built (story 3.9, 2026-12-18, lead decisions on the owner's mandate): « Download as PDF » at the top of the study, for every level (not on a phone, which keeps the summary), in the reader's language and number format. The PDF holds the header, the verdict as the bar shows it (full colour only when validated and every input checked, else hatched « Provisional » with the reasons), the state, the open concerns (author, day, text as typed), sections 1 to 5, the judgments with who set each one, and the yearly figures with their tags (« ✓ » checked, « ? » to review). It uses the screen's own texts; the PDF-only ones are in `locales/*/report.ftl`. Days are UTC (deferred-work). The desktop comparison, review and quick-screen PDFs are gone with the desktop code they served.
+  Built (story 3.9, 2026-12-18, lead decisions on the owner's mandate): « Download as PDF » at the top of the study, for every level (on a phone too since the review of 2026-12-18, section 8), in the reader's language and number format. The PDF holds the header, the verdict as the bar shows it (full colour only when validated and every input checked, else hatched « Provisional » with the reasons), the state, the open concerns (author, day, text as typed), sections 1 to 5, the judgments with who set each one, and the yearly figures with their tags (« ✓ » checked, « ? » to review). It uses the screen's own texts; the PDF-only ones are in `locales/*/report.ftl`. Days are UTC (deferred-work). The desktop comparison, review and quick-screen PDFs are gone with the desktop code they served. Since the review of 2026-12-18: a provisional verdict box is hatched on a left strip only, never behind its text; a changed study says « Validated by A on d1, latest revision by B on d2 »; each page's footer gives « Page x of y », the print day and the revision.
 - **Sticky verdict bar** at the top of the study: zone, price and its date, upside/downside ratio, projected return.
 - **Judgment lines** on the charts are dragged or typed. Both stay in step. Zones, ratio and verdict recalculate at once. The server calculates, and the page shows the result (AD-10). A drag sends at most one request at a time, and the last value wins.
 - **The application never places a line for the member.** The least-squares default (owner decision) is shown as a **proposed** value: dotted, labelled « Proposed », with one action « Accept ». Validation refuses a study that still holds a proposed value (AD-6).
@@ -37,6 +37,7 @@ The owner validated these rules for the desktop application. They stay, adapted 
 ## 3. Navigation and screens of 1.0
 
 A top bar, as in epic 2: **Home · Studies · Watchlist · Portfolio**, then the administrator's pages, then the member's own account, the language and « Sign out ».
+Built (review of 2026-12-18): the administrator's pages (Accounts, E-mail, Backups, Data provider) sit under one « Administration » disclosure in the bar (a button with `aria-expanded`; Tab moves through its links, Escape closes it and gives the focus back), so that the bar holds on one line in French at 1280 px.
 
 
 | Screen | Epic | Content |
@@ -56,6 +57,7 @@ The AI keys and Proposals screens come in 1.1 (section 7).
 Members with read-only access see the same screens without action buttons. A button that a level never has is hidden. A button blocked only for now (a study locked by someone else) is shown disabled, with the reason beside it (r1-ux §5).
 
 **Phone (narrow screen):** Home, the lists as cards, a study's summary (verdict bar, judgments, notes) and « Add a note ». No grid entry, no line dragging, no trade entry.
+Built (review of 2026-12-18): below 640 px the studies list and the watchlist show each line as a card (studies: company and ticker, state, zone, upside/downside, last validation, who edits, notes; watchlist: symbol and company, price with its date, zone of the last validation); « New study » and the watchlist's fetch form are hidden there (a phone reads and adds notes); « Download as PDF » stays. Dates of the lists are written `dd.mm.yyyy` (`dd.mm.yyyy HH:MM` for a moment).
 
 ## 4. The study page
 
@@ -72,7 +74,7 @@ Members with read-only access see the same screens without action buttons. A but
 | --- | --- | --- | --- |
 | **Draft** | Never validated | Hatched verdict, « Provisional » | « Draft » |
 | **Validated** | Unchanged since its validation | Full zone colour, « Validated by Marie on 02.11.2026 » | Date of validation |
-| **Changed since validation** | A judgment or a fact accepted after the validation | Hatched verdict, « Provisional, changed since the validation of 02.11.2026 » | « Changed » |
+| **Changed since validation** | A judgment or a fact accepted after the validation | Hatched verdict, « Provisional », and below it « Validated by Marie on 02.11.2026, latest revision by Paul on 05.11.2026 » (review of 2026-12-18) | « Changed » |
 | **New data waiting** | Added to one of the three above (epic 4) | A band above the bar | A mark beside the state |
 
 Full zone colour needs also that every input used by the verdict is `✓` and not stale. Otherwise the verdict is hatched and says « Provisional » in text, never by colour alone.
@@ -80,10 +82,10 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 ### Reading and editing
 
 - A study opens **for reading**. « Edit » takes the lock for this member (AD-8).
-- Others then see a band that fits their access level: « Marie has been editing this study since 14:05. You can read it and add a note. » (studies level) or « … You can read it. » (read-only).
+- Others then see a band that fits their access level: « Marie has been editing this study since 14:05. You can read it and add a note. » (studies level) or « … You can read it. » (read-only). The disabled « Edit » takes this band as its description; the holder is not named a second time beside it (review of 2026-12-18).
 - **Confirmed entry:** Enter, Tab or leaving the field confirms and saves it at once. Escape gives back the previous value. A status line says « Saving… », « Saved at 14:07 » or « Not saved — Retry ». A value that was not saved stays in its field.
 - **Input** means a confirmed entry, a key typed in a field, or a line dragged. Clicks and scrolling are not input.
-- Two minutes before the 15 minutes without input, a band says « Editing ends at 14:20 » with « Keep editing ». At 14:20: « Editing ended at 14:20 after 15 minutes without input. Confirmed entries are saved. » Then « Edit again », or the name of the member who took the lock since. A field that was not confirmed stays visible, so it can be copied.
+- Two minutes before the 15 minutes without input, a band says « Editing ends at 14:20 » with « Keep editing ». Built as a warning (review of 2026-12-18): error border and tint, « ⚠ Attention: » in text, and a countdown « (in 1 min 40 s) » that screen readers do not hear each second. At 14:20: « Editing ended at 14:20 after 15 minutes without input. Confirmed entries are saved. » Then « Edit again », or the name of the member who took the lock since. A field that was not confirmed stays visible, so it can be copied.
 - When the session ends or the network fails, the page keeps the open field and says so. Nothing is saved without the lock.
 - The same member in a second tab sees: « You are editing this study in another tab. » with « Edit here », which moves the lock.
 - An administrator may end someone else's lock. The page shows the holder's last input time and asks for confirmation. The former holder's page says who ended it. **[OWNER]** r1-ux proposed that any studies member may take over a lock idle for some minutes. The 15-minute release makes it less needed: not built unless the owner asks.
@@ -94,7 +96,7 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 ### Facts and judgments
 
 - **Facts** (statements, price, shares) come from EODHD or are typed. Each cell carries a small visible mark of its source (provider, typed). Click, tap or Enter on a cell opens a details panel: source, date, author, earlier values.
-- Fetched and typed cells start untagged. The member checks them one by one: « Next unchecked » (keyboard `N`) moves to the next untagged or `?` cell, and Space sets `✓`. No action sets `✓` on many cells at once.
+- Fetched and typed cells start untagged. An untagged cell is tinted grey-blue with a dotted underline, with a legend line « Tinted, with a dotted underline: not checked yet. » (review of 2026-12-18; never « ? », which means « to review »). The member checks them one by one: « Next unchecked » (keyboard `N`) moves to the next untagged or `?` cell, and Space sets `✓`. No action sets `✓` on many cells at once.
 - **Judgments**: projected growth of sales and EPS, high and low P/E, the low-price method, excluded years, the rationale text. The details panel of a judgment shows its author, its date and the facts it started from.
 - **The rule shown to members:** « Updates change the facts, never your judgments. »
 - **New facts** (a new fiscal year, a restated figure) are **parked** (epic 4). A neutral band says « 2026 results are available. Your judgments are unchanged. », with « Review ». Review shows old and new values side by side, one line per value. Each line is applied or declined. Then each judgment shows « Confirm » or « Change ». **The verdict stays on the confirmed result (AD-5), hatched, until each judgment is confirmed or changed.** Epic 3 shows facts fetched on demand only.
@@ -113,13 +115,13 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 
 ### Validation
 
-- In edit mode, a panel beside « Validate » lists what still blocks it, for example « 3 cells to review · 1 proposed value · rationale empty ». Each item leads to its place. « Validate » stays disabled until the list is empty.
+- In edit mode, a panel beside « Validate », titled « Before validating (5): », lists what still blocks it, one item a line (review of 2026-12-18: the disabled « Validate » is a grey outline with readable text; a proposed high estimate reads « Proposed value used: Projected earnings per share growth (gives Estimated high earnings per share) » and leads to that growth; a place reached from the panel scrolls clear of the sticky verdict bar), for example « 3 cells to review · 1 proposed value · rationale empty ». Each item leads to its place. « Validate » stays disabled until the list is empty.
 - « Validate » records the verdict with the name of the validator and the date.
 - A later difference with the validated verdict shows a band only when the zone, a criterion, the method version or parked data changed (r1-ux §7). Small numeric differences stay behind « Compare with the validation ».
 - What blocks (story 3.7, 2026-12-18): a figure the verdict uses not checked, to review or missing; a value proposed by the line that the verdict uses (a proposal beside a growth that the verdict does not use does not block); an empty judgment that the verdict uses, the input of the chosen forecast-low option included; an empty rationale; a missing price or one older than 7 days, with « Refresh price » beside it; fewer than 5 complete years (the engine gives no full verdict then); a figure typed in a currency that the study no longer uses, to be typed again. The panel counts the figures of each kind and leads to the first.
 - « Changed since validation » (story 3.7): the judgments, the rationale or the facts the study uses differ from those of the latest validation; going back to the validated values makes it « Validated » again. The validation is a revision; « Undo » never takes it back.
-- Colour (story 3.7, lead decision on the owner's mandate, 2026-12-18): as the table « States of a study » says, the bar has the full colour of its zone only when the study is validated and every input it uses is checked and fresh; a draft and a study changed since its validation are hatched, with « Provisional » and why in text (« not validated », « changed since the validation »). Who validated it and when is said below the bar.
-- The band names the zone, each of the four criteria and the method version (parked data: epic 4). Section 4 states the four criteria; the comparison is a table of every validated figure beside its present value, with « differs » or « same » in text.
+- Colour (story 3.7, lead decision on the owner's mandate, 2026-12-18): as the table « States of a study » says, the bar has the full colour of its zone only when the study is validated and every input it uses is checked and fresh; a draft and a study changed since its validation are hatched, with « Provisional » and why in text (« not validated » for a draft; since the review of 2026-12-18 a changed study is said by its state line, « Validated by A on d1, latest revision by B on d2 »). Who validated it and when is said below the bar.
+- The band names the zone, each of the four criteria and the method version (parked data: epic 4). Review of 2026-12-18: the integrity line no longer repeats « changed since the validation »; the state line and the band say it; the header's state is a filled tag, not a bordered one that looks like a button. Section 4 states the four criteria; the comparison is a table of every validated figure beside its present value, with « differs » or « same » in text.
 
 ### Notes
 
@@ -135,11 +137,11 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 
 ### History
 
-A « History » panel lists the revisions: who, when, what changed (judgment, fact accepted, validation, note, review). Opening an old revision shows it for reading, with its verdict. Each judgment there offers « Copy this value » for use in editing.
+A « History » panel lists the revisions (review of 2026-12-18: checks made in a row by one member are one line, « 42 checks by Anna », whose button opens them; a « Show » choice keeps all, judgments, notes or validations; a validation line is bold with a dark left edge; an opened revision takes the focus and scrolls into view): who, when, what changed (judgment, fact accepted, validation, note, review). Opening an old revision shows it for reading, with its verdict. Each judgment there offers « Copy this value » for use in editing.
 
 Built (story 3.8, 2026-12-18): the panel is folded at the end of the study and read when opened; the newest change comes first, and a revision, a note, a correction and a withdrawn concern are each a line. An old revision shows its judgments, its rationale and its verdict, calculated with the facts known at its time (its price, stale or not against its own date) and the validation in force then. « Copy this value » (lock holder only) puts the value in the field of the judgment, unsaved, for the eight numeric judgments and the rationale; the forecast-low option and the excluded years are shown for reading.
 
-**Phone (story 3.8):** below 640 px, a study keeps its name, the verdict bar with the open concerns, the judgments and the notes with « Add a note »; the header details, « Edit », the lock bands, the comparison, sections 1 to 5 and the history are hidden.
+**Phone (story 3.8):** below 640 px, a study keeps its name, the verdict bar with the open concerns (each wrapped in full, review of 2026-12-18), the judgments and the notes with « Add a note », and « Download as PDF »; the header details, « Edit », the lock bands, the comparison, sections 1 to 5 and the history are hidden.
 
 ## 5. Words
 
@@ -171,4 +173,8 @@ Built (story 3.8, 2026-12-18): the panel is folded at the end of the study and r
 ## 8. Reviews of this document
 
 - 2026-12-17: independent UX review before epic 3; all 15 suggestions applied. The lock takeover by any member (section 4) is left to the owner.
-- Planned: a second UX review on the built screens at the end of epic 3.
+- 2026-12-18: second review, on the built screens of epic 3 (screenshots at 1280 and 390 px); see « Built-screens review 2026-12-18 » below.
+
+## Built-screens review 2026-12-18
+
+An ergonomics review of the built epic-3 screens made 18 suggestions; the lead applied all of them (plan `tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`), with one adjustment: an unchecked figure is shown by a tint and a dotted underline, never « ? ». In short: the proposed-value blocker names the judgment it leads to; the blocker panel has a counted title and one item a line; the lists are cards on a phone and the phone has no entry controls (PDF allowed); a concern wraps; a changed study says who validated it and who made its latest revision, once, in the bar and the PDF; the lock holder is named once; the lock-end band is a warning with a countdown; unchecked figures are tinted; the history groups checks, filters by kind and marks validations; places reached from the panel clear the sticky bar; the administrator's pages are under « Administration »; targets are at least 24 px (32 px on a phone); list dates are short; the create form names its two tickers apart and its blocks « From EODHD data » and « Empty study »; « EOD : chiffre fourni par EODHD » in French; the typed price sits on the line of « Refresh price »; the PDF hatches a strip only and its footer gives page, print day and revision. Three points went to the owner (`deferred-work.md`): the negative upside/downside ratio, the PDF chart scales, the French number-format default.

@@ -53,7 +53,8 @@ test('a study is validated once nothing blocks it, then compared with its valida
 
 	await page.getByRole('button', { name: 'Modifier' }).click();
 	const validate = page.getByRole('button', { name: 'Valider' });
-	const blockers = page.getByRole('list', { name: 'Ce qui empêche la validation' });
+	// The panel's title counts its items (UX review 2026-12-18, item 2).
+	const blockers = page.getByRole('list', { name: /^Avant de valider \(\d+\) :$/ });
 	// The low P/E line was left unset by `chart.test.ts`.
 	await page.getByLabel('C/B moyen bas', { exact: true }).fill('10');
 	await saving(page, () => page.keyboard.press('Enter'));
@@ -73,9 +74,12 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	}
 
 	// E03-REQ-91, 92 — the panel lists each, "Valider" is disabled.
+	await expect(page.getByText('Avant de valider (3) :', { exact: true })).toBeVisible();
+	// The proposed value names the judgment that it leads to, and what that judgment gives
+	// (UX review, item 1).
 	await expect(blockers.getByRole('listitem')).toHaveText([
 		'Chiffres à revoir : 3',
-		'Valeur proposée : Bénéfice par action estimé haut',
+		'Valeur proposée utilisée : Croissance estimée du bénéfice par action, % par an (donne Bénéfice par action estimé haut)',
 		'Justification vide'
 	]);
 	await expect(validate).toBeDisabled();
@@ -86,9 +90,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await expect.poll(() => focused(page)).toBe('cell-2021-eps');
 	await blockers.getByRole('button', { name: 'Justification vide' }).click();
 	await expect.poll(() => focused(page)).toBe('j-rationale');
-	await blockers
-		.getByRole('button', { name: 'Valeur proposée : Bénéfice par action estimé haut' })
-		.click();
+	await blockers.getByRole('button', { name: 'Valeur proposée utilisée : Croissance estimée du bénéfice par action, % par an (donne Bénéfice par action estimé haut)' }).click();
 	await expect.poll(() => focused(page)).toBe('j-projected_eps_growth_pct');
 
 	// Each one done, from the panel.
@@ -156,10 +158,14 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	const rationale = page.getByLabel('Justification', { exact: true });
 	await rationale.fill('Croissance régulière, marges stables, dette faible.');
 	await saving(page, () => page.keyboard.press('Tab'));
-	await expect(state).toHaveText(`Modifiée depuis la validation du ${today()}`);
-	// Changed since the validation: hatched again, "Provisoire" and why.
+	// Changed since the validation: who validated and who changed it, said once; hatched again,
+	// "Provisoire" (UX review 2026-12-18, item 6).
+	await expect(state).toHaveText(
+		`Validée par Anna le ${today()}, dernière révision par Anna le ${today()}`
+	);
 	await expect(box).toHaveClass(/hatched/);
-	await expect(bar).toContainText(/Provisoire · données du .+ · modifiée depuis la validation/);
+	await expect(bar).toContainText(/Provisoire · données du \d\d\.\d\d\.\d{4}/);
+	await expect(bar).not.toContainText('modifiée depuis la validation');
 	await expect(page.locator('[data-band]')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 
@@ -171,7 +177,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await open(gina, 'Example Hand AG', 'Studies');
 	await expect(
 		gina.getByRole('region', { name: 'Verdict of the study' }).locator('[data-state]')
-	).toHaveText(`Changed since the validation of ${today()}`);
+	).toHaveText(`Validated by Anna on ${today()}, latest revision by Anna on ${today()}`);
 	await gina.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(gina.getByRole('button', { name: 'Finish editing' })).toBeVisible();
 
@@ -191,7 +197,21 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
 	const watched = page.getByRole('row', { name: /Example Hand AG/ });
 	await expect(watched.getByRole('cell').nth(2)).toHaveText(zone);
+	// On a phone: a card with the price and the zone, nothing to fetch, nothing wider than the screen
+	// (UX review 2026-12-18, items 3, 4, 14).
+	await page.setViewportSize({ width: 390, height: 844 });
+	const card = page
+		.getByRole('list', { name: 'Liste de suivi' })
+		.getByRole('listitem')
+		.filter({ hasText: 'HAND.SW' });
+	await expect(card.getByRole('definition')).toHaveText([/ du \d\d\.\d\d\.\d{4}$|^—$/, zone]);
+	await expect(page.getByRole('button', { name: 'Chercher la société' })).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await expectSoundPage(page);
+	await page.setViewportSize({ width: 1280, height: 900 });
 
 	await gina.getByRole('button', { name: 'Finish editing' }).click();
+	// The lock is given back before the page closes: `notes.test.ts` edits next.
+	await expect(gina.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
 	await gina.context().close();
 });

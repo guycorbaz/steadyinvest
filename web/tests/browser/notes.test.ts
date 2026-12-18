@@ -95,6 +95,30 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	const old = page.getByRole('region', { name: new RegExp(`^Révision ${number}, par `) });
 	await expect(old).toBeVisible();
 	await expect(old.getByRole('region', { name: `Verdict de la révision ${number}` })).toBeVisible();
+	// The focus goes to the revision, below the list (UX review 2026-12-18, item 10).
+	await expect(page.locator('#revision-title')).toBeFocused();
+	await expectSoundPage(page);
+
+	// Checks in a row by one member are one line, opened with the keyboard (UX review, item 10).
+	const group = history.locator('[data-group]').first();
+	await expect(group.getByRole('cell').nth(2)).toHaveText(/^\d+ vérifications par Anna$/);
+	const checks = group.getByRole('button', { name: /^Afficher les \d+ vérifications par Anna$/ });
+	await expect(checks).toHaveAttribute('aria-expanded', 'false');
+	const count = Number((await group.getByRole('cell').nth(2).innerText()).replace(/\D/g, ''));
+	const shownChecks = history.getByRole('cell', { name: /^Vérification : / });
+	const closed = await shownChecks.count();
+	await checks.focus();
+	await page.keyboard.press('Enter');
+	await expect(checks).toHaveAttribute('aria-expanded', 'true');
+	await expect(shownChecks).toHaveCount(closed + count);
+	await page.keyboard.press('Enter');
+	await expect(shownChecks).toHaveCount(closed);
+	// One kind only: the validations, set apart.
+	await page.getByRole('radio', { name: 'Validations', exact: true }).check();
+	await expect(history.locator('tbody tr:not([data-validation])')).toHaveCount(0);
+	await expect(history.locator('tbody tr[data-validation]').first()).toHaveText(/Validation/);
+	await page.getByRole('radio', { name: 'Tout', exact: true }).check();
+	await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('Jugement : C/B moyen haut');
 	await expectSoundPage(page);
 	await shoot(page, 'history-panel');
 

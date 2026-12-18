@@ -1,13 +1,13 @@
 // Anna makes a backup and takes it away. `test-image.sh` restores it later.
 import { expect, test } from '@playwright/test';
-import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
 test('an administrator makes a backup and downloads it', async ({ browser }) => {
 	const page = await (await browser.newContext()).newPage();
 	failOnErrors(page);
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
-	await page.getByRole('link', { name: 'Sauvegardes' }).click();
+	await openAdministration(page, 'Sauvegardes');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sauvegardes');
 	await page.getByRole('button', { name: 'Sauvegarder maintenant' }).click();
 	await expect(page.getByText('La sauvegarde est faite.')).toBeVisible();

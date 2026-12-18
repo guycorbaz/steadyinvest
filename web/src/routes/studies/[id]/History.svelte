@@ -3,7 +3,7 @@
      holder copies an earlier judgment into its field, where it waits to be confirmed like a typed
      one (INV-1: nothing is saved by the copy). -->
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import * as server from '#lib/commands.ts';
 	import { editable } from '#lib/decimal.ts';
 	import { asRefusal } from '#lib/session.svelte.ts';
@@ -29,6 +29,12 @@
 
 	let open = $state(false);
 	let items = $state<server.HistoryItem[] | null>(null);
+	/** What the list shows (UX review 2026-12-18, item 10). */
+	type Filter = 'all' | 'judgments' | 'notes' | 'validations';
+	const FILTERS: Filter[] = ['all', 'judgments', 'notes', 'validations'];
+	let filter = $state<Filter>('all');
+	/** The groups of checks that the reader opened, by the key of their first line. */
+	let expanded = $state<string[]>([]);
 	let refusal = $state<server.Refusal | null>(null);
 	let revision = $state<server.Study | null>(null);
 
@@ -39,6 +45,8 @@
 		items = null;
 		revision = null;
 		refusal = null;
+		filter = 'all';
+		expanded = [];
 	});
 
 	// An open list follows what the page learns: its own entries, a note, "Show them".
@@ -74,7 +82,11 @@
 			refusal = asRefusal(e);
 			return;
 		}
-		document.getElementById('revision-title')?.focus();
+		// The revision opens below a list that may be long: the focus and the view go to it.
+		await tick();
+		const title = document.getElementById('revision-title');
+		title?.focus({ preventScroll: true });
+		title?.scrollIntoView({ block: 'start' });
 	}
 
 	/** What a revision changed, from its codes. */
@@ -114,9 +126,101 @@
 	}
 
 	const who = (item: server.HistoryItem) => (item.type === 'withdrawal' ? item.by : item.author);
+	const isCheck = (item: server.HistoryItem) =>
+		item.type === 'revision' && item.kind === 'entry' && (item.target ?? '').startsWith('tag:');
+	const isValidation = (item: server.HistoryItem) =>
+		item.type === 'revision' && item.kind === 'validation';
+
+	/** Whether a line belongs to the chosen kind: judgments (typed or accepted), notes (with
+	 * corrections and withdrawn concerns), validations. */
+	function shows(item: server.HistoryItem, chosen: Filter): boolean {
+		if (chosen === 'all') return true;
+		if (chosen === 'notes') return item.type !== 'revision';
+		if (chosen === 'validations') return isValidation(item);
+		// An undo keeps the target of what it undoes: the undo of a judgment is a judgment line.
+		if (item.type !== 'revision' || (item.kind !== 'entry' && item.kind !== 'undo')) return false;
+		const kind = (item.target ?? '').split(':')[0];
+		return ['judgment', 'forecast_low_option', 'excluded_years', 'rationale', 'accept'].includes(
+			kind ?? ''
+		);
+	}
+
+	/** The lines shown, a run of two or more checks in a row by one member as one group. Keyed by
+	 * the identity of the run's oldest line, never its position (checklist §2). */
+	type Row =
+		| { kind: 'line'; item: server.HistoryItem }
+		| { kind: 'group'; key: string; author: string; items: server.HistoryItem[] };
+	const rows = $derived.by((): Row[] => {
+		const out: Row[] = [];
+		for (const item of (items ?? []).filter((i) => shows(i, filter))) {
+			const last = out.at(-1);
+			if (isCheck(item) && last) {
+				if (last.kind === 'group' && last.author === who(item)) {
+					last.items.push(item);
+					continue;
+				}
+				if (last.kind === 'line' && isCheck(last.item) && who(last.item) === who(item)) {
+					out[out.length - 1] = {
+						kind: 'group',
+						key: key(last.item),
+						author: who(item),
+						items: [last.item, item]
+					};
+					continue;
+				}
+			}
+			out.push({ kind: 'line', item });
+		}
+		// The oldest check of a run names it: a newer check joins the run without closing it.
+		for (const row of out) if (row.kind === 'group') row.key = key(row.items.at(-1)!);
+		return out;
+	});
+
+	function toggleGroup(group: string) {
+		expanded = expanded.includes(group)
+			? expanded.filter((g) => g !== group)
+			: [...expanded, group];
+	}
+
+	function filterName(chosen: Filter): string {
+		if (chosen === 'judgments') return t('history-filter-judgments');
+		if (chosen === 'notes') return t('history-filter-notes');
+		if (chosen === 'validations') return t('history-filter-validations');
+		return t('history-filter-all');
+	}
 	const key = (item: server.HistoryItem) =>
 		item.type === 'revision' ? `r${item.number}` : `${item.type}-${item.note}`;
 </script>
+
+{#snippet line(item: server.HistoryItem)}
+	<!-- A validation stands out by its weight and its edge, never by colour alone. -->
+	<!-- The edge is on the first cell: a table row draws no border of its own. -->
+	<tr
+		class="border-b border-line last:border-0 {isValidation(item) ? 'font-semibold' : ''}"
+		data-validation={isValidation(item) ? '' : undefined}
+	>
+		<td
+			class="px-2 py-1 whitespace-nowrap tabular-nums {isValidation(item)
+				? 'border-l-4 border-l-ink'
+				: ''}">{shortMoment(item.at)}</td
+		>
+		<td class="px-2 py-1">{who(item)}</td>
+		<td class="px-2 py-1">{what(item)}</td>
+		<td class="px-2 py-1">
+			{#if item.type === 'revision'}
+				<button
+					type="button"
+					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+					onclick={() => openRevision(item.number)}
+				>
+					{t('history-open-revision', { number: item.number })}
+				</button>
+			{:else}
+				<a class="underline underline-offset-4" href="#note-{item.note}">{t('history-see-note')}</a>
+			{/if}
+		</td>
+	</tr>
+{/snippet}
 
 <section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="history-title">
 	<h2 id="history-title" class="text-lg font-semibold">
@@ -138,39 +242,76 @@
 			{/if}
 		</div>
 		{#if open && items}
-			<table class="mt-2 w-full text-left text-sm">
-				<caption class="sr-only">{t('history-title')}</caption>
-				<thead>
-					<tr class="border-b border-line text-muted">
-						<th scope="col" class="px-2 py-1 font-medium">{t('history-when')}</th>
-						<th scope="col" class="px-2 py-1 font-medium">{t('history-who')}</th>
-						<th scope="col" class="px-2 py-1 font-medium">{t('history-what')}</th>
-						<th scope="col" class="px-2 py-1 font-medium"><span class="sr-only">{t('history-open')}</span></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each items as item (key(item))}
-						<tr class="border-b border-line last:border-0">
-							<td class="px-2 py-1 whitespace-nowrap tabular-nums">{shortMoment(item.at)}</td>
-							<td class="px-2 py-1">{who(item)}</td>
-							<td class="px-2 py-1">{what(item)}</td>
-							<td class="px-2 py-1">
-								{#if item.type === 'revision'}
-									<button
-										type="button"
-										class="rounded border border-field px-2 hover:bg-surface"
-										onclick={() => openRevision(item.number)}
-									>
-										{t('history-open-revision', { number: item.number })}
-									</button>
-								{:else}
-									<a class="underline underline-offset-4" href="#note-{item.note}">{t('history-see-note')}</a>
-								{/if}
-							</td>
+			<!-- What the list shows: every change, or one kind (UX review 2026-12-18, item 10). -->
+			<fieldset class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+				<legend class="float-left mr-2 font-medium">{t('history-filter')}</legend>
+				{#each FILTERS as chosen (chosen)}
+					<label class="flex min-h-6 items-center gap-1">
+						<input class="size-4" type="radio" name="history-filter" value={chosen} bind:group={filter} />
+						{filterName(chosen)}
+					</label>
+				{/each}
+			</fieldset>
+			{#if rows.length === 0}
+				<p class="mt-2 text-sm">{t('history-filter-none')}</p>
+			{:else}
+				<table class="mt-2 w-full text-left text-sm">
+					<caption class="sr-only">{t('history-title')}</caption>
+					<thead>
+						<tr class="border-b border-line text-muted">
+							<th scope="col" class="px-2 py-1 font-medium">{t('history-when')}</th>
+							<th scope="col" class="px-2 py-1 font-medium">{t('history-who')}</th>
+							<th scope="col" class="px-2 py-1 font-medium">{t('history-what')}</th>
+							<th scope="col" class="px-2 py-1 font-medium"><span class="sr-only">{t('history-open')}</span></th>
 						</tr>
+					</thead>
+					{#each rows as row (row.kind === 'group' ? `g-${row.key}` : key(row.item))}
+						{#if row.kind === 'line'}
+							<tbody>
+								{@render line(row.item)}
+							</tbody>
+						{:else}
+							{@const shown = expanded.includes(row.key)}
+							{@const newest = row.items[0]!}
+							{@const oldest = row.items.at(-1)!}
+							<tbody>
+								<tr class="border-b border-line" data-group>
+									<td class="px-2 py-1 whitespace-nowrap tabular-nums">
+										{shortMoment(oldest.at)}{oldest.at.slice(0, 16) === newest.at.slice(0, 16)
+											? ''
+											: ` – ${shortMoment(newest.at)}`}
+									</td>
+									<td class="px-2 py-1">{row.author}</td>
+									<td class="px-2 py-1">
+										{t('history-checked', { name: row.author, count: row.items.length })}
+									</td>
+									<td class="px-2 py-1">
+										<button
+											type="button"
+											class="flex min-h-6 items-center gap-1 rounded border border-field px-2 hover:bg-surface max-sm:min-h-8"
+											aria-expanded={shown}
+											aria-controls="history-group-{row.key}"
+											aria-label={t('history-checked-show', {
+												count: row.items.length,
+												name: row.author
+											})}
+											onclick={() => toggleGroup(row.key)}
+										>
+											<span aria-hidden="true">{shown ? '▾' : '▸'}</span>
+											{row.items.length}
+										</button>
+									</td>
+								</tr>
+							</tbody>
+							<tbody id="history-group-{row.key}" hidden={!shown} class="bg-surface">
+								{#each row.items as item (key(item))}
+									{@render line(item)}
+								{/each}
+							</tbody>
+						{/if}
 					{/each}
-				</tbody>
-			</table>
+				</table>
+			{/if}
 		{/if}
 		{#if open && revision}
 			{@const old = revision}
@@ -188,7 +329,7 @@
 					</h3>
 					<button
 						type="button"
-						class="rounded border border-field bg-white px-2 hover:bg-surface"
+						class="rounded border border-field bg-white min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 						onclick={() => (revision = null)}
 					>
 						{t('study-details-close')}
@@ -211,7 +352,7 @@
 							{#if editing && value != null}
 								<button
 									type="button"
-									class="rounded border border-field bg-white px-2 hover:bg-surface"
+									class="rounded border border-field bg-white min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 									aria-label={t('history-copy-of', { judgment: judgmentName(field) })}
 									onclick={() => copy(field, editable(value, decimal))}
 								>
@@ -234,7 +375,7 @@
 						{#if editing && old.judgment.rationale != null}
 							<button
 								type="button"
-								class="rounded border border-field bg-white px-2 hover:bg-surface"
+								class="rounded border border-field bg-white min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
 								aria-label={t('history-copy-of', { judgment: judgmentName('rationale') })}
 								onclick={() => copy('rationale', old.judgment.rationale ?? '')}
 							>

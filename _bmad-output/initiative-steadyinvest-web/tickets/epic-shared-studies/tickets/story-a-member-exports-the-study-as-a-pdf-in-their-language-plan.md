@@ -3,7 +3,7 @@ title: "A member exports the study as a PDF in their language"
 type: feature
 ticket: 9
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: 'c2c17cd69370f07f8f5d9872d9214140dd64d88d'
 route: full
 route_source: auto
