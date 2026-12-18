@@ -133,7 +133,8 @@ async fn only_the_lock_holder_on_the_latest_version_changes_a_study() {
     assert_eq!(before["version"], 1);
     assert_eq!(
         before["editor"],
-        json!({ "name": "Bob", "since": here.clock.now().to_string(), "you": true })
+        json!({ "name": "Bob", "since": here.clock.now().to_string(), "you": true,
+            "session": editing.lock.session })
     );
     assert_eq!(
         read(&here.services, &carl, id).await["editor"]["you"],
@@ -157,7 +158,13 @@ async fn only_the_lock_holder_on_the_latest_version_changes_a_study() {
     let after = read(&here.services, &bob, id).await;
     assert_eq!(after["version"], 2);
     assert_eq!(after["judgment"]["values"]["judged_avg_high_pe"], "20");
-    let authors = here.db.store().await.revision_authors(id).await.unwrap();
+    let authors = here
+        .db
+        .shared_store()
+        .await
+        .revision_authors(id)
+        .await
+        .unwrap();
     assert_eq!(authors.len(), 2, "refusals add nothing");
     here.db.remove().await;
 }
@@ -201,7 +208,13 @@ async fn each_editing_session_has_its_start_and_its_end() {
         .unwrap();
     assert_eq!((never.basis, never.facts.len()), (None, 0));
 
-    let sessions = here.db.store().await.edit_sessions(id).await.unwrap();
+    let sessions = here
+        .db
+        .shared_store()
+        .await
+        .edit_sessions(id)
+        .await
+        .unwrap();
     assert_eq!(sessions.len(), 3);
     let start = "2027-03-14T08:00:00Z".parse::<jiff::Timestamp>().unwrap();
     assert_eq!(sessions[0].member, "Bob");
@@ -330,7 +343,7 @@ async fn a_typed_price_is_a_fact_that_the_figures_use() {
         study["figures"]["s4"]["target"],
         before["figures"]["s4"]["target"]
     );
-    let facts = here.db.store().await.facts("NESN.SW").await.unwrap();
+    let facts = here.db.shared_store().await.facts("NESN.SW").await.unwrap();
     let typed = facts.iter().find(|f| f.provider == "member").unwrap();
     assert_eq!(
         (typed.kind.as_str(), typed.author.as_deref()),
@@ -663,7 +676,7 @@ async fn random_entries_are_read_again_by_new_services_and_rebuild_the_study() {
 
     // New services over the same database: the same study, every revision with Bob as its author.
     let services = Services::new(
-        here.db.store().await,
+        here.db.shared_store().await,
         here.clock.clone(),
         here.db.private_folder.clone(),
     )
@@ -674,7 +687,13 @@ async fn random_entries_are_read_again_by_new_services_and_rebuild_the_study() {
     )
     .await;
     assert_eq!(read(&services, &bob, id).await, last);
-    let authors = here.db.store().await.revision_authors(id).await.unwrap();
+    let authors = here
+        .db
+        .shared_store()
+        .await
+        .revision_authors(id)
+        .await
+        .unwrap();
     assert_eq!(authors.len() as i64, last["version"].as_i64().unwrap());
     assert!(authors.iter().all(|(_, name, _)| name == "Bob"));
     here.db.remove().await;

@@ -8,6 +8,7 @@
 
 use crate::studies::StudyView;
 use crate::{Caller, Permission, Refusal, Services};
+use jiff::{SignedDuration, Timestamp};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -15,9 +16,16 @@ use std::str::FromStr;
 use steadyinvest_contract::{ForecastLowOption, Judgment, Money};
 use steadyinvest_core::METHOD_VERSION;
 use steadyinvest_store::{
-    Fact, LockTaking, NewEntry, NewFact, Pinned, StoredStudy, Written, YEARLY_KINDS,
+    AdminEnd, Fact, LockTaking, LockTime, NewEntry, NewFact, Pinned, SessionEnd, Signal,
+    StoredStudy, Written, YEARLY_KINDS,
 };
 use uuid::Uuid;
+
+/// A lock ends after this long without input from its holder (AD-8, E03-REQ-57).
+pub const IDLE: SignedDuration = SignedDuration::from_mins(15);
+/// The page sends an activity signal at most once every 30 seconds (E03-REQ-54); the server
+/// records one at most every 15 seconds, whatever a page sends.
+pub const SIGNAL_GAP: SignedDuration = SignedDuration::from_secs(15);
 
 /// The longest rationale, in characters.
 pub const RATIONALE_MAX: usize = 4000;
@@ -82,8 +90,38 @@ pub enum Entry {
 /// The lock given to a member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockTaken {
+    /// The editing session: a tab compares it with the open one (E03-REQ-60).
+    pub session: Uuid,
     pub token: Uuid,
     pub version: i32,
+}
+
+/// Who holds the lock, as one member may see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockHolder {
+    pub name: String,
+    pub since: Timestamp,
+    /// The caller holds it, perhaps in another tab.
+    pub you: bool,
+    /// The session, for its holder and for an administrator.
+    pub session: Option<Uuid>,
+    /// When the lock ends without more input (E03-REQ-56), for its holder only.
+    pub ends_at: Option<Timestamp>,
+    /// The holder's last input, for an administrator (E03-REQ-62) and the holder.
+    pub last_input: Option<Timestamp>,
+}
+
+/// The lock and the version of a study, as a page asks for them every 5 seconds (E03-REQ-64).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockView {
+    pub version: i32,
+    /// The author of the latest revision (E03-REQ-66).
+    pub saved_by: String,
+    /// The clock of the server, so that a page counts from it and not from its own.
+    pub now: Timestamp,
+    pub holder: Option<LockHolder>,
+    /// The end of the session that the caller named, if it is theirs and has ended (E03-REQ-58).
+    pub ended: Option<SessionEnd>,
 }
 
 /// Who set a judgment, when, in which revision and under which method (E03-REQ-50).
@@ -102,6 +140,28 @@ pub struct JudgmentDetails {
     /// `None` while nobody set it.
     pub basis: Option<Basis>,
     pub facts: Vec<Fact>,
+}
+
+/// The lock state as the page reads it: times as RFC 3339, the reason of an end as a code.
+pub fn lock_json(view: &LockView) -> serde_json::Value {
+    serde_json::json!({
+        "version": view.version,
+        "saved_by": view.saved_by,
+        "now": view.now.to_string(),
+        "editor": view.holder.as_ref().map(|h| serde_json::json!({
+            "name": h.name,
+            "since": h.since.to_string(),
+            "you": h.you,
+            "session": h.session,
+            "ends_at": h.ends_at.map(|t| t.to_string()),
+            "last_input": h.last_input.map(|t| t.to_string()),
+        })),
+        "ended": view.ended.as_ref().map(|e| serde_json::json!({
+            "at": e.at.to_string(),
+            "reason": e.reason,
+            "by": e.by,
+        })),
+    })
 }
 
 /// The basis of each judgment, as a revision stores it. Unreadable: refused, never taken as empty.
@@ -239,13 +299,31 @@ struct Change {
 }
 
 impl Services {
-    /// Take the lock of a study (E03-REQ-31): a new editing session and its token.
+    /// The moment of a lock command, with the rules of the lock.
+    pub(crate) fn lock_time(&self) -> LockTime {
+        LockTime {
+            now: self.clock.now(),
+            idle: IDLE,
+            gap: SIGNAL_GAP,
+        }
+    }
+
+    /// Take the lock of a study (E03-REQ-31): a new editing session and its token. The same member
+    /// in another tab takes it over; the session before ends `replaced` (E03-REQ-60).
     pub async fn take_lock(&self, caller: &Caller, id: Uuid) -> Result<LockTaken, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
-        match self.store.take_lock(id, member, self.clock.now()).await? {
-            LockTaking::Taken { token, version } => {
+        match self.store.take_lock(id, member, self.lock_time()).await? {
+            LockTaking::Taken {
+                session,
+                token,
+                version,
+            } => {
                 tracing::info!(study = %id, "an editing session starts");
-                Ok(LockTaken { token, version })
+                Ok(LockTaken {
+                    session,
+                    token,
+                    version,
+                })
             }
             LockTaking::Held { by, since } => Err(Refusal::StudyLocked {
                 by,
@@ -261,13 +339,90 @@ impl Services {
         self.stored_study(id).await?;
         if self
             .store
-            .end_lock(id, member, token, self.clock.now())
+            .end_lock(id, member, token, self.lock_time())
             .await?
         {
             Ok(())
         } else {
             Err(Refusal::NoLock)
         }
+    }
+
+    /// An activity signal of the holder's page: a key typed, a line dragged, "Keep editing"
+    /// (E03-REQ-54). It counts as input (E03-REQ-55).
+    pub async fn signal(&self, caller: &Caller, id: Uuid, token: Uuid) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::EditStudies)?.id;
+        match self
+            .store
+            .signal(id, member, token, self.lock_time())
+            .await?
+        {
+            Signal::Counted(_) => Ok(()),
+            Signal::NoLock => Err(Refusal::NoLock),
+            Signal::UnknownStudy => Err(Refusal::UnknownStudy),
+        }
+    }
+
+    /// End another member's lock (E03-REQ-61): the session that the administrator saw and
+    /// confirmed, only while it is still the open one. Gives the former holder's name.
+    pub async fn end_lock_of(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+        session: Uuid,
+    ) -> Result<String, Refusal> {
+        let admin = caller.allowed(Permission::EndLocks)?.id;
+        match self
+            .store
+            .end_lock_of(id, session, admin, self.lock_time())
+            .await?
+        {
+            AdminEnd::Ended(holder) => {
+                tracing::info!(study = %id, "an administrator ends an editing session");
+                Ok(holder)
+            }
+            AdminEnd::NotOpen => Err(Refusal::NoLock),
+            AdminEnd::UnknownStudy => Err(Refusal::UnknownStudy),
+        }
+    }
+
+    /// The lock and the version of a study, and the end of the caller's session `session` if it
+    /// ended (E03-REQ-58, E03-REQ-64). Asking is never input (E03-REQ-55); it records the release
+    /// of an idle lock, which ends at its last input plus the idle time (E03-REQ-57).
+    pub async fn lock_state(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+        session: Option<Uuid>,
+    ) -> Result<LockView, Refusal> {
+        let member = caller.allowed(Permission::ReadStudies)?;
+        let at = self.lock_time();
+        self.store.release_idle(id, at).await?;
+        let state = self
+            .store
+            .lock_state(id, member.id, session)
+            .await?
+            .ok_or(Refusal::UnknownStudy)?;
+        let admin = caller.allowed(Permission::EndLocks).is_ok();
+        let holder = state.editor.map(|e| {
+            let you = e.member == member.id;
+            LockHolder {
+                name: e.name,
+                since: e.since,
+                you,
+                // An administrator names the session that they end (E03-REQ-61).
+                session: (you || admin).then_some(e.session),
+                ends_at: you.then_some(e.last_input + IDLE),
+                last_input: (you || admin).then_some(e.last_input),
+            }
+        });
+        Ok(LockView {
+            version: state.version,
+            saved_by: state.saved_by,
+            now: at.now,
+            holder,
+            ended: state.ended,
+        })
     }
 
     /// Save one confirmed entry as a new revision and give the study recalculated (E03-REQ-35,
@@ -432,7 +587,7 @@ impl Services {
     ) -> Result<StudyView, Refusal> {
         match self
             .store
-            .add_entry(id, member, token, version, new, self.clock.now())
+            .add_entry(id, member, token, version, new, self.lock_time())
             .await?
         {
             Written::Saved(_) => self.study(caller, id).await,

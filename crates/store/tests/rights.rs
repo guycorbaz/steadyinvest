@@ -27,6 +27,8 @@ async fn the_application_cannot_change_or_delete_history() {
         "DELETE FROM study_edit_sessions",
         "UPDATE study_edit_session_ends SET reason = 'other'",
         "DELETE FROM study_edit_session_ends",
+        "UPDATE study_edit_activity SET at = now()",
+        "DELETE FROM study_edit_activity",
         "UPDATE securities SET symbol = 'other'",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",

@@ -381,6 +381,8 @@ impl Services {
         &self,
         id: Uuid,
     ) -> Result<(StoredStudy, Option<String>), Refusal> {
+        // The lock that a read shows has had input within the idle time (E03-REQ-57).
+        self.store.release_idle(id, self.lock_time()).await?;
         let mut stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
         let typed = match stored.provider_quote_currency.clone() {
             Some(provider) if provider != stored.quote_currency => {

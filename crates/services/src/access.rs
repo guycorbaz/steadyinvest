@@ -43,6 +43,8 @@ pub enum Permission {
     ManageBackups,
     /// The key of the data provider.
     ManageProvider,
+    /// Ending another member's lock of a study (E03-REQ-61).
+    EndLocks,
 }
 
 impl Permission {
@@ -51,9 +53,11 @@ impl Permission {
         match self {
             Self::OwnSettings | Self::ReadStudies => AccessLevel::ReadOnly,
             Self::RecordTrades | Self::FollowSecurities | Self::EditStudies => AccessLevel::Studies,
-            Self::ManageMembers | Self::ManageMail | Self::ManageBackups | Self::ManageProvider => {
-                AccessLevel::Administrator
-            }
+            Self::ManageMembers
+            | Self::ManageMail
+            | Self::ManageBackups
+            | Self::ManageProvider
+            | Self::EndLocks => AccessLevel::Administrator,
         }
     }
 }
@@ -110,6 +114,7 @@ mod tests {
             (Permission::ManageMail, &[Administrator]),
             (Permission::ManageBackups, &[Administrator]),
             (Permission::ManageProvider, &[Administrator]),
+            (Permission::EndLocks, &[Administrator]),
         ] {
             for level in [ReadOnly, Studies, Administrator] {
                 assert_eq!(may(level, false, permission), levels.contains(&level));
