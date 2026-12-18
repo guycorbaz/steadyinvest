@@ -83,6 +83,7 @@ context:
 - `services::form::chart`: `{series[{year,usable,sales,eps,high_price,low_price}], horizon, sales, eps}`; a projection runs from `line.value_in(line.last_year())` to the horizon (latest usable year + 5), with `ssg::project` at the judged growth (as `projected_eps` does) or `value_in(horizon)` while proposed, `proposed: true`. Values are rounded for display like the cells.
 - `Services::preview` (`POST /studies/{id}/preview`, studies level, lock + version): only `Entry::Judgment` with a value on `judged_avg_high_pe`, `judged_avg_low_pe`, `projected_sales_growth_pct`, `projected_eps_growth_pct`; it reuses `change()` and `view()` and writes nothing (the only write is the existing idle release of a read).
 - Web: `#lib/chart.ts` (log and linear domains, ticks, `snap`/`stepped` at 0.1, `growthAt`/`valueAt` for placing), `LineHandle.svelte` (SVG `role="slider"`, pointer capture, arrow keys, settle on release, 800 ms after keys, or blur), `GrowthChart.svelte` (semi-log, price bars, history with marks, projections dashed or dotted "Proposed", 5–30 % fan, labels), `PeChart.svelte` (linear, yearly high/low P/E, averages, judged lines; unset at the average, hollow). Each chart has an `sr-only` table with a caption; the page renders labelled fields under each chart (`… , line`). The page shows `preview ?? study`; `moveLine` calls `signal()` and runs one preview at a time (`flight`, `nextMove`, `generation`); `settleLine` waits for the preview in flight, then `save()` (the ordinary entry), whose `send` announces the verdict once.
+- After the independent review: an unset or proposed line clicked without a move stores nothing; no handles below 40rem (fields stay; the phone view is story 3.8).
 - The scale of a chart comes from the stored study, not the preview, so the axis never moves under the pointer.
 - Screens document (section 4, "Proposed projection") and user manual ("The charts and their lines") carry the decisions.
 
@@ -100,6 +101,17 @@ Lens `quick` run as a self-review by inspection of the diff since the baseline (
 | 4 | Projection and fan labels ran out of the chart and over each other (screenshot) | low | patch | Labels above the end of each line, anchored end; fan labelled at 10/20/30 % only, inside the chart |
 | 5 | Two requests could be open at once at release (preview in flight + entry) | false | reject | `settleLine` awaits `flight` before `save`; the browser test counts at most one open preview with a 150 ms delay |
 | 6 | The preview can change the stored judgment (INV-1) | false | reject | `preview` never calls `store`; `chart.rs` counts revisions before and after previews and reads the judgments back empty |
+
+Independent review of PR #318 (lead session, 2026-12-18): 1 important, 5 minor; all fixed on the branch.
+
+| # | Finding | Verdict | Route | Evidence / handling |
+|---|---------|---------|-------|---------------------|
+| R1 | A click with a little jitter on an unset P/E line or a proposed growth stored the average or the proposal without a real move (AD-6, INV-1) | high | patch | `LineHandle.move` ignores the value already shown, set or not; browser test: the "not set" low P/E knob pressed and released, no `/entries` request, still "non fixé" |
+| R2 | `moving` cleared only when the saved value equalled it | low | patch | `save()` clears it on any saved judgment of that field |
+| R3 | `stale_version` → `read()` dropped an unsaved moved value | low | patch | `read()` drops the preview and keeps `moving` (`dropPreview(true)`) |
+| R4 | `settleLine` dropped the preview of another line moved meanwhile | low | patch | Preview dropped only when nothing moves or the settled line moves |
+| R5 | "announced once" not counted | low | patch | Browser test records each text of `#verdict-announced`: none during the drag, exactly one after |
+| R6 | Lines draggable on a phone (screens §3) | low | patch | `LineHandle` draws no handle below 40rem; fields stay; browser test at 500 px |
 
 ## Design Notes
 
