@@ -3,14 +3,14 @@ title: "The proposed projection and the verdict bar"
 type: feature
 ticket: 5
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: '96c64404fc24eb54d707d0093a09b4bce69fd59b'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
@@ -67,13 +67,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `crates/report/src/form.rs` -- high-EPS gate follows a judged growth -- an accepted growth must allow a full verdict.
-- [ ] `crates/services/src/{studies.rs,form.rs}` -- verdict block, proposals, gap, stale price -- E03-REQ-68 to 82 data.
-- [ ] `crates/services/src/{entry.rs,lib.rs}`, `crates/server/src/answers.rs` -- Accept -- E03-REQ-72.
-- [ ] `crates/services/tests/projection.rs` -- matrix rows; INV-1 (reading writes nothing; only `accept` stores a proposal).
-- [ ] `crates/services/tests/catalogue.rs`, `locales/*` -- zone names accepted, advice refused; new texts.
-- [ ] `web/...` -- proposal + Accept + warnings + reason + gap beside the growth fields; `VerdictBar.svelte` sticky; hatch; polite announcement after a save (`announce()` seam for 3.6).
-- [ ] `web/tests/browser/verdict.test.ts`, `docker/test-image.sh` -- browser rows (76, 77/78/81, 82) on the empty study `HAND.SW`, axe check.
+- [x] `crates/report/src/form.rs` -- high-EPS gate follows a judged growth -- an accepted growth must allow a full verdict.
+- [x] `crates/services/src/{studies.rs,form.rs}` -- verdict block, proposals, gap, stale price -- E03-REQ-68 to 82 data.
+- [x] `crates/services/src/{entry.rs,lib.rs}`, `crates/server/src/answers.rs` -- Accept -- E03-REQ-72.
+- [x] `crates/services/tests/projection.rs` -- matrix rows; INV-1 (reading writes nothing; only `accept` stores a proposal).
+- [x] `crates/services/tests/catalogue.rs`, `locales/*` -- zone names accepted, advice refused; new texts.
+- [x] `web/...` -- proposal + Accept + warnings + reason + gap beside the growth fields; `VerdictBar.svelte` sticky; hatch; polite announcement after a save (`announce()` seam for 3.6).
+- [x] `web/tests/browser/verdict.test.ts`, `docker/test-image.sh` -- browser rows (76, 77/78/81, 82) on the empty study `HAND.SW`, axe check.
 
 **Acceptance Criteria:**
 - WHEN a study is read, the server shall add no revision and store no proposed value (INV-1).
@@ -82,9 +82,29 @@ context:
 
 ## Implementation Notes
 
+- Implemented directly in this session (the lead's rule: no subagent), commits per layer on `feat/proposed-projection-and-verdict-bar`.
+- `report::form::to_input_gates`: the high-EPS gate reads `estimated_high_eps.or(projected_eps_growth_pct)`. Before, a judged growth left the gate `Missing`, so a study whose high estimate came from an accepted growth could never reach a full verdict. The engine and its golden cases are untouched; the report unit test `a_judged_growth_gives_the_high_estimate_its_gate` covers both sides.
+- `services::studies`: `figures()` returns the outputs and the `Integrity` of the same frame (`Verdict::Full` or not, reasons from the open gates: `missing`, `to_review`, `proposed`, `stale`, `low_confidence`). `PRICE_STALE_DAYS = 7`: a price whose session is more than 7 calendar days before the UTC day of the services clock is marked `aged` on the read copy, so the engine's price gate is `Stale`.
+- `services::form`: `s1.{sales,eps}_proposal` (growth as shown, spread, warnings; null once the judgment is set or without a line), `s1.eps_gap`, `s4.high_eps_source`, `price.stale`, and a top-level `verdict` (`position` buy/hold/sell/forecast_to_review/above_forecast_high, `ratio`, `return` = projected total return a year, `integrity`, `reasons`).
+- `Entry::Accept { field }` for the two growth judgments: the server fits the line of the stored study again (excluded years left out) and stores its growth rounded to the display scale of a percentage (one decimal), with the member's basis; target `accept:<field>`. Without a line: `no_proposal` (409), nothing written.
+- Wording test: the three zone names in each language are set aside as whole phrases before the advice checks; the same verbs elsewhere, and "signal d'achat", are still refused (new cases in `each_kind_of_problem_is_found`).
+- Web: `#lib/verdict.ts` (words only, no calculation), `VerdictBar.svelte` in one sticky block with the holder's tools; Okabe-Ito hues in `app.css` as `--color-zone-*`, full fill at 17 % with a full-colour edge and dark ink, hatching otherwise; "Above the forecast high" has a double border, no zone colour. The proposal, Accept, warnings, the reason without a line and the gap sit in a row under each growth field. A polite live region (`#verdict-announced`) says the verdict when a saved entry or an undo changed it; `announce(before)` is the seam for the drag end of story 3.6.
+- The existing `studies.test.ts` matched the header's price as a substring; the bar repeats it ("Cours 119.40 CHF du …"), so those three checks are now exact.
+- Screens document: two lines under "Proposed projection" carry the decisions above (checklist §8). User manual: subsection "The proposed growth and the verdict bar".
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Lens `quick` run as a self-review by inspection of the diff since the baseline (the lead's rule for this run: no sub-subagent); an independent review is left to the lead. 5 findings: high 0, medium 1, low 3, false 1; 4 patched, 0 deferred.
+
+| # | Finding | Verdict | Route | Evidence / handling |
+|---|---------|---------|-------|---------------------|
+| 1 | A judged EPS growth left the high-EPS gate `Missing`: an accepted proposal could never give a full verdict (E03-REQ-82, Verify line of the story) | medium | patch | Found while planning; `to_input_gates` fixed, report and services tests |
+| 2 | The bar repeats the header's price, so `getByText('119.40 CHF du …')` of `studies.test.ts` found two elements | low | patch | Image test run 1 failed there; checks made exact; run 2 "All checks passed" |
+| 3 | A live region shared with the judgment details could announce the details instead of the verdict | low | patch | Own region `#verdict-announced`; the browser test reads it |
+| 4 | Decisions (accept as shown, judged growth opens the gate, withheld shown as provisional) only in the plan (checklist §8) | low | patch | Two lines in the screens document, "Proposed projection" |
+| 5 | Accept could store a value the page never showed (rounding mismatch) | false | reject | Both the JSON and the stored value come from `form::proposed_growth`; services test compares them |
 
 ## Design Notes
 
@@ -96,6 +116,12 @@ context:
 - Stale price: older than 7 calendar days by the UTC date of the services clock (epic Notes; same day basis as "Refresh price").
 
 ## Verification
+
+**Verification record (2026-12-18):**
+- `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` -- clean
+- `cargo test --workspace --locked` -- all pass, golden cases unchanged (core untouched); new: services `projection` 5 (matrix rows 68–82, INV-1 revision list, 7 vs 8 days), report `a_judged_growth_gives_the_high_estimate_its_gate`, catalogue cases for zone names
+- `npm run check` 0 warnings; `npm test` 15 pass (verdict words 4)
+- `docker build … e3s5 && STEADYINVEST_PORT=18235 docker/test-image.sh e3s5` -- "All checks passed" with `verdict.test.ts` (five typed years, proposal and gap, Accept with details, six prices for each zone, ∞ and —, hatched "Provisoire" until every figure is checked, full colour after, polite announcement, no advice verb, bar in view after scrolling, axe twice); image removed. The browser cannot age a price (no clock setting in the image): the 8-day case is the services test. No EODHD request.
 
 **Commands:**
 - `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace --locked` -- all pass, golden cases unchanged
