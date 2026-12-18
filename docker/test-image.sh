@@ -133,6 +133,9 @@ browse "$http" verdict
 echo "A member drags, moves with the keys and types the judgment lines of the charts"
 browse "$http" chart
 
+echo "A member validates a study and compares it with the validation"
+browse "$http" validation
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do
