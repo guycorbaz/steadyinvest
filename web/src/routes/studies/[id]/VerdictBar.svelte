@@ -17,7 +17,8 @@
 		stateText
 	} from '#lib/verdict.ts';
 
-	let { study }: { study: Study } = $props();
+	/** `label` names a second bar on the page, such as that of an earlier revision. */
+	let { study, label }: { study: Study; label?: string } = $props();
 	const verdict = $derived(study.verdict);
 	/** The hue of the zone; outside the range or unknown, no zone colour (no sign by colour). */
 	const hue = $derived.by(() => {
@@ -42,7 +43,7 @@
 	);
 </script>
 
-<section aria-label={t('verdict-title')} class="rounded-lg border border-line bg-white px-4 py-2 text-sm">
+<section aria-label={label ?? t('verdict-title')} class="rounded-lg border border-line bg-white px-4 py-2 text-sm">
 	{#if verdict}
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
 			<p

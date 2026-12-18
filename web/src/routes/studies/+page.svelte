@@ -1,5 +1,5 @@
 <!-- E03-REQ-20 — the studies: state, the zone and the ratio of the latest validation, its date
-     and validator, who edits now; the notes column stays "—" until notes exist. -->
+     and validator, who edits now, the number of notes (corrections included). -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as server from '#lib/commands.ts';
@@ -79,7 +79,7 @@
 									: t('study-none')}
 							</td>
 							<td class="px-3 py-2">{line.editor ?? t('study-none')}</td>
-							<td class="px-3 py-2">{line.notes ?? t('study-none')}</td>
+							<td class="px-3 py-2 tabular-nums">{line.notes}</td>
 						</tr>
 					{/each}
 				</tbody>

@@ -653,6 +653,80 @@ fn chart(view: &StudyView) -> Value {
     })
 }
 
+/// A note as the page reads it (E03-REQ-106 to 111): its text as typed, plain text, and what
+/// the reader may do with it.
+pub fn note_json(view: &crate::NoteView) -> Value {
+    let n = &view.note;
+    json!({
+        "id": n.id,
+        "author": n.author,
+        "at": n.at.to_string(),
+        "text": n.text,
+        "concern": n.concern,
+        "corrects": n.corrects,
+        "corrected_by": view.corrected_by,
+        "withdrawal": n.withdrawal.as_ref().map(|w| json!({
+            "by": w.by,
+            "at": w.at.to_string(),
+            // An administrator, for a closed account (E03-REQ-111).
+            "for_closed_account": w.by_id != n.author_id,
+        })),
+        "can_correct": view.can_correct,
+        "can_withdraw": view.can_withdraw,
+    })
+}
+
+/// The notes of a study, oldest first.
+pub fn notes_json(notes: &[crate::NoteView]) -> Value {
+    json!(notes.iter().map(note_json).collect::<Vec<_>>())
+}
+
+/// The history of a study, newest first (E03-REQ-113): codes, the page writes the sentences.
+pub fn history_json(items: &[crate::HistoryItem]) -> Value {
+    use crate::HistoryItem;
+    let items: Vec<Value> = items
+        .iter()
+        .map(|item| match item {
+            HistoryItem::Revision(r) => json!({
+                "type": "revision",
+                "number": r.number,
+                "kind": r.kind,
+                "target": r.target,
+                "undoes": r.undoes,
+                "author": r.author,
+                "at": r.at.to_string(),
+            }),
+            HistoryItem::Note {
+                id,
+                author,
+                at,
+                concern,
+                corrects,
+            } => json!({
+                "type": "note",
+                "note": id,
+                "author": author,
+                "at": at.to_string(),
+                "concern": concern,
+                "corrects": corrects.is_some(),
+            }),
+            HistoryItem::Withdrawal {
+                note,
+                by,
+                at,
+                author,
+            } => json!({
+                "type": "withdrawal",
+                "note": note,
+                "by": by,
+                "at": at.to_string(),
+                "author": author,
+            }),
+        })
+        .collect();
+    json!(items)
+}
+
 /// The whole study as the page reads it.
 pub fn study_json(view: &StudyView) -> Value {
     let s = &view.stored;
@@ -731,6 +805,7 @@ pub fn study_json(view: &StudyView) -> Value {
         "figures": figures(view),
         "chart": chart(view),
         "verdict": verdict_json(view),
+        "notes": notes_json(&view.notes),
     })
 }
 

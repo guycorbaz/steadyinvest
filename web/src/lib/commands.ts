@@ -147,7 +147,6 @@ export const readWatchlist = () => ask<{ securities: WatchedSecurity[] }>('GET',
 export const follow = (ticker: string) => ask<void>('POST', 'watchlist', { ticker });
 export const stopFollowing = (ticker: string) => ask<void>('POST', 'watchlist/remove', { ticker });
 
-/** Columns that later stories fill are `null` until then. */
 export type StudyLine = {
 	id: string;
 	symbol: string;
@@ -159,7 +158,8 @@ export type StudyLine = {
 	validated_at: string | null;
 	validated_by: string | null;
 	editor: string | null;
-	notes: number | null;
+	/** The number of notes, corrections included. */
+	notes: number;
 	created_by: string;
 	created_at: string;
 };
@@ -459,6 +459,23 @@ export type Study = {
 	figures: Figures | null;
 	chart: Chart | null;
 	verdict: Verdict | null;
+	/** Oldest first; empty for an earlier revision (E03-REQ-106 to 111). */
+	notes: Note[];
+};
+/** A note: plain text, shown as text, never as HTML. */
+export type Note = {
+	id: string;
+	author: string;
+	at: string;
+	text: string;
+	concern: boolean;
+	/** The earlier note that this one corrects (E03-REQ-108). */
+	corrects: string | null;
+	corrected_by: string | null;
+	/** An administrator's withdrawal is for a closed account (E03-REQ-111). */
+	withdrawal: { by: string; at: string; for_closed_account: boolean } | null;
+	can_correct: boolean;
+	can_withdraw: boolean;
 };
 export const readStudy = (id: string) => ask<Study>('GET', `studies/${encodeURIComponent(id)}`);
 export const refreshPrice = (id: string) =>
@@ -556,3 +573,37 @@ export const readJudgment = (id: string, field: JudgmentField) =>
 		'GET',
 		`studies/${encodeURIComponent(id)}/judgments/${encodeURIComponent(field)}`
 	);
+
+/** E03-REQ-106, 108 — a note without the lock; with `corrects`, the correction of one's own. */
+export const addNote = (id: string, text: string, concern: boolean, corrects: string | null) =>
+	ask<{ notes: Note[] }>('POST', `studies/${encodeURIComponent(id)}/notes`, {
+		text,
+		concern,
+		corrects
+	});
+/** E03-REQ-110, 111 — withdraw a concern; the note stays. */
+export const withdrawConcern = (id: string, note: string) =>
+	ask<{ notes: Note[] }>(
+		'POST',
+		`studies/${encodeURIComponent(id)}/notes/${encodeURIComponent(note)}/withdrawal`
+	);
+
+/** One line of the history, newest first (E03-REQ-113). */
+export type HistoryItem =
+	| {
+			type: 'revision';
+			number: number;
+			kind: 'created' | 'entry' | 'undo' | 'validation';
+			/** `judgment:judged_avg_high_pe`, `fact:sales:2024`, `tag:sales:2024`, `price`… */
+			target: string | null;
+			undoes: number | null;
+			author: string;
+			at: string;
+	  }
+	| { type: 'note'; note: string; author: string; at: string; concern: boolean; corrects: boolean }
+	| { type: 'withdrawal'; note: string; by: string; at: string; author: string };
+export const readHistory = (id: string) =>
+	ask<{ items: HistoryItem[] }>('GET', `studies/${encodeURIComponent(id)}/history`);
+/** E03-REQ-114 — an earlier revision, for reading, with its verdict. */
+export const readRevision = (id: string, number: number) =>
+	ask<Study>('GET', `studies/${encodeURIComponent(id)}/revisions/${number}`);

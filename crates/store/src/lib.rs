@@ -7,6 +7,7 @@ mod accounts;
 mod backup;
 mod mail;
 mod members;
+mod notes;
 mod rights;
 mod runs;
 mod securities;
@@ -18,6 +19,7 @@ pub use accounts::{Member, NewMember};
 pub use backup::{BackupError, BackupFile, Backups, Content, Kind};
 pub use mail::MailSettings;
 pub use members::Change;
+pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
 pub use runs::BackupRun;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use studies::{

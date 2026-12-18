@@ -3,7 +3,7 @@ title: "A member validates a study and compares with the validation"
 type: feature
 ticket: 7
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: '6aff63bf8c79700482e653139135a038694f9961'
 route: full
 route_source: auto

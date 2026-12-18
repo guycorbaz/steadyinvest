@@ -136,6 +136,9 @@ browse "$http" chart
 echo "A member validates a study and compares it with the validation"
 browse "$http" validation
 
+echo "Members add notes and concerns and read the history"
+browse "$http" notes
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do

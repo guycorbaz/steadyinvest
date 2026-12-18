@@ -78,7 +78,7 @@ The \textbf{Judgments} block holds the average high and low P/E, the estimated h
 
 \subsection{One editor at a time}
 
-While a member edits a study, the others see a band with that member's name and the time they started, and \textbf{Edit} is disabled with the reason beside it. A page that shows a study asks the server every 5 seconds who edits and whether a newer version is saved; it does not ask while its tab is hidden. When another member saves changes, the values you read stay as they are and a band says so, with \textbf{Show them}.
+While a member edits a study, the others see a band with that member's name and the time they started, and \textbf{Edit} is disabled with the reason beside it. With the studies level, the band adds that you can add a note: notes never need the lock. A page that shows a study asks the server every 5 seconds who edits and whether a newer version is saved; it does not ask while its tab is hidden. When another member saves changes, the values you read stay as they are and a band says so, with \textbf{Show them}.
 
 A lock ends after 15 minutes without input: a confirmed entry, or a key typed in a field. Two minutes before, a band gives the time of the end, with \textbf{Keep editing}. When the lock ends, for that reason or because an administrator ended it, the page says when and why. Every confirmed entry is saved; a value that was not confirmed stays in its field, read-only, so that you can copy it, and \textbf{Edit again} takes the lock back if nobody else has it. If you open the study in a second tab, that tab offers \textbf{Edit here}, which moves the lock to it. If your session ends or the server does not answer, the page keeps the open field and says that it is not saved.
 
@@ -103,6 +103,20 @@ While you edit, a panel beside \textbf{Validate} lists what still blocks the val
 \textbf{Validate} records the verdict of that moment with your name and the date, as a new revision of the study; nothing before it is changed. The figures of a validated verdict are kept with 6 decimals, and two figures count as equal when they differ by at most one unit of the sixth decimal. The bar then says \emph{Validated by Anna on 18.12.2026}. When a judgment, the rationale or a figure of the study changes afterwards, the study is \emph{Changed since the validation}; a new price or new trailing earnings alone do not change it, and going back to the validated values makes it validated again. A study never validated is a \emph{Draft}. Only a validated study whose every input is checked and fresh shows the full colour of its zone; a draft, or a study changed since its validation, stays hatched and the bar says \emph{Provisional} with \emph{not validated} or \emph{changed since the validation}.
 
 When the zone, one of the four criteria (upside/downside at least 3, relative value under its ceiling, price in the buy zone, appreciation at least double) or the method version differs from the validation, a band says so. Section 4 states the four criteria as they are now. \textbf{Compare with the validation} shows every figure of the validation beside its present value, and says which differ.
+
+\subsection{Notes and concerns}
+
+With the studies level, you add a note under \textbf{Notes} at any time, even while someone else edits the study: \textbf{Add a note}. A note shows its author and its date, and nobody can change or delete it. To put one of your notes right, choose \textbf{Correct}: it writes a new note that names the earlier one, which stays as it was; a note is corrected once, by the next note. A note is plain text: line breaks are kept, and nothing in it is read as a link or as formatting.
+
+Tick \textbf{Concern} to mark a note as a concern (\emph{Réserve} in French). An open concern stands beside the verdict bar, for every reader, until its author chooses \textbf{Withdraw the concern}; the withdrawal is recorded with its name and date, and the note stays. Correcting a concern withdraws it, and the correction may be a concern again. When the account of its author is closed, an administrator may withdraw the concern, and the record names that administrator. A concern never blocks the validation. The list of studies gives the number of notes of each study, corrections included.
+
+\subsection{History}
+
+\textbf{History}, at the end of the study, lists every change, newest first: when, who, and what --- the creation of the study, a judgment, a figure typed, a check, a price typed, an undo, a validation, a note, a concern, a correction, a concern withdrawn. \textbf{Open revision} shows the study as that revision left it, for reading: its judgments and its verdict, with the price and the figures known at that time. While you edit, each judgment there offers \textbf{Copy this value}, which puts the earlier value in its field; it is saved only when you confirm it, as any value you type.
+
+\subsection{On a phone}
+
+On a narrow screen, a study shows only its verdict bar, its judgments and its notes, with \textbf{Add a note}. The figures, the charts, the history and editing need a wider screen.
 
 \section{Watchlist}
 

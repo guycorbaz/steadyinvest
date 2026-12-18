@@ -59,7 +59,9 @@ test('the others see who edits, and Edit is disabled with the reason', async () 
 
 	// E03-REQ-52, 53 — a studies member: the band of their level, "Edit" disabled with the reason.
 	await gina.goto(study);
-	const band = new RegExp(`^Anna has been editing this study since ${time}\\. You can read it\\.$`);
+	const band = new RegExp(
+		`^Anna has been editing this study since ${time}\\. You can read it and add a note\\.$`
+	);
 	await expect(gina.getByText(band)).toBeVisible();
 	const edit = gina.getByRole('button', { name: 'Edit', exact: true });
 	await expect(edit).toBeDisabled();
@@ -69,7 +71,8 @@ test('the others see who edits, and Edit is disabled with the reason', async () 
 
 	// A read-only member: the band of their level, and nothing to edit.
 	await iris.goto(study);
-	await expect(iris.getByText(band)).toBeVisible();
+	const readOnly = new RegExp(`^Anna has been editing this study since ${time}\\. You can read it\\.$`);
+	await expect(iris.getByText(readOnly)).toBeVisible();
 	await expect(iris.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
 });
 
@@ -160,7 +163,7 @@ test('an administrator ends a lock after seeing the last input, and the holder l
 
 	// E03-REQ-61, 62 — Anna sees the band of an administrator and confirms with the last input.
 	await expect(
-		anna.getByText(new RegExp(`^Gina modifie cette étude depuis ${time}\\. Vous pouvez la lire, ou`))
+		anna.getByText(new RegExp(`^Gina modifie cette étude depuis ${time}\\. Vous pouvez la lire, ajouter une note, ou`))
 	).toBeVisible({ timeout: 8000 });
 	// The question is asked in the page; Annuler leaves Gina's editing open.
 	const ask = anna.getByRole('dialog');

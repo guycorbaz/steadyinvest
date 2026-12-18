@@ -11,7 +11,10 @@
      value is stored once, by an ordinary entry, when the line is released.
      E03-REQ-91 to 105 — in edit mode, the panel lists what blocks the validation, each item leading
      to its place, and "Validate" waits until it is empty; the state, the band and the comparison
-     with the validation are for every reader. -->
+     with the validation are for every reader.
+     E03-REQ-106 to 116 — notes without the lock, the open concerns beside the verdict, the history
+     with an earlier revision; on a narrow screen only the verdict bar, the judgments and the notes
+     with "Add a note" (no grid entry, no line dragging). -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
@@ -33,6 +36,8 @@
 	} from '#lib/verdict.ts';
 	import Comparison from './Comparison.svelte';
 	import GrowthChart from './GrowthChart.svelte';
+	import History from './History.svelte';
+	import Notes from './Notes.svelte';
 	import PeChart from './PeChart.svelte';
 	import VerdictBar from './VerdictBar.svelte';
 
@@ -557,6 +562,19 @@
 		);
 	}
 
+	/** E03-REQ-109 — the concerns not withdrawn, beside the verdict. */
+	const concerns = $derived(study?.notes.filter((n) => n.concern && n.withdrawal === null) ?? []);
+
+	/** E03-REQ-115 — an earlier value in its field, as if typed: the holder confirms it or presses
+	 * Escape (INV-1: the copy saves nothing). */
+	function copyValue(field: server.DecimalJudgment | 'rationale', text: string) {
+		const box = document.getElementById(`j-${field}`);
+		if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement)) return;
+		box.value = text;
+		box.dispatchEvent(new Event('input', { bubbles: true }));
+		box.focus();
+	}
+
 	/** E03-REQ-91 — the panel's items, each leading to its place. */
 	const blockers = $derived(
 		study ? blockerItems(study.blockers, (field) => judgmentName(field as server.JudgmentField)) : []
@@ -964,9 +982,12 @@
 				<p class="text-sm text-muted">{t('study-form-title')}</p>
 				<h1 class="text-2xl font-semibold">{study.company_name ?? study.symbol}</h1>
 			</div>
-			<p class="rounded border border-field px-2 py-1 text-sm">{stateText(study.state)}</p>
+			<p class="rounded border border-field px-2 py-1 text-sm max-sm:hidden">{stateText(study.state)}</p>
 		</div>
-		<dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
+		<!-- E03-REQ-116 — a narrow screen keeps the name of the study, not its details. -->
+		<dl
+			class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm max-sm:hidden sm:grid-cols-[auto_1fr_auto_1fr]"
+		>
 			<dt class="text-muted">{t('watchlist-symbol')}</dt>
 			<dd>{study.symbol}</dd>
 			<dt class="text-muted">{t('watchlist-exchange')}</dt>
@@ -1003,7 +1024,7 @@
 			<dd>{t('study-prepared-by', { name: study.created_by, date: shortMoment(study.created_at) })}</dd>
 		</dl>
 		{#if study.statement_currency && study.statement_currency !== study.quote_currency}
-			<p class="mt-3 text-sm">
+			<p class="mt-3 text-sm max-sm:hidden">
 				{t('study-currencies-differ', {
 					statements: study.statement_currency,
 					quote: study.quote_currency
@@ -1011,12 +1032,13 @@
 			</p>
 		{/if}
 		{#if study.typed_currency}
-			<p class="mt-3 text-sm">
+			<p class="mt-3 text-sm max-sm:hidden">
 				{t('study-typed-currency', { quote: study.quote_currency, typed: study.typed_currency })}
 			</p>
 		{/if}
 		{#if changes}
-			<div class="mt-3 flex flex-wrap items-end gap-2">
+			<!-- E03-REQ-116 — no entry on a narrow screen: no "Edit", no typed price. -->
+			<div class="mt-3 flex flex-wrap items-end gap-2 max-sm:hidden">
 				<button
 					type="button"
 					onclick={refresh}
@@ -1067,7 +1089,7 @@
 	</header>
 
 	<!-- The bands of the lock. None takes the focus (E03-REQ-66). -->
-	<div role="status" class="text-sm">
+	<div role="status" class="text-sm max-sm:hidden">
 		{#if signedOut}
 			<div class="mt-4 rounded-lg border border-error bg-error-soft px-4 py-2 text-error">
 				<p>{t('study-signed-out')}</p>
@@ -1133,8 +1155,11 @@
 					>
 						{t('study-end-editing')}
 					</button>
+				{:else if changes}
+					<!-- E03-REQ-52 — the studies level reads and adds a note (E03-REQ-106). -->
+					{t('study-held-note', { name: study.editor.name, since: when(study.editor.since) })}
 				{:else}
-					<!-- E03-REQ-52 — both other levels may read; notes come with story 3.8. -->
+					<!-- E03-REQ-52 — the read-only level reads. -->
 					{t('study-held', { name: study.editor.name, since: when(study.editor.since) })}
 				{/if}
 			</p>
@@ -1184,9 +1209,29 @@
 	     lock holder below it. -->
 	<div class="sticky top-0 z-10 mt-4 flex flex-col gap-2 bg-surface pb-1">
 		<VerdictBar study={shown ?? study} />
+		{#if concerns.length > 0}
+			<!-- E03-REQ-109, 112 — each concern stands beside the verdict until it is withdrawn; it
+			     never blocks the validation. -->
+			<section
+				aria-label={t('notes-concerns')}
+				class="rounded-lg border-2 border-ink bg-white px-4 py-2 text-sm"
+				data-concerns
+			>
+				<ul class="flex flex-col gap-1">
+					{#each concerns as concern (concern.id)}
+						<li class="truncate">
+							<a class="underline underline-offset-4" href="#note-{concern.id}"
+								>{t('notes-concern-of', { name: concern.author, date: shortMoment(concern.at) })}</a
+							>
+							{concern.text}
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 	{#if editing}
 		<!-- The tools of the lock holder, and the status line of the entries (E03-REQ-37). -->
-		<div class="rounded-lg border border-line bg-white px-4 py-2 text-sm">
+		<div class="rounded-lg border border-line bg-white px-4 py-2 text-sm max-sm:hidden">
 			<div class="flex flex-wrap items-center gap-2">
 				<button
 					type="button"
@@ -1282,16 +1327,23 @@
 	{/if}
 	</div>
 	<p id="verdict-announced" class="sr-only" aria-live="polite">{announced}</p>
-	<Comparison study={shown ?? study} />
+	<div class="max-sm:hidden">
+		<Comparison study={shown ?? study} />
+	</div>
 
 	<!-- E03-REQ-45 to 51 — the judgments of the study, typed by the lock holder. -->
 	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
 		<h2 id="judgments-title" class="text-lg font-semibold">{t('study-judgments')}</h2>
 		<p class="text-sm text-muted">{t('study-judgments-rule')}</p>
-		<dl class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm">
+		<!-- E03-REQ-116 — on a narrow screen the judgments are for reading, even for the lock holder,
+		     whose tools are hidden there: each value under its name, so a long one does not wrap word
+		     by word; the fields are for a wide screen. -->
+		<dl
+			class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm max-sm:grid-cols-[1fr_auto] max-sm:gap-y-0"
+		>
 			{#each server.DECIMAL_JUDGMENTS as field (field)}
 				{@const value = lineValue(field)}
-				<dt>
+				<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">
 					{#if fieldsShown}
 						<label for="j-{field}">{judgmentName(field)}</label>
 					{:else}
@@ -1305,8 +1357,9 @@
 							value={editable(value, decimal)}
 							readonly={!editing}
 							confirm={(text) => confirmJudgment(field, text)}
-							class="w-32 rounded border border-field px-2 py-1 text-right read-only:bg-surface"
+							class="w-32 rounded border border-field px-2 py-1 text-right read-only:bg-surface max-sm:hidden"
 						/>
+						<span class="sm:hidden" data-judgment={field}>{value == null ? none() : amount(value)}</span>
 					{:else}
 						{value == null ? none() : amount(value)}
 					{/if}
@@ -1329,13 +1382,13 @@
 					{@const gap = earnings ? f.s1.eps_gap : null}
 					{@const reason = value == null && !proposal && !('growth' in line)}
 					{#if (value == null && proposal) || reason || gap != null}
-						<dd class="col-span-3 -mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+						<dd class="col-span-3 -mt-1 flex flex-wrap max-sm:col-span-2 max-sm:mt-0 items-center gap-x-3 gap-y-1 text-sm">
 							{#if value == null && proposal}
 								<span class="underline decoration-dotted underline-offset-4">{proposalText(proposal)}</span>
 								{#if editing}
 									<button
 										type="button"
-										class="rounded border border-field px-2 hover:bg-surface"
+										class="rounded border border-field px-2 hover:bg-surface max-sm:hidden"
 										aria-label={t('study-accept-of', { judgment: judgmentName(field) })}
 										onclick={() => acceptProposal(field)}>{t('study-accept')}</button
 									>
@@ -1353,10 +1406,13 @@
 					{/if}
 				{/if}
 			{/each}
-			<dt>{judgmentName('forecast_low_option')}</dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">{judgmentName('forecast_low_option')}</dt>
 			<dd>
 				{#if editing}
-					<fieldset onfocusout={optionLeave}>
+					<span class="sm:hidden" data-judgment="forecast_low_option"
+						>{optionName(study.judgment.option)}</span
+					>
+					<fieldset onfocusout={optionLeave} class="max-sm:hidden">
 						<legend class="sr-only">{judgmentName('forecast_low_option')}</legend>
 						{#each ['a', 'b', 'c', 'd'] as const as letter (letter)}
 							<label class="flex items-center gap-2">
@@ -1384,10 +1440,15 @@
 					onclick={() => showDetails('forecast_low_option')}>{t('study-j-details')}</button
 				>
 			</dd>
-			<dt>{judgmentName('excluded_years')}</dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">{judgmentName('excluded_years')}</dt>
 			<dd>
 				{#if editing && study.years.length > 0}
-					<fieldset class="flex flex-wrap gap-x-4">
+					<span class="sm:hidden" data-judgment="excluded_years"
+						>{study.judgment.excluded_years.length === 0
+							? t('study-j-excluded-none')
+							: study.judgment.excluded_years.join(', ')}</span
+					>
+					<fieldset class="flex flex-wrap gap-x-4 max-sm:hidden">
 						<legend class="sr-only">{judgmentName('excluded_years')}</legend>
 						{#each study.years as year (year.year)}
 							<label class="flex items-center gap-1">
@@ -1415,7 +1476,7 @@
 					onclick={() => showDetails('excluded_years')}>{t('study-j-details')}</button
 				>
 			</dd>
-			<dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">
 				{#if fieldsShown}
 					<label for="j-rationale">{judgmentName('rationale')}</label>
 				{:else}
@@ -1430,8 +1491,9 @@
 						value={study.judgment.rationale ?? ''}
 						readonly={!editing}
 						confirm={(text) => save({ kind: 'rationale', text })}
-						class="h-24 w-full rounded border border-field px-2 py-1 read-only:bg-surface"
+						class="h-24 w-full rounded border border-field px-2 py-1 read-only:bg-surface max-sm:hidden"
 					/>
+					<p class="whitespace-pre-line sm:hidden" data-judgment="rationale">{study.judgment.rationale ?? none()}</p>
 				{:else}
 					<p class="whitespace-pre-line">{study.judgment.rationale ?? none()}</p>
 				{/if}
@@ -1499,15 +1561,29 @@
 		</div>
 	</section>
 
+	<!-- E03-REQ-106 to 111 — the notes, read by every member, added by the studies level. -->
+	<Notes
+		study={study.id}
+		notes={study.notes}
+		write={changes}
+		onnotes={(notes) => {
+			if (study) study.notes = notes;
+		}}
+	/>
+
 	{#if !f}
-		<p class="mt-4 text-sm">{t('study-figures-unavailable')}</p>
+		<p class="mt-4 text-sm max-sm:hidden">{t('study-figures-unavailable')}</p>
 	{:else if f.low_confidence}
-		<p class="mt-4 text-sm">{t('study-low-confidence')}</p>
+		<p class="mt-4 text-sm max-sm:hidden">{t('study-low-confidence')}</p>
 	{/if}
 
 	{#each sections as section (section.number)}
 		{@const isFolded = folded.includes(section.number)}
-		<section class="mt-6 rounded-lg border border-line bg-white" aria-labelledby="s{section.number}-title">
+		<!-- E03-REQ-116 — sections 1 to 5, their grid and their charts: not on a narrow screen. -->
+		<section
+			class="mt-6 rounded-lg border border-line bg-white max-sm:hidden"
+			aria-labelledby="s{section.number}-title"
+		>
 			<h2 id="s{section.number}-title" class="text-lg font-semibold">
 				<button
 					type="button"
@@ -1924,6 +2000,19 @@
 			</div>
 		</section>
 	{/each}
+
+	<div class="max-sm:hidden">
+		<History
+			study={study.id}
+			{editing}
+			{decimal}
+			{judgmentName}
+			{figureName}
+			{optionName}
+			copy={copyValue}
+			mark={`${study.version}:${study.notes.map((n) => `${n.id}${n.withdrawal ? '-' : ''}`).join()}`}
+		/>
+	</div>
 {:else if !refusal}
 	<p role="status" class="py-10 text-center text-muted">{t('loading')}</p>
 {/if}

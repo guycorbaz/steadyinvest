@@ -397,6 +397,20 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({}),
             Some("read_only"),
         ),
+        (
+            "POST",
+            study("/notes"),
+            json!({ "text": "x", "concern": true }),
+            studies,
+        ),
+        (
+            "POST",
+            study(&format!("/notes/{member}/withdrawal")),
+            json!({}),
+            studies,
+        ),
+        ("GET", study("/history"), json!({}), Some("read_only")),
+        ("GET", study("/revisions/1"), json!({}), Some("read_only")),
     ]
 }
 
@@ -626,5 +640,106 @@ async fn an_administrator_saves_the_provider_key_which_is_never_shown() {
         .await;
     assert_eq!(got.status, StatusCode::NOT_FOUND);
     assert_eq!(got.body["code"], "unknown_security");
+    here.db.remove().await;
+}
+
+/// E03-REQ-106 to 114 — a note over HTTP, its text as typed; the history and an earlier revision;
+/// the notes column of the list; codes for an empty note and an unknown revision.
+#[tokio::test]
+async fn a_member_adds_a_note_and_reads_the_history_over_http() {
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let body = json!({ "ticker": "HAND.SW", "empty": true, "currency": "CHF" });
+    let created = here.send("POST", "/app/studies", &admin, body).await;
+    let id = created.body["id"].as_str().unwrap().to_string();
+    let notes = format!("/app/studies/{id}/notes");
+
+    let text = "<script>alert(1)</script>\nSecond line";
+    let body = json!({ "text": text, "concern": true });
+    let got = here.send("POST", &notes, &admin, body).await;
+    assert_eq!(got.status, StatusCode::OK);
+    let note = &got.body["notes"][0];
+    assert_eq!(
+        note["text"], text,
+        "kept as typed: the page shows it as text"
+    );
+    assert_eq!(note["concern"], true);
+    assert_eq!(note["can_withdraw"], true);
+    let note_id = note["id"].as_str().unwrap().to_string();
+
+    let got = here
+        .send("POST", &notes, &admin, json!({ "text": "  " }))
+        .await;
+    assert_eq!(
+        (got.status, got.body["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("empty_note"))
+    );
+    let got = here
+        .send(
+            "POST",
+            &notes,
+            &admin,
+            json!({ "text": "x", "colour": "red" }),
+        )
+        .await;
+    assert_eq!(got.body["code"], "invalid_request");
+
+    let withdrawal = format!("{notes}/{note_id}/withdrawal");
+    let got = here.send("POST", &withdrawal, &admin, json!({})).await;
+    assert_eq!(got.body["notes"][0]["withdrawal"]["by"], "Anna");
+    let got = here.send("POST", &withdrawal, &admin, json!({})).await;
+    assert_eq!(
+        (got.status, got.body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("no_open_concern"))
+    );
+
+    // E03-REQ-107 — a note is never edited nor removed, and neither is its withdrawal.
+    let one = format!("{notes}/{note_id}");
+    for (method, path) in [
+        ("PUT", &one),
+        ("PATCH", &one),
+        ("DELETE", &one),
+        ("PUT", &withdrawal),
+        ("PATCH", &withdrawal),
+        ("DELETE", &withdrawal),
+    ] {
+        let got = here
+            .send(method, path, &admin, json!({ "text": "changed" }))
+            .await;
+        assert!(
+            matches!(got.status.as_u16(), 404 | 405),
+            "{method} {path}: {}",
+            got.status
+        );
+        assert_eq!(got.body["code"], "not_found", "{method} {path}");
+    }
+
+    let study = here.get(&format!("/app/studies/{id}"), &admin).await;
+    assert_eq!(study.body["notes"][0]["id"], note_id.as_str());
+    assert_eq!(study.body["notes"][0]["text"], text);
+    assert_eq!(study.body["notes"].as_array().unwrap().len(), 1);
+    let history = here
+        .get(&format!("/app/studies/{id}/history"), &admin)
+        .await;
+    let kinds: Vec<&str> = history.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["withdrawal", "note", "revision"]);
+    let first = here
+        .get(&format!("/app/studies/{id}/revisions/1"), &admin)
+        .await;
+    assert_eq!(first.body["version"], 1);
+    let none = here
+        .get(&format!("/app/studies/{id}/revisions/7"), &admin)
+        .await;
+    assert_eq!(
+        (none.status, none.body["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("unknown_revision"))
+    );
+    let list = here.get("/app/studies", &admin).await;
+    assert_eq!(list.body["studies"][0]["notes"], 1);
     here.db.remove().await;
 }

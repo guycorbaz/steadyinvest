@@ -297,7 +297,7 @@ impl Services {
         let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
         let view = self
-            .view(member.id, stored, judgment.clone(), typed_currency)
+            .view(member, stored, judgment.clone(), typed_currency)
             .await?;
         let blockers = blockers(&view);
         if !blockers.is_empty() {

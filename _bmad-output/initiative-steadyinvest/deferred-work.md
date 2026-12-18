@@ -93,6 +93,10 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-two-members-share-a-study-one-editor-at-a-time-plan.md`
   summary: The holder band tells studies and read-only members alike "You can read it." (`study-held`); once notes exist (story 3.8), the studies level gets the screens' "You can read it and add a note."
   evidence: E03-REQ-52 asks for the text of each level; promising a note before notes exist would be false (INV-8). The ticket note could not be added: story 3.8 already has a plan file.
+  done (story 3.8, 2026-12-18): `study-held-note` "…You can read it and add a note." for the studies level, `study-held` "…You can read it." for read-only; the administrator's band adds "add a note".
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-the-proposed-projection-and-the-verdict-bar-plan.md`
   summary: Two notions of a stale price exist: the web verdict counts 7 calendar days by the UTC date (`services::studies::PRICE_STALE_DAYS`), while `report::price_age` counts trading days in the owner's time zone; epic-automatic-data must unify them.
   evidence: Story 3.5 follows the epic Notes (7 calendar days) and marks the read copy `aged`; `report::price_age::apply_price_age` (desktop rule, default 1 trading day) is not called by `services`. Independent review of PR #317.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-members-add-notes-and-concerns-and-read-the-history-plan.md`
+  summary: A note or a withdrawn concern reaches another open page only when it reads the study again (its own entry, "Show them", a reload); the lock poll does not announce it.
+  evidence: A note adds no revision (INV-3), so the version that the 5-second poll compares does not move. A count of notes in the lock state would let the page read the notes again; left to the UX review at the end of epic 3.
