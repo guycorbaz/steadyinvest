@@ -84,6 +84,7 @@ backups-last-failed = Dernière sauvegarde : { $date }, échouée. Raison : { 
 backups-folder-failed = Le dossier de sauvegarde est illisible. Raison : { $reason }
 backups-make = Sauvegarder maintenant
 backups-made = La sauvegarde est faite.
+backups-running = Une sauvegarde est en cours. Cette page en montre le résultat à la fin.
 backups-download = Télécharger
 backups-download-of = Télécharger la sauvegarde du { $date }
 backups-size = { $size } ko

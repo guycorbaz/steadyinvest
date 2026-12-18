@@ -85,6 +85,7 @@ backups-last-failed = Last backup: { $date }, failed. Reason: { $reason }
 backups-folder-failed = The backup folder cannot be read. Reason: { $reason }
 backups-make = Back up now
 backups-made = The backup is written.
+backups-running = A backup is under way. This page shows its result when it ends.
 backups-download = Download
 backups-download-of = Download the backup of { $date }
 backups-size = { $size } kB

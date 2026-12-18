@@ -555,16 +555,33 @@ async fn backups(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
             })
         })
         .collect();
-    Ok(Json(
-        json!({ "last": last, "files": files, "folder_reason": reason }),
-    ))
+    Ok(Json(json!({
+        "last": last,
+        "files": files,
+        "folder_reason": reason,
+        "running": state.running,
+    })))
 }
 
-async fn request_backup(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+/// Answers once the backup has started, not when it ends: a large database takes longer than
+/// `REQUEST_WAIT`. The page follows `running`, then finds the result under the moment given here.
+async fn request_backup(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+) -> Reply<(StatusCode, Json<Value>)> {
     let caller = caller(&shared, &headers).await?;
-    let file = shared.services.request_backup(&caller).await?;
-    tracing::info!(file = file.name, "backup written");
-    Ok(Json(json!({ "name": file.name })))
+    let (at, work) = shared.services.start_backup(&caller)?;
+    tokio::spawn(
+        async move {
+            match work.await {
+                Ok(Ok(file)) => tracing::info!(file = file.name, "backup written"),
+                Ok(Err(e)) => tracing::error!(error = %e, "backup failed"),
+                Err(e) => tracing::error!(error = %e, "the backup stopped"),
+            }
+        }
+        .in_current_span(),
+    );
+    Ok((StatusCode::ACCEPTED, Json(json!({ "at": at.to_string() }))))
 }
 
 async fn download_backup(

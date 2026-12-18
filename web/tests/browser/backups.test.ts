@@ -10,7 +10,8 @@ test('an administrator makes a backup and downloads it', async ({ browser }) => 
 	await openAdministration(page, 'Sauvegardes');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sauvegardes');
 	await page.getByRole('button', { name: 'Sauvegarder maintenant' }).click();
-	await expect(page.getByText('La sauvegarde est faite.')).toBeVisible();
+	// The page follows the backup until it ends: a loaded machine may take a while.
+	await expect(page.getByText('La sauvegarde est faite.')).toBeVisible({ timeout: 60_000 });
 	await expect(page.getByText(/^Dernière sauvegarde.*réussie\.$/)).toBeVisible();
 	const requested = page.getByRole('listitem').filter({ hasText: 'à la demande' });
 	await expect(requested).toHaveCount(1);

@@ -162,7 +162,9 @@ impl Backups {
 
     /// Save the whole database. `structure` is its last migration.
     ///
-    /// Sessions and failed sign-ins stay out: a restored database must not reopen old sessions.
+    /// Sessions and failed sign-ins stay out: a restored database must not reopen old sessions. The
+    /// record of past backups stays out too: on another machine, it would name files that are not
+    /// there and could skip the night's backup.
     pub async fn write(
         &self,
         kind: Kind,
@@ -217,6 +219,7 @@ impl Backups {
             .args(["--format=custom", "--no-owner", "--no-privileges"])
             .args(["--exclude-table-data=public.sessions"])
             .args(["--exclude-table-data=public.sign_in_failures"])
+            .args(["--exclude-table-data=public.backup_runs"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()

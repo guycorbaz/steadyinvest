@@ -113,9 +113,12 @@ export type BackupState = {
 	last: { at: string; reason: string | null } | null;
 	files: BackupFile[];
 	folder_reason: string | null;
+	/** A backup is being written, nightly or requested. */
+	running: boolean;
 };
 export const readBackups = () => ask<BackupState>('GET', 'backups');
-export const requestBackup = () => ask<{ name: string }>('POST', 'backups');
+/** Starts a backup and answers at once with its moment: its result comes under that moment. */
+export const requestBackup = () => ask<{ at: string }>('POST', 'backups');
 /** E03-REQ-117 — the PDF of a study, in the reader's language, and the name the server gives it;
  * a refusal as any other. */
 export async function readStudyPdf(id: string): Promise<{ pdf: Blob; name: string }> {

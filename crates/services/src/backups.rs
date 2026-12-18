@@ -2,10 +2,11 @@
 
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::tz::TimeZone;
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Timestamp, Unit};
 use std::path::PathBuf;
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use steadyinvest_store::{BackupFile, BackupRun, Backups, Kind, latest_structure};
+use tokio::task::JoinHandle;
 
 pub const NIGHTLY_KEPT: usize = 30;
 /// Universal time: three or four in the morning in Switzerland.
@@ -18,7 +19,12 @@ pub struct BackupState {
     pub last: Option<BackupRun>,
     /// The latest first. The reason when the folder cannot be read.
     pub files: Result<Vec<BackupFile>, String>,
+    /// A backup is being written, nightly or requested.
+    pub running: bool,
 }
+
+/// A requested backup on its way: the file, or why there is none.
+pub type StartedBackup = JoinHandle<Result<BackupFile, Refusal>>;
 
 /// The latest moment at which a nightly backup was due.
 fn last_due(now: Timestamp) -> Option<Timestamp> {
@@ -39,9 +45,14 @@ impl Services {
             .ok_or_else(|| Refusal::Internal("no backup folder".to_string()))
     }
 
+    /// The moment of a run, as the table keeps it: the page finds its own run by it.
+    fn run_moment(&self) -> Timestamp {
+        let now = self.clock.now();
+        now.round(Unit::Microsecond).unwrap_or(now)
+    }
+
     /// Write one backup and record the result, good or bad.
-    async fn run_backup(&self, kind: Kind) -> Result<BackupFile, Refusal> {
-        let at = self.clock.now();
+    async fn run_backup(&self, kind: Kind, at: Timestamp) -> Result<BackupFile, Refusal> {
         let written = self.backups()?.write(kind, latest_structure(), at).await;
         let result = match &written {
             Ok(file) => Ok(file.name.clone()),
@@ -116,7 +127,7 @@ impl Services {
             .acquire()
             .await
             .map_err(|e| Refusal::Internal(e.to_string()))?;
-        let file = self.run_backup(Kind::Nightly).await?;
+        let file = self.run_backup(Kind::Nightly, self.run_moment()).await?;
         // The new one is safe: the oldest may go.
         self.backups()?.trim(&file, NIGHTLY_KEPT).await?;
         Ok(Some(file))
@@ -124,26 +135,43 @@ impl Services {
 
     pub async fn backup_state(&self, caller: &Caller) -> Result<BackupState, Refusal> {
         caller.allowed(Permission::ManageBackups)?;
+        // Before the last run: a run records itself before it ends, so "not running" read first
+        // means its record is there to read.
+        let running = self.one_backup.available_permits() == 0;
         let files = self.backups()?.list().await.map_err(|e| e.to_string());
         let known = files.as_deref().unwrap_or_default();
         Ok(BackupState {
             last: self.find_last_run(None, known).await?,
             files,
+            running,
         })
     }
 
-    /// Write a backup now. It stays until someone removes it on the machine.
-    pub async fn request_backup(&self, caller: &Caller) -> Result<BackupFile, Refusal> {
+    /// Start a backup and give its moment at once, before `pg_dump` has done anything: a large
+    /// database may take longer than a request may wait. The run ends with its record, which
+    /// `backup_state` shows under that moment. The file stays until someone removes it on the
+    /// machine.
+    pub fn start_backup(&self, caller: &Caller) -> Result<(Timestamp, StartedBackup), Refusal> {
         caller.allowed(Permission::ManageBackups)?;
+        self.backups()?;
+        let one = Arc::clone(&self.one_backup)
+            .try_acquire_owned()
+            .map_err(|_| Refusal::BackupRunning)?;
+        let at = self.run_moment();
         // On its own: it goes on when the administrator closes the page.
         let services = self.clone();
         let work = tokio::spawn(async move {
-            let _one = services
-                .one_backup
-                .try_acquire()
-                .map_err(|_| Refusal::BackupRunning)?;
-            services.run_backup(Kind::Requested).await
+            let written = services.run_backup(Kind::Requested, at).await;
+            // Only once the result is recorded: `running` then turns false.
+            drop(one);
+            written
         });
+        Ok((at, work))
+    }
+
+    /// Write a backup now and wait for it.
+    pub async fn request_backup(&self, caller: &Caller) -> Result<BackupFile, Refusal> {
+        let (_, work) = self.start_backup(caller)?;
         work.await.map_err(|e| Refusal::Internal(e.to_string()))?
     }
 
