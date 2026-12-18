@@ -103,6 +103,10 @@ impl TestDatabase {
     /// command of its tests use. Opening again would replace the role password under the pool of
     /// the first store, which then fails as soon as it needs one more connection ("password
     /// authentication failed", seen once in CI on PR #315).
+    ///
+    /// The same holds after a test that restarts with `store()`: the shared store, and every
+    /// service built on it, is stale from then on. Such a test uses only the restarted store, and
+    /// never calls `shared_store` again.
     pub async fn shared_store(&self) -> Store {
         // Held while opening: two first calls at once must not open twice.
         let mut shared = self.shared.lock().await;
