@@ -193,6 +193,44 @@ async fn add_facts(
     Ok(())
 }
 
+/// Add a figure that a member typed, as the next revision of its kind and period, whatever the
+/// value before it: the member is its source (E03-REQ-44). Its identifier.
+pub(crate) async fn add_typed_fact(
+    db: &mut PgConnection,
+    security: Uuid,
+    fact: &NewFact,
+    provider: &str,
+    member: Uuid,
+    now: Timestamp,
+) -> Result<Uuid, sqlx::Error> {
+    let last: Option<i32> = sqlx::query_scalar(
+        "SELECT max(revision) FROM facts WHERE security_id = $1 AND kind = $2 AND period = $3",
+    )
+    .bind(security)
+    .bind(&fact.kind)
+    .bind(&fact.period)
+    .fetch_one(&mut *db)
+    .await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, provider, \
+         first_seen_at, member_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    )
+    .bind(id)
+    .bind(security)
+    .bind(&fact.kind)
+    .bind(&fact.period)
+    .bind(last.unwrap_or(0) + 1)
+    .bind(fact.value)
+    .bind(&fact.currency)
+    .bind(provider)
+    .bind(now.to_sqlx())
+    .bind(member)
+    .execute(db)
+    .await?;
+    Ok(id)
+}
+
 fn fact(r: &sqlx::postgres::PgRow) -> Result<Fact, sqlx::Error> {
     let at: jiff_sqlx::Timestamp = r.try_get("first_seen_at")?;
     Ok(Fact {
