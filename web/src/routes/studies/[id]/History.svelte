@@ -207,7 +207,8 @@
 						<dt>{judgmentName(field)}</dt>
 						<dd class="tabular-nums">{value == null ? t('study-none') : amount(value)}</dd>
 						<dd>
-							{#if editing}
+							<!-- Nothing to copy from an unset value. -->
+							{#if editing && value != null}
 								<button
 									type="button"
 									class="rounded border border-field bg-white px-2 hover:bg-surface"
@@ -230,7 +231,7 @@
 					<dt>{judgmentName('rationale')}</dt>
 					<dd class="whitespace-pre-line">{old.judgment.rationale ?? t('study-none')}</dd>
 					<dd>
-						{#if editing}
+						{#if editing && old.judgment.rationale != null}
 							<button
 								type="button"
 								class="rounded border border-field bg-white px-2 hover:bg-surface"

@@ -169,6 +169,9 @@
 				<p>{t('notes-correcting', { date: shortMoment(correcting.at) })}</p>
 			{/if}
 			<label for="note-text">{t('notes-new')}</label>
+			<!-- The browser counts UTF-16 units, the server characters (E03-REQ-106, NOTE_MAX): a
+			     character beyond the Basic Multilingual Plane counts twice here, so the browser is the
+			     stricter of the two on purpose, and the server never refuses what it lets through. -->
 			<textarea
 				id="note-text"
 				bind:value={text}
