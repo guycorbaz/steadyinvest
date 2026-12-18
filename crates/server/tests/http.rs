@@ -693,8 +693,31 @@ async fn a_member_adds_a_note_and_reads_the_history_over_http() {
         (StatusCode::CONFLICT, Some("no_open_concern"))
     );
 
+    // E03-REQ-107 — a note is never edited nor removed, and neither is its withdrawal.
+    let one = format!("{notes}/{note_id}");
+    for (method, path) in [
+        ("PUT", &one),
+        ("PATCH", &one),
+        ("DELETE", &one),
+        ("PUT", &withdrawal),
+        ("PATCH", &withdrawal),
+        ("DELETE", &withdrawal),
+    ] {
+        let got = here
+            .send(method, path, &admin, json!({ "text": "changed" }))
+            .await;
+        assert!(
+            matches!(got.status.as_u16(), 404 | 405),
+            "{method} {path}: {}",
+            got.status
+        );
+        assert_eq!(got.body["code"], "not_found", "{method} {path}");
+    }
+
     let study = here.get(&format!("/app/studies/{id}"), &admin).await;
     assert_eq!(study.body["notes"][0]["id"], note_id.as_str());
+    assert_eq!(study.body["notes"][0]["text"], text);
+    assert_eq!(study.body["notes"].as_array().unwrap().len(), 1);
     let history = here
         .get(&format!("/app/studies/{id}/history"), &admin)
         .await;
