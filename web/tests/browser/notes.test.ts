@@ -53,17 +53,17 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 		gina.getByText(/^Anna has been editing this study since \d\d:\d\d\. You can read it and add a note\.$/)
 	).toBeVisible();
 	await gina.getByLabel('New note').fill('Debt doubled in 2024.\n<b>Not bold</b>');
-	await gina.getByRole('checkbox', { name: 'Concern' }).check();
-	await gina.getByRole('button', { name: 'Add a note' }).click();
+	await gina.getByRole('checkbox', { name: 'Concern', exact: true }).check();
+	await gina.getByRole('button', { name: 'Add a note', exact: true }).click();
 	await expect(gina.getByText('The note is added.')).toBeVisible();
-	const ginaNotes = gina.getByRole('region', { name: 'Notes' });
+	const ginaNotes = gina.getByRole('region', { name: 'Notes', exact: true });
 	const first = ginaNotes.locator('[data-note]').first();
-	await expect(first).toContainText(new RegExp(`Gina${moment}Concern`));
+	await expect(first).toContainText(new RegExp(`Gina\\s+${moment}\\s+Concern`));
 	// Plain text: the markup is shown as typed, never read.
 	await expect(first.getByText('<b>Not bold</b>', { exact: false })).toBeVisible();
 	await expect(first.locator('b')).toHaveCount(0);
 	// E03-REQ-109 — beside the verdict.
-	const ginaConcerns = gina.getByRole('region', { name: 'Open concerns' });
+	const ginaConcerns = gina.getByRole('region', { name: 'Open concerns', exact: true });
 	await expect(ginaConcerns).toContainText(new RegExp(`Concern of Gina, ${moment}:\\s*Debt doubled`));
 	await expectSoundPage(gina);
 
@@ -72,13 +72,13 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	const before = await highPe.inputValue();
 	await highPe.fill(before === '31' ? '32' : '31');
 	await saving(page, () => page.keyboard.press('Enter'));
-	const concerns = page.getByRole('region', { name: 'Réserves ouvertes' });
-	await expect(concerns).toContainText(/^Réserve de Gina, /);
+	const concerns = page.getByRole('region', { name: 'Réserves ouvertes', exact: true });
+	await expect(concerns).toContainText(/Réserve de Gina, /);
 	await shoot(page, 'study-with-notes-and-concern');
 
 	// E03-REQ-113 — who, when, what: the entry and the concern, newest first.
-	await page.getByRole('button', { name: 'Historique' }).click();
-	const history = page.getByRole('table', { name: 'Historique' });
+	await page.getByRole('button', { name: 'Historique', exact: true }).click();
+	const history = page.getByRole('table', { name: 'Historique', exact: true });
 	const rows = history.getByRole('row');
 	await expect(rows.nth(1).getByRole('cell').nth(1)).toHaveText('Anna');
 	await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('Jugement : C/B moyen haut');
@@ -104,7 +104,7 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	await saving(page, () => page.keyboard.press('Enter'));
 
 	// E03-REQ-112 — the concern does not block the validation.
-	await page.getByRole('button', { name: 'Valider' }).click();
+	await page.getByRole('button', { name: 'Valider', exact: true }).click();
 	const bar = page.getByRole('region', { name: "Verdict de l'étude" });
 	await expect(bar.locator('[data-state]')).toHaveText(`Validée par Anna le ${today()}`);
 	await expect(concerns).toBeVisible();
@@ -120,7 +120,7 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	await first.getByRole('button', { name: /^Correct your note of / }).click();
 	await expect(gina.getByLabel('New note')).toHaveValue('Debt doubled in 2024.\n<b>Not bold</b>');
 	await gina.getByLabel('New note').fill('Debt doubled in 2024, from 1.2 to 2.4 bn.');
-	await gina.getByRole('checkbox', { name: 'Concern' }).uncheck();
+	await gina.getByRole('checkbox', { name: 'Concern', exact: true }).uncheck();
 	await gina.getByRole('button', { name: 'Save the correction' }).click();
 	await expect(gina.getByText('The correction is added; the earlier note stays.')).toBeVisible();
 	const second = ginaNotes.locator('[data-note]').nth(1);
@@ -134,20 +134,20 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	await expect(
 		iris.getByText(/^Anna has been editing this study since \d\d:\d\d\. You can read it\.$/)
 	).toBeVisible();
-	await expect(iris.getByRole('region', { name: 'Notes' }).locator('[data-note]')).toHaveCount(2);
-	await expect(iris.getByRole('button', { name: 'Add a note' })).toHaveCount(0);
+	await expect(iris.getByRole('region', { name: 'Notes', exact: true }).locator('[data-note]')).toHaveCount(2);
+	await expect(iris.getByRole('button', { name: 'Add a note', exact: true })).toHaveCount(0);
 	await expect(iris.getByRole('button', { name: /^Correct|^Withdraw/ })).toHaveCount(0);
 	await iris.context().close();
 
 	// E03-REQ-116 — a phone: the verdict bar, the judgments, the notes and "Add a note" only.
 	await gina.setViewportSize({ width: 500, height: 900 });
-	await expect(gina.getByRole('region', { name: 'Verdict of the study' })).toBeVisible();
-	await expect(gina.getByRole('heading', { name: 'Judgments' })).toBeVisible();
-	await expect(gina.getByRole('heading', { name: 'Notes' })).toBeVisible();
-	await expect(gina.getByRole('button', { name: 'Add a note' })).toBeVisible();
+	await expect(gina.getByRole('region', { name: 'Verdict of the study', exact: true })).toBeVisible();
+	await expect(gina.getByRole('heading', { name: 'Judgments', exact: true })).toBeVisible();
+	await expect(gina.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+	await expect(gina.getByRole('button', { name: 'Add a note', exact: true })).toBeVisible();
 	for (const hidden of [
 		gina.getByRole('heading', { name: /^Visual analysis/ }),
-		gina.getByRole('heading', { name: 'History' }),
+		gina.getByRole('heading', { name: 'History', exact: true }),
 		gina.getByRole('button', { name: 'Edit', exact: true }),
 		gina.getByRole('button', { name: 'Refresh price' }),
 		gina.getByRole('button', { name: 'Compare with the validation' })

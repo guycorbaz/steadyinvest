@@ -3,14 +3,14 @@ title: "Members add notes and concerns and read the history"
 type: feature
 ticket: 8
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: '339e4734f13500ee3c2b82e533752570c49ce115'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick-self]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
@@ -69,13 +69,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `crates/store/...` -- migration, notes, withdrawals, history lines, study at a revision, notes count; rights test -- E03-REQ-106 to 114, 20.
-- [ ] `crates/services/...` -- permission, refusals, rights, views, history, revision -- E03-REQ-106 to 114.
-- [ ] `crates/server/...` -- routes, codes, list column; http test.
-- [ ] `crates/services/tests/notes.rs` -- matrix rows.
-- [ ] `web/...`, `locales/*` -- Notes, concerns beside the verdict, History, earlier revision, Copy this value, holder band per level, narrow layout, list column.
-- [ ] `web/tests/browser/notes.test.ts`, `docker/test-image.sh` -- browser rows 113–116, read-only; axe.
-- [ ] `docs/manual/user-manual.tex`, screens document, deferred work -- decisions (checklist §8).
+- [x] `crates/store/...` -- migration, notes, withdrawals, history lines, study at a revision, notes count; rights test -- E03-REQ-106 to 114, 20.
+- [x] `crates/services/...` -- permission, refusals, rights, views, history, revision -- E03-REQ-106 to 114.
+- [x] `crates/server/...` -- routes, codes, list column; http test.
+- [x] `crates/services/tests/notes.rs` -- matrix rows.
+- [x] `web/...`, `locales/*` -- Notes, concerns beside the verdict, History, earlier revision, Copy this value, holder band per level, narrow layout, list column.
+- [x] `web/tests/browser/notes.test.ts`, `docker/test-image.sh` -- browser rows 113–116, read-only; axe.
+- [x] `docs/manual/user-manual.tex`, screens document, deferred work -- decisions (checklist §8).
 
 **Acceptance Criteria:**
 - WHEN a note is added, corrected or a concern withdrawn, the study version shall stay the same.
@@ -84,9 +84,26 @@ context:
 
 ## Implementation Notes
 
+- Store: `crates/store/src/notes.rs` (new) holds `notes`, `add_note` (`ON CONFLICT (corrects) DO NOTHING`, so a second correction of the same note adds nothing; the withdrawal of a corrected open concern in the same transaction), `withdraw_concern` (`ON CONFLICT (note_id) DO NOTHING`), `revisions`, `has_study`. `study_at` shares `study_up_to` with `study`: revision `n` exactly, facts with `first_seen_at` up to its time, `last_validation(.., Some(n))`, no editor. Only INSERT is needed: `ON CONFLICT DO NOTHING` takes no UPDATE right.
+- Services: `Permission::WriteNotes` (studies) and `WithdrawConcernsOfClosedAccounts` (administrator); `Member::may` gives a page what a level offers, checked against `Caller::allowed` in the permission test. `view` takes the `&Member` (rights per note) and calls `view_at(.., now, with_notes)`; the preview reads no notes (the page keeps those of the study). `currencies()` is shared by `stored_study` and `revision`.
+- Refusals: `empty_note`, `note_too_long`, `unknown_note` (404), `note_corrected` (409), `no_open_concern` (409), `unknown_revision` (404); someone else's note or concern → `not_allowed`.
+- Page: `Notes.svelte` and `History.svelte` (new); the open concerns are a box in the sticky block under the bar; `VerdictBar` takes an optional `label` so the bar of an earlier revision is a region of its own name (axe: unique landmarks). "Copy this value" writes the field's DOM value and sends an `input` event, so `Entry` holds it as a draft.
+- Phone: `max-sm:hidden` on the header details, the actions, the lock bands, the holder's tools, the comparison, sections 1 to 5 and the history. `chart.test.ts` (story 3.6) expected the line fields on a phone; it now expects them hidden and the judgment's field visible.
+- The notes column shows `0` when a study has none: a real zero, not an unknown (checklist §1).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Review run by the implementing agent itself (the coordinator's brief forbade sub-subagents), reading the diff against the plan, the arch spine and the checklist. Counts: high 0, medium 1, low 2, false 2.
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---------|---------|-------|----------|
+| 1 | `chart.test.ts` (story 3.6) still expected the line fields on a phone; the image test failed there. | medium | patch | Updated to the E03-REQ-116 layout: the chart field hidden, the judgment's field visible. |
+| 2 | An open History panel did not follow a new note or entry until closed and opened again. | low | patch | `History` takes a `mark` (version, notes, withdrawals) and reads the list again while open. |
+| 3 | A reader who is not editing learns of another member's note only when the page reads the study again: the 5-second poll carries the version, which a note does not change. | low | defer | By design (INV-3: a note is no revision); recorded in deferred work and in the screens document. |
+| 4 | A concurrent second correction of the same note could insert two corrections. | false | rejected | `corrects` is UNIQUE and the insert is `ON CONFLICT (corrects) DO NOTHING` → `note_corrected`. |
+| 5 | `for_closed_account` is derived from "withdrawn by someone else", not from a stored reason (checklist §2). | false | rejected | It compares identities (`withdrawn_by` vs `author_id`); the only path for a non-author is an administrator for a closed account, checked in `services::notes` before the insert. |
 
 ## Design Notes
 
@@ -97,6 +114,8 @@ context:
 - The notes column counts every note, corrections included; zero shows "0".
 
 ## Verification
+
+**Record (2026-12-18):** `cargo test --workspace --locked` 55 suites ok, no failure; `cargo fmt --all --check` clean; clippy `-D warnings` clean; `npm run check` 0 errors 0 warnings; `npm test` 26 passed; manuals built (`docs/manual/build.sh`); image test `e3s8` "All checks passed" with the new `notes` browser test (two earlier runs failed on `chart.test.ts`'s phone expectation and on loose locators in `notes.test.ts`, both fixed), image removed. Screenshots (not committed): desktop study with a note and a concern, history panel with an earlier revision, phone at 500 px. No EODHD call: the local stand-in only.
 
 **Commands:**
 - `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace --locked` -- all pass
