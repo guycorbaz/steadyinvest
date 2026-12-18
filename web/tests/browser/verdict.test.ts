@@ -1,7 +1,7 @@
 // Anna types five years into the empty study that `studies.test.ts` created, sees the proposed
 // growth with its gap to the line, accepts it, types the other judgments and prices in each zone
 // and outside the range, then checks every figure. The verdict bar stays in view, names zones and
-// never advises; it is hatched and "Provisoire" until every input is checked. Her number format is
+// never advises; it is hatched and "Provisoire" until the study is validated. Her number format is
 // `1 234,56` since `studies.test.ts`. A price 8 days old is checked by the services tests, which
 // set the server's clock.
 import { expect, test, type Page } from '@playwright/test';
@@ -129,15 +129,16 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 	// Out of the field, so that N moves to the next figure to check.
 	await page.getByRole('heading', { level: 1 }).click();
 
-	// Every figure checked: the full colour of the zone (E03-REQ-82).
+	// Every figure checked: the inputs are full, but a draft stays hatched until it is validated
+	// (E03-REQ-82, screens §4).
 	for (let i = 0; i < YEARS.length * 4; i += 1) {
 		await page.keyboard.press('n');
 		await saving(page, () => page.keyboard.press(' '));
 	}
 	await expect(zone).toHaveAttribute('data-integrity', 'full');
-	await expect(zone).toHaveClass(/full/);
-	await expect(bar).toContainText('Toutes les données vérifiées');
-	await expect(bar).not.toContainText('Provisoire');
+	await expect(zone).toHaveClass(/hatched/);
+	await expect(zone).not.toHaveClass(/full/);
+	await expect(bar).toContainText(/Provisoire · données du \d\d\.\d\d\.\d{4} · non validée/);
 	await expectSoundPage(page);
 
 	// E03-REQ-78 — a zone is a name, never advice, in either language.

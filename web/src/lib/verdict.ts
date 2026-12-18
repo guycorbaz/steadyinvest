@@ -53,13 +53,25 @@ export function reasonsText(reasons: Verdict['reasons']): string {
 		.join(' · ');
 }
 
+/** Whether the bar shows the full colour of the zone (screens §4): only for a validated study
+ * whose every input is checked and fresh; a draft and a changed study are provisional. */
+export function isFull(verdict: Verdict, state: Study['state']): boolean {
+	return verdict.integrity === 'full' && state === 'validated';
+}
+
 /** The integrity of the verdict in text, never by colour alone (E03-REQ-82): "Provisional" with
- * the date of its data, and why. */
-export function integrityText(verdict: Verdict, price: Study['price']): string {
-	if (verdict.integrity === 'full') return t('verdict-full');
+ * the date of its data, and why — an input not checked or stale, or a study not validated. */
+export function integrityText(
+	verdict: Verdict,
+	price: Study['price'],
+	state: Study['state']
+): string {
+	if (isFull(verdict, state)) return t('verdict-full');
 	const parts = [t('verdict-provisional')];
 	if (price) parts.push(t('verdict-data-of', { date: shortDay(price.date) }));
 	if (verdict.reasons.length > 0) parts.push(reasonsText(verdict.reasons));
+	if (state === 'draft') parts.push(t('verdict-reason-draft'));
+	if (state === 'changed') parts.push(t('verdict-reason-changed'));
 	return parts.join(' · ');
 }
 
@@ -89,7 +101,7 @@ export function verdictSummary(study: Study): string {
 		priceText(study.price),
 		t('verdict-ratio', { ratio: ratioText(verdict.ratio) }),
 		returnText(verdict),
-		integrityText(verdict, study.price)
+		integrityText(verdict, study.price, study.state)
 	].join(' · ');
 }
 

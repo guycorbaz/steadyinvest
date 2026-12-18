@@ -1,14 +1,15 @@
 <!-- E03-REQ-77 to 82 — the verdict bar, kept in view at the top of the study: the zone or where the
      price stands outside the forecast range, the price and its date, the upside/downside ratio and
      the projected return. Saturated colour goes to the three zones only (screens, section 1), and
-     in full only when every input is checked and fresh; otherwise the box is hatched and says
-     "Provisional" in text with the date of its data. Text on a zone is dark ink. The state of the
+     in full only when the study is validated and every input is checked and fresh (screens §4);
+     otherwise the box is hatched and says "Provisional" in text with the date of its data and why. Text on a zone is dark ink. The state of the
      study follows in text (E03-REQ-101). -->
 <script lang="ts">
 	import type { Study } from '#lib/commands.ts';
 	import { t } from '#lib/text.svelte.ts';
 	import {
 		integrityText,
+		isFull,
 		positionText,
 		priceText,
 		ratioText,
@@ -35,6 +36,7 @@
 	const edge = $derived(
 		verdict?.position === 'hold' ? 'var(--color-zone-hold-edge)' : hue
 	);
+	const full = $derived(verdict ? isFull(verdict, study.state) : false);
 	const zone = $derived(
 		verdict?.position === 'buy' || verdict?.position === 'hold' || verdict?.position === 'sell'
 	);
@@ -45,8 +47,8 @@
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
 			<p
 				class="verdict rounded px-3 py-1 font-semibold text-ink"
-				class:full={verdict.integrity === 'full' && zone}
-				class:hatched={verdict.integrity !== 'full'}
+				class:full={full && zone}
+				class:hatched={!full}
 				class:signal={verdict.position === 'above_forecast_high'}
 				style:--zone={hue}
 				style:--edge={edge}
@@ -58,7 +60,7 @@
 			<p>{priceText(study.price)}</p>
 			<p>{t('verdict-ratio', { ratio: ratioText(verdict.ratio) })}</p>
 			<p>{returnText(verdict)}</p>
-			<p class:font-semibold={verdict.integrity !== 'full'}>{integrityText(verdict, study.price)}</p>
+			<p class:font-semibold={!full}>{integrityText(verdict, study.price, study.state)}</p>
 		</div>
 	{:else}
 		<p>{t('verdict-unavailable')}</p>

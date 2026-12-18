@@ -6,6 +6,7 @@ import { useLanguage, useNumberFormat } from '../../src/lib/text.svelte';
 import {
 	gapText,
 	integrityText,
+	isFull,
 	positionText,
 	proposalText,
 	ratioText,
@@ -55,13 +56,20 @@ test('a provisional verdict says so in text, with the date of its data and why',
 		reasons: ['to_review', 'proposed', 'stale'],
 		criteria: null
 	};
-	expect(integrityText(verdict, price)).toBe(
+	expect(integrityText(verdict, price, 'validated')).toBe(
 		'Provisional · data of 15.12.2026 · figures not checked · a proposed value · price older than 7 days'
 	);
-	expect(integrityText({ ...verdict, integrity: 'full', reasons: [] }, price)).toBe(
-		'Every input checked'
+	const checked: Verdict = { ...verdict, integrity: 'full', reasons: [] };
+	// Screens §4: the full colour and "Every input checked" only for a validated study.
+	expect(integrityText(checked, price, 'validated')).toBe('Every input checked');
+	expect(isFull(checked, 'validated')).toBe(true);
+	expect(integrityText(checked, price, 'draft')).toBe('Provisional · data of 15.12.2026 · not validated');
+	expect(isFull(checked, 'draft')).toBe(false);
+	expect(integrityText(checked, price, 'changed')).toBe(
+		'Provisional · data of 15.12.2026 · changed since the validation'
 	);
-	const study = { price, verdict } as Study;
+	expect(isFull(checked, 'changed')).toBe(false);
+	const study = { price, verdict, state: 'validated' } as Study;
 	expect(verdictSummary(study)).toBe(
 		'Hold zone · Price 101.50 CHF of 15.12.2026 · Upside/downside 2.0 · Projected return 9.5 % a year · ' +
 			'Provisional · data of 15.12.2026 · figures not checked · a proposed value · price older than 7 days'

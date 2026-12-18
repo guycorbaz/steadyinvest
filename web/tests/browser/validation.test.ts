@@ -114,6 +114,10 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	const state = bar.locator('[data-state]');
 	await expect(state).toHaveText(`Validée par Anna le ${today()}`);
 	const zone = (await bar.locator('[data-position]').textContent())!.trim();
+	// Screens §4 — validated with every input checked: the full colour of the zone.
+	const box = bar.locator('[data-position]');
+	await expect(box).not.toHaveClass(/hatched/);
+	await expect(bar).toContainText('Toutes les données vérifiées');
 	const compare = page.getByRole('button', { name: 'Comparer avec la validation' });
 	await expect(compare).toHaveAttribute('aria-expanded', 'false');
 	await expect(page.locator('[data-band]')).toHaveCount(0);
@@ -150,6 +154,9 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await rationale.fill('Croissance régulière, marges stables, dette faible.');
 	await saving(page, () => page.keyboard.press('Tab'));
 	await expect(state).toHaveText(`Modifiée depuis la validation du ${today()}`);
+	// Changed since the validation: hatched again, "Provisoire" and why.
+	await expect(box).toHaveClass(/hatched/);
+	await expect(bar).toContainText(/Provisoire · données du .+ · modifiée depuis la validation/);
 	await expect(page.locator('[data-band]')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 
