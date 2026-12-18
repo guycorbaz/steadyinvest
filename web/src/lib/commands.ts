@@ -208,6 +208,21 @@ export type Line =
 	| { reason: 'too_few_years'; kept: number }
 	| { reason: 'out_of_range' };
 type Figure = string | null;
+/** The growth that a line proposes while its judgment is empty, and its warnings (AD-6). */
+export type Proposal = {
+	growth: string;
+	spread: string;
+	warnings: ('fast_growth' | 'irregular')[];
+} | null;
+export type Ratio = { kind: 'ratio'; value: string } | { kind: 'unbounded' } | { kind: 'unknown' };
+/** The verdict bar (E03-REQ-77 to 82): calculated by the server, shown by the page. */
+export type Verdict = {
+	position: 'buy' | 'hold' | 'sell' | 'forecast_to_review' | 'above_forecast_high' | null;
+	ratio: Ratio;
+	return: Figure;
+	integrity: 'full' | 'provisional';
+	reasons: ('missing' | 'to_review' | 'proposed' | 'stale' | 'low_confidence')[];
+};
 export type Trend = 'up' | 'even' | 'down' | null;
 export type Figures = {
 	low_confidence: boolean;
@@ -218,6 +233,10 @@ export type Figures = {
 		eps_line: Line;
 		projected_sales_growth: Figure;
 		projected_eps_growth: Figure;
+		sales_proposal: Proposal;
+		eps_proposal: Proposal;
+		/** The latest usable year's EPS against the line, percent (negative below it). */
+		eps_gap: Figure;
 	};
 	s2: {
 		rows: { year: number; a: Figure; b: Figure }[];
@@ -251,6 +270,7 @@ export type Figures = {
 	s4: {
 		high_pe: Figure;
 		high_eps: Figure;
+		high_eps_source: 'entered' | 'judged_growth' | 'proposed' | null;
 		forecast_high: Figure;
 		low_pe: Figure;
 		low_eps: Figure;
@@ -263,7 +283,7 @@ export type Figures = {
 			hold_top: string;
 			high: string;
 		} | null;
-		ratio: { kind: 'ratio'; value: string } | { kind: 'unbounded' } | { kind: 'unknown' };
+		ratio: Ratio;
 		target: Figure;
 	};
 	s5: {
@@ -324,6 +344,8 @@ export type Study = {
 		source: 'provider' | 'typed';
 		author: string | null;
 		at: string;
+		/** Older than 7 days: the verdict is provisional. */
+		stale: boolean;
 	} | null;
 	trailing_eps: {
 		value: string;
@@ -334,6 +356,7 @@ export type Study = {
 	folded: number[];
 	years: StudyYear[];
 	figures: Figures | null;
+	verdict: Verdict | null;
 };
 export const readStudy = (id: string) => ask<Study>('GET', `studies/${encodeURIComponent(id)}`);
 export const refreshPrice = (id: string) =>
@@ -397,7 +420,9 @@ export type Entry =
 	| { kind: 'option'; letter: ForecastLowOption }
 	| { kind: 'excluded'; year: number; excluded: boolean }
 	| { kind: 'rationale'; text: string }
-	| { kind: 'price'; value: string };
+	| { kind: 'price'; value: string }
+	/** The proposed growth becomes the member's judgment; the server calculates it (E03-REQ-72). */
+	| { kind: 'accept'; field: 'projected_sales_growth_pct' | 'projected_eps_growth_pct' };
 /** The answer is the study, calculated again (E03-REQ-49). */
 export const enter = (id: string, token: string, version: number, entry: Entry) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/entries`, { token, version, entry });

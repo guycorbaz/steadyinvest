@@ -1,0 +1,83 @@
+<!-- E03-REQ-77 to 82 — the verdict bar, kept in view at the top of the study: the zone or where the
+     price stands outside the forecast range, the price and its date, the upside/downside ratio and
+     the projected return. Saturated colour goes to the three zones only (screens, section 1), and
+     in full only when every input is checked and fresh; otherwise the box is hatched and says
+     "Provisional" in text with the date of its data. Text on a zone is dark ink. -->
+<script lang="ts">
+	import type { Study } from '#lib/commands.ts';
+	import { t } from '#lib/text.svelte.ts';
+	import {
+		integrityText,
+		positionText,
+		priceText,
+		ratioText,
+		returnText
+	} from '#lib/verdict.ts';
+
+	let { study }: { study: Study } = $props();
+	const verdict = $derived(study.verdict);
+	/** The hue of the zone; outside the range or unknown, no zone colour (no sign by colour). */
+	const hue = $derived.by(() => {
+		switch (verdict?.position) {
+			case 'buy':
+				return 'var(--color-zone-buy)';
+			case 'hold':
+				return 'var(--color-zone-hold)';
+			case 'sell':
+				return 'var(--color-zone-sell)';
+			default:
+				return 'var(--color-field)';
+		}
+	});
+	const zone = $derived(
+		verdict?.position === 'buy' || verdict?.position === 'hold' || verdict?.position === 'sell'
+	);
+</script>
+
+<section aria-label={t('verdict-title')} class="rounded-lg border border-line bg-white px-4 py-2 text-sm">
+	{#if verdict}
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<p
+				class="verdict rounded px-3 py-1 font-semibold text-ink"
+				class:full={verdict.integrity === 'full' && zone}
+				class:hatched={verdict.integrity !== 'full'}
+				class:signal={verdict.position === 'above_forecast_high'}
+				style:--zone={hue}
+				data-position={verdict.position ?? 'unknown'}
+				data-integrity={verdict.integrity}
+			>
+				{positionText(verdict.position)}
+			</p>
+			<p>{priceText(study.price)}</p>
+			<p>{t('verdict-ratio', { ratio: ratioText(verdict.ratio) })}</p>
+			<p>{returnText(verdict)}</p>
+			<p class:font-semibold={verdict.integrity !== 'full'}>{integrityText(verdict, study.price)}</p>
+		</div>
+	{:else}
+		<p>{t('verdict-unavailable')}</p>
+	{/if}
+</section>
+
+<style>
+	.verdict {
+		border: 2px solid var(--zone);
+		background-color: white;
+	}
+	/* A full verdict: the zone's fill, light enough for dark ink (screens, section 6). */
+	.verdict.full {
+		background-color: color-mix(in srgb, var(--zone) 17%, white);
+	}
+	/* A provisional verdict: hatched, never the full fill. */
+	.verdict.hatched {
+		background-image: repeating-linear-gradient(
+			135deg,
+			color-mix(in srgb, var(--zone) 22%, white) 0 4px,
+			white 4px 10px
+		);
+	}
+	/* Above the forecast high: a signal by shape, not by colour. */
+	.verdict.signal {
+		border-style: double;
+		border-width: 4px;
+	}
+</style>
