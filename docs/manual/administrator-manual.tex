@@ -201,7 +201,7 @@ The container \texttt{backup-folder} stops after a few seconds: it only prepares
 
 \section{Accounts}\label{accounts}
 
-Every member has an account. Open \textbf{Accounts} in the menu.
+Every member has an account. Open \textbf{Accounts} in the \textbf{Administration} menu of the top bar.
 
 \begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
     \toprule
@@ -253,7 +253,7 @@ The command shows a temporary password. With a wrong name, it lists the administ
 steadyinvest sends its messages through your own SMTP server. You can use the application without it.
 
 \begin{enumerate}
-    \item Open \textbf{E-mail} in the menu. Type the server, the port, the encryption, the user, the password and the sender address, then choose \textbf{Save}. Leave the user empty if the server asks for no sign-in: the password field then disappears.
+    \item Open \textbf{E-mail} in the \textbf{Administration} menu of the top bar. Type the server, the port, the encryption, the user, the password and the sender address, then choose \textbf{Save}. Leave the user empty if the server asks for no sign-in: the password field then disappears.
     \item Type your own address under \textbf{Test e-mail} and choose \textbf{Send a test e-mail}.
 \end{enumerate}
 
@@ -282,7 +282,7 @@ If the file has a \texttt{server} part already, add the new lines to that part. 
 
 \section{Data provider}
 
-steadyinvest reads statements and prices from EODHD with the key of your EODHD account. Open \textbf{Data provider} in the menu, type the key and choose \textbf{Save the key}. The page never shows it again; it says only that a key is saved. Type another key to replace it.
+steadyinvest reads statements and prices from EODHD with the key of your EODHD account. Open \textbf{Data provider} in the \textbf{Administration} menu of the top bar, type the key and choose \textbf{Save the key}. The page never shows it again; it says only that a key is saved. Type another key to replace it.
 
 The server sends one request to EODHD at a time, with a pause of at least one second between two, so that the account never sees a burst of requests. A fetch of a company takes three requests.
 
@@ -297,7 +297,7 @@ The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_pr
 \begin{itemize}
     \item Each night, at 02:00 universal time, it saves the whole database and keeps the last 30 nights. If the machine was off at that time, it does so at the next start.
     \item Before a new version changes the database, it saves the database first. If that fails, the database stays as it is and the server stops.
-    \item \textbf{Backups} in the menu shows the date and result of the last backup. Look at it from time to time.
+    \item \textbf{Backups}, in the \textbf{Administration} menu of the top bar, shows the date and result of the last backup. Look at it from time to time.
     \item \textbf{Back up now} writes one more backup. The server never removes it, nor those made before an update or a restore.
 \end{itemize}
 
