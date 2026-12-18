@@ -128,6 +128,11 @@ pub enum Blocker {
     },
     /// The figures of the study do not calculate together.
     NoFigures,
+    /// Nothing blocks by the gates, yet the engine gives no Full verdict: the page reads the
+    /// study again.
+    NotFull,
+    /// Validated, and nothing changed since: a second validation would say nothing new.
+    AlreadyValidated,
 }
 
 impl Blocker {
@@ -159,6 +164,8 @@ impl Blocker {
                 json!({ "kind": "currency", "figure": figure, "year": year, "currency": currency })
             }
             Blocker::NoFigures => json!({ "kind": "no_figures" }),
+            Blocker::NotFull => json!({ "kind": "not_full" }),
+            Blocker::AlreadyValidated => json!({ "kind": "already_validated" }),
         }
     }
 }
@@ -166,6 +173,10 @@ impl Blocker {
 /// What blocks the validation of a study as it stands (E03-REQ-91), in the order of the form:
 /// the figures, the judgments, the rationale, the price. Empty when it can be validated.
 pub fn blockers(view: &StudyView) -> Vec<Blocker> {
+    // Unchanged since its latest validation: nothing new to validate.
+    if view.state() == StudyState::Validated {
+        return vec![Blocker::AlreadyValidated];
+    }
     let mut out: Vec<Blocker> = Vec::new();
     let Some(integrity) = &view.integrity else {
         return vec![Blocker::NoFigures];
@@ -303,9 +314,8 @@ impl Services {
             now,
         )
         .ok_or_else(|| {
-            Refusal::Internal(format!(
-                "study {id}: nothing blocks, yet the verdict is not full"
-            ))
+            tracing::warn!(study = %id, "nothing blocks, yet the verdict is not full");
+            Refusal::ValidationBlocked(vec![Blocker::NotFull])
         })?;
         let verdict =
             serde_json::to_string(&verdict).map_err(|e| Refusal::Internal(e.to_string()))?;

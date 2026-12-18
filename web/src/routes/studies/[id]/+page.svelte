@@ -1252,11 +1252,16 @@
 						<ul class="flex flex-wrap gap-x-3 gap-y-1" aria-label={t('validation-blockers')}>
 							{#each blockers as item (item.key)}
 								<li class="flex items-center gap-1">
-									<button
-										type="button"
-										class="text-primary underline underline-offset-4"
-										onclick={() => goTo(item.place)}>{item.text}</button
-									>
+									{#if item.place.kind === 'already_validated' || item.place.kind === 'not_full'}
+										<!-- No place to go: the state, said in text. -->
+										<span>{item.text}</span>
+									{:else}
+										<button
+											type="button"
+											class="text-primary underline underline-offset-4"
+											onclick={() => goTo(item.place)}>{item.text}</button
+										>
+									{/if}
 									{#if item.place.kind === 'stale_price' || item.place.kind === 'missing_price'}
 										<button
 											type="button"

@@ -169,6 +169,8 @@ fn kinds(blockers: &[Blocker]) -> Vec<&'static str> {
             Blocker::FewYears => "few_years",
             Blocker::Currency { .. } => "currency",
             Blocker::NoFigures => "no_figures",
+            Blocker::NotFull => "not_full",
+            Blocker::AlreadyValidated => "already_validated",
         })
         .collect()
 }
@@ -514,6 +516,89 @@ async fn a_change_marks_the_study_and_the_band_names_the_zone_and_the_criteria()
     // A new validation is the reference from now on.
     let study = editing.validate().await.unwrap();
     assert_eq!(study["state"], "validated");
+    here.db.remove().await;
+}
+
+/// A validated study that nothing changed since is not validated again: "Validate" is blocked.
+#[tokio::test]
+async fn an_unchanged_validated_study_is_not_validated_again() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (mut editing, study) = validated(&here, &bob, "AGAIN.SW").await;
+    assert_eq!(study["blockers"], json!([{ "kind": "already_validated" }]));
+    assert_eq!(editing.blocked().await, vec![Blocker::AlreadyValidated]);
+    // A price alone leaves it validated: still nothing to validate.
+    editing.enter(price("99")).await;
+    assert_eq!(editing.blocked().await, vec![Blocker::AlreadyValidated]);
+    here.db.remove().await;
+}
+
+impl Editing<'_> {
+    async fn undo(&mut self) -> Value {
+        let view = self
+            .services
+            .undo(self.who, self.id, self.lock.token, self.lock.version)
+            .await
+            .unwrap();
+        self.lock.version = view.stored.revision.number;
+        study_json(&view)
+    }
+}
+
+/// E03-REQ-67, 102 — Undo never takes back a validation: it takes back the latest entry. An entry
+/// made after the validation, undone, gives back the validated state; the entry before it,
+/// undone, changes the study, and the validation stays where it is.
+#[tokio::test]
+async fn undo_after_a_validation_keeps_the_validation() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (mut editing, study) = validated(&here, &bob, "UNDO.SW").await;
+    let number = study["validation"]["revision"].clone();
+    let study = editing
+        .enter(judgment("judged_avg_low_pe", Some("11")))
+        .await;
+    assert_eq!(study["state"], "changed");
+    let study = editing.undo().await;
+    assert_eq!(study["state"], "validated");
+    assert_eq!(study["validation"]["revision"], number);
+    // Next comes the rationale, typed before the validation: the study changes.
+    let study = editing.undo().await;
+    assert_eq!(
+        study["judgment"]["rationale"],
+        Value::Null,
+        "{}",
+        study["judgment"]
+    );
+    assert_eq!(study["state"], "changed");
+    assert_eq!(study["validation"]["revision"], number);
+    here.db.remove().await;
+}
+
+/// E03-REQ-102 — a figure typed again pins another fact: the study changed. A check alone, or a
+/// typed price, leaves it validated, in the study and in the list.
+#[tokio::test]
+async fn a_new_fact_changes_the_study_and_a_check_or_a_price_does_not() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (mut editing, _) = validated(&here, &bob, "FACT.SW").await;
+    let state = |lines: &[steadyinvest_services::ListedStudy], id: Uuid| {
+        lines.iter().find(|l| l.line.id == id).unwrap().state()
+    };
+    editing.enter(price("101")).await;
+    let lines = here.services.studies(&bob).await.unwrap();
+    assert_eq!(state(&lines, editing.id), StudyState::Validated);
+    let study = editing.enter(check("sales", 2020, false)).await;
+    assert_eq!(study["state"], "validated");
+    let study = editing
+        .enter(Entry::Figure {
+            figure: "sales".to_string(),
+            year: 2020,
+            value: Some("101".to_string()),
+        })
+        .await;
+    assert_eq!(study["state"], "changed");
+    let lines = here.services.studies(&bob).await.unwrap();
+    assert_eq!(state(&lines, editing.id), StudyState::Changed);
     here.db.remove().await;
 }
 

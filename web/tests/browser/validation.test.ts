@@ -118,6 +118,9 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	const box = bar.locator('[data-position]');
 	await expect(box).not.toHaveClass(/hatched/);
 	await expect(bar).toContainText('Toutes les données vérifiées');
+	// Nothing changed since: nothing to validate again.
+	await expect(blockers.getByRole('listitem')).toHaveText(["Déjà validée, rien n'a changé depuis"]);
+	await expect(validate).toBeDisabled();
 	const compare = page.getByRole('button', { name: 'Comparer avec la validation' });
 	await expect(compare).toHaveAttribute('aria-expanded', 'false');
 	await expect(page.locator('[data-band]')).toHaveCount(0);
