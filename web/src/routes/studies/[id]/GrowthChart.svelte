@@ -115,8 +115,9 @@
 			]),
 			lx: x(p.to.year) + 4,
 			ly: y(valueAt(from, years, g)),
-			/** Its label shows only inside the chart. */
-			inside: y(valueAt(from, years, g)) >= top && y(valueAt(from, years, g)) <= bottom
+			/** Every other guide is labelled, inside the chart only. */
+			labelled:
+				g % 10 === 0 && y(valueAt(from, years, g)) >= top && y(valueAt(from, years, g)) <= bottom
 		}));
 	});
 
@@ -216,16 +217,17 @@
 			</g>
 			<g aria-hidden="true" class="labels">
 				{#each fan as guide (guide.g)}
-					{#if guide.inside}
+					{#if guide.labelled}
 						<text x={guide.lx} y={guide.ly + 3} class="fan-label">{guide.g} %</text>
 					{/if}
 				{/each}
 				{#each projections as p (p.field)}
-						<text x={p.hx + 10} y={p.hy - 8}>
-							{p.key === 'sales' ? t('chart-sales') : t('chart-eps')}{p.proposed
-								? ` · ${t('chart-proposed')}`
-								: ''}
-						</text>
+					<!-- Above the end of the line, inside the chart. -->
+					<text x={p.hx - 8} y={p.hy - 10} text-anchor="end">
+						{p.key === 'sales' ? t('chart-sales') : t('chart-eps')}{p.proposed
+							? ` · ${t('chart-proposed')}`
+							: ''}
+					</text>
 				{/each}
 				{#if history('sales').length > 0}
 					{@const [px, py] = history('sales')[0]!}

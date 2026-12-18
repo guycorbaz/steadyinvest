@@ -37,6 +37,8 @@ async function open(page: Page, name: string) {
 /** Drag the knob of a line by `dy` pixels, in many small moves, without releasing it. */
 async function grab(page: Page, line: string, dy: number) {
 	const knob = page.getByRole('slider', { name: line }).locator('circle.knob');
+	// In the middle of the window: never under the verdict bar that stays at the top.
+	await knob.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 	const box = (await knob.boundingBox())!;
 	const x = box.x + box.width / 2;
 	const y = box.y + box.height / 2;

@@ -90,6 +90,12 @@ While the projected growth of sales or of earnings is empty, steadyinvest propos
 
 The verdict bar stays at the top of the study while you scroll. It names where the price stands: the buy zone, the hold zone or the sell zone, \emph{Forecast to review} below the forecast low, or \emph{Above the forecast high}. It shows the price and its date, the upside/downside ratio (\(\infty\) without downside, a dash when it is not known) and the projected return a year. The zone has its full colour only when every figure it uses is checked, no value is proposed and the price is at most 7 calendar days old, counted by the date in UTC; otherwise the zone is hatched and the bar says \emph{Provisional}, the date of its data and why. A screen reader hears the new verdict once an entry is saved.
 
+\subsection{The charts and their lines}
+
+Section 1 draws the sales, the earnings per share and the price range of each year on a semi-logarithmic scale, as on the NAIC form: equal slopes are equal growth. Each projected growth runs dashed from the latest point of its line to five years after the latest complete year; while the growth is only proposed, its line is dotted and labelled \emph{Proposed}. Thin lines show 5\,\% to 30\,\% a year from the latest point of the earnings line. Section 3 draws the high and low P/E of each year, their averages, and your average high and low P/E as lines; a P/E line that is not set yet starts from the average and says \emph{not set}.
+
+While you edit, you move a line with the mouse, or with the arrow keys once it has the focus: each key moves it by 0.1. Each line also has its field below the chart; the field and the line always show the same value. While the line moves, the verdict bar follows: the server calculates each position and stores nothing. The value is stored, as your judgment with your name and the date, once you release the line, once the arrow keys rest, or when the line loses the focus; a screen reader then hears the new verdict once. Each chart has a table of its values for screen readers.
+
 \section{Watchlist}
 
 \textbf{Watchlist} in the menu lists the securities that members follow, with the latest price, the date of that price and the zone of the last validation. A dash stands for what is not known yet.
