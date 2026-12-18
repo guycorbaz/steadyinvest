@@ -59,8 +59,8 @@ test('each level signs in, and only an administrator sees accounts and settings'
 		const manages = level === 'administrator';
 		await expect(links).toHaveText(
 			manages
-				? ['Watchlist', 'Accounts', 'E-mail', 'Backups', 'Data provider', 'My account']
-				: ['Watchlist', 'My account']
+				? ['Studies', 'Watchlist', 'Accounts', 'E-mail', 'Backups', 'Data provider', 'My account']
+				: ['Studies', 'Watchlist', 'My account']
 		);
 		if (!manages) {
 			for (const path of ['/accounts', '/mail', '/backups', '/provider']) {

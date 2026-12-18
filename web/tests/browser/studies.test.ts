@@ -1,0 +1,124 @@
+// Anna creates a study from a fetch and an empty one, reads the form, folds a section that stays
+// folded after signing out, changes her number format and refreshes the price. The server asks a
+// stand-in for EODHD (`docker/eodhd-stand-in`), never the real service.
+import { expect, test, type Page } from '@playwright/test';
+import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+
+const ticker = 'Symbole avec le suffixe de sa bourse';
+
+async function openStudies(page: Page) {
+	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Études');
+}
+
+test('a member creates a study from a fetch and reads it as the form', async ({ page }) => {
+	failOnErrors(page);
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+
+	await openStudies(page);
+	await expect(page.getByText("Aucune étude pour l'instant.")).toBeVisible();
+	await page.getByRole('link', { name: 'Nouvelle étude' }).click();
+	const fromFetch = page.getByRole('region', {
+		name: "À partir des données d'EODHD"
+	});
+	await fromFetch.getByLabel(ticker).fill('EXMPL.SW');
+	await fromFetch.getByRole('button', { name: 'Chercher la société' }).click();
+	await expect(fromFetch.getByRole('heading', { name: 'Example Foods SA' })).toBeVisible();
+	await expectSoundPage(page);
+	await fromFetch.getByRole('button', { name: "Créer l'étude" }).click();
+
+	// The header and the five sections, for reading.
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Foods SA');
+	await expect(page.getByText('Brouillon')).toBeVisible();
+	await expect(page.getByText('119.40 CHF du 17.12.2026')).toBeVisible();
+	for (const title of [
+		'1. Analyse visuelle des ventes, bénéfices et cours',
+		'2. Évaluation de la gestion',
+		'3. Historique cours / bénéfice',
+		'4. Risque et rendement sur 5 ans',
+		'5. Potentiel à 5 ans'
+	]) {
+		await expect(page.getByRole('button', { name: title })).toHaveAttribute(
+			'aria-expanded',
+			'true'
+		);
+	}
+	await expect(page.getByRole('columnheader', { name: 'D · A÷C' })).toBeVisible();
+	await expect(
+		page.getByRole('columnheader', { name: 'B · % rendement des c. propres' })
+	).toBeVisible();
+
+	// A cell names its source, and its details give date, author and earlier values.
+	const sales = page.getByRole('button', {
+		name: /^Ventes 2024 : 10'400(\.\d+)?, d'EODHD$/
+	});
+	await sales.click();
+	const details = page.getByRole('region', { name: 'Ventes 2024' });
+	await expect(details.getByText('Anna')).toBeVisible();
+	await expect(details.getByText('Aucune')).toBeVisible();
+	await expectSoundPage(page);
+
+	// The fold state is kept for this member, after signing out.
+	await page.getByRole('button', { name: '3. Historique cours / bénéfice' }).click();
+	await expect(page.getByText(/^C\/B moyen .* · C\/B actuel/)).toBeVisible();
+	await page.getByRole('button', { name: 'Se déconnecter' }).click();
+	await page.getByLabel('Nom').fill('Anna');
+	await page.getByLabel('Mot de passe').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Se connecter' }).click();
+	await openStudies(page);
+	await expect(page.getByRole('cell', { name: 'Brouillon' })).toBeVisible();
+	await page.getByRole('link', { name: 'Example Foods SA' }).click();
+	await expect(
+		page.getByRole('button', { name: '3. Historique cours / bénéfice' })
+	).toHaveAttribute('aria-expanded', 'false');
+
+	// The price, refreshed with one request.
+	await page.getByRole('button', { name: 'Actualiser le cours' }).click();
+	await expect(page.getByText('Le cours est actualisé.')).toBeVisible();
+
+	// Another number format.
+	await page.getByRole('link', { name: 'Mon compte' }).click();
+	await page.getByLabel('Format des nombres').selectOption({ label: '1\u00a0234,56' });
+	await page.getByRole('button', { name: 'Enregistrer le format des nombres' }).click();
+	await expect(page.getByText('Les nombres suivent désormais ce format.')).toBeVisible();
+	await openStudies(page);
+	await page.getByRole('link', { name: 'Example Foods SA' }).click();
+	await expect(page.getByText('119,40 CHF du 17.12.2026')).toBeVisible();
+	await expect(
+		page.getByRole('button', {
+			name: /^Ventes 2024 : 10\u00a0400(,\d+)?, d'EODHD$/
+		})
+	).toBeVisible();
+
+	// A second creation opens the study that exists.
+	await openStudies(page);
+	await page.getByRole('link', { name: 'Nouvelle étude' }).click();
+	await fromFetch.getByLabel(ticker).fill('EXMPL.SW');
+	await fromFetch.getByRole('button', { name: 'Chercher la société' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Foods SA');
+});
+
+test('a member creates an empty study for figures typed by hand', async ({ page }) => {
+	failOnErrors(page);
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+	await openStudies(page);
+	await page.getByRole('link', { name: 'Nouvelle étude' }).click();
+	const empty = page.getByRole('region', { name: 'Étude vide' });
+	await empty.getByLabel(ticker).fill('HAND.SW');
+	await empty.getByLabel('Monnaie de cotation').fill('CHFX');
+	await empty.getByRole('button', { name: 'Créer une étude vide' }).click();
+	await expect(
+		empty.getByText('Tapez la monnaie de cotation en trois lettres, comme CHF.')
+	).toBeVisible();
+	await expect(empty.getByLabel(ticker)).toHaveValue('HAND.SW');
+	await empty.getByLabel('Monnaie de cotation').fill('chf');
+	await empty.getByLabel('Nom de la société (facultatif)').fill('Example Hand AG');
+	await empty.getByRole('button', { name: 'Créer une étude vide' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Hand AG');
+	await expect(page.getByText('Cette étude ne contient encore aucun fait.')).toBeVisible();
+	await expectSoundPage(page);
+	await openStudies(page);
+	await expect(page.getByRole('row')).toHaveCount(3);
+});
