@@ -215,7 +215,7 @@ test('the end warning offers Keep editing, and an end keeps the field not confir
 		new RegExp(`^⚠\\s*Attention:\\s*Editing ends at ${time} without more input\\.`),
 		{ timeout: 8000 }
 	);
-	await expect(warning.locator('[data-countdown]')).toHaveText(/^\(1 min \d\d s left\)$/);
+	await expect(warning.locator('[data-countdown]')).toHaveText(/^\(in 1 min \d\d s\)$/);
 	const signalled = gina.waitForResponse((r) => r.url().endsWith('/lock/activity'));
 	await gina.getByRole('button', { name: 'Keep editing' }).click();
 	expect((await signalled).status()).toBe(204);

@@ -115,3 +115,9 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
   summary: OWNER — French number format: the default `1'234.56` (owner decision) may call for a default per language (`1 234,56` for French).
   evidence: Ergonomics review of the built epic-3 screens, 2026-12-18, section "For the owner" (French screenshots). An owner decision, not applied by the UX pass.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: Text reconciliation — E03-REQ-116 (a phone shows only the verdict bar, judgments, notes and "Add a note") and E03-REQ-53 ("Edit" disabled "with the reason beside it") no longer match the built screens after the ergonomics pass of 2026-12-18 ("Download as PDF" on a phone; the holder band below is the reason of the disabled "Edit", by `aria-describedby`).
+  evidence: Review of the UX pass; the requirement texts are validated by the owner, so the pass did not rewrite them. The screens document and the manuals state the built behaviour.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — the changed state names the author of the latest revision ("latest revision by B"), which may be a check or a price, not the change of a judgment or a fact that made the study changed; naming the author of the latest counting change would need the server to find that revision.
+  evidence: Review of the UX pass: `ValidationView::of_judgment` (crates/services/src/validation.rs) does not count tags, price or trailing EPS, while every one is a revision. The wording was made exact ("latest revision by") rather than "last changed by".

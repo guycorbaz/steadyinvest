@@ -31,7 +31,7 @@ test('the state says who validated and when, and once changed who changed it las
 	expect(stateText(study('draft'))).toBe('Draft, never validated');
 	expect(stateText(study('validated'))).toBe('Validated by Anna on 18.12.2026');
 	expect(stateText(study('changed'))).toBe(
-		'Validated by Anna on 18.12.2026, last changed by Ben on 18.12.2026'
+		'Validated by Anna on 18.12.2026, latest revision by Ben on 18.12.2026'
 	);
 	useLanguage('fr');
 	expect(stateText(study('validated'))).toBe('Validée par Anna le 18.12.2026');

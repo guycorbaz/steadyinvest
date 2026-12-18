@@ -1238,8 +1238,9 @@ mod tests {
         let text = text_of(&c);
         // Who validated and who changed it, said once (UX review 2026-12-18, item 16).
         assert!(
-            text.iter()
-                .any(|t| t == "Validated by Ana on 11.03.2026, last changed by Ben on 12.03.2026"),
+            text.iter().any(
+                |t| t == "Validated by Ana on 11.03.2026, latest revision by Ben on 12.03.2026"
+            ),
             "{text:?}"
         );
         assert!(

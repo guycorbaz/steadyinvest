@@ -292,7 +292,7 @@ async fn a_draft_and_a_changed_study_say_their_state() {
     // Who validated and who changed it last, with their days (UX review 2026-12-18).
     assert!(writes(
         &changed.bytes,
-        "Validated by Bob on 14.03.2027, last changed by Bob on 15.03.2027"
+        "Validated by Bob on 14.03.2027, latest revision by Bob on 15.03.2027"
     ));
     assert!(writes(&changed.bytes, "Provisional"));
     // Each page names its number, the print day and the revision printed.

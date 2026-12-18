@@ -137,7 +137,8 @@
 		if (chosen === 'all') return true;
 		if (chosen === 'notes') return item.type !== 'revision';
 		if (chosen === 'validations') return isValidation(item);
-		if (item.type !== 'revision' || item.kind !== 'entry') return false;
+		// An undo keeps the target of what it undoes: the undo of a judgment is a judgment line.
+		if (item.type !== 'revision' || (item.kind !== 'entry' && item.kind !== 'undo')) return false;
 		const kind = (item.target ?? '').split(':')[0];
 		return ['judgment', 'forecast_low_option', 'excluded_years', 'rationale', 'accept'].includes(
 			kind ?? ''

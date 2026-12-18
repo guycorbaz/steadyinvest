@@ -1902,7 +1902,6 @@ fn fill_rect_ink(content: &mut Content, x: f32, top_y: f32, w: f32, h: f32, ink:
     content.set_fill_gray(0.0);
 }
 
-/// [`text`] CENTERED on `cx` (the real Helvetica widths, [`text_width`]).
 /// The width of the hatched strip on the left of a provisional verdict box (points).
 const HATCH_STRIP: f32 = 18.0;
 

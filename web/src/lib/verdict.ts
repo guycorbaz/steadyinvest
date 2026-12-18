@@ -104,7 +104,9 @@ export function verdictSummary(study: Study): string {
 		returnText(verdict),
 		integrityText(verdict, study.price, study.state)
 	];
-	if (study.state === 'changed') parts.push(stateText(study));
+	// The state by its short name only: the names and days of the state line would make the live
+	// region read an unchanged verdict again after each entry of another member.
+	if (study.state === 'changed') parts.push(t('study-state-changed'));
 	return parts.join(' · ');
 }
 

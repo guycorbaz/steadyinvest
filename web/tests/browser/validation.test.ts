@@ -161,7 +161,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	// Changed since the validation: who validated and who changed it, said once; hatched again,
 	// "Provisoire" (UX review 2026-12-18, item 6).
 	await expect(state).toHaveText(
-		`Validée par Anna le ${today()}, modifiée en dernier par Anna le ${today()}`
+		`Validée par Anna le ${today()}, dernière révision par Anna le ${today()}`
 	);
 	await expect(box).toHaveClass(/hatched/);
 	await expect(bar).toContainText(/Provisoire · données du \d\d\.\d\d\.\d{4}/);
@@ -177,7 +177,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await open(gina, 'Example Hand AG', 'Studies');
 	await expect(
 		gina.getByRole('region', { name: 'Verdict of the study' }).locator('[data-state]')
-	).toHaveText(`Validated by Anna on ${today()}, last changed by Anna on ${today()}`);
+	).toHaveText(`Validated by Anna on ${today()}, latest revision by Anna on ${today()}`);
 	await gina.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(gina.getByRole('button', { name: 'Finish editing' })).toBeVisible();
 
@@ -211,5 +211,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await page.setViewportSize({ width: 1280, height: 900 });
 
 	await gina.getByRole('button', { name: 'Finish editing' }).click();
+	// The lock is given back before the page closes: `notes.test.ts` edits next.
+	await expect(gina.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
 	await gina.context().close();
 });
