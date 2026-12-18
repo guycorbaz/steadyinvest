@@ -252,10 +252,12 @@
 					{section.number}. {section.title}
 				</button>
 			</h2>
+			<!-- The element that the title controls stays, folded or not. -->
+			<div id="s{section.number}-body">
 			{#if isFolded}
 				<p class="px-4 pb-3 text-sm text-muted">{summary(section.number)}</p>
 			{:else}
-				<div id="s{section.number}-body" class="overflow-x-auto px-4 pb-4 text-sm">
+				<div class="overflow-x-auto px-4 pb-4 text-sm">
 					{#if section.number === 1}
 						{#if f}
 							<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
@@ -394,10 +396,16 @@
 								{/each}
 								<tr>
 									<th scope="row" class="px-2 py-1 text-left font-medium">
-										{t('study-average-of', { years: Math.max(f.s2.avg_a_years, f.s2.avg_b_years) })}
+										{t('study-average')}
 									</th>
-									<td class={td}>{n(f.s2.avg_a)}</td>
-									<td class={td}>{n(f.s2.avg_b)}</td>
+									<td class={td}>
+										{n(f.s2.avg_a)}
+										<span class="block text-xs text-muted">{t('study-years', { years: f.s2.avg_a_years })}</span>
+									</td>
+									<td class={td}>
+										{n(f.s2.avg_b)}
+										<span class="block text-xs text-muted">{t('study-years', { years: f.s2.avg_b_years })}</span>
+									</td>
 								</tr>
 								<tr>
 									<th scope="row" class="px-2 py-1 text-left font-medium">{t('study-trend')}</th>
@@ -516,6 +524,7 @@
 					{/if}
 				</div>
 			{/if}
+			</div>
 		</section>
 	{/each}
 {:else if !refusal}

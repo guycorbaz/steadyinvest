@@ -368,10 +368,12 @@ impl Store {
     }
 
     /// The securities whose latest watchlist record adds them, and the studied securities that
-    /// nobody removed there, by symbol (E03-REQ-12, E03-REQ-13).
+    /// nobody removed there since the study, by symbol (E03-REQ-12, E03-REQ-13). A line that the
+    /// study lists names the creator of the study and its date.
     pub async fn watchlist(&self) -> Result<Vec<WatchLine>, StoreError> {
         let rows = sqlx::query(
-            "SELECT s.symbol, coalesce(w.happened_at, t.created_at) AS happened_at, \
+            "SELECT s.symbol, \
+             CASE WHEN w.kind = 'follow' THEN w.happened_at ELSE t.created_at END AS happened_at, \
              m.name AS member_name, t.id AS study_id, \
              p.name, p.exchange, p.quote_currency, p.statement_currency, p.provider, \
              p.listing_subunit, f.value, f.currency, f.period \
@@ -379,7 +381,8 @@ impl Store {
              LEFT JOIN LATERAL (SELECT * FROM watchlist_events e WHERE e.security_id = s.id \
                ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
              LEFT JOIN studies t ON t.security_id = s.id \
-             JOIN members m ON m.id = coalesce(w.member_id, t.created_by) \
+             JOIN members m ON m.id = \
+               CASE WHEN w.kind = 'follow' THEN w.member_id ELSE t.created_by END \
              LEFT JOIN LATERAL (SELECT * FROM security_profiles x WHERE x.security_id = s.id \
                ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
              LEFT JOIN LATERAL (SELECT * FROM facts y WHERE y.security_id = s.id \

@@ -241,9 +241,9 @@ study-s2-a = A · % marge avant impôt
 study-s2-b = B · % rendement des c. propres
 study-s2-legend = A = bénéfice avant impôt ÷ ventes × 100 · B = BPA ÷ valeur comptable par action × 100 · tendance = dernière année face à la moyenne
 study-average = Moyenne
-study-average-of = Moyenne { $years ->
-        [one] d'{ $years } année
-       *[other] de { $years } années
+study-years = { $years ->
+        [one] { $years } année
+       *[other] { $years } années
     }
 study-trend = Tendance
 study-s3-a = A · Haut

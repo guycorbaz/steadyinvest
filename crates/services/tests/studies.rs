@@ -227,6 +227,38 @@ async fn a_new_fetch_keeps_the_facts_of_the_study_and_the_price_follows() {
     here.db.remove().await;
 }
 
+/// E03-REQ-24 — a cell gives its earlier revisions: value, author and date.
+#[tokio::test]
+async fn a_cell_lists_its_earlier_revisions() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    here.services.look_up(&here.anna, "NESN.SW").await.unwrap();
+    let first_at = here.clock.now();
+    let mut changed = fundamentals("Example Foods SA", "CHF", "1000");
+    changed["Financials"]["Income_Statement"]["yearly"]["2024-12-31"]["totalRevenue"] =
+        json!("9900");
+    here.eodhd.serve("NESN.SW", changed, bars("84.50"));
+    here.clock.advance(SignedDuration::from_hours(24));
+    here.services.look_up(&bob, "NESN.SW").await.unwrap();
+    let opened = here
+        .services
+        .create_study(&bob, &from_fetch("NESN.SW"))
+        .await
+        .unwrap();
+    let study = read(&here.services, &bob, opened.id).await;
+    let sales = &study["years"][1]["cells"]["sales"];
+    assert_eq!(
+        (&sales["value"], &sales["revision"], &sales["author"]),
+        (&json!("9900"), &json!(2), &json!("Bob"))
+    );
+    assert_eq!(
+        sales["earlier"],
+        json!([{ "value": "9500", "currency": "CHF", "at": first_at.to_string(),
+            "author": "Anna", "revision": 1 }])
+    );
+    here.db.remove().await;
+}
+
 /// E03-REQ-27 — "Refresh price" sends one paced request and the study shows the new price.
 #[tokio::test]
 async fn refreshing_the_price_sends_one_request() {
@@ -351,6 +383,37 @@ async fn a_study_survives_a_restart_and_its_watchlist_line_goes_without_touching
     )
     .await;
     assert_eq!(read(&services, &bob, opened.id).await, before);
+    here.db.remove().await;
+}
+
+/// E03-REQ-12 — a security removed from the watchlist, then studied by another member: listed
+/// again, under the creator of the study and its date, never under the removal.
+#[tokio::test]
+async fn a_study_after_a_removal_lists_the_security_under_its_creator() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    here.services.look_up(&bob, "NESN.SW").await.unwrap();
+    here.services.follow(&bob, "NESN.SW").await.unwrap();
+    here.clock.advance(SignedDuration::from_hours(1));
+    here.services.stop_following(&bob, "NESN.SW").await.unwrap();
+    assert!(here.services.watchlist(&bob).await.unwrap().is_empty());
+    here.clock.advance(SignedDuration::from_hours(1));
+    let created_at = here.clock.now();
+    let opened = here
+        .services
+        .create_study(&here.anna, &from_fetch("NESN.SW"))
+        .await
+        .unwrap();
+    let lines = here.services.watchlist(&bob).await.unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        (
+            lines[0].followed_by.as_str(),
+            lines[0].followed_at,
+            lines[0].study
+        ),
+        ("Anna", created_at, Some(opened.id))
+    );
     here.db.remove().await;
 }
 

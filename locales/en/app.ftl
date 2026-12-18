@@ -242,7 +242,7 @@ study-s2-a = A · % pre-tax profit on sales
 study-s2-b = B · % return on equity
 study-s2-legend = A = pre-tax profit ÷ sales × 100 · B = earnings per share ÷ book value per share × 100 · trend = latest year against the average
 study-average = Average
-study-average-of = Average of { $years ->
+study-years = { $years ->
         [one] { $years } year
        *[other] { $years } years
     }

@@ -76,6 +76,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 	// The price, refreshed with one request.
 	await page.getByRole('button', { name: 'Actualiser le cours' }).click();
 	await expect(page.getByText('Le cours est actualisé.')).toBeVisible();
+	await expect(page.getByText('121.80 CHF du 18.12.2026')).toBeVisible();
 
 	// Another number format.
 	await page.getByRole('link', { name: 'Mon compte' }).click();
@@ -84,7 +85,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 	await expect(page.getByText('Les nombres suivent désormais ce format.')).toBeVisible();
 	await openStudies(page);
 	await page.getByRole('link', { name: 'Example Foods SA' }).click();
-	await expect(page.getByText('119,40 CHF du 17.12.2026')).toBeVisible();
+	await expect(page.getByText('121,80 CHF du 18.12.2026')).toBeVisible();
 	await expect(
 		page.getByRole('button', {
 			name: /^10\s400(,\d+)? \(Ventes 2024, d'EODHD\)$/
