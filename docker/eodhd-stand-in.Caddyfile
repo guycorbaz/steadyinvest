@@ -1,0 +1,11 @@
+# The stand-in for EODHD of the image test. "Refresh price" asks /eod from a date: it gets the
+# answer of refresh/, one session later than the fetch.
+:80 {
+	root * /srv
+	@refresh {
+		path /eod/*
+		query from=*
+	}
+	rewrite @refresh /refresh{path}
+	file_server
+}

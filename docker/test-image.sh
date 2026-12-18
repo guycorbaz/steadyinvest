@@ -117,7 +117,8 @@ browse "$http" provider
 
 echo "A member creates a study from a fetch and an empty one, and reads them"
 docker run -d --name "$eodhd" --network "${project}_default" --network-alias eodhd \
-  -v "$PWD/eodhd-stand-in:/srv:ro" caddy:2 caddy file-server --root /srv --listen :80 >/dev/null
+  -v "$PWD/eodhd-stand-in:/srv:ro" -v "$PWD/eodhd-stand-in.Caddyfile:/etc/caddy/Caddyfile:ro" \
+  caddy:2 >/dev/null
 browse "$http" studies
 
 first_log=   # of the containers that this test replaces
