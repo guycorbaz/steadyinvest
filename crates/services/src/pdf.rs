@@ -54,6 +54,8 @@ impl Services {
             (Some(v), StudyState::Changed) => steadyinvest_report::StudyState::Changed {
                 by: v.by.clone(),
                 on: utc_day(v.at),
+                changed_by: view.stored.revision.author.clone(),
+                changed_on: utc_day(view.stored.revision.at),
             },
             _ => steadyinvest_report::StudyState::Draft,
         };
@@ -92,6 +94,8 @@ impl Services {
             state: &state,
             concerns: &concerns,
             setters: &setters,
+            revision: u64::try_from(view.stored.revision.number).unwrap_or(0),
+            printed_on: utc_day(self.clock.now()),
         };
         let catalogue = Catalogue::new(member.language);
         let bytes = render_study_pdf(&input, &catalogue);

@@ -3,7 +3,7 @@
 # deux langues.
 
 pdf-pair = { $label } : { $value }
-pdf-state-changed = Modifiée depuis la validation du { $date } par { $name }
+pdf-footer = Page { $page } sur { $pages } · imprimée le { $date } · révision { $revision }
 pdf-judgment-set = { $judgment } : { $value } (fixé par { $name } le { $date })
 pdf-judged-note = * une valeur jugée par un membre
 pdf-proposed = (proposé, pas encore jugé)

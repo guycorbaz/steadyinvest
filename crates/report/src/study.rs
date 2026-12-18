@@ -34,8 +34,14 @@ pub enum StudyState {
     Draft,
     /// Unchanged since its latest validation, by `by` on `on`.
     Validated { by: String, on: Date },
-    /// Changed since the validation that `by` made on `on`.
-    Changed { by: String, on: Date },
+    /// Changed since the validation that `by` made on `on`; `changed_by` wrote the latest
+    /// revision, on `changed_on`.
+    Changed {
+        by: String,
+        on: Date,
+        changed_by: String,
+        changed_on: Date,
+    },
 }
 
 /// An open concern (E03-REQ-122): its author, its day and its text as typed.
@@ -69,6 +75,10 @@ pub struct StudyPdf<'a> {
     pub concerns: &'a [Concern],
     /// Who set each judgment, by the field's name (`judged_avg_high_pe` …).
     pub setters: &'a BTreeMap<String, Setter>,
+    /// The number of the revision printed, and the day it is printed: each page's footer names
+    /// them beside its number.
+    pub revision: u64,
+    pub printed_on: Date,
 }
 
 /// A day as `dd.mm.yyyy` (E03-REQ-120).
@@ -141,6 +151,7 @@ pub fn render_study_pdf(input: &StudyPdf<'_>, words: &dyn Words) -> Vec<u8> {
     let nf = input.numbers;
     let frame = build_frame(study, input.facts).ok();
     let mut doc = Doc::new(say);
+    doc.stamp(&day(input.printed_on), &input.revision.to_string());
 
     header(&mut doc, input, say);
     match &frame {
@@ -297,9 +308,19 @@ fn state_text(state: &StudyState, say: Say<'_>) -> String {
             "validation-validated-by",
             &[("name", &plain(by)), ("date", &day(*on))],
         ),
-        StudyState::Changed { by, on } => say.with(
-            "pdf-state-changed",
-            &[("name", &plain(by)), ("date", &day(*on))],
+        StudyState::Changed {
+            by,
+            on,
+            changed_by,
+            changed_on,
+        } => say.with(
+            "validation-changed-by",
+            &[
+                ("name", &plain(by)),
+                ("date", &day(*on)),
+                ("changer", &plain(changed_by)),
+                ("changed", &day(*changed_on)),
+            ],
         ),
     }
 }
@@ -366,10 +387,10 @@ fn verdict(doc: &mut Doc<'_>, input: &StudyPdf<'_>, frame: &StudyFrame, say: Say
         for reason in &reasons {
             parts.push(say.t(&format!("verdict-reason-{}", reason.replace('_', "-"))));
         }
-        match input.state {
-            StudyState::Draft => parts.push(say.t("verdict-reason-draft")),
-            StudyState::Changed { .. } => parts.push(say.t("verdict-reason-changed")),
-            StudyState::Validated { .. } => {}
+        // A changed study says so once, in the state line below, with who validated and who
+        // changed it (UX review 2026-12-18, item 6).
+        if *input.state == StudyState::Draft {
+            parts.push(say.t("verdict-reason-draft"));
         }
         parts.join(" · ")
     };
@@ -1072,6 +1093,8 @@ mod tests {
             state,
             concerns,
             setters,
+            revision: 12,
+            printed_on: jiff::civil::date(2026, 3, 12),
         }
     }
 
@@ -1190,6 +1213,13 @@ mod tests {
         );
         assert!(text.iter().any(|t| t == "Every input checked"));
         assert!(!hatched(&v));
+        // Each page names its number, the print day and the revision (UX review, item 16).
+        let pages = page_streams(&v).len();
+        assert!(pages > 1);
+        for page in 1..=pages {
+            let footer = format!("Page {page} of {pages} · printed on 12.03.2026 · revision 12");
+            assert!(text.contains(&footer), "{footer} in {text:?}");
+        }
         let d = pdf("en", NumberStyle::Comma, &StudyState::Draft, &[]);
         let text = text_of(&d);
         assert!(text.iter().any(|t| t == "Draft, never validated"));
@@ -1201,16 +1231,22 @@ mod tests {
         let changed = StudyState::Changed {
             by: "Ana".to_string(),
             on: jiff::civil::date(2026, 3, 11),
+            changed_by: "Ben".to_string(),
+            changed_on: jiff::civil::date(2026, 3, 12),
         };
         let c = pdf("en", NumberStyle::Comma, &changed, &[]);
         let text = text_of(&c);
+        // Who validated and who changed it, said once (UX review 2026-12-18, item 16).
         assert!(
             text.iter()
-                .any(|t| t == "Changed since the validation of 11.03.2026 by Ana")
+                .any(|t| t == "Validated by Ana on 11.03.2026, last changed by Ben on 12.03.2026"),
+            "{text:?}"
         );
         assert!(
-            text.iter()
-                .any(|t| t.contains("changed since the validation"))
+            !text
+                .iter()
+                .any(|t| t.starts_with("Provisional") && t.contains("changed")),
+            "{text:?}"
         );
         assert!(hatched(&c));
         // Validated, but a figure to review: provisional all the same.
