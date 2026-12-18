@@ -95,6 +95,11 @@ impl From<Refusal> for Answer {
             Refusal::NothingToUndo => Self::new(StatusCode::CONFLICT, "nothing_to_undo"),
             Refusal::NoProposal => Self::new(StatusCode::CONFLICT, "no_proposal"),
             Refusal::CheckedCell => Self::new(StatusCode::CONFLICT, "checked_cell"),
+            Refusal::ValidationBlocked(blockers) => {
+                let blockers: Vec<Value> = blockers.iter().map(|b| b.json()).collect();
+                Self::new(StatusCode::CONFLICT, "validation_blocked")
+                    .with(json!({ "blockers": blockers }))
+            }
             Refusal::BackupRunning => Self::new(StatusCode::CONFLICT, "backup_running"),
             Refusal::UnknownBackup => Self::new(StatusCode::NOT_FOUND, "unknown_backup"),
             Refusal::Backup(e) => {
