@@ -63,8 +63,11 @@
 	{:else}
 		<p>{t('verdict-unavailable')}</p>
 	{/if}
-	<!-- E03-REQ-101 — the state in text: draft, validated by whom and when, or changed since. -->
-	<p class="mt-1" data-state={study.state}>{stateText(study)}</p>
+	<!-- E03-REQ-101 — who validated it and when, or since which validation it changed; a draft
+	     says so in the header. -->
+	{#if study.validation}
+		<p class="mt-1" data-state={study.state}>{stateText(study)}</p>
+	{/if}
 </section>
 
 <style>
