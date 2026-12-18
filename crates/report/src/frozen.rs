@@ -229,7 +229,10 @@ pub enum Difference {
 /// The differences of the band between a validated verdict and the present one, in this order.
 pub fn differences(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Difference> {
     [
-        (validated.present_zone != present.present_zone, Difference::Zone),
+        (
+            validated.present_zone != present.present_zone,
+            Difference::Zone,
+        ),
         (
             validated.ud_at_or_above_target != present.ud_at_or_above_target,
             Difference::Ratio,
