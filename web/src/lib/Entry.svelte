@@ -1,6 +1,7 @@
 <!-- E03-REQ-35 to 37 — a confirmed entry: Enter, Tab or leaving the field confirms it, Escape gives
      back the value before. A value that was not saved stays in its field until the member changes
-     it or presses Escape. -->
+     it or presses Escape. When the lock ends, the field stays, read-only, with what was typed in
+     it, so that it can be copied (E03-REQ-58). -->
 <script lang="ts">
 	type How = 'enter' | 'leave';
 	type Props = {
@@ -19,6 +20,8 @@
 		label?: string;
 		describedby?: string;
 		autofocus?: boolean;
+		/** Shown, never sent: the lock has ended. */
+		readonly?: boolean;
 		class?: string;
 	};
 	let {
@@ -32,6 +35,7 @@
 		label,
 		describedby,
 		autofocus = false,
+		readonly = false,
 		class: style = ''
 	}: Props = $props();
 
@@ -50,6 +54,7 @@
 	});
 
 	async function commit(how: How) {
+		if (readonly) return;
 		if (draft === null || draft === value) {
 			draft = null;
 			onsame?.(how);
@@ -63,6 +68,7 @@
 	}
 
 	function keydown(e: KeyboardEvent) {
+		if (readonly) return;
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			draft = null;
@@ -91,6 +97,7 @@
 		value={shown}
 		aria-label={label}
 		aria-describedby={describedby}
+		{readonly}
 		oninput={(e) => (draft = e.currentTarget.value)}
 		onkeydown={keydown}
 		onblur={() => commit('leave')}
@@ -106,6 +113,7 @@
 		value={shown}
 		aria-label={label}
 		aria-describedby={describedby}
+		{readonly}
 		oninput={(e) => (draft = e.currentTarget.value)}
 		onkeydown={keydown}
 		onblur={() => commit('leave')}

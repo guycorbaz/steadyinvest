@@ -124,6 +124,9 @@ browse "$http" studies
 echo "A member checks and types figures and types every judgment"
 browse "$http" entry
 
+echo "Two members share a study, one editor at a time"
+browse "$http" shared
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do

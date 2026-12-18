@@ -149,7 +149,7 @@ test('a member checks and types figures and types every judgment', async ({ page
 	// E03-REQ-32, 33 — without the token, or on an earlier version, nothing changes.
 	const id = page.url().split('/').pop()!;
 	const answers = await page.evaluate(async (id) => {
-		const token = sessionStorage.getItem(`steadyinvest-lock-${id}`);
+		const token = JSON.parse(sessionStorage.getItem(`steadyinvest-lock-${id}`)!).token;
 		const study = await (await fetch(`/app/studies/${id}`)).json();
 		const send = async (token: string | null, version: number) => {
 			const response = await fetch(`/app/studies/${id}/entries`, {
@@ -176,7 +176,7 @@ test('a member checks and types figures and types every judgment', async ({ page
 
 	// A lock that ended elsewhere: the next save is refused, and the page leaves editing.
 	await page.evaluate(async (id) => {
-		const token = sessionStorage.getItem(`steadyinvest-lock-${id}`);
+		const token = JSON.parse(sessionStorage.getItem(`steadyinvest-lock-${id}`)!).token;
 		await fetch(`/app/studies/${id}/lock/end`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
@@ -186,9 +186,16 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await lowPe.fill('13');
 	await page.keyboard.press('Enter');
 	await expect(page.getByText(/Vous ne tenez plus le verrou de cette étude/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Modifier' })).toBeVisible();
+	// E03-REQ-58 — when and why, and the value not saved stays in its field, read-only.
+	await expect(
+		page.getByText(/^Votre modification a été terminée ailleurs à \d\d:\d\d\. Les saisies/)
+	).toBeVisible();
+	await expect(lowPe).toHaveValue('13');
+	await expect(lowPe).toHaveAttribute('readonly');
 	await expect(page.getByRole('button', { name: 'Terminer la modification' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Modifier' }).click();
+	await page.getByRole('button', { name: 'Modifier à nouveau' }).click();
+	await expect(lowPe).not.toHaveAttribute('readonly');
+	await lowPe.press('Escape');
 
 	// The lock ends; every entry is there after reading the study again.
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();

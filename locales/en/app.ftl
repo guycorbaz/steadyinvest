@@ -390,3 +390,26 @@ error-invalid-number = Type a number, with a point or a comma for the decimals.
 error-rationale-too-long = The rationale can have at most { $max } characters.
 error-nothing-to-undo = No entry of yours in this editing session is left to undo.
 error-checked-cell = This figure is checked (✓). Clear the ✓ first: the figure is then to review and can be typed.
+
+# One editor at a time (epic 3, story 4)
+study-edit-again = Edit again
+study-edit-here = Edit here
+study-edit-blocked = { $name } is editing this study.
+study-held = { $name } has been editing this study since { $since }. You can read it.
+study-held-admin = { $name } has been editing this study since { $since }. You can read it, or end this editing.
+study-end-editing = End this editing
+study-end-question = End the editing of { $name }? Their last input was at { $time }. Their confirmed entries are saved; a value they have not confirmed is lost.
+study-ended-by-you = The editing of { $name } has ended.
+study-other-tab = You are editing this study in another tab.
+study-ends-at = Editing ends at { $time } without more input.
+study-keep-editing = Keep editing
+study-ended-idle = Editing ended at { $time } after 15 minutes without input. Confirmed entries are saved.
+study-ended-administrator = { $name } ended your editing at { $time }. Confirmed entries are saved.
+study-ended-replaced = Your editing moved to another tab at { $time }. Confirmed entries are saved.
+study-ended-finished = Your editing was finished elsewhere at { $time }. Confirmed entries are saved.
+study-ended-fields = A value that was not confirmed stays in its field, not saved, so that you can copy it.
+study-newer = { $name } saved changes.
+study-show-them = Show them
+study-signed-out = Your session has ended: what you type here is not saved. Sign in again in another tab, then choose Retry; or sign in on this page, which leaves this study.
+study-sign-in-here = Sign in on this page
+study-offline = The server does not answer: what you type now is not saved until it answers again.

@@ -2,14 +2,17 @@
      each foldable with a summary line. Every figure comes from the server (AD-10): this page only
      changes the separators of the numbers.
      E03-REQ-31 to 51, 67 — "Edit" takes the lock; each confirmed entry is saved at once and the
-     server sends the study back, calculated again. -->
+     server sends the study back, calculated again.
+     E03-REQ-52 to 66 — a visible page asks for the lock and the version every 5 seconds: the others
+     see who edits, the holder sees the end coming, a lock that ended says when and why, and a
+     reader is told of a newer version without values changing under their eyes. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
 	import * as server from '#lib/commands.ts';
 	import { editable, typedNumber } from '#lib/decimal.ts';
 	import Entry from '#lib/Entry.svelte';
-	import { session } from '#lib/session.svelte.ts';
+	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
 
 	type Kind = server.YearlyKind;
@@ -22,11 +25,34 @@
 	let folded = $state<number[]>([]);
 	let opened = $state<{ year: number; kind: Kind } | null>(null);
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
+	const administrator = $derived(session.installation?.member?.access_level === 'administrator');
 	const f = $derived(study?.figures ?? null);
 
-	/** The token of this tab's editing session, kept while the tab lives (AD-8). */
+	/** The token and the session of this tab's editing session, kept while the tab lives (AD-8). */
 	let token = $state<string | null>(null);
-	const editing = $derived(token !== null && study?.editor?.you === true);
+	let mySession = $state<string | null>(null);
+	/** This tab holds the open session; another tab of the same member does not (E03-REQ-60). */
+	const editing = $derived(
+		token !== null &&
+			study?.editor?.you === true &&
+			study.editor.session != null &&
+			study.editor.session === mySession
+	);
+	/** How this tab's session ended (E03-REQ-58): its fields stay, read-only, until closed. */
+	let ended = $state<NonNullable<server.LockState['ended']> | null>(null);
+	/** The fields of the entry are shown: editable while editing, read-only once the lock ended. */
+	const fieldsShown = $derived(editing || ended !== null);
+	/** The end of the lock without more input, and the server's clock, from the last poll. */
+	let endsAt = $state<{ at: string; left: number } | null>(null);
+	/** A newer version than the one shown, and who saved it (E03-REQ-66). */
+	let newer = $state<string | null>(null);
+	/** The session of this member ended on the server while fields are shown (E03-REQ-59). */
+	let signedOut = $state(false);
+	/** The last poll did not reach the server (E03-REQ-59). */
+	let offline = $state(false);
+	/** The last input sent as a signal, or saved, in this tab (E03-REQ-54). */
+	let lastSignal = 0;
+	let polling = false;
 	type Status =
 		| { kind: 'saving' }
 		| { kind: 'saved'; at: string }
@@ -59,20 +85,27 @@
 	});
 
 	const lockKey = () => `steadyinvest-lock-${id}`;
-	function remembered(): string | null {
+	type Held = { token: string; session: string };
+	function remembered(): Held | null {
 		try {
-			return sessionStorage.getItem(lockKey());
+			const kept = JSON.parse(sessionStorage.getItem(lockKey()) ?? 'null');
+			return typeof kept?.token === 'string' && typeof kept?.session === 'string' ? kept : null;
 		} catch {
 			return null;
 		}
 	}
-	function remember(held: string | null) {
+	function remember(held: Held | null) {
 		try {
-			if (held) sessionStorage.setItem(lockKey(), held);
+			if (held) sessionStorage.setItem(lockKey(), JSON.stringify(held));
 			else sessionStorage.removeItem(lockKey());
 		} catch {
 			// The browser keeps nothing: the lock lasts as long as this page.
 		}
+	}
+	function hold(held: Held | null) {
+		remember(held);
+		token = held?.token ?? null;
+		mySession = held?.session ?? null;
 	}
 
 	const none = () => t('study-none');
@@ -83,10 +116,12 @@
 	async function read() {
 		study = await server.readStudy(id);
 		folded = study.folded;
-		if (study.editor?.you) token = token ?? remembered();
-		else {
-			token = null;
-			remember(null);
+		newer = null;
+		// A reload keeps editing when this tab's session is still the open one.
+		if (token === null) {
+			const kept = remembered();
+			if (kept && study.editor?.you && study.editor.session === kept.session) hold(kept);
+			else remember(null);
 		}
 	}
 
@@ -95,6 +130,12 @@
 		opened = null;
 		done = null;
 		token = null;
+		mySession = null;
+		ended = null;
+		endsAt = null;
+		newer = null;
+		signedOut = false;
+		offline = false;
 		status = null;
 		typing = null;
 		details = null;
@@ -102,14 +143,149 @@
 		session.attempt(read).then((r) => (refusal = r));
 	});
 
+	/** E03-REQ-64, 65 — every 5 seconds while the page is visible, at once when it shows again,
+	 * never while it is hidden. */
+	$effect(() => {
+		if (!id) return;
+		let timer: ReturnType<typeof setInterval> | null = null;
+		const start = () => (timer ??= setInterval(() => void poll(), 5000));
+		const stop = () => {
+			if (timer) clearInterval(timer);
+			timer = null;
+		};
+		const shown = () => {
+			if (document.visibilityState === 'visible') {
+				void poll();
+				start();
+			} else stop();
+		};
+		if (document.visibilityState === 'visible') start();
+		document.addEventListener('visibilitychange', shown);
+		return () => {
+			stop();
+			document.removeEventListener('visibilitychange', shown);
+		};
+	});
+
+	/** Ask for the lock and the version. Never input (E03-REQ-55). `now` asks even while the
+	 * regular poll is under way, whose answer may predate what the page just learned. */
+	async function poll(now = false) {
+		if (!study || (polling && !now)) return;
+		polling = true;
+		try {
+			applyLock(await server.readLock(id, mySession));
+			offline = false;
+			signedOut = false;
+		} catch (e) {
+			const refused = asRefusal(e);
+			if (refused.code === 'not_signed_in') {
+				// Open fields are never lost to the sign-in page: the member chooses (E03-REQ-59).
+				if (fieldsShown) signedOut = true;
+				else session.noticeEnded(refused);
+			} else offline = true;
+		} finally {
+			polling = false;
+		}
+	}
+
+	function applyLock(state: server.LockState) {
+		if (!study) return;
+		const open = state.editor;
+		// This tab's session is no longer the open one: say when and why (E03-REQ-58, 60, 63).
+		if (token !== null && (!open?.you || open.session !== mySession)) {
+			ended = state.ended ?? { at: state.now, reason: 'finished', by: null };
+			hold(null);
+			status = null;
+		}
+		study.editor = open
+			? { name: open.name, since: open.since, you: open.you, session: open.session }
+			: null;
+		endsAt =
+			open?.you && open.ends_at && open.session === mySession
+				? { at: open.ends_at, left: Date.parse(open.ends_at) - Date.parse(state.now) }
+				: null;
+		// The values shown stay; a band offers the newer version (E03-REQ-66).
+		newer = !editing && state.version > study.version ? state.saved_by : null;
+	}
+
+	/** E03-REQ-54 — input in this tab, at most once every 30 seconds unless the member asks. */
+	async function signal(force = false) {
+		const held = token;
+		if (!held) return;
+		const now = Date.now();
+		if (!force && now - lastSignal < 30_000) return;
+		lastSignal = now;
+		try {
+			await server.signalActivity(id, held);
+		} catch (e) {
+			// A lost lock shows at the next poll; asking now says it at once.
+			if (asRefusal(e).code === 'no_lock') void poll(true);
+		}
+	}
+
+	/** E03-REQ-56 — "Keep editing" is input, sent at once. */
+	async function keepEditing() {
+		await signal(true);
+		await poll(true);
+	}
+
+	/** E03-REQ-66 — the reader asks for the newer version; the focus stays where it is. */
+	async function showNewer() {
+		refusal = await session.attempt(read);
+	}
+
+	/** E03-REQ-61, 62 — an administrator ends the session they see, after confirming it with the
+	 * holder's last input. */
+	async function endTheirEditing() {
+		const holder = study?.editor;
+		if (!holder) return;
+		const state = await server.readLock(id, null).catch((e) => {
+			refusal = asRefusal(e);
+			return null;
+		});
+		const open = state?.editor;
+		if (!open?.session || !open.last_input) return;
+		const question = t('study-end-question', { name: open.name, time: when(open.last_input) });
+		if (!confirm(question)) return;
+		const session_ = open.session;
+		refusal = await session.attempt(async () => {
+			await server.endLockOf(id, session_);
+			done = t('study-ended-by-you', { name: open.name });
+		});
+		await poll(true);
+	}
+
+	/** A time of today as `14:05`, of another day with its date. */
+	function when(at: string): string {
+		return new Date(at).toDateString() === new Date().toDateString()
+			? shortTime(at)
+			: shortMoment(at);
+	}
+
+	function endedText(end: NonNullable<server.LockState['ended']>): string {
+		const time = when(end.at);
+		if (end.reason === 'idle') return t('study-ended-idle', { time });
+		if (end.reason === 'administrator') return t('study-ended-administrator', { name: end.by ?? '', time });
+		if (end.reason === 'replaced') return t('study-ended-replaced', { time });
+		return t('study-ended-finished', { time });
+	}
+
+	/** The fields of an ended lock are put away. */
+	function closeEnded() {
+		ended = null;
+		typing = null;
+	}
+
 	/** E03-REQ-31 — "Edit" takes the lock for this member. */
 	async function startEditing() {
 		done = null;
 		refusal = await session.attempt(async () => {
 			const lock = await server.takeLock(id);
-			remember(lock.token);
-			token = lock.token;
+			hold({ token: lock.token, session: lock.session });
+			// The fields of an ended lock become editable again, with what was typed in them.
+			ended = null;
 			status = null;
+			lastSignal = Date.now();
 			await read();
 		});
 	}
@@ -123,8 +299,8 @@
 			refusal = failed;
 			return;
 		}
-		remember(null);
-		token = null;
+		hold(null);
+		endsAt = null;
 		status = null;
 		typing = null;
 		refusal = await session.attempt(read);
@@ -142,16 +318,19 @@
 			const version = study.version;
 			status = { kind: 'saving' };
 			allChecked = false;
-			let saved = false;
-			const failed = await session.attempt(async () => {
+			let refused: server.Refusal;
+			try {
 				study = await work(held, version);
-				saved = true;
-			});
-			if (saved) {
 				status = { kind: 'saved', at: new Date().toISOString() };
+				// A confirmed entry is input on the server (E03-REQ-55).
+				lastSignal = Date.now();
 				return true;
+			} catch (e) {
+				refused = asRefusal(e);
 			}
-			const refused = failed ?? new server.Refusal('not_signed_in');
+			// The session ended: the field keeps its value, never handed to the sign-in page
+			// (E03-REQ-59); once signed in again elsewhere, Retry saves it.
+			if (refused.code === 'not_signed_in') signedOut = true;
 			// Nothing to undo is not a failed save: the page says it once, above the form.
 			if (refused.code === 'nothing_to_undo') {
 				status = null;
@@ -159,20 +338,22 @@
 				return false;
 			}
 			// Retry helps only when the server was not reached; a refusal says what to do instead.
-			const lost = ['server_unreachable', 'database_unreachable', 'internal'];
+			const lost = ['server_unreachable', 'database_unreachable', 'internal', 'not_signed_in'];
 			status = {
 				kind: 'failed',
 				refusal: refused,
 				retry: lost.includes(refused.code) ? retry : null
 			};
 			if (refused.code === 'no_lock') {
-				// The lock is gone: the page leaves editing, says so above the form, and offers
-				// "Edit" again.
-				remember(null);
-				token = null;
-				typing = null;
+				// The lock is gone: the page says when and why, keeps the fields read-only, and
+				// offers "Edit again" (E03-REQ-58).
+				refusal = refused;
+				await poll(true);
+				if (token !== null) {
+					ended = { at: new Date().toISOString(), reason: 'finished', by: null };
+					hold(null);
+				}
 				status = null;
-				refusal = (await session.attempt(read)) ?? refused;
 			} else if (refused.code === 'stale_version') {
 				// Another version is saved: the page shows it; the fields keep what was typed.
 				await session.attempt(read);
@@ -324,11 +505,15 @@
 		}
 	}
 
-	/** N, anywhere but in a field. */
+	/** N, anywhere but in a field. A key typed in a field is input (E03-REQ-54); the chart of
+	 * story 3.6 calls `signal()` when a line is dragged. */
 	function pageKey(e: KeyboardEvent) {
 		if (!editing || e.ctrlKey || e.metaKey || e.altKey) return;
 		const target = e.target as HTMLElement | null;
-		if (target?.closest('input, textarea, select')) return;
+		if (target?.closest('input, textarea, select')) {
+			void signal();
+			return;
+		}
 		if (e.key === 'n' || e.key === 'N') {
 			e.preventDefault();
 			void nextUnchecked();
@@ -596,28 +781,134 @@
 				>
 					{t('study-refresh-price')}
 				</button>
-				{#if editing}
+				{#if fieldsShown}
 					<label class="flex flex-col text-sm">
 						<span>{t('study-typed-price')}</span>
 						<Entry
 							id="typed-price"
 							value=""
+							readonly={!editing}
 							confirm={(text) => confirmPrice(text)}
-							class="w-32 rounded border border-field px-2 py-1 text-right"
+							class="w-32 rounded border border-field px-2 py-1 text-right read-only:bg-surface"
 						/>
 					</label>
-				{:else}
+				{/if}
+				{#if editing}
+					<!-- The tools of the holder follow below the header. -->
+				{:else if study.editor && !study.editor.you}
+					<!-- E03-REQ-53 — another member holds the lock: "Edit" is there, disabled, with the
+					     reason beside it. -->
+					<button
+						type="button"
+						disabled
+						aria-describedby="edit-blocked"
+						class="rounded bg-primary px-3 py-1 text-sm text-white disabled:opacity-60"
+					>
+						{t('study-edit')}
+					</button>
+					<span id="edit-blocked" class="self-center text-sm">
+						{t('study-edit-blocked', { name: study.editor.name })}
+					</span>
+				{:else if !study.editor}
 					<button
 						type="button"
 						onclick={startEditing}
 						class="rounded bg-primary px-3 py-1 text-sm text-white hover:opacity-90"
 					>
-						{t('study-edit')}
+						{ended ? t('study-edit-again') : t('study-edit')}
 					</button>
 				{/if}
 			</div>
 		{/if}
 	</header>
+
+	<!-- The bands of the lock. None takes the focus (E03-REQ-66). -->
+	<div role="status" class="text-sm">
+		{#if signedOut}
+			<div class="mt-4 rounded-lg border border-error bg-error-soft px-4 py-2 text-error">
+				<p>{t('study-signed-out')}</p>
+				<button
+					type="button"
+					onclick={() => session.noticeEnded(new server.Refusal('not_signed_in'))}
+					class="mt-1 rounded border border-field bg-white px-3 py-1 text-ink hover:bg-surface"
+				>
+					{t('study-sign-in-here')}
+				</button>
+			</div>
+		{/if}
+		{#if offline && fieldsShown}
+			<p class="mt-4 rounded-lg border border-error bg-error-soft px-4 py-2 text-error">
+				{t('study-offline')}
+			</p>
+		{/if}
+		{#if editing && endsAt && endsAt.left <= 120_000}
+			<!-- E03-REQ-56 — two minutes before the end without input. -->
+			<p class="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2">
+				{t('study-ends-at', { time: when(endsAt.at) })}
+				<button
+					type="button"
+					onclick={keepEditing}
+					class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+				>
+					{t('study-keep-editing')}
+				</button>
+			</p>
+		{/if}
+		{#if ended}
+			<!-- E03-REQ-58, 63 — when and why; the fields stay below, read-only. -->
+			<div class="mt-4 rounded-lg border border-line bg-surface px-4 py-2">
+				<p>{endedText(ended)}</p>
+				<p class="mt-1">{t('study-ended-fields')}</p>
+				<button
+					type="button"
+					onclick={closeEnded}
+					class="mt-1 rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+				>
+					{t('study-details-close')}
+				</button>
+			</div>
+		{/if}
+		{#if study.editor && !editing}
+			<p class="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2">
+				{#if study.editor.you}
+					<!-- E03-REQ-60 — the same member, in another tab. -->
+					{t('study-other-tab')}
+					<button
+						type="button"
+						onclick={startEditing}
+						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					>
+						{t('study-edit-here')}
+					</button>
+				{:else if administrator}
+					{t('study-held-admin', { name: study.editor.name, since: when(study.editor.since) })}
+					<button
+						type="button"
+						onclick={endTheirEditing}
+						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					>
+						{t('study-end-editing')}
+					</button>
+				{:else}
+					<!-- E03-REQ-52 — both other levels may read; notes come with story 3.8. -->
+					{t('study-held', { name: study.editor.name, since: when(study.editor.since) })}
+				{/if}
+			</p>
+		{/if}
+		{#if newer}
+			<!-- E03-REQ-66 — the values shown stay until the reader asks. -->
+			<p class="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2">
+				{t('study-newer', { name: newer })}
+				<button
+					type="button"
+					onclick={showNewer}
+					class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+				>
+					{t('study-show-them')}
+				</button>
+			</p>
+		{/if}
+	</div>
 
 	{#if editing}
 		<!-- The tools of the lock holder, and the status line of the entries (E03-REQ-37). -->
@@ -679,19 +970,20 @@
 			{#each server.DECIMAL_JUDGMENTS as field (field)}
 				{@const value = study.judgment.values[field]}
 				<dt>
-					{#if editing}
+					{#if fieldsShown}
 						<label for="j-{field}">{judgmentName(field)}</label>
 					{:else}
 						{judgmentName(field)}
 					{/if}
 				</dt>
 				<dd>
-					{#if editing}
+					{#if fieldsShown}
 						<Entry
 							id="j-{field}"
 							value={editable(value, decimal)}
+							readonly={!editing}
 							confirm={(text) => confirmJudgment(field, text)}
-							class="w-32 rounded border border-field px-2 py-1 text-right"
+							class="w-32 rounded border border-field px-2 py-1 text-right read-only:bg-surface"
 						/>
 					{:else}
 						{value == null ? none() : amount(value)}
@@ -769,20 +1061,21 @@
 				>
 			</dd>
 			<dt>
-				{#if editing}
+				{#if fieldsShown}
 					<label for="j-rationale">{judgmentName('rationale')}</label>
 				{:else}
 					{judgmentName('rationale')}
 				{/if}
 			</dt>
 			<dd>
-				{#if editing}
+				{#if fieldsShown}
 					<Entry
 						id="j-rationale"
 						multiline
 						value={study.judgment.rationale ?? ''}
+						readonly={!editing}
 						confirm={(text) => save({ kind: 'rationale', text })}
-						class="h-24 w-full rounded border border-field px-2 py-1"
+						class="h-24 w-full rounded border border-field px-2 py-1 read-only:bg-surface"
 					/>
 				{:else}
 					<p class="whitespace-pre-line">{study.judgment.rationale ?? none()}</p>
@@ -940,6 +1233,7 @@
 															id="typing-{year.year}-{kind}"
 															value={editable(cell?.exact ?? null, decimal)}
 															initial={typing.initial}
+															readonly={!editing}
 															autofocus
 															label={t('study-details-title', {
 																figure: kindName(kind),
