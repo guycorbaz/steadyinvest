@@ -34,6 +34,8 @@ pub enum Permission {
     ReadStudies,
     /// Fetching a company from the provider, and the watchlist's changes.
     FollowSecurities,
+    /// Creating a study and refreshing its price.
+    EditStudies,
     /// Buying, selling, deposits: the portfolio uses it.
     RecordTrades,
     ManageMembers,
@@ -48,7 +50,7 @@ impl Permission {
     fn needs(self) -> AccessLevel {
         match self {
             Self::OwnSettings | Self::ReadStudies => AccessLevel::ReadOnly,
-            Self::RecordTrades | Self::FollowSecurities => AccessLevel::Studies,
+            Self::RecordTrades | Self::FollowSecurities | Self::EditStudies => AccessLevel::Studies,
             Self::ManageMembers | Self::ManageMail | Self::ManageBackups | Self::ManageProvider => {
                 AccessLevel::Administrator
             }
@@ -89,6 +91,7 @@ mod tests {
             access_level,
             language: Language::English,
             must_change_password,
+            number_format: Default::default(),
         };
         Caller::Member(member).allowed(p).is_ok()
     }
@@ -102,6 +105,7 @@ mod tests {
             (Permission::ReadStudies, &AccessLevel::ALL[..]),
             (Permission::RecordTrades, &[Studies, Administrator]),
             (Permission::FollowSecurities, &[Studies, Administrator]),
+            (Permission::EditStudies, &[Studies, Administrator]),
             (Permission::ManageMembers, &[Administrator]),
             (Permission::ManageMail, &[Administrator]),
             (Permission::ManageBackups, &[Administrator]),

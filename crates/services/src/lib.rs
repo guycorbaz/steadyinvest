@@ -4,17 +4,20 @@ mod access;
 mod accounts;
 mod backups;
 mod clock;
+mod form;
 mod mail;
 mod members;
 mod provider;
 mod secret;
 mod secrets;
+mod studies;
 mod texts;
 
 pub use access::{AccessLevel, Caller, Permission};
-pub use accounts::{Language, Member, SESSION_DAYS, Session, SetupCode};
+pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
 pub use backups::{BackupState, NIGHTLY_KEPT};
 pub use clock::{Clock, SystemClock};
+pub use form::study_json;
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use provider::{Company, ProviderRefusal, ProviderState};
@@ -22,8 +25,9 @@ pub use steadyinvest_ingestion::{EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
     Access, BackupError, BackupFile, BackupRun, Backups, Fact, Kind, Price, Profile, Store,
-    StoreError, WatchLine,
+    StoreError, StoredStudy, StudyLine, WatchLine,
 };
+pub use studies::{CellView, Opened, SECTIONS, StudyRequest, StudyView, YearView, figures};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
@@ -98,6 +102,14 @@ pub enum Refusal {
     ProviderAnswer,
     #[error("no fetch brought this security")]
     UnknownSecurity,
+    #[error("no such study")]
+    UnknownStudy,
+    #[error("no such section")]
+    UnknownSection,
+    #[error("not a currency code")]
+    InvalidCurrency,
+    #[error("the data provider has no recent price of this security")]
+    NoRecentPrice,
     #[error("the private folder of the server cannot be used: {0}")]
     PrivateFolder(String),
     #[error("a backup is running")]
@@ -168,6 +180,14 @@ impl Services {
     pub fn with_backups(self, backups: Backups) -> Self {
         Self {
             backups: Some(backups),
+            ..self
+        }
+    }
+
+    /// EODHD at another address, such as a stand-in for the tests of the image. The key goes there.
+    pub fn with_eodhd_address(self, address: &str) -> Self {
+        Self {
+            eodhd: Arc::new(Provider::Eodhd(EodhdProvider::with_base_url(address))),
             ..self
         }
     }

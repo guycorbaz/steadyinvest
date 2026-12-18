@@ -72,6 +72,7 @@ impl Services {
             access_level,
             language: Language::English,
             must_change_password: true,
+            number_format: Default::default(),
         };
         let new = NewMember {
             id: member.id,
