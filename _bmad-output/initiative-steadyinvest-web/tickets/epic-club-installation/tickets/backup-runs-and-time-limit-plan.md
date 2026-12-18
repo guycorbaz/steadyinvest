@@ -3,14 +3,14 @@ title: 'Backups: no past runs in a dump, and "Back up now" free of the 30 s limi
 type: bugfix
 ticket: ''
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: '724b91fc7a454b0dcf7199746974b523191e1a65'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick-self]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/tickets/epic-club-installation/epic-club-installation-retrospective.md
@@ -66,13 +66,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `crates/store/src/backup.rs` -- exclude `backup_runs` data -- F1
-- [ ] `crates/store/tests/backup.rs` -- adapt the restore test -- proves A1 at the store
-- [ ] `crates/services/src/backups.rs` -- start/await split, `running`, moment rounded to microseconds (what PostgreSQL keeps) -- F2
-- [ ] `crates/services/tests/backups.rs` -- restore-then-nightly test -- A1
-- [ ] `crates/server/src/routes.rs` + `tests/http.rs` -- 202 + `at`, `running` -- F2
-- [ ] `web/src/lib/commands.ts`, `web/src/routes/backups/+page.svelte`, `locales/*/app.ftl` -- follow loop and texts -- F2
-- [ ] `docs/manual/administrator-manual.tex` -- both behaviours -- manual
+- [x] `crates/store/src/backup.rs` -- exclude `backup_runs` data -- F1
+- [x] `crates/store/tests/backup.rs` -- adapt the restore test -- proves A1 at the store
+- [x] `crates/services/src/backups.rs` -- start/await split, `running`, moment rounded to microseconds (what PostgreSQL keeps) -- F2
+- [x] `crates/services/tests/backups.rs` -- restore-then-nightly test -- A1
+- [x] `crates/server/src/routes.rs` + `tests/http.rs` -- 202 + `at`, `running` -- F2
+- [x] `web/src/lib/commands.ts`, `web/src/routes/backups/+page.svelte`, `locales/*/app.ftl` -- follow loop and texts -- F2
+- [x] `docs/manual/administrator-manual.tex` -- both behaviours -- manual
 
 **Acceptance Criteria:**
 - WHEN a backup is written, the dump shall hold the `backup_runs` table without rows.
@@ -119,3 +119,5 @@ Pass 1 (self-review by inspection of the diff against the plan and `docs/review-
 
 **Manual checks:**
 - Local `docker run` hangs (daemon stuck since the disk-full): browser and image tests run in CI only.
+
+**Results (2026-12-18):** fmt and clippy `-D warnings` clean; `cargo test --workspace` green (57 binaries), then the services backups and server http tests again after the R1 patch; `npm run check` and `npm test` green; manuals built locally. PR #325: all five CI checks green, "Docker image and first day" (browser backups, failed backup, restore on a new installation) included.
