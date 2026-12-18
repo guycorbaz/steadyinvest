@@ -20,7 +20,7 @@ pub mod ticker;
 pub use error::{IngestionError, ProviderError};
 pub use fetch::{
     FakeProvider, FetchedFinancials, FieldKind, Provider, dependency_digest, fetch_canonical,
-    fetch_fx_rate, fetch_price, min_request_interval, supports,
+    fetch_close, fetch_fx_rate, fetch_price, min_request_interval, supports,
 };
 pub use interim::{InterimPeriod, NoTrailingEps, PeriodCheck, ToCheck, TrailingEps};
 pub use pace::{EODHD_PAUSE, PaceClock, Pacer, TokioClock, watch_departures};

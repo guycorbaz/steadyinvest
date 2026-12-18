@@ -66,6 +66,26 @@ impl EodhdProvider {
     }
 }
 
+impl EodhdProvider {
+    /// The last close as traded (AD-11), from ONE request for the bars since `from`
+    /// (`YYYY-MM-DD`) — the "Refresh price" of a study (E03-REQ-27). No split history is read:
+    /// splits belong to the nightly run.
+    pub async fn fetch_last_close(
+        &self,
+        ticker: &str,
+        api_key: Option<&str>,
+        from: &str,
+    ) -> Result<Option<DatedClose>, ProviderError> {
+        let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
+        let eod_url = format!(
+            "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a&from={from}",
+            self.base_url
+        );
+        let prices = self.get(&eod_url, ticker).await?;
+        Ok(latest_eod_close(&prices))
+    }
+}
+
 impl Default for EodhdProvider {
     fn default() -> Self {
         Self::new()
