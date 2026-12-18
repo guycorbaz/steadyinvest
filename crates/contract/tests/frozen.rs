@@ -26,6 +26,7 @@ fn study() -> Study {
         recent_severe_low: None,
         present_full_year_dividend: None,
         ai_placed: AiPlaced::default(),
+        excluded_years: Vec::new(),
     };
     Study::new(
         Uuid::from_u128(1),

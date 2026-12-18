@@ -131,6 +131,7 @@ fn judgment() -> impl Strategy<Value = Judgment> {
         .prop_map(
             |(hi, lo, sales_growth, eps_growth, php, plp, opt, severe_low, dividend)| Judgment {
                 ai_placed: Default::default(),
+                excluded_years: Vec::new(),
                 estimated_high_eps: hi,
                 estimated_low_eps: lo,
                 projected_sales_growth_pct: sales_growth,
