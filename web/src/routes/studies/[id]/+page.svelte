@@ -510,9 +510,9 @@
 		nextMove = null;
 		if (flight) await flight;
 		generation += 1;
+		// Not saved: the line and its fields keep the value, and Retry saves it (E03-REQ-37).
 		await save({ kind: 'judgment', field, value });
-		if (moving?.field === field && moving.value === value) moving = null;
-		if (!moving) preview = null;
+		preview = null;
 	}
 
 	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */
@@ -520,11 +520,21 @@
 		void save({ kind: 'accept', field });
 	}
 
-	function save(entry: server.Entry): Promise<boolean> {
-		return send(
+	async function save(entry: server.Entry): Promise<boolean> {
+		const saved = await send(
 			(held, version) => server.enter(id, held, version, entry),
 			() => void save(entry)
 		);
+		// The value of a moved line is stored, by its release or by Retry: the line shows the
+		// study again.
+		if (
+			saved &&
+			entry.kind === 'judgment' &&
+			moving?.field === entry.field &&
+			moving.value === entry.value
+		)
+			moving = null;
+		return saved;
 	}
 
 	function undoLast() {
@@ -1422,28 +1432,28 @@
 								<dd>{pct(f.s1.projected_sales_growth)}</dd>
 								<dt>{t('study-s1-historical-eps')}</dt>
 								<dd>{pct(f.s1.eps_growth)} · {lineText(f.s1.eps_line)}</dd>
-										<dt>{t('study-s1-projected-eps')}</dt>
-										<dd>{pct(f.s1.projected_eps_growth)}</dd>
-									</dl>
-								{/if}
-								{#if shown?.chart && study.chart}
-									<GrowthChart
-										chart={shown.chart}
-										frame={study.chart}
-										values={{
-											projected_sales_growth_pct: lineValue('projected_sales_growth_pct'),
-											projected_eps_growth_pct: lineValue('projected_eps_growth_pct')
-										}}
-										{editing}
-										names={{
-											projected_sales_growth_pct: judgmentName('projected_sales_growth_pct'),
-											projected_eps_growth_pct: judgmentName('projected_eps_growth_pct')
-										}}
-										onmove={moveLine}
-										onsettle={settleLine}
-									/>
-									{@render lineFields(['projected_sales_growth_pct', 'projected_eps_growth_pct'])}
-								{/if}
+								<dt>{t('study-s1-projected-eps')}</dt>
+								<dd>{pct(f.s1.projected_eps_growth)}</dd>
+							</dl>
+						{/if}
+						{#if shown?.chart && study.chart}
+							<GrowthChart
+								chart={shown.chart}
+								frame={study.chart}
+								values={{
+									projected_sales_growth_pct: lineValue('projected_sales_growth_pct'),
+									projected_eps_growth_pct: lineValue('projected_eps_growth_pct')
+								}}
+								{editing}
+								names={{
+									projected_sales_growth_pct: judgmentName('projected_sales_growth_pct'),
+									projected_eps_growth_pct: judgmentName('projected_eps_growth_pct')
+								}}
+								onmove={moveLine}
+								onsettle={settleLine}
+							/>
+							{@render lineFields(['projected_sales_growth_pct', 'projected_eps_growth_pct'])}
+						{/if}
 						<h3 class="mt-4 font-semibold">{t('study-facts')}</h3>
 						{#if rows.length === 0}
 							<p class="mt-2">{t('study-no-facts')}</p>

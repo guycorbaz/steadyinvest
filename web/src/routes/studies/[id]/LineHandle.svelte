@@ -49,6 +49,10 @@
 	let pending: string | null = null;
 	let dragging = $state(false);
 	let timer: ReturnType<typeof setTimeout> | null = null;
+	// A line that goes away (the editing ended) stores nothing later.
+	$effect(() => () => {
+		if (timer) clearTimeout(timer);
+	});
 
 	function move(next: string) {
 		if (next === pending || (pending === null && set && next === value)) return;
