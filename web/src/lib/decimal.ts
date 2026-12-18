@@ -2,8 +2,9 @@
 // without group separators. Only characters move: no floating point touches the value (AD-10).
 
 /** The typed text as the server reads it (`1234.5`); `''` when empty; `null` when it is not a
- * number. One separator alone is the decimal one; with both, the last one is. */
-export function typedNumber(text: string): string | null {
+ * number. One separator alone is the decimal one, except a comma before three digits when the
+ * member's format groups with commas (`1,234` is then 1234); with both, the last one is. */
+export function typedNumber(text: string, commaGroups = false): string | null {
 	let t = text.replace(/[\s\u00a0\u202f'’]/g, '');
 	if (t === '') return '';
 	let sign = '';
@@ -17,7 +18,7 @@ export function typedNumber(text: string): string | null {
 	let decimal: string | null = null;
 	if (points > 0 && commas > 0) decimal = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ',';
 	else if (points === 1) decimal = '.';
-	else if (commas === 1) decimal = ',';
+	else if (commas === 1 && !(commaGroups && /^\d{1,3},\d{3}$/.test(t))) decimal = ',';
 	let whole = t;
 	let fraction = '';
 	if (decimal) {

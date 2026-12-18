@@ -73,12 +73,14 @@ pub struct StudyView {
     pub folded: Vec<i16>,
     /// This member holds the lock (E03-REQ-31).
     pub editing: bool,
+    /// Who set each judgment, when, in which revision and under which method (E03-REQ-50).
+    pub bases: std::collections::BTreeMap<String, crate::entry::Basis>,
     /// The currency typed when the study was created empty, when a later fetch brought another
     /// one: the provider's currency applies (lead decision of 2026-12-18).
     pub typed_currency: Option<String>,
 }
 
-pub(crate) fn empty_judgment() -> Judgment {
+fn empty_judgment() -> Judgment {
     Judgment {
         estimated_high_eps: None,
         estimated_low_eps: None,
@@ -356,6 +358,7 @@ impl Services {
         );
         let folded = self.store.folded(member, id).await?;
         let editing = stored.editor.as_ref().is_some_and(|e| e.member == member);
+        let bases = crate::entry::bases(&stored.revision.basis)?;
         Ok(StudyView {
             stored,
             judgment,
@@ -365,6 +368,7 @@ impl Services {
             outputs,
             folded,
             editing,
+            bases,
             typed_currency,
         })
     }

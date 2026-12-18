@@ -102,6 +102,8 @@ pub struct StoredStudy {
 pub struct Editor {
     pub session: Uuid,
     pub member: Uuid,
+    /// The token of the session: checked on every change, never sent to a page but its holder's.
+    pub token: Uuid,
     pub name: String,
     pub since: Timestamp,
 }
@@ -249,7 +251,7 @@ async fn pinned(db: &mut PgConnection, revision: Uuid) -> Result<Vec<Pinned>, sq
 /// The open editing session of a study: the latest one, if it has no end.
 async fn editor(db: &mut PgConnection, study: Uuid) -> Result<Option<Editor>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT s.id, s.member_id, s.started_at, m.name FROM study_edit_sessions s \
+        "SELECT s.id, s.member_id, s.token, s.started_at, m.name FROM study_edit_sessions s \
          JOIN members m ON m.id = s.member_id WHERE s.study_id = $1 \
          AND NOT EXISTS (SELECT FROM study_edit_session_ends e WHERE e.session_id = s.id) \
          ORDER BY s.started_at DESC, s.id DESC LIMIT 1",
@@ -262,6 +264,7 @@ async fn editor(db: &mut PgConnection, study: Uuid) -> Result<Option<Editor>, sq
         Ok(Editor {
             session: r.try_get("id")?,
             member: r.try_get("member_id")?,
+            token: r.try_get("token")?,
             name: r.try_get("name")?,
             since: since.to_jiff(),
         })

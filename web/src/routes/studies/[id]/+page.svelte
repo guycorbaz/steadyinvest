@@ -141,6 +141,7 @@
 			if (!held || !study) return false;
 			const version = study.version;
 			status = { kind: 'saving' };
+			allChecked = false;
 			let saved = false;
 			const failed = await session.attempt(async () => {
 				study = await work(held, version);
@@ -150,7 +151,20 @@
 				status = { kind: 'saved', at: new Date().toISOString() };
 				return true;
 			}
-			status = { kind: 'failed', refusal: failed ?? new server.Refusal('not_signed_in'), retry };
+			const refused = failed ?? new server.Refusal('not_signed_in');
+			// Nothing to undo is not a failed save: the page says it once, above the form.
+			if (refused.code === 'nothing_to_undo') {
+				status = null;
+				refusal = refused;
+				return false;
+			}
+			// Retry helps only when the server was not reached; a refusal says what to do instead.
+			const lost = ['server_unreachable', 'database_unreachable', 'internal'];
+			status = {
+				kind: 'failed',
+				refusal: refused,
+				retry: lost.includes(refused.code) ? retry : null
+			};
 			return false;
 		};
 		const next = queue.then(run, run);
@@ -174,7 +188,7 @@
 
 	/** E03-REQ-38 — a point or a comma; `undefined` when the text is not a number. */
 	function number(text: string): string | null | undefined {
-		const value = typedNumber(text);
+		const value = typedNumber(text, numberFormat() === 'comma');
 		if (value === null) {
 			status = { kind: 'failed', refusal: new server.Refusal('invalid_number'), retry: null };
 			return undefined;
@@ -233,7 +247,7 @@
 		);
 		const open = (c: (typeof order)[number]) => c.cell !== null && c.cell.tag !== 'validated';
 		const next = order.find((c, i) => i > here && open(c)) ?? order.find(open);
-		allChecked = !next;
+		allChecked = !next && order.some((c) => c.cell !== null);
 		if (next) focusCell(next.year, next.kind);
 	}
 
@@ -574,9 +588,9 @@
 				</button>
 				<p role="status" class="ml-auto flex items-center gap-2">
 					{#if status?.kind === 'saving'}
-						{t('study-saving')}
+						<span>{t('study-saving')}</span>
 					{:else if status?.kind === 'saved'}
-						{t('study-saved-at', { time: shortTime(status.at) })}
+						<span>{t('study-saved-at', { time: shortTime(status.at) })}</span>
 					{:else if status?.kind === 'failed'}
 						<span class="text-error">{t('study-not-saved')} — {status.refusal.text()}</span>
 						{#if status.retry}
@@ -588,8 +602,9 @@
 								{t('study-retry')}
 							</button>
 						{/if}
-					{:else if allChecked}
-						{t('study-all-checked')}
+					{/if}
+					{#if allChecked}
+						<span>{t('study-all-checked')}</span>
 					{/if}
 				</p>
 			</div>

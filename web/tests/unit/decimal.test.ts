@@ -18,6 +18,12 @@ test('group separators of every number format are left out', () => {
 	expect(typedNumber('1,234,567')).toBe('1234567');
 });
 
+test('in the format 1,234.56, a comma before three digits groups them', () => {
+	expect(typedNumber('1,234', true)).toBe('1234');
+	expect(typedNumber('12,5', true)).toBe('12.5');
+	expect(typedNumber('1,234', false)).toBe('1.234');
+});
+
 test('what is not a number is refused, and empty stays empty', () => {
 	expect(typedNumber('')).toBe('');
 	expect(typedNumber('   ')).toBe('');

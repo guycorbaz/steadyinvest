@@ -18,7 +18,7 @@ CREATE INDEX study_edit_sessions_by_study ON study_edit_sessions (study_id, star
 CREATE TABLE study_edit_session_ends (
     session_id uuid PRIMARY KEY REFERENCES study_edit_sessions (id),
     ended_at   timestamptz NOT NULL,
-    reason     text NOT NULL,
+    reason     text NOT NULL CHECK (reason IN ('finished', 'replaced')),
     ended_by   uuid NOT NULL REFERENCES members (id)
 );
 

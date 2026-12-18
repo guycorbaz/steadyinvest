@@ -6,7 +6,7 @@
 //! adds one whole revision with its author (AD-9). Judgments are written only here, by a signed-in
 //! member's command (INV-1).
 
-use crate::studies::{StudyView, empty_judgment};
+use crate::studies::StudyView;
 use crate::{Caller, Permission, Refusal, Services};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -104,9 +104,9 @@ pub struct JudgmentDetails {
     pub facts: Vec<Fact>,
 }
 
-/// The basis of each judgment, as a revision stores it.
-pub(crate) fn bases(json: &str) -> BTreeMap<String, Basis> {
-    serde_json::from_str(json).unwrap_or_default()
+/// The basis of each judgment, as a revision stores it. Unreadable: refused, never taken as empty.
+pub(crate) fn bases(json: &str) -> Result<BTreeMap<String, Basis>, Refusal> {
+    serde_json::from_str(json).map_err(|e| Refusal::Internal(format!("basis of judgments: {e}")))
 }
 
 /// A decimal as the page sends it: digits, an optional sign and an optional point (the page turns
@@ -192,13 +192,14 @@ fn rationale(text: &str) -> Result<Option<String>, Refusal> {
     if text.chars().count() > RATIONALE_MAX {
         return Err(Refusal::RationaleTooLong { max: RATIONALE_MAX });
     }
+    let text = text.replace("\r\n", "\n");
     if text
         .chars()
         .any(|c| c.is_control() && c != '\n' && c != '\t')
     {
         return Err(Refusal::InvalidEntry);
     }
-    let text = text.trim_start_matches(['\n', '\r']);
+    let text = text.trim_start_matches('\n');
     Ok((!text.trim().is_empty()).then(|| text.to_string()))
 }
 
@@ -233,6 +234,8 @@ struct Change {
     pin_typed: bool,
     /// The judgment whose basis this entry sets.
     judged: Option<&'static str>,
+    /// That judgment is now empty.
+    cleared: bool,
 }
 
 impl Services {
@@ -255,6 +258,7 @@ impl Services {
     /// End the caller's editing session (E03-REQ-34).
     pub async fn end_lock(&self, caller: &Caller, id: Uuid, token: Uuid) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
+        self.stored_study(id).await?;
         if self
             .store
             .end_lock(id, member, token, self.clock.now())
@@ -279,12 +283,15 @@ impl Services {
     ) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?;
         let (stored, _) = self.stored_study(id).await?;
-        self.holds(&stored, member.id, version)?;
+        self.holds(&stored, member.id, token, version)?;
         let Some(change) = self.change(&stored, entry)? else {
             return self.study(caller, id).await;
         };
-        let mut bases = bases(&stored.revision.basis);
-        if let Some(field) = change.judged {
+        let mut bases = bases(&stored.revision.basis)?;
+        // A cleared judgment is not set: its details are empty again.
+        if let (Some(field), true) = (change.judged, change.cleared) {
+            bases.remove(field);
+        } else if let Some(field) = change.judged {
             bases.insert(
                 field.to_string(),
                 Basis {
@@ -325,7 +332,7 @@ impl Services {
     ) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
         let (stored, _) = self.stored_study(id).await?;
-        self.holds(&stored, member, version)?;
+        self.holds(&stored, member, token, version)?;
         let session = stored.editor.as_ref().ok_or(Refusal::NoLock)?.session;
         let revisions = self.store.session_revisions(session).await?;
         let undone: Vec<i32> = revisions.iter().filter_map(|r| r.undoes).collect();
@@ -370,7 +377,7 @@ impl Services {
             return Err(Refusal::InvalidEntry);
         }
         let (stored, _) = self.stored_study(id).await?;
-        let Some(basis) = bases(&stored.revision.basis).remove(field) else {
+        let Some(basis) = bases(&stored.revision.basis)?.remove(field) else {
             return Ok(JudgmentDetails {
                 basis: None,
                 facts: Vec::new(),
@@ -394,11 +401,18 @@ impl Services {
         })
     }
 
-    /// The caller holds the lock and names the latest version: checked before any work, and again
-    /// by the store in the write transaction.
-    fn holds(&self, stored: &StoredStudy, member: Uuid, version: i32) -> Result<(), Refusal> {
+    /// The caller holds the lock with this token and names the latest version: checked before any
+    /// work, also for an entry that changes nothing, and again by the store in the write
+    /// transaction.
+    fn holds(
+        &self,
+        stored: &StoredStudy,
+        member: Uuid,
+        token: Uuid,
+        version: i32,
+    ) -> Result<(), Refusal> {
         match &stored.editor {
-            Some(editor) if editor.member == member => {}
+            Some(editor) if editor.member == member && editor.token == token => {}
             _ => return Err(Refusal::NoLock),
         }
         if stored.revision.number != version {
@@ -429,8 +443,9 @@ impl Services {
 
     /// The study after an entry, or `None` when the entry changes nothing.
     fn change(&self, stored: &StoredStudy, entry: &Entry) -> Result<Option<Change>, Refusal> {
-        let mut judgment: Judgment =
-            serde_json::from_str(&stored.revision.judgment).unwrap_or_else(|_| empty_judgment());
+        // Unreadable judgments are refused: an entry never writes them back empty.
+        let mut judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
+            .map_err(|e| Refusal::Internal(format!("judgments of study {}: {e}", stored.id)))?;
         let mut facts: Vec<Pinned> = stored
             .used
             .iter()
@@ -444,6 +459,7 @@ impl Services {
         let mut typed = None;
         let mut pin_typed = false;
         let mut judged: Option<&'static str> = None;
+        let mut cleared = false;
         let target = match entry {
             Entry::Figure {
                 figure,
@@ -505,6 +521,7 @@ impl Services {
                     return Ok(None);
                 }
                 *slot = value;
+                cleared = value.is_none();
                 judged = Some(*field);
                 format!("judgment:{field}")
             }
@@ -538,6 +555,7 @@ impl Services {
                 if text == rationale_now {
                     return Ok(None);
                 }
+                cleared = text.is_none();
                 rationale_now = text;
                 judged = Some("rationale");
                 "rationale".to_string()
@@ -568,6 +586,7 @@ impl Services {
             typed,
             pin_typed,
             judged,
+            cleared,
         }))
     }
 }
@@ -605,6 +624,7 @@ mod tests {
             Some("Strong brand.\nSteady margins.")
         );
         assert!(matches!(rationale("a\u{7}b"), Err(Refusal::InvalidEntry)));
+        assert_eq!(rationale("a\r\nb").unwrap().as_deref(), Some("a\nb"));
         let long = "x".repeat(RATIONALE_MAX + 1);
         assert!(matches!(
             rationale(&long),

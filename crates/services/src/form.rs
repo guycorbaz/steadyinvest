@@ -4,7 +4,6 @@
 //! Figures leave the server as decimal strings rounded for display (AD-10): the page changes only
 //! their separators. Words are codes; the sentences are in the catalogue (AD-16).
 
-use crate::entry::bases;
 use crate::studies::{CellView, StudyView};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -77,7 +76,9 @@ fn judgment_json(view: &StudyView) -> Value {
             json!(m.as_decimal().normalize().to_string())
         })
     };
-    let basis: serde_json::Map<String, Value> = bases(&view.stored.revision.basis)
+    let basis: serde_json::Map<String, Value> = view
+        .bases
+        .clone()
         .into_iter()
         .map(|(field, b)| {
             let value = json!({

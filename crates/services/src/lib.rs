@@ -18,7 +18,7 @@ pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
 pub use backups::{BackupState, NIGHTLY_KEPT};
 pub use clock::{Clock, SystemClock};
-pub use entry::{Entry, JudgmentDetails, LockTaken, RATIONALE_MAX};
+pub use entry::{Basis, Entry, JudgmentDetails, LockTaken, RATIONALE_MAX};
 pub use form::study_json;
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};

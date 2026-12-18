@@ -143,6 +143,12 @@ async fn only_the_lock_holder_on_the_latest_version_changes_a_study() {
     // Saved once; the same version a second time (a second tab) is refused.
     let saved = editing.enter(entry.clone()).await.unwrap();
     assert_eq!(saved["version"], 2);
+    // An entry that changes nothing is refused too without the token.
+    let same = here
+        .services
+        .enter(&bob, id, Uuid::new_v4(), 2, &entry)
+        .await;
+    assert!(matches!(same, Err(Refusal::NoLock)), "{same:?}");
     let stale = here
         .services
         .enter(&bob, id, token, 1, &judgment("judged_avg_high_pe", "25"))
@@ -420,6 +426,20 @@ async fn every_judgment_is_stored_with_its_basis_and_recalculated() {
         })
         .await;
     assert!(matches!(long, Err(Refusal::RationaleTooLong { max: 4000 })));
+
+    // A cleared judgment is not set any more: its details are empty.
+    let study = editing
+        .enter(Entry::Judgment {
+            field: "estimated_low_eps".to_string(),
+            value: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        study["judgment"]["values"]["estimated_low_eps"],
+        Value::Null
+    );
+    assert_eq!(study["judgment"]["basis"]["estimated_low_eps"], Value::Null);
 
     // E03-REQ-50, 51: the details name the facts the study used when the P/E was set.
     let details = here
