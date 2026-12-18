@@ -76,6 +76,14 @@ Check the figures one by one. \textbf{Next unchecked}, or the key N, goes to the
 
 The \textbf{Judgments} block holds the average high and low P/E, the estimated high and low earnings per share, the projected growth of sales and earnings, the forecast low option (a) to (d) with the recent severe low and the present dividend, the years left out of the lines and the rationale. Each change is saved with your name, its date, the facts the study used at that moment and the method version; \textbf{Details} beside a judgment shows them. The figures of the form are calculated again at each entry. \textbf{Undo} takes back your latest entry of this editing session, one at a time, whatever it was: a figure you checked becomes unchecked again; a typed price stays.
 
+\subsection{One editor at a time}
+
+While a member edits a study, the others see a band with that member's name and the time they started, and \textbf{Edit} is disabled with the reason beside it. A page that shows a study asks the server every 5 seconds who edits and whether a newer version is saved; it does not ask while its tab is hidden. When another member saves changes, the values you read stay as they are and a band says so, with \textbf{Show them}.
+
+A lock ends after 15 minutes without input: a confirmed entry, or a key typed in a field. Two minutes before, a band gives the time of the end, with \textbf{Keep editing}. When the lock ends, for that reason or because an administrator ended it, the page says when and why. Every confirmed entry is saved; a value that was not confirmed stays in its field, read-only, so that you can copy it, and \textbf{Edit again} takes the lock back if nobody else has it. If you open the study in a second tab, that tab offers \textbf{Edit here}, which moves the lock to it. If your session ends or the server does not answer, the page keeps the open field and says that it is not saved.
+
+An administrator may end another member's lock with \textbf{End this editing}: the page first shows that member's last input and asks for confirmation, and that member's page then names the administrator.
+
 \section{Watchlist}
 
 \textbf{Watchlist} in the menu lists the securities that members follow, with the latest price, the date of that price and the zone of the last validation. A dash stands for what is not known yet.

@@ -346,6 +346,19 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             Some("read_only"),
         ),
         ("POST", study("/lock"), json!({}), studies),
+        ("GET", study("/lock"), json!({}), Some("read_only")),
+        (
+            "POST",
+            study("/lock/activity"),
+            json!({ "token": member }),
+            studies,
+        ),
+        (
+            "POST",
+            study("/lock/end-for"),
+            json!({ "session": member }),
+            admin,
+        ),
         (
             "POST",
             study("/lock/end"),

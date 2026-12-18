@@ -91,8 +91,11 @@ async fn a_fetched_company_is_described_followed_and_kept() {
     assert_eq!(here.eodhd.seen().len(), 3, "fundamentals, prices, splits");
 
     // A new server on the same database.
+    // A full start, as a new server makes it: the role gets a new password, so only this store
+    // is used from here on.
+    let restarted = here.db.store().await;
     let services = Services::new(
-        here.db.store().await,
+        restarted.clone(),
         here.clock.clone(),
         here.db.private_folder.clone(),
     )

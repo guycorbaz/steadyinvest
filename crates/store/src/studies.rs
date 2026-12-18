@@ -5,7 +5,7 @@ use crate::securities::{
     Fact, NewFact, add_typed_fact, facts_of, insert_security, latest_profile, lock, security,
 };
 use crate::{Store, StoreError};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx;
 use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
@@ -106,13 +106,68 @@ pub struct Editor {
     pub token: Uuid,
     pub name: String,
     pub since: Timestamp,
+    /// The latest input of the session: its start, a confirmed entry or an activity signal
+    /// (E03-REQ-55). The lock poll is never input.
+    pub last_input: Timestamp,
+}
+
+/// The moment of a lock command and the rules of the services: a lock ends `idle` after this long
+/// without input (E03-REQ-57), and an activity signal closer than `gap` to the last input adds no
+/// record (E03-REQ-54).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockTime {
+    pub now: Timestamp,
+    pub idle: SignedDuration,
+    pub gap: SignedDuration,
+}
+
+/// What an activity signal gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    /// Counted as input; `false` when it came within the gap and added no record.
+    Counted(bool),
+    /// The caller does not hold the lock with this token.
+    NoLock,
+    UnknownStudy,
+}
+
+/// What an administrator's end of a lock gave (E03-REQ-61).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdminEnd {
+    /// The session ended; the name of its former holder.
+    Ended(String),
+    /// That session is not the open one any more.
+    NotOpen,
+    UnknownStudy,
+}
+
+/// How an editing session ended (E03-REQ-58, E03-REQ-63).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionEnd {
+    pub at: Timestamp,
+    /// `finished`, `replaced`, `idle` or `administrator`.
+    pub reason: String,
+    /// Who ended it; nobody for `idle`.
+    pub by: Option<String>,
+}
+
+/// The lock and the version of a study, as open pages ask for them (E03-REQ-64).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockState {
+    pub version: i32,
+    /// The author of the latest revision (E03-REQ-66).
+    pub saved_by: String,
+    pub editor: Option<Editor>,
+    /// The end of the session that the caller asked about, when it is theirs and has ended.
+    pub ended: Option<SessionEnd>,
 }
 
 /// What taking the lock gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LockTaking {
-    /// The token of the new session, and the version of the study.
+    /// The new session, its token, and the version of the study.
     Taken {
+        session: Uuid,
         token: Uuid,
         version: i32,
     },
@@ -248,11 +303,14 @@ async fn pinned(db: &mut PgConnection, revision: Uuid) -> Result<Vec<Pinned>, sq
         .collect()
 }
 
-/// The open editing session of a study: the latest one, if it has no end.
+/// The open editing session of a study: the latest one, if it has no end. Its last input is the
+/// latest of its start, its revisions and its activity signals (E03-REQ-55).
 async fn editor(db: &mut PgConnection, study: Uuid) -> Result<Option<Editor>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT s.id, s.member_id, s.token, s.started_at, m.name FROM study_edit_sessions s \
-         JOIN members m ON m.id = s.member_id WHERE s.study_id = $1 \
+        "SELECT s.id, s.member_id, s.token, s.started_at, m.name, GREATEST(s.started_at, \
+         (SELECT max(r.created_at) FROM study_revisions r WHERE r.session_id = s.id), \
+         (SELECT max(a.at) FROM study_edit_activity a WHERE a.session_id = s.id)) AS last_input \
+         FROM study_edit_sessions s JOIN members m ON m.id = s.member_id WHERE s.study_id = $1 \
          AND NOT EXISTS (SELECT FROM study_edit_session_ends e WHERE e.session_id = s.id) \
          ORDER BY s.started_at DESC, s.id DESC LIMIT 1",
     )
@@ -261,15 +319,36 @@ async fn editor(db: &mut PgConnection, study: Uuid) -> Result<Option<Editor>, sq
     .await?;
     row.map(|r| {
         let since: jiff_sqlx::Timestamp = r.try_get("started_at")?;
+        let last: jiff_sqlx::Timestamp = r.try_get("last_input")?;
         Ok(Editor {
             session: r.try_get("id")?,
             member: r.try_get("member_id")?,
             token: r.try_get("token")?,
             name: r.try_get("name")?,
             since: since.to_jiff(),
+            last_input: last.to_jiff(),
         })
     })
     .transpose()
+}
+
+/// End the open session of a study when it had no input for the idle time (E03-REQ-57). It ends
+/// at its last input plus that time, by nobody: the record is the same whenever it is written, so
+/// no timer is needed. Called under the security's lock.
+async fn release_if_idle(
+    db: &mut PgConnection,
+    study: Uuid,
+    at: LockTime,
+) -> Result<Option<Editor>, sqlx::Error> {
+    let Some(open) = editor(db, study).await? else {
+        return Ok(None);
+    };
+    let ends = open.last_input + at.idle;
+    if ends > at.now {
+        return Ok(Some(open));
+    }
+    end_session(db, open.session, "idle", None, ends).await?;
+    Ok(None)
 }
 
 /// The symbol of a study's security, under the lock of that security: one write at a time.
@@ -299,7 +378,7 @@ async fn end_session(
     db: &mut PgConnection,
     session: Uuid,
     reason: &str,
-    by: Uuid,
+    by: Option<Uuid>,
     now: Timestamp,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -322,27 +401,31 @@ impl Store {
         &self,
         study: Uuid,
         member: Uuid,
-        now: Timestamp,
+        at: LockTime,
     ) -> Result<LockTaking, StoreError> {
+        let now = at.now;
         let mut tx = self.pool.begin().await?;
         if locked_study(&mut tx, study).await?.is_none() {
             return Ok(LockTaking::UnknownStudy);
         }
-        if let Some(open) = editor(&mut tx, study).await? {
+        if let Some(open) = release_if_idle(&mut tx, study, at).await? {
             if open.member != member {
+                // An idle release found on the way is kept.
+                tx.commit().await?;
                 return Ok(LockTaking::Held {
                     by: open.name,
                     since: open.since,
                 });
             }
-            end_session(&mut tx, open.session, "replaced", member, now).await?;
+            end_session(&mut tx, open.session, "replaced", Some(member), now).await?;
         }
         let token = Uuid::new_v4();
+        let session = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO study_edit_sessions (id, study_id, member_id, token, started_at) \
              VALUES ($1, $2, $3, $4, $5)",
         )
-        .bind(Uuid::now_v7())
+        .bind(session)
         .bind(study)
         .bind(member)
         .bind(token)
@@ -351,7 +434,138 @@ impl Store {
         .await?;
         let version = latest_number(&mut tx, study).await?;
         tx.commit().await?;
-        Ok(LockTaking::Taken { token, version })
+        Ok(LockTaking::Taken {
+            session,
+            token,
+            version,
+        })
+    }
+
+    /// Record the release of an idle lock, if the open session of a study had no input for the
+    /// idle time (E03-REQ-57).
+    pub async fn release_idle(&self, study: Uuid, at: LockTime) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        // Most reads find a lock with recent input, or none: they write nothing and wait for nobody.
+        if editor(&mut tx, study)
+            .await?
+            .is_none_or(|open| open.last_input + at.idle > at.now)
+        {
+            return Ok(());
+        }
+        if locked_study(&mut tx, study).await?.is_some() {
+            release_if_idle(&mut tx, study, at).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Count an activity signal of the holder as input (E03-REQ-54, E03-REQ-55). A signal closer
+    /// than the gap to the last input adds no record, so a page cannot fill the table.
+    pub async fn signal(
+        &self,
+        study: Uuid,
+        member: Uuid,
+        token: Uuid,
+        at: LockTime,
+    ) -> Result<Signal, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        if locked_study(&mut tx, study).await?.is_none() {
+            return Ok(Signal::UnknownStudy);
+        }
+        let Some(open) = release_if_idle(&mut tx, study, at).await? else {
+            tx.commit().await?;
+            return Ok(Signal::NoLock);
+        };
+        if open.member != member || open.token != token {
+            tx.commit().await?;
+            return Ok(Signal::NoLock);
+        }
+        let counted = at.now.duration_since(open.last_input) >= at.gap;
+        if counted {
+            sqlx::query("INSERT INTO study_edit_activity (session_id, at) VALUES ($1, $2)")
+                .bind(open.session)
+                .bind(at.now.to_sqlx())
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(Signal::Counted(counted))
+    }
+
+    /// End another member's lock for an administrator (E03-REQ-61): the session that the
+    /// administrator confirmed, only while it is the open one.
+    pub async fn end_lock_of(
+        &self,
+        study: Uuid,
+        session: Uuid,
+        by: Uuid,
+        at: LockTime,
+    ) -> Result<AdminEnd, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        if locked_study(&mut tx, study).await?.is_none() {
+            return Ok(AdminEnd::UnknownStudy);
+        }
+        let open = release_if_idle(&mut tx, study, at).await?;
+        let Some(open) = open.filter(|o| o.session == session) else {
+            tx.commit().await?;
+            return Ok(AdminEnd::NotOpen);
+        };
+        end_session(&mut tx, open.session, "administrator", Some(by), at.now).await?;
+        tx.commit().await?;
+        Ok(AdminEnd::Ended(open.name))
+    }
+
+    /// The lock and the version of a study, and the end of one session of this member if it has
+    /// ended (E03-REQ-58, E03-REQ-64). `None` for an unknown study.
+    pub async fn lock_state(
+        &self,
+        study: Uuid,
+        member: Uuid,
+        session: Option<Uuid>,
+    ) -> Result<Option<LockState>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let latest: Option<(i32, String)> = sqlx::query_as(
+            "SELECT r.number, m.name FROM study_revisions r JOIN members m ON m.id = r.author_id \
+             WHERE r.study_id = $1 ORDER BY r.number DESC LIMIT 1",
+        )
+        .bind(study)
+        .fetch_optional(&mut *db)
+        .await?;
+        let Some((version, saved_by)) = latest else {
+            return Ok(None);
+        };
+        let editor = editor(&mut db, study).await?;
+        let ended = match session {
+            None => None,
+            Some(session) => {
+                let row = sqlx::query(
+                    "SELECT e.ended_at, e.reason, m.name FROM study_edit_session_ends e \
+                     JOIN study_edit_sessions s ON s.id = e.session_id \
+                     LEFT JOIN members m ON m.id = e.ended_by \
+                     WHERE e.session_id = $1 AND s.study_id = $2 AND s.member_id = $3",
+                )
+                .bind(session)
+                .bind(study)
+                .bind(member)
+                .fetch_optional(&mut *db)
+                .await?;
+                row.map(|r| {
+                    let at: jiff_sqlx::Timestamp = r.try_get("ended_at")?;
+                    Ok::<_, sqlx::Error>(SessionEnd {
+                        at: at.to_jiff(),
+                        reason: r.try_get("reason")?,
+                        by: r.try_get("name")?,
+                    })
+                })
+                .transpose()?
+            }
+        };
+        Ok(Some(LockState {
+            version,
+            saved_by,
+            editor,
+            ended,
+        }))
     }
 
     /// End the caller's editing session. `false` when this member holds no lock with this token.
@@ -360,16 +574,18 @@ impl Store {
         study: Uuid,
         member: Uuid,
         token: Uuid,
-        now: Timestamp,
+        at: LockTime,
     ) -> Result<bool, StoreError> {
         let mut tx = self.pool.begin().await?;
         if locked_study(&mut tx, study).await?.is_none() {
             return Ok(false);
         }
+        release_if_idle(&mut tx, study, at).await?;
         let Some(open) = self.holding(&mut tx, study, member, token).await? else {
+            tx.commit().await?;
             return Ok(false);
         };
-        end_session(&mut tx, open, "finished", member, now).await?;
+        end_session(&mut tx, open, "finished", Some(member), at.now).await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -402,13 +618,17 @@ impl Store {
         token: Uuid,
         expected: i32,
         entry: &NewEntry<'_>,
-        now: Timestamp,
+        at: LockTime,
     ) -> Result<Written, StoreError> {
+        let now = at.now;
         let mut tx = self.pool.begin().await?;
         let Some(security) = locked_study(&mut tx, study).await? else {
             return Ok(Written::NoLock);
         };
+        // An entry after the idle time finds the lock ended, never kept alive (E03-REQ-57).
+        release_if_idle(&mut tx, study, at).await?;
         let Some(session) = self.holding(&mut tx, study, member, token).await? else {
+            tx.commit().await?;
             return Ok(Written::NoLock);
         };
         let latest = latest_number(&mut tx, study).await?;

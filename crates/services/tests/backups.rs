@@ -153,8 +153,14 @@ async fn a_lost_record_neither_repeats_the_night_nor_removes_the_others() {
     db.run_as_owner("ALTER TABLE backup_runs ADD CHECK (false) NOT VALID")
         .await;
     let written = services.nightly_backup().await.unwrap().unwrap();
-    // The second one starts again and remembers nothing.
-    let again = Services::new(db.store().await, clock.clone(), db.private_folder.clone()).unwrap();
+    // The second one starts again and remembers nothing. Both answer at once over one store:
+    // what they remember is in memory, not in the store.
+    let again = Services::new(
+        db.shared_store().await,
+        clock.clone(),
+        db.private_folder.clone(),
+    )
+    .unwrap();
     let again = again.with_backups(backups.clone());
     for services in [&services, &again] {
         clock.advance(SignedDuration::from_mins(1));

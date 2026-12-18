@@ -315,6 +315,8 @@ pub fn study_json(view: &StudyView) -> Value {
             "name": e.name,
             "since": e.since.to_string(),
             "you": view.editing,
+            // Only for its holder: a tab compares it with its own session (E03-REQ-60).
+            "session": view.editing.then_some(e.session),
         })),
         "typed_currency": view.typed_currency,
         "judgment": judgment_json(view),

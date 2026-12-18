@@ -371,8 +371,11 @@ async fn a_study_survives_a_restart_and_its_watchlist_line_goes_without_touching
         ("Bob", "remove")
     );
 
+    // A full start, as a new server makes it: the role gets a new password, so only this store
+    // is used from here on.
+    let restarted = here.db.store().await;
     let services = Services::new(
-        here.db.store().await,
+        restarted.clone(),
         here.clock.clone(),
         here.db.private_folder.clone(),
     )
@@ -467,7 +470,7 @@ fn golden_facts(golden: &GoldenStudy) -> (String, Vec<NewFact>) {
 #[tokio::test]
 async fn every_golden_case_loaded_as_a_study_gives_the_engine_figures() {
     let here = here().await;
-    let store = here.db.store().await;
+    let store = here.db.shared_store().await;
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/golden");
     let mut files: Vec<_> = std::fs::read_dir(&folder)
         .unwrap()

@@ -14,6 +14,8 @@ pub struct TestDatabase {
     /// An empty folder, for what a server keeps outside the database.
     pub private_folder: PathBuf,
     server: Access,
+    /// The store of `shared_store`, opened once.
+    shared: tokio::sync::Mutex<Option<Store>>,
 }
 
 impl TestDatabase {
@@ -54,6 +56,7 @@ impl TestDatabase {
             folder,
             private_folder,
             server,
+            shared: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -88,9 +91,29 @@ impl TestDatabase {
         }
     }
 
+    /// A full start of the store: it gives the application role a new password, so a store opened
+    /// before can no longer open new connections. Several services over one database, as in one
+    /// running server, use `shared_store`.
     pub async fn store(&self) -> Store {
         let opened = Store::open(&self.access, &self.backups(), Timestamp::now()).await;
         opened.expect("open the store").0
+    }
+
+    /// The store of this database, opened once and then shared: what a running server and every
+    /// command of its tests use. Opening again would replace the role password under the pool of
+    /// the first store, which then fails as soon as it needs one more connection ("password
+    /// authentication failed", seen once in CI on PR #315).
+    ///
+    /// The same holds after a test that restarts with `store()`: the shared store, and every
+    /// service built on it, is stale from then on. Such a test uses only the restarted store, and
+    /// never calls `shared_store` again.
+    pub async fn shared_store(&self) -> Store {
+        // Held while opening: two first calls at once must not open twice.
+        let mut shared = self.shared.lock().await;
+        if shared.is_none() {
+            *shared = Some(self.store().await);
+        }
+        shared.clone().expect("opened above")
     }
 
     /// Give the database the structure that an earlier version left.

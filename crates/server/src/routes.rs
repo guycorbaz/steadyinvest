@@ -3,8 +3,8 @@
 
 use crate::answers::Answer;
 use crate::settings::PublicAddress;
-use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{Path as InPath, Request, State};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path as InPath, Query, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY, COOKIE, ORIGIN, REFERRER_POLICY,
     SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
@@ -76,8 +76,10 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}", get(study))
         .route("/studies/{id}/price", post(refresh_price))
         .route("/studies/{id}/folds", put(fold))
-        .route("/studies/{id}/lock", post(take_lock))
+        .route("/studies/{id}/lock", get(lock_state).post(take_lock))
         .route("/studies/{id}/lock/end", post(end_lock))
+        .route("/studies/{id}/lock/activity", post(signal))
+        .route("/studies/{id}/lock/end-for", post(end_lock_of))
         .route("/studies/{id}/entries", post(enter))
         .route("/studies/{id}/undo", post(undo))
         .route("/studies/{id}/judgments/{field}", get(judgment_details))
@@ -798,9 +800,71 @@ async fn take_lock(
 ) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
     let taken = shared.services.take_lock(&caller, id(study)?).await?;
-    Ok(Json(
-        json!({ "token": taken.token, "version": taken.version }),
-    ))
+    Ok(Json(json!({
+        "session": taken.session,
+        "token": taken.token,
+        "version": taken.version,
+    })))
+}
+
+#[derive(Deserialize)]
+struct AskedSession {
+    #[serde(default)]
+    session: Option<Uuid>,
+}
+
+/// E03-REQ-64 — the lock and the version, asked every 5 seconds by an open page; with `session`,
+/// the end of that session of the caller (E03-REQ-58). Never counted as input (E03-REQ-55).
+async fn lock_state(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    asked: Result<Query<AskedSession>, QueryRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let Query(asked) = asked.map_err(|_| Answer::invalid_request())?;
+    let view = shared
+        .services
+        .lock_state(&caller, id(study)?, asked.session)
+        .await?;
+    Ok(Json(steadyinvest_services::lock_json(&view)))
+}
+
+/// E03-REQ-54 — an activity signal of the holder's page.
+async fn signal(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Lock>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .signal(&caller, id(study)?, sent.token)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct EndFor {
+    session: Uuid,
+}
+
+/// E03-REQ-61 — an administrator ends the session they confirmed.
+async fn end_lock_of(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<EndFor>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .end_lock_of(&caller, id(study)?, sent.session)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

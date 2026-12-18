@@ -21,8 +21,9 @@ pub use members::Change;
 pub use runs::BackupRun;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use studies::{
-    Creation, EditSession, Editor, LockTaking, NewEntry, NewStudy, Pinned, Revision, RevisionState,
-    SessionRevision, StoredStudy, StudyLine, TYPED, Written, YEARLY_KINDS,
+    AdminEnd, Creation, EditSession, Editor, LockState, LockTaking, LockTime, NewEntry, NewStudy,
+    Pinned, Revision, RevisionState, SessionEnd, SessionRevision, Signal, StoredStudy, StudyLine,
+    TYPED, Written, YEARLY_KINDS,
 };
 
 use jiff::Timestamp;

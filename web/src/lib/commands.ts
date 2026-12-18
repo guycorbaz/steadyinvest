@@ -311,7 +311,8 @@ export type Study = {
 	revision: { number: number; author: string; at: string };
 	/** The version that an entry names (E03-REQ-33). */
 	version: number;
-	editor: { name: string; since: string; you: boolean } | null;
+	/** `session` is given to the holder only: a tab compares it with its own (E03-REQ-60). */
+	editor: { name: string; since: string; you: boolean; session?: string | null } | null;
 	/** The currency typed for an empty study, when the provider's one applies since. */
 	typed_currency: string | null;
 	judgment: JudgmentState;
@@ -343,12 +344,50 @@ export const saveFold = (id: string, section: number, folded: boolean) =>
 		folded
 	});
 
-/** The lock of a study: its token and the version the next entry names (AD-8). */
-export type Lock = { token: string; version: number };
+/** The lock of a study: its session, its token and the version the next entry names (AD-8). */
+export type Lock = { session: string; token: string; version: number };
 export const takeLock = (id: string) =>
 	ask<Lock>('POST', `studies/${encodeURIComponent(id)}/lock`);
 export const endLock = (id: string, token: string) =>
 	ask<void>('POST', `studies/${encodeURIComponent(id)}/lock/end`, { token });
+
+/** The lock and the version, as an open page asks for them every 5 seconds (E03-REQ-64). Times
+ * come from the server's clock: `now` is its time of the answer. */
+export type LockState = {
+	version: number;
+	/** Who saved the latest version (E03-REQ-66). */
+	saved_by: string;
+	now: string;
+	editor: {
+		name: string;
+		since: string;
+		you: boolean;
+		/** For the holder and administrators. */
+		session: string | null;
+		/** For the holder: the end without more input (E03-REQ-56). */
+		ends_at: string | null;
+		/** For the holder and administrators (E03-REQ-62). */
+		last_input: string | null;
+	} | null;
+	/** The end of the session that the page asked about (E03-REQ-58). */
+	ended: {
+		at: string;
+		reason: 'finished' | 'replaced' | 'idle' | 'administrator';
+		by: string | null;
+	} | null;
+};
+export const readLock = (id: string, session: string | null) =>
+	ask<LockState>(
+		'GET',
+		`studies/${encodeURIComponent(id)}/lock` +
+			(session ? `?session=${encodeURIComponent(session)}` : '')
+	);
+/** A key typed, a line dragged, "Keep editing": input that keeps the lock (E03-REQ-54). */
+export const signalActivity = (id: string, token: string) =>
+	ask<void>('POST', `studies/${encodeURIComponent(id)}/lock/activity`, { token });
+/** An administrator ends the session they saw (E03-REQ-61). */
+export const endLockOf = (id: string, session: string) =>
+	ask<void>('POST', `studies/${encodeURIComponent(id)}/lock/end-for`, { session });
 
 /** One confirmed entry. Decimals as `12.5`, never a float (AD-10). */
 export type Entry =
