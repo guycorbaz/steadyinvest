@@ -160,6 +160,105 @@ pub fn day_month(t: &Timestamp, zone: crate::price_age::DayZone) -> String {
     zone.shown(t, crate::price_age::Day::jj_mm)
 }
 
+/// The decimals kept in the figures of a validated verdict (E03-REQ-99): a library update can
+/// change the last digits of a growth rate (about 2e-23, rust_decimal 1.43), never the sixth.
+pub const FIGURE_SCALE: u32 = 6;
+
+/// Two figures of a verdict are the same when they differ by at most one unit of the sixth
+/// decimal (E03-REQ-100): a figure that rounds on the other side of a half stays equal.
+pub fn tolerance() -> rust_decimal::Decimal {
+    rust_decimal::Decimal::new(1, FIGURE_SCALE)
+}
+
+/// A figure rounded to [`FIGURE_SCALE`] decimals, half away from zero (the display strategy).
+pub fn round_figure(value: rust_decimal::Decimal) -> rust_decimal::Decimal {
+    value.round_dp_with_strategy(FIGURE_SCALE, steadyinvest_core::rounding::DISPLAY_ROUNDING)
+}
+
+/// The verdict with every figure rounded to [`FIGURE_SCALE`] decimals (E03-REQ-99): what a
+/// validation stores, and the present side of a comparison. Codes, the hash, the method and the
+/// inputs (exact facts and judgments, not figures) are kept as they are.
+pub fn rounded(verdict: &FrozenVerdict) -> FrozenVerdict {
+    use steadyinvest_contract::{FrozenUpsideDownside, Money};
+    let money = |m: Money| Money::from(round_figure(m.as_decimal()));
+    let mut out = verdict.clone();
+    if let FrozenUpsideDownside::Ratio(r) = &verdict.upside_downside {
+        out.upside_downside = FrozenUpsideDownside::Ratio(money(*r));
+    }
+    out.relative_value_pct = verdict.relative_value_pct.map(money);
+    out.projected_appreciation_pct = verdict.projected_appreciation_pct.map(money);
+    out.total_return_pct = verdict.total_return_pct.map(money);
+    out.appreciation_only_pct = verdict.appreciation_only_pct.map(money);
+    out.zones = verdict
+        .zones
+        .as_ref()
+        .map(|z| steadyinvest_contract::FrozenZoneBounds {
+            forecast_low: money(z.forecast_low),
+            low_zone_top: money(z.low_zone_top),
+            middle_zone_top: money(z.middle_zone_top),
+            forecast_high: money(z.forecast_high),
+        });
+    out
+}
+
+/// Both absent, or both present within [`tolerance`] (E03-REQ-100).
+pub fn same_figure(a: Option<rust_decimal::Decimal>, b: Option<rust_decimal::Decimal>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => (a - b).abs() <= tolerance(),
+        _ => false,
+    }
+}
+
+/// What makes the difference band appear (E03-REQ-104): the zone, one of the four criteria, the
+/// method version. Small numeric differences are not here: they stay behind the comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Difference {
+    Zone,
+    /// Upside/downside at least 3.
+    Ratio,
+    /// Relative value under its ceiling.
+    RelativeValue,
+    /// Price in the lowest zone.
+    LowZone,
+    /// Appreciation at least double.
+    Appreciation,
+    Method,
+}
+
+/// The differences of the band between a validated verdict and the present one, in this order.
+pub fn differences(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Difference> {
+    [
+        (
+            validated.present_zone != present.present_zone,
+            Difference::Zone,
+        ),
+        (
+            validated.ud_at_or_above_target != present.ud_at_or_above_target,
+            Difference::Ratio,
+        ),
+        (
+            validated.relative_value_below_ceiling != present.relative_value_below_ceiling,
+            Difference::RelativeValue,
+        ),
+        (
+            validated.present_price_in_low_zone != present.present_price_in_low_zone,
+            Difference::LowZone,
+        ),
+        (
+            validated.appreciation_at_or_above_double != present.appreciation_at_or_above_double,
+            Difference::Appreciation,
+        ),
+        (
+            validated.method_version != present.method_version,
+            Difference::Method,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(differs, d)| differs.then_some(d))
+    .collect()
+}
+
 fn year_cell<'a>(
     y: &'a steadyinvest_contract::YearData,
     field: &str,
@@ -397,5 +496,76 @@ mod tests {
         assert_eq!(day_month(&late, crate::price_age::DayZone::UTC), "30/09");
         let zurich_summer = crate::price_age::DayZone::FixedSecondsEast(2 * 3600);
         assert_eq!(day_month(&late, zurich_summer), "01/10");
+    }
+
+    /// E03-REQ-99, 100 — figures rounded to 6 decimals; a present figure that a library update
+    /// moved by 1e-23 is the same, even across a half of the sixth decimal; no band.
+    #[test]
+    fn rounded_figures_compare_within_one_unit_of_the_sixth_decimal() {
+        use rust_decimal::Decimal;
+        use std::str::FromStr;
+        let d = |s: &str| Decimal::from_str(s).unwrap();
+        let mut exact = verdict("ssg-1.3.0");
+        exact.total_return_pct = Some(Money::from(d("12.3456785000000000000000001")));
+        exact.upside_downside = FrozenUpsideDownside::Ratio(Money::from(d("3.0000004999999")));
+        let stored = rounded(&exact);
+        assert_eq!(stored.total_return_pct, Some(Money::from(d("12.345679"))));
+        assert_eq!(
+            stored.total_return_pct.unwrap().as_decimal().scale(),
+            FIGURE_SCALE
+        );
+        assert_eq!(
+            stored.upside_downside,
+            FrozenUpsideDownside::Ratio(Money::from(d("3.000000")))
+        );
+        // The same figure, 1e-23 lower: it rounds on the other side of the half.
+        let mut later = exact.clone();
+        later.total_return_pct = Some(Money::from(d("12.3456784999999999999999901")));
+        let present = rounded(&later);
+        assert_ne!(present.total_return_pct, stored.total_return_pct);
+        assert!(same_figure(
+            stored.total_return_pct.map(Money::as_decimal),
+            present.total_return_pct.map(Money::as_decimal)
+        ));
+        assert!(differences(&stored, &present).is_empty());
+        // Two units apart is a difference; absent on one side too.
+        assert!(!same_figure(Some(d("1.000000")), Some(d("1.000002"))));
+        assert!(same_figure(Some(d("1.000000")), Some(d("1.000001"))));
+        assert!(!same_figure(Some(d("1")), None));
+        assert!(same_figure(None, None));
+        // Inputs are facts, kept exact.
+        let mut with_inputs = exact.clone();
+        with_inputs
+            .inputs
+            .insert("q.current_price".to_string(), "84.123456789".to_string());
+        assert_eq!(
+            rounded(&with_inputs).inputs["q.current_price"],
+            "84.123456789"
+        );
+    }
+
+    /// E03-REQ-104 — the band: zone, each criterion, the method; nothing else.
+    #[test]
+    fn the_band_names_the_zone_the_criteria_and_the_method() {
+        use steadyinvest_contract::FrozenZone;
+        let v = verdict("ssg-1.3.0");
+        let mut zone = v.clone();
+        zone.present_zone = Some(FrozenZone::Low);
+        assert_eq!(differences(&v, &zone), vec![Difference::Zone]);
+        let mut criterion = v.clone();
+        criterion.appreciation_at_or_above_double = FrozenCriterion::Met;
+        criterion.ud_at_or_above_target = FrozenCriterion::UnmetByInsufficiency;
+        assert_eq!(
+            differences(&v, &criterion),
+            vec![Difference::Ratio, Difference::Appreciation]
+        );
+        assert_eq!(
+            differences(&v, &verdict("ssg-1.4.0")),
+            vec![Difference::Method]
+        );
+        let mut figures = v.clone();
+        figures.total_return_pct = Some(Money::from(rust_decimal::Decimal::new(9, 0)));
+        figures.inputs_hash = "other".to_string();
+        assert!(differences(&v, &figures).is_empty());
     }
 }

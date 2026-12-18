@@ -13,6 +13,7 @@ mod secret;
 mod secrets;
 mod studies;
 mod texts;
+mod validation;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
@@ -22,7 +23,7 @@ pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
     SIGNAL_GAP, lock_json,
 };
-pub use form::study_json;
+pub use form::{study_json, verdict_position, verdict_ratio};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use provider::{Company, ProviderRefusal, ProviderState};
@@ -33,9 +34,10 @@ pub use steadyinvest_store::{
     StoreError, StoredStudy, StudyLine, WatchLine,
 };
 pub use studies::{
-    CellView, Integrity, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView, YearView,
-    figures,
+    CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
+    YearView, figures,
 };
+pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
@@ -144,6 +146,8 @@ pub enum Refusal {
     /// A ✓ cell is protected: its figure is typed or cleared only once the ✓ is cleared (E03-REQ-40).
     #[error("the figure is checked")]
     CheckedCell,
+    #[error("something blocks the validation")]
+    ValidationBlocked(Vec<Blocker>),
     #[error("the private folder of the server cannot be used: {0}")]
     PrivateFolder(String),
     #[error("a backup is running")]

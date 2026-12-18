@@ -1,11 +1,22 @@
 // The words of the verdict bar and of the proposed projection (E03-REQ-69 to 82). Every figure
 // comes from the server (AD-10); these functions only choose the words and the separators. A
 // zone is named as a zone, never as advice (INV-8).
-import type { Proposal, Ratio, Study, Verdict } from './commands.ts';
-import { amount, shortDay, t } from './text.svelte.ts';
+import type {
+	Blocker,
+	ComparedRow,
+	Criterion,
+	Criteria,
+	Difference,
+	Position,
+	Proposal,
+	Ratio,
+	Study,
+	Verdict
+} from './commands.ts';
+import { amount, momentDay, shortDay, t } from './text.svelte.ts';
 
 /** The zone name, or where the price stands outside the forecast range. */
-export function positionText(position: Verdict['position']): string {
+export function positionText(position: Position): string {
 	switch (position) {
 		case 'buy':
 			return t('verdict-zone-buy');
@@ -42,13 +53,25 @@ export function reasonsText(reasons: Verdict['reasons']): string {
 		.join(' · ');
 }
 
+/** Whether the bar shows the full colour of the zone (screens §4): only for a validated study
+ * whose every input is checked and fresh; a draft and a changed study are provisional. */
+export function isFull(verdict: Verdict, state: Study['state']): boolean {
+	return verdict.integrity === 'full' && state === 'validated';
+}
+
 /** The integrity of the verdict in text, never by colour alone (E03-REQ-82): "Provisional" with
- * the date of its data, and why. */
-export function integrityText(verdict: Verdict, price: Study['price']): string {
-	if (verdict.integrity === 'full') return t('verdict-full');
+ * the date of its data, and why — an input not checked or stale, or a study not validated. */
+export function integrityText(
+	verdict: Verdict,
+	price: Study['price'],
+	state: Study['state']
+): string {
+	if (isFull(verdict, state)) return t('verdict-full');
 	const parts = [t('verdict-provisional')];
 	if (price) parts.push(t('verdict-data-of', { date: shortDay(price.date) }));
 	if (verdict.reasons.length > 0) parts.push(reasonsText(verdict.reasons));
+	if (state === 'draft') parts.push(t('verdict-reason-draft'));
+	if (state === 'changed') parts.push(t('verdict-reason-changed'));
 	return parts.join(' · ');
 }
 
@@ -78,7 +101,7 @@ export function verdictSummary(study: Study): string {
 		priceText(study.price),
 		t('verdict-ratio', { ratio: ratioText(verdict.ratio) }),
 		returnText(verdict),
-		integrityText(verdict, study.price)
+		integrityText(verdict, study.price, study.state)
 	].join(' · ');
 }
 
@@ -101,4 +124,126 @@ export function gapText(gap: string): string {
 	if (/^-?0(\.0*)?$/.test(gap)) return t('study-gap-on');
 	if (gap.startsWith('-')) return t('study-gap-below', { gap: amount(gap.slice(1)) });
 	return t('study-gap-above', { gap: amount(gap) });
+}
+
+/** The state of a study in text (E03-REQ-101): draft, or who validated it and when, or since
+ * which validation it changed. */
+export function stateText(study: Study): string {
+	const v = study.validation;
+	if (!v) return t('validation-draft');
+	if (study.state === 'changed') return t('validation-changed-since', { date: momentDay(v.at) });
+	return t('validation-validated-by', { name: v.by, date: momentDay(v.at) });
+}
+
+/** The name of each of the four criteria (E03-REQ-103). */
+export function criterionName(criterion: keyof Criteria): string {
+	switch (criterion) {
+		case 'ratio':
+			return t('criterion-ratio');
+		case 'relative_value':
+			return t('criterion-relative-value');
+		case 'low_zone':
+			return t('criterion-low-zone');
+		default:
+			return t('criterion-appreciation');
+	}
+}
+
+/** A criterion stated as a fact. */
+export function criterionText(value: Criterion): string {
+	if (value === 'met') return t('criterion-met');
+	if (value === 'unmet') return t('criterion-unmet');
+	if (value === 'unknown') return t('criterion-unknown');
+	return t('criterion-withheld');
+}
+
+export const CRITERIA = ['ratio', 'relative_value', 'low_zone', 'appreciation'] as const;
+
+/** What differs from the validation enough for the band (E03-REQ-104), in one sentence. */
+export function bandText(study: Study): string | null {
+	const v = study.validation;
+	if (!v || v.differences.length === 0) return null;
+	const list = v.differences
+		.map((d: Difference) => {
+			if (d === 'zone') return t('validation-difference-zone');
+			if (d === 'method') return t('validation-difference-method');
+			return t('validation-difference-criterion', { criterion: criterionName(d) });
+		})
+		.join(', ');
+	return t('validation-band', { date: momentDay(v.at), list });
+}
+
+/** The name of a figure of the comparison (E03-REQ-105). */
+export function rowName(key: ComparedRow['key']): string {
+	if (key.startsWith('criterion_')) {
+		return criterionName(key.slice('criterion_'.length) as keyof Criteria);
+	}
+	return t(`validation-row-${key.replaceAll('_', '-')}`);
+}
+
+/** One side of a figure of the comparison, in words; `—` when there is none. */
+export function rowValue(row: ComparedRow, side: 'validated' | 'present'): string {
+	// No present figures: each validated one stands beside "—".
+	if (row[side] === null) return t('study-none');
+	switch (row.key) {
+		case 'position':
+			return positionText(row[side]);
+		case 'ratio':
+			return ratioText(row[side]);
+		case 'method':
+			return row[side];
+		case 'criterion_ratio':
+		case 'criterion_relative_value':
+		case 'criterion_low_zone':
+		case 'criterion_appreciation':
+			return criterionText(row[side]);
+		default: {
+			const value = row[side];
+			if (value === null) return t('study-none');
+			const percent = ['relative_value', 'appreciation', 'total_return'].includes(row.key);
+			return percent ? `${amount(value)} %` : amount(value);
+		}
+	}
+}
+
+/** What blocks a validation, grouped as the panel lists it (E03-REQ-91): one item for the
+ * figures of each kind, one for each judgment, each leading to its first place. */
+export function blockerItems(
+	blockers: Blocker[],
+	judgment: (field: string) => string
+): { key: string; text: string; place: Blocker }[] {
+	const items: { key: string; text: string; place: Blocker }[] = [];
+	const counted = new Map<string, { count: number; place: Blocker }>();
+	for (const b of blockers) {
+		if (b.kind === 'unchecked' || b.kind === 'to_review' || b.kind === 'missing' || b.kind === 'currency') {
+			const seen = counted.get(b.kind);
+			if (seen) seen.count += 1;
+			else {
+				const entry = { count: 1, place: b };
+				counted.set(b.kind, entry);
+				items.push({ key: b.kind, text: '', place: b });
+			}
+			continue;
+		}
+		const key = 'field' in b ? `${b.kind}:${b.field}` : b.kind;
+		let text: string;
+		switch (b.kind) {
+			case 'proposed':
+				text = t('validation-blocker-proposed', { judgment: judgment(b.field) });
+				break;
+			case 'empty_judgment':
+				text = t('validation-blocker-empty', { judgment: judgment(b.field) });
+				break;
+			default:
+				text = t(`validation-blocker-${b.kind.replaceAll('_', '-')}`);
+		}
+		items.push({ key, text, place: b });
+	}
+	for (const item of items) {
+		const seen = counted.get(item.key);
+		if (!seen) continue;
+		const id = `validation-blocker-${item.key.replaceAll('_', '-')}`;
+		item.text = t(id, { count: seen.count });
+	}
+	return items;
 }

@@ -1,0 +1,755 @@
+//! E03-REQ-91 to 105 — what blocks a validation, the validation itself, the state of a study
+//! against it, the band and the comparison; the columns of the lists. Studies are typed by hand
+//! on empty studies, and every golden case is validated; no test reaches EODHD.
+
+mod common;
+
+use common::eodhd::{Here, here};
+use jiff::SignedDuration;
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use std::str::FromStr;
+use steadyinvest_services::{
+    AccessLevel, Blocker, Caller, Clock, Entry, LockTaken, Refusal, Services, StudyRequest,
+    StudyState, study_json,
+};
+use uuid::Uuid;
+
+async fn hand(here: &Here, who: &Caller, ticker: &str) -> Uuid {
+    let request = StudyRequest {
+        ticker: ticker.to_string(),
+        empty: true,
+        currency: Some("CHF".to_string()),
+        company_name: None,
+    };
+    here.services.create_study(who, &request).await.unwrap().id
+}
+
+fn judgment(field: &str, value: Option<&str>) -> Entry {
+    Entry::Judgment {
+        field: field.to_string(),
+        value: value.map(str::to_string),
+    }
+}
+
+fn check(figure: &str, year: i32, checked: bool) -> Entry {
+    Entry::Check {
+        figure: figure.to_string(),
+        year,
+        checked,
+    }
+}
+
+fn price(value: &str) -> Entry {
+    Entry::Price {
+        value: value.to_string(),
+    }
+}
+
+fn rationale(text: &str) -> Entry {
+    Entry::Rationale {
+        text: text.to_string(),
+    }
+}
+
+struct Editing<'a> {
+    services: &'a Services,
+    who: &'a Caller,
+    id: Uuid,
+    lock: LockTaken,
+}
+
+impl<'a> Editing<'a> {
+    async fn start(services: &'a Services, who: &'a Caller, id: Uuid) -> Self {
+        let lock = services.take_lock(who, id).await.unwrap();
+        Self {
+            services,
+            who,
+            id,
+            lock,
+        }
+    }
+
+    async fn enter(&mut self, entry: Entry) -> Value {
+        let view = self
+            .services
+            .enter(
+                self.who,
+                self.id,
+                self.lock.token,
+                self.lock.version,
+                &entry,
+            )
+            .await
+            .unwrap();
+        self.lock.version = view.stored.revision.number;
+        study_json(&view)
+    }
+
+    async fn validate(&mut self) -> Result<Value, Refusal> {
+        let view = self
+            .services
+            .validate(self.who, self.id, self.lock.token, self.lock.version)
+            .await?;
+        self.lock.version = view.stored.revision.number;
+        Ok(study_json(&view))
+    }
+
+    /// The refusal of a validation, with its blockers; nothing written.
+    async fn blocked(&mut self) -> Vec<Blocker> {
+        let before = self.services.study(self.who, self.id).await.unwrap();
+        let blockers = match self.validate().await {
+            Err(Refusal::ValidationBlocked(b)) => b,
+            other => panic!("not blocked: {other:?}"),
+        };
+        let after = self.services.study(self.who, self.id).await.unwrap();
+        assert_eq!(
+            after.stored.revision.number, before.stored.revision.number,
+            "a refused validation writes nothing"
+        );
+        assert_eq!(after.validation, before.validation);
+        blockers
+    }
+}
+
+const YEARS: [i32; 5] = [2020, 2021, 2022, 2023, 2024];
+
+/// Five complete years, the EPS checked or not, and the four judgments of a range from 50 to
+/// 200 (zones up to 87.50, 162.50 and 200). No price, no rationale.
+async fn complete<'a>(
+    here: &'a Here,
+    bob: &'a Caller,
+    ticker: &str,
+    eps_checked: bool,
+) -> Editing<'a> {
+    let id = hand(here, bob, ticker).await;
+    let mut editing = Editing::start(&here.services, bob, id).await;
+    for (figure, values, checked) in [
+        ("sales", ["100", "110", "121", "133", "146"], true),
+        ("eps", ["4", "4.4", "4.8", "5.3", "5.8"], eps_checked),
+        ("high_price", ["80", "90", "95", "100", "110"], true),
+        ("low_price", ["50", "55", "60", "65", "70"], true),
+    ] {
+        for (year, value) in YEARS.iter().zip(values) {
+            editing
+                .enter(Entry::Figure {
+                    figure: figure.to_string(),
+                    year: *year,
+                    value: Some(value.to_string()),
+                })
+                .await;
+            if checked {
+                editing.enter(check(figure, *year, true)).await;
+            }
+        }
+    }
+    for (field, value) in [
+        ("judged_avg_high_pe", "20"),
+        ("judged_avg_low_pe", "10"),
+        ("estimated_high_eps", "10"),
+        ("estimated_low_eps", "5"),
+    ] {
+        editing.enter(judgment(field, Some(value))).await;
+    }
+    editing
+}
+
+fn kinds(blockers: &[Blocker]) -> Vec<&'static str> {
+    blockers
+        .iter()
+        .map(|b| match b {
+            Blocker::Unchecked { .. } => "unchecked",
+            Blocker::ToReview { .. } => "to_review",
+            Blocker::Missing { .. } => "missing",
+            Blocker::Proposed { .. } => "proposed",
+            Blocker::EmptyJudgment { .. } => "empty_judgment",
+            Blocker::Rationale => "rationale",
+            Blocker::StalePrice => "stale_price",
+            Blocker::MissingPrice => "missing_price",
+            Blocker::FewYears => "few_years",
+            Blocker::Currency { .. } => "currency",
+            Blocker::NoFigures => "no_figures",
+            Blocker::NotFull => "not_full",
+            Blocker::AlreadyValidated => "already_validated",
+        })
+        .collect()
+}
+
+/// E03-REQ-91, 93 to 97 — each blocker alone refuses the validation with its reason and writes
+/// nothing; so does a validation without the lock or on an earlier version.
+#[tokio::test]
+async fn each_blocker_refuses_the_validation_with_its_reason() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let mut editing = complete(&here, &bob, "BLOCK.SW", false).await;
+
+    // E03-REQ-93 — five EPS not checked; no price; no rationale. The study lists the same.
+    let blockers = editing.blocked().await;
+    assert_eq!(
+        kinds(&blockers),
+        [vec!["unchecked"; 5], vec!["rationale", "missing_price"]].concat()
+    );
+    assert_eq!(
+        blockers[0],
+        Blocker::Unchecked {
+            figure: "eps",
+            year: 2020
+        }
+    );
+    let study = study_json(&here.services.study(&bob, editing.id).await.unwrap());
+    assert_eq!(
+        study["blockers"][0],
+        json!({ "kind": "unchecked", "figure": "eps", "year": 2020 })
+    );
+    assert_eq!(study["blockers"].as_array().unwrap().len(), 7);
+    assert_eq!(study["state"], "draft");
+
+    for year in YEARS {
+        editing.enter(check("eps", year, true)).await;
+    }
+    editing.enter(price("100")).await;
+    // E03-REQ-95 — the rationale alone.
+    assert_eq!(editing.blocked().await, vec![Blocker::Rationale]);
+    editing.enter(rationale("Steady brand.")).await;
+
+    // A figure to review.
+    editing.enter(check("eps", 2022, false)).await;
+    assert_eq!(
+        editing.blocked().await,
+        vec![Blocker::ToReview {
+            figure: "eps",
+            year: 2022
+        }]
+    );
+    editing.enter(check("eps", 2022, true)).await;
+
+    // E03-REQ-94 — the high EPS proposed by the line, not given by a member.
+    editing.enter(judgment("estimated_high_eps", None)).await;
+    assert_eq!(
+        editing.blocked().await,
+        vec![Blocker::Proposed {
+            field: "estimated_high_eps"
+        }]
+    );
+    editing
+        .enter(judgment("estimated_high_eps", Some("10")))
+        .await;
+
+    // E03-REQ-95 — an empty judgment the verdict uses; the input of the chosen forecast low.
+    editing.enter(judgment("judged_avg_low_pe", None)).await;
+    assert_eq!(
+        editing.blocked().await,
+        vec![Blocker::EmptyJudgment {
+            field: "judged_avg_low_pe"
+        }]
+    );
+    editing
+        .enter(judgment("judged_avg_low_pe", Some("10")))
+        .await;
+    editing
+        .enter(Entry::Option {
+            letter: "c".to_string(),
+        })
+        .await;
+    assert_eq!(
+        editing.blocked().await,
+        vec![Blocker::EmptyJudgment {
+            field: "recent_severe_low"
+        }]
+    );
+    editing
+        .enter(Entry::Option {
+            letter: "a".to_string(),
+        })
+        .await;
+
+    // E03-REQ-97 — without the lock, with another token, on an earlier version.
+    let stale = editing.lock.version - 1;
+    let refused = here
+        .services
+        .validate(&bob, editing.id, editing.lock.token, stale)
+        .await;
+    assert!(matches!(refused, Err(Refusal::StaleVersion)), "{refused:?}");
+    let refused = here
+        .services
+        .validate(&bob, editing.id, Uuid::new_v4(), editing.lock.version)
+        .await;
+    assert!(matches!(refused, Err(Refusal::NoLock)), "{refused:?}");
+    let carl = here.member("Carl", AccessLevel::Studies).await;
+    let refused = here
+        .services
+        .validate(&carl, editing.id, editing.lock.token, editing.lock.version)
+        .await;
+    assert!(matches!(refused, Err(Refusal::NoLock)), "{refused:?}");
+    let dora = here.member("Dora", AccessLevel::ReadOnly).await;
+    let refused = here
+        .services
+        .validate(&dora, editing.id, editing.lock.token, editing.lock.version)
+        .await;
+    assert!(matches!(refused, Err(Refusal::NotAllowed)), "{refused:?}");
+
+    // E03-REQ-96 — eight days on, the price is stale (the lock ended meanwhile: taken again).
+    here.clock.advance(SignedDuration::from_hours(24 * 8));
+    let mut again = Editing::start(&here.services, &bob, editing.id).await;
+    assert_eq!(again.blocked().await, vec![Blocker::StalePrice]);
+    // A typed price of today makes it fresh: nothing blocks any more.
+    again.enter(price("100")).await;
+    assert_eq!(
+        study_json(&here.services.study(&bob, again.id).await.unwrap())["blockers"],
+        json!([])
+    );
+    again.validate().await.unwrap();
+    here.db.remove().await;
+}
+
+/// Fewer than 5 complete years: the engine never gives a full verdict, so it blocks.
+#[tokio::test]
+async fn fewer_than_five_years_block_the_validation() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let mut editing = complete(&here, &bob, "FEW.SW", true).await;
+    editing.enter(price("100")).await;
+    editing.enter(rationale("Young company.")).await;
+    for figure in ["sales", "eps", "high_price", "low_price"] {
+        editing.enter(check(figure, 2020, false)).await;
+        editing
+            .enter(Entry::Figure {
+                figure: figure.to_string(),
+                year: 2020,
+                value: None,
+            })
+            .await;
+    }
+    assert!(kinds(&editing.blocked().await).contains(&"few_years"));
+    here.db.remove().await;
+}
+
+/// The deferred decision of story 3.3 — a figure typed in EUR before a fetch brought CHF blocks
+/// the validation until it is typed again.
+#[tokio::test]
+async fn a_figure_typed_in_another_currency_blocks_the_validation() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let request = StudyRequest {
+        ticker: "NESN.SW".to_string(),
+        empty: true,
+        currency: Some("EUR".to_string()),
+        company_name: None,
+    };
+    let id = here.services.create_study(&bob, &request).await.unwrap().id;
+    let mut editing = Editing::start(&here.services, &bob, id).await;
+    editing
+        .enter(Entry::Figure {
+            figure: "high_price".to_string(),
+            year: 2020,
+            value: Some("80".to_string()),
+        })
+        .await;
+    assert!(!kinds(&editing.blocked().await).contains(&"currency"));
+    here.services.look_up(&bob, "NESN.SW").await.unwrap();
+    let blockers = editing.blocked().await;
+    assert!(
+        blockers.contains(&Blocker::Currency {
+            figure: "high_price",
+            year: 2020,
+            currency: "EUR".to_string()
+        }),
+        "{blockers:?}"
+    );
+    // Typed again, it takes the study's currency.
+    editing
+        .enter(Entry::Figure {
+            figure: "high_price".to_string(),
+            year: 2020,
+            value: Some("81".to_string()),
+        })
+        .await;
+    assert!(!kinds(&editing.blocked().await).contains(&"currency"));
+    here.db.remove().await;
+}
+
+/// A complete study, priced at 100 (hold zone) and with its rationale, validated by Bob.
+async fn validated<'a>(here: &'a Here, bob: &'a Caller, ticker: &str) -> (Editing<'a>, Value) {
+    let mut editing = complete(here, bob, ticker, true).await;
+    editing.enter(price("100")).await;
+    editing.enter(rationale("Steady brand.")).await;
+    let study = editing.validate().await.unwrap();
+    (editing, study)
+}
+
+fn decimals(text: &str) -> u32 {
+    Decimal::from_str(text).unwrap().scale()
+}
+
+/// E03-REQ-98, 99, 101 — the validation is a revision by its validator, the verdict kept with
+/// figures of at most 6 decimals; the study is validated, with the same figures as now.
+#[tokio::test]
+async fn a_validation_keeps_the_verdict_with_the_validator_and_the_date() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (editing, study) = validated(&here, &bob, "VALID.SW").await;
+    assert_eq!(study["state"], "validated");
+    let validation = &study["validation"];
+    assert_eq!(validation["by"], "Bob");
+    assert_eq!(validation["at"], here.clock.now().to_string());
+    assert_eq!(validation["revision"], study["version"]);
+    assert_eq!(validation["differences"], json!([]));
+    let rows = validation["rows"].as_array().unwrap();
+    assert!(rows.iter().all(|r| r["differs"] == false), "{rows:?}");
+    let position = rows.iter().find(|r| r["key"] == "position").unwrap();
+    assert_eq!(position["validated"], "hold");
+
+    // The revision: kind validation, by Bob, the state of the one before.
+    let store = here.db.shared_store().await;
+    let revisions = store.revision_authors(editing.id).await.unwrap();
+    let (number, author, target) = revisions.last().unwrap();
+    assert_eq!(
+        (*number, author.as_str(), target.as_deref()),
+        (
+            study["version"].as_i64().unwrap() as i32,
+            "Bob",
+            Some("validation")
+        )
+    );
+    let view = here.services.study(&bob, editing.id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Validated);
+    let kept = &view.validation.as_ref().unwrap().verdict;
+    assert!(kept.inputs_hash.len() == 64);
+    for figure in [
+        kept.relative_value_pct,
+        kept.projected_appreciation_pct,
+        kept.total_return_pct,
+        kept.zones.as_ref().map(|z| z.forecast_high),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        assert!(decimals(&figure.to_string()) <= 6, "{figure}");
+    }
+    // The present verdict is the same, figure by figure.
+    assert_eq!(
+        view.record.as_ref().unwrap().total_return_pct,
+        kept.total_return_pct
+    );
+    // The judgments and the checks are those of the revision before (INV-1).
+    assert_eq!(study["judgment"]["values"]["judged_avg_high_pe"], "20");
+    assert_eq!(study["years"][0]["cells"]["eps"]["tag"], "validated");
+    here.db.remove().await;
+}
+
+/// E03-REQ-102, 104, 105 — a price alone leaves the study validated, and shows the band only
+/// when it moves the zone; a judgment makes it changed; a judgment that moves one criterion shows
+/// the band, a small one does not; the comparison gives both figures.
+#[tokio::test]
+async fn a_change_marks_the_study_and_the_band_names_the_zone_and_the_criteria() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (mut editing, _) = validated(&here, &bob, "CHANGE.SW").await;
+
+    // A price in the same zone, every criterion as it was: validated, no band; the price row
+    // differs.
+    let study = editing.enter(price("99")).await;
+    assert_eq!(study["state"], "validated");
+    assert_eq!(study["validation"]["differences"], json!([]));
+    let rows = study["validation"]["rows"].as_array().unwrap();
+    let row = |rows: &[Value], key: &str| rows.iter().find(|r| r["key"] == key).unwrap().clone();
+    assert_eq!(
+        row(rows, "price"),
+        json!({ "key": "price", "validated": "100.00", "present": "99.00", "differs": true })
+    );
+
+    // A price in the buy zone: still validated (E03-REQ-102), the band names the zone and the
+    // criteria it moves.
+    let study = editing.enter(price("60")).await;
+    assert_eq!(study["state"], "validated");
+    let differences = study["validation"]["differences"].as_array().unwrap();
+    assert!(differences.contains(&json!("zone")), "{differences:?}");
+    assert!(differences.contains(&json!("low_zone")), "{differences:?}");
+    assert_eq!(
+        row(study["validation"]["rows"].as_array().unwrap(), "position"),
+        json!({ "key": "position", "validated": "hold", "present": "buy", "differs": true })
+    );
+    editing.enter(price("100")).await;
+
+    // A small change of a judgment: changed, no band, the rows give both values.
+    let study = editing
+        .enter(judgment("judged_avg_high_pe", Some("20.01")))
+        .await;
+    assert_eq!(study["state"], "changed");
+    assert_eq!(study["validation"]["differences"], json!([]));
+    assert_eq!(
+        row(
+            study["validation"]["rows"].as_array().unwrap(),
+            "forecast_high"
+        ),
+        json!({ "key": "forecast_high", "validated": "200.00", "present": "200.10", "differs": true })
+    );
+
+    // The high P/E down to 19: the appreciation is no longer double, the zone stays.
+    let study = editing
+        .enter(judgment("judged_avg_high_pe", Some("19")))
+        .await;
+    assert_eq!(study["state"], "changed");
+    assert_eq!(study["validation"]["differences"], json!(["appreciation"]));
+    assert_eq!(
+        study["verdict"]["criteria"],
+        json!({ "ratio": "unmet", "relative_value": study["verdict"]["criteria"]["relative_value"],
+                "low_zone": "unmet", "appreciation": "unmet" })
+    );
+    assert_eq!(
+        row(
+            study["validation"]["rows"].as_array().unwrap(),
+            "criterion_appreciation"
+        ),
+        json!({ "key": "criterion_appreciation", "validated": "met", "present": "unmet",
+                "differs": true })
+    );
+
+    // Back to the validated value: the same judgments, validated again without a new validation.
+    let study = editing
+        .enter(judgment("judged_avg_high_pe", Some("20")))
+        .await;
+    assert_eq!(study["state"], "validated");
+    // The rationale is a judgment too.
+    let study = editing.enter(rationale("Steady brand, new plant.")).await;
+    assert_eq!(study["state"], "changed");
+    // A new validation is the reference from now on.
+    let study = editing.validate().await.unwrap();
+    assert_eq!(study["state"], "validated");
+    here.db.remove().await;
+}
+
+/// A validated study that nothing changed since is not validated again: "Validate" is blocked.
+#[tokio::test]
+async fn an_unchanged_validated_study_is_not_validated_again() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (mut editing, study) = validated(&here, &bob, "AGAIN.SW").await;
+    assert_eq!(study["blockers"], json!([{ "kind": "already_validated" }]));
+    assert_eq!(editing.blocked().await, vec![Blocker::AlreadyValidated]);
+    // A price alone leaves it validated: still nothing to validate.
+    editing.enter(price("99")).await;
+    assert_eq!(editing.blocked().await, vec![Blocker::AlreadyValidated]);
+    here.db.remove().await;
+}
+
+impl Editing<'_> {
+    async fn undo(&mut self) -> Value {
+        let view = self
+            .services
+            .undo(self.who, self.id, self.lock.token, self.lock.version)
+            .await
+            .unwrap();
+        self.lock.version = view.stored.revision.number;
+        study_json(&view)
+    }
+}
+
+/// E03-REQ-67, 102 — Undo never takes back a validation: it takes back the latest entry. An entry
+/// made after the validation, undone, gives back the validated state; the entry before it,
+/// undone, changes the study, and the validation stays where it is.
+#[tokio::test]
+async fn undo_after_a_validation_keeps_the_validation() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (mut editing, study) = validated(&here, &bob, "UNDO.SW").await;
+    let number = study["validation"]["revision"].clone();
+    let study = editing
+        .enter(judgment("judged_avg_low_pe", Some("11")))
+        .await;
+    assert_eq!(study["state"], "changed");
+    let study = editing.undo().await;
+    assert_eq!(study["state"], "validated");
+    assert_eq!(study["validation"]["revision"], number);
+    // Next comes the rationale, typed before the validation: the study changes.
+    let study = editing.undo().await;
+    assert_eq!(
+        study["judgment"]["rationale"],
+        Value::Null,
+        "{}",
+        study["judgment"]
+    );
+    assert_eq!(study["state"], "changed");
+    assert_eq!(study["validation"]["revision"], number);
+    here.db.remove().await;
+}
+
+/// E03-REQ-102 — a figure typed again pins another fact: the study changed. A check alone, or a
+/// typed price, leaves it validated, in the study and in the list.
+#[tokio::test]
+async fn a_new_fact_changes_the_study_and_a_check_or_a_price_does_not() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (mut editing, _) = validated(&here, &bob, "FACT.SW").await;
+    let state = |lines: &[steadyinvest_services::ListedStudy], id: Uuid| {
+        lines.iter().find(|l| l.line.id == id).unwrap().state()
+    };
+    editing.enter(price("101")).await;
+    let lines = here.services.studies(&bob).await.unwrap();
+    assert_eq!(state(&lines, editing.id), StudyState::Validated);
+    let study = editing.enter(check("sales", 2020, false)).await;
+    assert_eq!(study["state"], "validated");
+    let study = editing
+        .enter(Entry::Figure {
+            figure: "sales".to_string(),
+            year: 2020,
+            value: Some("101".to_string()),
+        })
+        .await;
+    assert_eq!(study["state"], "changed");
+    let lines = here.services.studies(&bob).await.unwrap();
+    assert_eq!(state(&lines, editing.id), StudyState::Changed);
+    here.db.remove().await;
+}
+
+/// E03-REQ-20, E03-REQ-13 — the list gives the state, the zone and ratio of the validation, its
+/// date and who edits now; the watchlist the zone of the validation.
+#[tokio::test]
+async fn the_lists_show_the_latest_validation_and_the_editor() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let draft = hand(&here, &bob, "DRAFT.SW").await;
+    let (mut editing, study) = validated(&here, &bob, "LIST.SW").await;
+    let lines = here.services.studies(&bob).await.unwrap();
+    let line = lines.iter().find(|l| l.line.id == editing.id).unwrap();
+    assert_eq!(line.state(), StudyState::Validated);
+    assert_eq!(line.editor.as_deref(), Some("Bob"));
+    let v = line.validation.as_ref().unwrap();
+    assert_eq!(v.by, "Bob");
+    assert_eq!(v.at.to_string(), study["validation"]["at"]);
+    assert_eq!(
+        steadyinvest_services::verdict_position(&v.verdict),
+        Some("hold")
+    );
+    assert_eq!(
+        steadyinvest_services::verdict_ratio(&v.verdict),
+        json!({ "kind": "ratio", "value": "2.0" })
+    );
+    let other = lines.iter().find(|l| l.line.id == draft).unwrap();
+    assert_eq!(other.state(), StudyState::Draft);
+    assert!(other.validation.is_none() && other.editor.is_none());
+
+    editing
+        .enter(judgment("judged_avg_low_pe", Some("11")))
+        .await;
+    let lines = here.services.studies(&bob).await.unwrap();
+    let line = lines.iter().find(|l| l.line.id == editing.id).unwrap();
+    assert_eq!(line.state(), StudyState::Changed);
+    // Past the idle time, nobody edits it any more, recorded or not.
+    here.clock.advance(SignedDuration::from_mins(16));
+    let lines = here.services.studies(&bob).await.unwrap();
+    let line = lines.iter().find(|l| l.line.id == editing.id).unwrap();
+    assert_eq!(line.editor, None);
+
+    let positions = here.services.validated_positions(&bob).await.unwrap();
+    assert_eq!(positions.get(&editing.id), Some(&Some("hold")));
+    assert!(!positions.contains_key(&draft));
+    here.db.remove().await;
+}
+
+/// The check of the story (high risk) — every golden case loaded as a study, each figure the
+/// verdict uses checked, a rationale and a price of today: validated, and read again it stays
+/// validated with no band and every compared figure the same.
+#[tokio::test]
+async fn every_golden_case_that_nothing_blocks_is_validated_and_stays_validated() {
+    use steadyinvest_core::golden::GoldenStudy;
+    use steadyinvest_store::Profile;
+    let here = here().await;
+    let store = here.db.shared_store().await;
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/golden");
+    let mut files: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    files.sort();
+    let Caller::Member(anna) = &here.anna;
+    let anna_id = anna.id;
+    let mut done = Vec::new();
+    for (n, file) in files.iter().enumerate() {
+        let text = std::fs::read_to_string(file).unwrap();
+        let golden: GoldenStudy = serde_json::from_str(&text).unwrap();
+        let raw: Value = serde_json::from_str(&text).unwrap();
+        let symbol = format!("GOLD{n}.US");
+        let (currency, facts) = common::golden_facts(&golden);
+        let profile = Profile {
+            name: Some(golden.meta.id.clone()),
+            exchange: Some("US".to_string()),
+            quote_currency: currency.clone(),
+            statement_currency: Some(currency),
+            provider: "eodhd".to_string(),
+            listing_subunit: None,
+        };
+        store
+            .record_fetch(&symbol, &profile, &facts, None, here.clock.now())
+            .await
+            .unwrap();
+        let id = here
+            .services
+            .create_study(
+                &here.anna,
+                &StudyRequest {
+                    ticker: symbol.clone(),
+                    ..StudyRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .id;
+        store
+            .add_study_revision(
+                id,
+                "judgment",
+                &raw["input"]["judgment"].to_string(),
+                None,
+                anna_id,
+                here.clock.now(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let mut editing = Editing::start(&here.services, &here.anna, id).await;
+        let view = here.services.study(&here.anna, id).await.unwrap();
+        if let Some(p) = &view.price {
+            editing.enter(price(&p.value.to_string())).await;
+        }
+        editing.enter(rationale("Golden case.")).await;
+        let blockers = match editing.validate().await {
+            Ok(_) => Vec::new(),
+            Err(Refusal::ValidationBlocked(b)) => b,
+            Err(e) => panic!("{}: {e:?}", golden.meta.id),
+        };
+        // Check what the verdict uses, one cell at a time, then validate.
+        for b in &blockers {
+            if let Blocker::Unchecked { figure, year } | Blocker::ToReview { figure, year } = b {
+                editing.enter(check(figure, *year, true)).await;
+            }
+        }
+        if !blockers.is_empty() && editing.validate().await.is_err() {
+            continue;
+        }
+        let view = here.services.study(&here.anna, id).await.unwrap();
+        assert_eq!(view.state(), StudyState::Validated, "{}", golden.meta.id);
+        let study = study_json(&view);
+        assert_eq!(
+            study["validation"]["differences"],
+            json!([]),
+            "{}",
+            golden.meta.id
+        );
+        assert!(
+            study["validation"]["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["differs"] == false),
+            "{}: {}",
+            golden.meta.id,
+            study["validation"]["rows"]
+        );
+        done.push(golden.meta.id.clone());
+    }
+    // g08 and g09 are degraded on purpose (too few years, a missing input): they stay drafts.
+    assert_eq!(done.len(), files.len() - 2, "{done:?}");
+    here.db.remove().await;
+}

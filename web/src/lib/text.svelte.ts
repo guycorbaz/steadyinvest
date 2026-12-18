@@ -121,6 +121,13 @@ export function shortMoment(at: string): string {
 	return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/** The day of a moment as `17.12.2026`, in the time zone of the browser. */
+export function momentDay(at: string): string {
+	const d = new Date(at);
+	const two = (n: number) => String(n).padStart(2, '0');
+	return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
+
 /** The time of a moment as `14:07`, in the time zone of the browser. */
 export function shortTime(at: string): string {
 	const d = new Date(at);

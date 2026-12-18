@@ -82,6 +82,7 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
   summary: Figures typed on an empty study before a fetch in another currency keep their typed currency and still feed the engine unconverted once the provider's currency applies.
   evidence: `engine_study` builds cells from `Fact.value` only (story 3.2 design: statements pass unconverted); AD-3 asks `services` to convert before any comparison. A typed EUR high/low price beside a CHF price can shift the zones. Needs an owner rule (convert, mark, or ask the member to retype) — a fit for the FX work or story 3.7 blockers.
+  done (story 3.7, 2026-12-18, on the owner's mandate): a typed yearly figure whose currency is not the study's blocks the validation (`currency`), and the panel asks the member to type it again; the bar still uses it unconverted until then.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
   summary: A typed price, like "Refresh price", is dated by the UTC day, so a price typed between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
   evidence: `services::entry` and `refresh_price` use `TimeZone::UTC.to_datetime(now).date()`; the conventions show dates in the installation's time zone. Settle with the installation time zone setting (none exists yet).

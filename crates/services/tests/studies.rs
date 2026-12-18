@@ -14,7 +14,7 @@ use steadyinvest_core::ssg::{JudgmentInputs, MarketObservations};
 use steadyinvest_services::{
     AccessLevel, Caller, Clock, Refusal, Services, StudyRequest, study_json,
 };
-use steadyinvest_store::{NewFact, Profile};
+use steadyinvest_store::Profile;
 
 fn from_fetch(ticker: &str) -> StudyRequest {
     StudyRequest {
@@ -420,51 +420,6 @@ async fn a_study_after_a_removal_lists_the_security_under_its_creator() {
     here.db.remove().await;
 }
 
-/// The facts of a fetch, as `services` stores them, from the canonical years of a golden case.
-fn golden_facts(golden: &GoldenStudy) -> (String, Vec<NewFact>) {
-    let canonical = normalize(RawFinancials::from(&golden.input)).unwrap();
-    let currency = golden.input.native_currency.clone();
-    let mut facts = Vec::new();
-    for year in &canonical.years {
-        for (kind, value) in [
-            ("sales", year.sales),
-            ("eps", year.eps),
-            ("high_price", year.high_price),
-            ("low_price", year.low_price),
-            ("dividend_per_share", year.dividend_per_share),
-            ("pre_tax_profit", year.pre_tax_profit),
-            ("book_value_per_share", year.book_value_per_share),
-        ] {
-            if let Some(value) = value {
-                facts.push(NewFact {
-                    kind: kind.to_string(),
-                    period: year.year.to_string(),
-                    value,
-                    currency: currency.clone(),
-                });
-            }
-        }
-    }
-    let observations = MarketObservations::from(&golden.input);
-    if let Some(price) = observations.current_price {
-        facts.push(NewFact {
-            kind: "price".to_string(),
-            period: "2027-03-12".to_string(),
-            value: price,
-            currency: currency.clone(),
-        });
-    }
-    if let Some(eps) = observations.ttm_eps {
-        facts.push(NewFact {
-            kind: "trailing_eps".to_string(),
-            period: "2026-01-01/2026-12-31".to_string(),
-            value: eps,
-            currency: currency.clone(),
-        });
-    }
-    (currency, facts)
-}
-
 /// E03-REQ-28 — every golden case loaded as a study: the server's figures are the engine's.
 /// Studies carry no quarterly figures yet, so only the two quarterly changes are left out.
 #[tokio::test]
@@ -486,7 +441,7 @@ async fn every_golden_case_loaded_as_a_study_gives_the_engine_figures() {
         let golden: GoldenStudy = serde_json::from_str(&text).unwrap();
         let raw: Value = serde_json::from_str(&text).unwrap();
         let symbol = format!("GOLD{n}.US");
-        let (currency, facts) = golden_facts(&golden);
+        let (currency, facts) = common::golden_facts(&golden);
         let profile = Profile {
             name: Some(golden.meta.id.clone()),
             exchange: Some("US".to_string()),

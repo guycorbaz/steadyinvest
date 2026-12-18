@@ -1,9 +1,11 @@
-<!-- E03-REQ-20 — the studies, with the columns that later stories fill shown as "—". -->
+<!-- E03-REQ-20 — the studies: state, the zone and the ratio of the latest validation, its date
+     and validator, who edits now; the notes column stays "—" until notes exist. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as server from '#lib/commands.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { t } from '#lib/text.svelte.ts';
+	import { momentDay, t } from '#lib/text.svelte.ts';
+	import { positionText, ratioText } from '#lib/verdict.ts';
 
 	let studies = $state<server.StudyLine[] | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
@@ -66,9 +68,16 @@
 							</th>
 							<td class="px-3 py-2">{line.symbol}</td>
 							<td class="px-3 py-2">{stateOf(line)}</td>
-							<td class="px-3 py-2">{line.zone ?? t('study-none')}</td>
-							<td class="px-3 py-2">{line.ratio ?? t('study-none')}</td>
-							<td class="px-3 py-2">{line.validated_at ?? t('study-none')}</td>
+							<td class="px-3 py-2">{line.zone ? positionText(line.zone) : t('study-none')}</td>
+							<td class="px-3 py-2">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
+							<td class="px-3 py-2">
+								{line.validated_at
+									? t('studies-validated-on', {
+											date: momentDay(line.validated_at),
+											name: line.validated_by ?? ''
+										})
+									: t('study-none')}
+							</td>
 							<td class="px-3 py-2">{line.editor ?? t('study-none')}</td>
 							<td class="px-3 py-2">{line.notes ?? t('study-none')}</td>
 						</tr>

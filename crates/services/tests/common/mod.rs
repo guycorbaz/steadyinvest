@@ -71,3 +71,53 @@ pub async fn member(services: &Services, by: &Caller, name: &str, level: AccessL
         .unwrap();
     token
 }
+
+/// The facts of a fetch, as `services` stores them, from the canonical years of a golden case.
+pub fn golden_facts(
+    golden: &steadyinvest_core::golden::GoldenStudy,
+) -> (String, Vec<steadyinvest_store::NewFact>) {
+    use steadyinvest_core::normalize::{RawFinancials, normalize};
+    use steadyinvest_core::ssg::MarketObservations;
+    use steadyinvest_store::NewFact;
+    let canonical = normalize(RawFinancials::from(&golden.input)).unwrap();
+    let currency = golden.input.native_currency.clone();
+    let mut facts = Vec::new();
+    for year in &canonical.years {
+        for (kind, value) in [
+            ("sales", year.sales),
+            ("eps", year.eps),
+            ("high_price", year.high_price),
+            ("low_price", year.low_price),
+            ("dividend_per_share", year.dividend_per_share),
+            ("pre_tax_profit", year.pre_tax_profit),
+            ("book_value_per_share", year.book_value_per_share),
+        ] {
+            if let Some(value) = value {
+                facts.push(NewFact {
+                    kind: kind.to_string(),
+                    period: year.year.to_string(),
+                    value,
+                    currency: currency.clone(),
+                });
+            }
+        }
+    }
+    let observations = MarketObservations::from(&golden.input);
+    if let Some(price) = observations.current_price {
+        facts.push(NewFact {
+            kind: "price".to_string(),
+            period: "2027-03-12".to_string(),
+            value: price,
+            currency: currency.clone(),
+        });
+    }
+    if let Some(eps) = observations.ttm_eps {
+        facts.push(NewFact {
+            kind: "trailing_eps".to_string(),
+            period: "2026-01-01/2026-12-31".to_string(),
+            value: eps,
+            currency: currency.clone(),
+        });
+    }
+    (currency, facts)
+}

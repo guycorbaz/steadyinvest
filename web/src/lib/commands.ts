@@ -134,7 +134,8 @@ export type WatchedSecurity = {
 	symbol: string;
 	company: Company | null;
 	price: { value: string; currency: string; date: string } | null;
-	zone: string | null;
+	/** Where the price stood at the latest validation of its study (E03-REQ-13). */
+	zone: Position;
 	followed_by: string;
 	followed_at: string;
 	study: string | null;
@@ -152,9 +153,11 @@ export type StudyLine = {
 	symbol: string;
 	company_name: string | null;
 	state: 'draft' | 'validated' | 'changed';
-	zone: string | null;
-	ratio: string | null;
+	/** The zone and the ratio of the latest validation (E03-REQ-20). */
+	zone: Position;
+	ratio: Ratio | null;
 	validated_at: string | null;
+	validated_by: string | null;
 	editor: string | null;
 	notes: number | null;
 	created_by: string;
@@ -216,12 +219,80 @@ export type Proposal = {
 } | null;
 export type Ratio = { kind: 'ratio'; value: string } | { kind: 'unbounded' } | { kind: 'unknown' };
 /** The verdict bar (E03-REQ-77 to 82): calculated by the server, shown by the page. */
+export type Position = 'buy' | 'hold' | 'sell' | 'forecast_to_review' | 'above_forecast_high' | null;
+/** A criterion as a fact: met, unmet, unknown (inputs insufficient), withheld (the price is
+ * outside the forecast range). */
+export type Criterion = 'met' | 'unmet' | 'unknown' | 'withheld';
+/** The four SSG criteria (E03-REQ-103). */
+export type Criteria = {
+	ratio: Criterion;
+	relative_value: Criterion;
+	low_zone: Criterion;
+	appreciation: Criterion;
+};
 export type Verdict = {
-	position: 'buy' | 'hold' | 'sell' | 'forecast_to_review' | 'above_forecast_high' | null;
+	position: Position;
 	ratio: Ratio;
 	return: Figure;
 	integrity: 'full' | 'provisional';
 	reasons: ('missing' | 'to_review' | 'proposed' | 'stale' | 'low_confidence')[];
+	criteria: Criteria | null;
+};
+/** What blocks a validation, with its place (E03-REQ-91). */
+export type Blocker =
+	| { kind: 'unchecked' | 'to_review' | 'missing'; figure: YearlyKind; year: number }
+	| { kind: 'currency'; figure: YearlyKind; year: number; currency: string }
+	| { kind: 'proposed' | 'empty_judgment'; field: DecimalJudgment }
+	| {
+			kind:
+				| 'rationale'
+				| 'stale_price'
+				| 'missing_price'
+				| 'few_years'
+				| 'no_figures'
+				| 'not_full'
+				| 'already_validated';
+	  };
+/** What differs from the validation enough to show the band (E03-REQ-104). */
+export type Difference = 'zone' | 'ratio' | 'relative_value' | 'low_zone' | 'appreciation' | 'method';
+/** One figure of the comparison (E03-REQ-105): numbers are display strings; the position, the
+ * criteria, the ratio and the method are codes. `present` is null when the present figures do
+ * not calculate together. */
+export type ComparedRow =
+	| { key: 'position'; validated: Position; present: Position | null; differs: boolean }
+	| { key: 'ratio'; validated: Ratio; present: Ratio | null; differs: boolean }
+	| {
+			key:
+				| 'criterion_ratio'
+				| 'criterion_relative_value'
+				| 'criterion_low_zone'
+				| 'criterion_appreciation';
+			validated: Criterion;
+			present: Criterion | null;
+			differs: boolean;
+	  }
+	| { key: 'method'; validated: string; present: string | null; differs: boolean }
+	| {
+			key:
+				| 'price'
+				| 'relative_value'
+				| 'appreciation'
+				| 'total_return'
+				| 'forecast_low'
+				| 'buy_top'
+				| 'hold_top'
+				| 'forecast_high';
+			validated: Figure;
+			present: Figure;
+			differs: boolean;
+	  };
+/** The latest validation of a study (E03-REQ-98). */
+export type Validation = {
+	by: string;
+	at: string;
+	revision: number;
+	differences: Difference[];
+	rows: ComparedRow[];
 };
 export type Trend = 'up' | 'even' | 'down' | null;
 export type Figures = {
@@ -365,6 +436,8 @@ export type Study = {
 	typed_currency: string | null;
 	judgment: JudgmentState;
 	state: 'draft' | 'validated' | 'changed';
+	validation: Validation | null;
+	blockers: Blocker[];
 	price: {
 		value: string;
 		currency: string;
@@ -468,6 +541,9 @@ export const preview = (
 		version,
 		entry: { kind: 'judgment', field, value }
 	});
+/** E03-REQ-98 — validate the study; refused with `validation_blocked` while something blocks it. */
+export const validate = (id: string, token: string, version: number) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/validation`, { token, version });
 export const undo = (id: string, token: string, version: number) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/undo`, { token, version });
 

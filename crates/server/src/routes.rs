@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, Caller, Entry, Language, MailSettings, Member, NumberFormat, Profile, Refusal,
-    Services, Session, StudyRequest,
+    Services, Session, StudyRequest, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -82,6 +82,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}/lock/end-for", post(end_lock_of))
         .route("/studies/{id}/entries", post(enter))
         .route("/studies/{id}/undo", post(undo))
+        .route("/studies/{id}/validation", post(validate))
         .route("/studies/{id}/preview", post(preview))
         .route("/studies/{id}/judgments/{field}", get(judgment_details))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
@@ -637,13 +638,19 @@ async fn look_up(
 
 async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
+    let positions = shared.services.validated_positions(&caller).await?;
     let lines: Vec<Value> = shared
         .services
         .watchlist(&caller)
         .await?
         .into_iter()
         .map(|line| {
-            // Decimals travel as strings (AD-10); no validation yet, so no zone.
+            // E03-REQ-13 — the zone of the latest validation, or where the price stood outside
+            // the forecast range then.
+            let zone = line
+                .study
+                .and_then(|study| positions.get(&study).copied().flatten());
+            // Decimals travel as strings (AD-10).
             let price = line.price.map(|p| {
                 json!({ "value": p.value.to_string(), "currency": p.currency, "date": p.session_date })
             });
@@ -651,7 +658,7 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                 "symbol": line.symbol,
                 "company": line.profile.as_ref().map(profile_json),
                 "price": price,
-                "zone": null,
+                "zone": zone,
                 "followed_by": line.followed_by,
                 "followed_at": line.followed_at.to_string(),
                 "study": line.study,
@@ -708,20 +715,23 @@ async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
         .studies(&caller)
         .await?
         .into_iter()
-        .map(|line| {
-            // Zone, ratio, validation, editor and notes come with their own stories.
+        .map(|listed| {
+            // E03-REQ-20 — the zone and the ratio of the latest validation, its date, who edits
+            // now; notes come with their own story.
+            let validated = listed.validation.as_ref();
             json!({
-                "id": line.id,
-                "symbol": line.symbol,
-                "company_name": line.company_name,
-                "state": "draft",
-                "zone": null,
-                "ratio": null,
-                "validated_at": null,
-                "editor": null,
+                "id": listed.line.id,
+                "symbol": listed.line.symbol,
+                "company_name": listed.line.company_name,
+                "state": listed.state().code(),
+                "zone": validated.and_then(|v| verdict_position(&v.verdict)),
+                "ratio": validated.map(|v| verdict_ratio(&v.verdict)),
+                "validated_at": validated.map(|v| v.at.to_string()),
+                "validated_by": validated.map(|v| v.by.clone()),
+                "editor": listed.editor,
                 "notes": null,
-                "created_by": line.created_by,
-                "created_at": line.created_at.to_string(),
+                "created_by": listed.line.created_by,
+                "created_at": listed.line.created_at.to_string(),
             })
         })
         .collect();
@@ -943,6 +953,23 @@ async fn undo(
     let view = shared
         .services
         .undo(&caller, id(study)?, sent.token, sent.version)
+        .await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+/// E03-REQ-98 — validate the study: refused with what blocks it, or a new revision that keeps
+/// the verdict with the validator and the date.
+async fn validate(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Change>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let view = shared
+        .services
+        .validate(&caller, id(study)?, sent.token, sent.version)
         .await?;
     Ok(Json(steadyinvest_services::study_json(&view)))
 }

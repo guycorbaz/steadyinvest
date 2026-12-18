@@ -8,7 +8,10 @@
      reader is told of a newer version without values changing under their eyes.
      E03-REQ-83 to 90 — the charts of sections 1 and 3: the lock holder drags a judgment line or
      moves it with the arrow keys; the server previews each move, one request at a time, and the
-     value is stored once, by an ordinary entry, when the line is released. -->
+     value is stored once, by an ordinary entry, when the line is released.
+     E03-REQ-91 to 105 — in edit mode, the panel lists what blocks the validation, each item leading
+     to its place, and "Validate" waits until it is empty; the state, the band and the comparison
+     with the validation are for every reader. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
@@ -17,7 +20,18 @@
 	import Entry from '#lib/Entry.svelte';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
-	import { gapText, proposalText, ratioText, verdictSummary, warningTexts } from '#lib/verdict.ts';
+	import {
+		blockerItems,
+		CRITERIA,
+		criterionName,
+		criterionText,
+		gapText,
+		proposalText,
+		ratioText,
+		verdictSummary,
+		warningTexts
+	} from '#lib/verdict.ts';
+	import Comparison from './Comparison.svelte';
 	import GrowthChart from './GrowthChart.svelte';
 	import PeChart from './PeChart.svelte';
 	import VerdictBar from './VerdictBar.svelte';
@@ -439,8 +453,9 @@
 					ended = { at: null, reason: 'unknown', by: null };
 					hold(null);
 				}
-			} else if (refused.code === 'stale_version') {
-				// Another version is saved: the page shows it; the fields keep what was typed.
+			} else if (refused.code === 'stale_version' || refused.code === 'validation_blocked') {
+				// Another version is saved, or something blocks the validation since the page read
+				// the study: the page shows it as it is; the fields keep what was typed.
 				await attempt(read);
 			}
 			return false;
@@ -532,6 +547,51 @@
 		// field): the line shows the study again.
 		if (saved && entry.kind === 'judgment' && moving?.field === entry.field) moving = null;
 		return saved;
+	}
+
+	/** E03-REQ-98 — the server validates only when nothing blocks it, with the lock. */
+	function validateStudy() {
+		void send(
+			(held, version) => server.validate(id, held, version),
+			() => validateStudy()
+		);
+	}
+
+	/** E03-REQ-91 — the panel's items, each leading to its place. */
+	const blockers = $derived(
+		study ? blockerItems(study.blockers, (field) => judgmentName(field as server.JudgmentField)) : []
+	);
+
+	/** An item of the panel leads to its place: the figure, the judgment, the rationale, the
+	 * price, or the year to add. */
+	async function goTo(place: server.Blocker) {
+		if ('figure' in place) {
+			if (folded.includes(1)) folded = folded.filter((s) => s !== 1);
+			await focusCell(place.year, place.figure);
+			return;
+		}
+		let target: string;
+		switch (place.kind) {
+			case 'proposed':
+				// The proposal is accepted or replaced beside the growth of the EPS.
+				target = 'j-projected_eps_growth_pct';
+				break;
+			case 'empty_judgment':
+				target = `j-${place.field}`;
+				break;
+			case 'rationale':
+				target = 'j-rationale';
+				break;
+			case 'stale_price':
+			case 'missing_price':
+				target = 'typed-price';
+				break;
+			default:
+				if (folded.includes(1)) folded = folded.filter((s) => s !== 1);
+				target = 'add-year';
+		}
+		await tick();
+		document.getElementById(target)?.focus();
 	}
 
 	function undoLast() {
@@ -1173,10 +1233,56 @@
 				</p>
 			</div>
 			<p class="mt-1 text-muted">{t('study-editing-hint')}</p>
+			<!-- E03-REQ-91, 92 — what blocks the validation, each item leading to its place;
+			     "Validate" waits until the list is empty. -->
+			<div class="mt-2 flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-line pt-2">
+				<button
+					type="button"
+					onclick={validateStudy}
+					disabled={blockers.length > 0}
+					aria-describedby="validation-blockers"
+					class="rounded bg-primary px-3 py-1 text-white hover:opacity-90 disabled:opacity-60"
+				>
+					{t('validation-validate')}
+				</button>
+				<div id="validation-blockers">
+					{#if blockers.length === 0}
+						<p>{t('validation-nothing-blocks')}</p>
+					{:else}
+						<ul class="flex flex-wrap gap-x-3 gap-y-1" aria-label={t('validation-blockers')}>
+							{#each blockers as item (item.key)}
+								<li class="flex items-center gap-1">
+									{#if item.place.kind === 'already_validated' || item.place.kind === 'not_full'}
+										<!-- No place to go: the state, said in text. -->
+										<span>{item.text}</span>
+									{:else}
+										<button
+											type="button"
+											class="text-primary underline underline-offset-4"
+											onclick={() => goTo(item.place)}>{item.text}</button
+										>
+									{/if}
+									{#if item.place.kind === 'stale_price' || item.place.kind === 'missing_price'}
+										<button
+											type="button"
+											onclick={refresh}
+											disabled={refreshing}
+											class="rounded border border-field px-2 hover:bg-surface disabled:opacity-60"
+										>
+											{t('study-refresh-price')}
+										</button>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+			</div>
 		</div>
 	{/if}
 	</div>
 	<p id="verdict-announced" class="sr-only" aria-live="polite">{announced}</p>
+	<Comparison study={shown ?? study} />
 
 	<!-- E03-REQ-45 to 51 — the judgments of the study, typed by the lock holder. -->
 	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
@@ -1460,6 +1566,7 @@
 								<label class="flex flex-col">
 									<span>{t('study-add-year-label')}</span>
 									<input
+										id="add-year"
 										type="text"
 										inputmode="numeric"
 										bind:value={newYear}
@@ -1776,6 +1883,23 @@
 							<dd>{ratioText(f.s4.ratio)}</dd>
 							<dt>{t('study-s4-e')}</dt>
 							<dd>{pct(f.s4.target)}</dd>
+							{#if shown?.verdict?.criteria}
+								{@const criteria = shown.verdict.criteria}
+								<!-- E03-REQ-103 — the four criteria, stated as facts. -->
+								<dt>{t('criteria-title')}</dt>
+								<dd>
+									<ul>
+										{#each CRITERIA as criterion (criterion)}
+											<li>
+												{t('criterion-of', {
+													criterion: criterionName(criterion),
+													value: criterionText(criteria[criterion])
+												})}
+											</li>
+										{/each}
+									</ul>
+								</dd>
+							{/if}
 						</dl>
 					{:else}
 						<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">

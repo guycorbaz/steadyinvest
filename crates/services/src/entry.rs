@@ -483,6 +483,7 @@ impl Services {
             typed: change.typed,
             pin_typed: change.pin_typed,
             undoes: None,
+            validation: None,
         };
         self.write(caller, id, member.id, token, version, &new)
             .await
@@ -557,6 +558,7 @@ impl Services {
             typed: None,
             pin_typed: false,
             undoes: Some(last.number),
+            validation: None,
         };
         self.write(caller, id, member, token, version, &new).await
     }
@@ -601,7 +603,7 @@ impl Services {
     /// The caller holds the lock with this token and names the latest version: checked before any
     /// work, also for an entry that changes nothing, and again by the store in the write
     /// transaction.
-    fn holds(
+    pub(crate) fn holds(
         &self,
         stored: &StoredStudy,
         member: Uuid,
@@ -618,7 +620,7 @@ impl Services {
         Ok(())
     }
 
-    async fn write(
+    pub(crate) async fn write(
         &self,
         caller: &Caller,
         id: Uuid,
@@ -771,8 +773,10 @@ impl Services {
                 // The line of the study as it stands, excluded years left out (E03-REQ-74); the
                 // price plays no part in it.
                 let years = crate::studies::years(stored);
-                let figures = crate::studies::figures(stored, &judgment, &years, None, None, false)
-                    .ok_or(Refusal::NoProposal)?;
+                let now = self.clock.now();
+                let figures =
+                    crate::studies::figures(stored, &judgment, &years, None, None, false, now)
+                        .ok_or(Refusal::NoProposal)?;
                 let line = if *field == "projected_eps_growth_pct" {
                     &figures.outputs.growth.eps_line
                 } else {

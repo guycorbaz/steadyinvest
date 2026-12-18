@@ -1,0 +1,350 @@
+//! Validation of a study (E03-REQ-91 to 105): what blocks it, the validation itself, and the
+//! state of a study against its latest validation.
+//!
+//! The blockers come from the open gates of the engine's own frame, so that a refusal names what
+//! the verdict bar shows. A validation is a revision of kind `validation`, written under the lock
+//! and on the version the member saw (AD-8), that keeps the Full verdict with its figures rounded
+//! to 6 decimals (E03-REQ-99). Nothing is ever changed: a later validation is a later revision
+//! (INV-4).
+
+use crate::studies::StudyView;
+use crate::{Caller, Permission, Refusal, Services};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use steadyinvest_contract::{ForecastLowOption, FrozenVerdict, Judgment};
+use steadyinvest_core::verdict::{GateState, GatedInput};
+use steadyinvest_store::{NewEntry, Pinned, TYPED, Validation, YEARLY_KINDS};
+use uuid::Uuid;
+
+/// Draft, validated, or changed since its validation (E03-REQ-101).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StudyState {
+    /// Never validated.
+    Draft,
+    /// Unchanged since its latest validation.
+    Validated,
+    /// A judgment or an accepted fact changed since (E03-REQ-102).
+    Changed,
+}
+
+impl StudyState {
+    pub fn of(validation: Option<&ValidationView>) -> Self {
+        match validation {
+            None => StudyState::Draft,
+            Some(v) if v.changed => StudyState::Changed,
+            Some(_) => StudyState::Validated,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            StudyState::Draft => "draft",
+            StudyState::Validated => "validated",
+            StudyState::Changed => "changed",
+        }
+    }
+}
+
+/// The latest validation of a study, as its readers see it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidationView {
+    /// The revision that holds it.
+    pub number: i32,
+    /// The validator (E03-REQ-98).
+    pub by: String,
+    pub at: jiff::Timestamp,
+    /// The verdict kept then, figures rounded to 6 decimals.
+    pub verdict: FrozenVerdict,
+    /// A judgment or an accepted fact changed since (E03-REQ-102).
+    pub changed: bool,
+}
+
+impl ValidationView {
+    /// The validation against the present state of the study, its judgments as JSON.
+    pub(crate) fn of(
+        validation: &Validation,
+        judgment: &str,
+        rationale: Option<&String>,
+        facts: impl Iterator<Item = Uuid>,
+    ) -> Result<Self, Refusal> {
+        let judgment: Judgment = serde_json::from_str(judgment)
+            .map_err(|e| Refusal::Internal(format!("judgments of a study: {e}")))?;
+        Self::of_judgment(validation, &judgment, rationale, facts)
+    }
+
+    /// The validation against the present state of the study (E03-REQ-102): its judgments (by
+    /// value), its rationale and the fact revisions it uses. Tags, the price and the trailing EPS
+    /// do not count: they follow the market or the checks, not the judgments.
+    pub(crate) fn of_judgment(
+        validation: &Validation,
+        judgment: &Judgment,
+        rationale: Option<&String>,
+        facts: impl Iterator<Item = Uuid>,
+    ) -> Result<Self, Refusal> {
+        let validated: Judgment = serde_json::from_str(&validation.judgment)
+            .map_err(|e| Refusal::Internal(format!("judgments of a validation: {e}")))?;
+        let verdict: FrozenVerdict = serde_json::from_str(&validation.verdict)
+            .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
+        let now: BTreeSet<Uuid> = facts.collect();
+        let then: BTreeSet<Uuid> = validation.facts.iter().copied().collect();
+        let changed =
+            *judgment != validated || rationale != validation.rationale.as_ref() || now != then;
+        Ok(ValidationView {
+            number: validation.number,
+            by: validation.author.clone(),
+            at: validation.at,
+            verdict,
+            changed,
+        })
+    }
+}
+
+/// One thing that blocks a validation (E03-REQ-91, 93 to 96), with the place it leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Blocker {
+    /// A figure that the verdict uses, not checked yet.
+    Unchecked { figure: &'static str, year: i32 },
+    /// A figure that the verdict uses, "to review".
+    ToReview { figure: &'static str, year: i32 },
+    /// A figure that the verdict uses, missing.
+    Missing { figure: &'static str, year: i32 },
+    /// The verdict uses a value that the engine proposes, not a member (AD-6).
+    Proposed { field: &'static str },
+    /// A judgment that the verdict uses is empty.
+    EmptyJudgment { field: &'static str },
+    /// The rationale is empty.
+    Rationale,
+    /// The price is older than 7 days: refresh it or type it (E03-REQ-96).
+    StalePrice,
+    /// There is no price.
+    MissingPrice,
+    /// Fewer than 5 complete years: the engine never gives a full verdict.
+    FewYears,
+    /// A figure typed in another currency than the study's: typed again, it takes the study's.
+    Currency {
+        figure: &'static str,
+        year: i32,
+        currency: String,
+    },
+    /// The figures of the study do not calculate together.
+    NoFigures,
+    /// Nothing blocks by the gates, yet the engine gives no Full verdict: the page reads the
+    /// study again.
+    NotFull,
+    /// Validated, and nothing changed since: a second validation would say nothing new.
+    AlreadyValidated,
+}
+
+impl Blocker {
+    /// A code and the values of its place; the page writes the sentence (AD-16).
+    pub fn json(&self) -> Value {
+        match self {
+            Blocker::Unchecked { figure, year } => {
+                json!({ "kind": "unchecked", "figure": figure, "year": year })
+            }
+            Blocker::ToReview { figure, year } => {
+                json!({ "kind": "to_review", "figure": figure, "year": year })
+            }
+            Blocker::Missing { figure, year } => {
+                json!({ "kind": "missing", "figure": figure, "year": year })
+            }
+            Blocker::Proposed { field } => json!({ "kind": "proposed", "field": field }),
+            Blocker::EmptyJudgment { field } => {
+                json!({ "kind": "empty_judgment", "field": field })
+            }
+            Blocker::Rationale => json!({ "kind": "rationale" }),
+            Blocker::StalePrice => json!({ "kind": "stale_price" }),
+            Blocker::MissingPrice => json!({ "kind": "missing_price" }),
+            Blocker::FewYears => json!({ "kind": "few_years" }),
+            Blocker::Currency {
+                figure,
+                year,
+                currency,
+            } => {
+                json!({ "kind": "currency", "figure": figure, "year": year, "currency": currency })
+            }
+            Blocker::NoFigures => json!({ "kind": "no_figures" }),
+            Blocker::NotFull => json!({ "kind": "not_full" }),
+            Blocker::AlreadyValidated => json!({ "kind": "already_validated" }),
+        }
+    }
+}
+
+/// What blocks the validation of a study as it stands (E03-REQ-91), in the order of the form:
+/// the figures, the judgments, the rationale, the price. Empty when it can be validated.
+pub fn blockers(view: &StudyView) -> Vec<Blocker> {
+    // Unchanged since its latest validation: nothing new to validate.
+    if view.state() == StudyState::Validated {
+        return vec![Blocker::AlreadyValidated];
+    }
+    let mut out: Vec<Blocker> = Vec::new();
+    let Some(integrity) = &view.integrity else {
+        return vec![Blocker::NoFigures];
+    };
+    let cell = |year: i32, figure: &str| {
+        view.years
+            .iter()
+            .find(|y| y.year == year)
+            .and_then(|y| y.cells.iter().find(|(k, _)| *k == figure))
+            .and_then(|(_, c)| c.as_ref())
+    };
+    let mut price = None;
+    for gate in &view.open_gates {
+        let blocker = match gate.input {
+            GatedInput::YearField { year, field } => {
+                let Some(figure) = YEARLY_KINDS.iter().copied().find(|k| *k == field) else {
+                    continue;
+                };
+                match cell(year, figure) {
+                    None => Blocker::Missing { figure, year },
+                    Some(_) if gate.state == GateState::Missing => {
+                        Blocker::Missing { figure, year }
+                    }
+                    Some(c) if c.tag.as_deref() == Some("to_review") => {
+                        Blocker::ToReview { figure, year }
+                    }
+                    Some(_) => Blocker::Unchecked { figure, year },
+                }
+            }
+            GatedInput::JudgmentInput {
+                name: "current_price",
+            } => {
+                // Said after the judgments and the rationale, as on the form.
+                price = Some(if gate.state == GateState::Missing {
+                    Blocker::MissingPrice
+                } else {
+                    Blocker::StalePrice
+                });
+                continue;
+            }
+            GatedInput::JudgmentInput { name } if gate.state == GateState::Proposed => {
+                Blocker::Proposed { field: name }
+            }
+            GatedInput::JudgmentInput { name } => Blocker::EmptyJudgment { field: name },
+        };
+        out.push(blocker);
+    }
+    // The input of the chosen forecast low is a judgment the verdict uses (E03-REQ-46).
+    let j = &view.judgment;
+    match j.forecast_low_option {
+        ForecastLowOption::RecentSevereLow if j.recent_severe_low.is_none() => {
+            out.push(Blocker::EmptyJudgment {
+                field: "recent_severe_low",
+            });
+        }
+        ForecastLowOption::DividendSupported if j.present_full_year_dividend.is_none() => {
+            out.push(Blocker::EmptyJudgment {
+                field: "present_full_year_dividend",
+            });
+        }
+        _ => {}
+    }
+    if view.stored.revision.rationale.is_none() {
+        out.push(Blocker::Rationale);
+    }
+    out.extend(price);
+    if integrity.reasons.contains(&"low_confidence") {
+        out.push(Blocker::FewYears);
+    }
+    // A figure typed before a fetch brought another currency (deferred work of story 3.3): the
+    // member types it again, in the study's currency.
+    for year in &view.years {
+        for (figure, c) in &year.cells {
+            let Some(c) = c else { continue };
+            let expected = match *figure {
+                "high_price" | "low_price" => &view.stored.quote_currency,
+                _ => view
+                    .stored
+                    .statement_currency
+                    .as_ref()
+                    .unwrap_or(&view.stored.quote_currency),
+            };
+            if c.fact.provider == TYPED && &c.fact.currency != expected {
+                out.push(Blocker::Currency {
+                    figure,
+                    year: year.year,
+                    currency: c.fact.currency.clone(),
+                });
+            }
+        }
+    }
+    let mut seen = Vec::new();
+    out.retain(|b| {
+        let new = !seen.contains(b);
+        if new {
+            seen.push(b.clone());
+        }
+        new
+    });
+    out
+}
+
+impl Services {
+    /// Validate a study (E03-REQ-98): refused without the lock or on an earlier version
+    /// (E03-REQ-97), and with every blocker while one remains (E03-REQ-93 to 96); otherwise a new
+    /// revision that keeps the Full verdict, figures rounded to 6 decimals, with the validator
+    /// and the date. Gives the study as it is then.
+    pub async fn validate(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+        token: Uuid,
+        version: i32,
+    ) -> Result<StudyView, Refusal> {
+        let member = caller.allowed(Permission::EditStudies)?;
+        let (stored, typed_currency) = self.stored_study(id).await?;
+        self.holds(&stored, member.id, token, version)?;
+        let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
+            .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
+        let view = self
+            .view(member.id, stored, judgment.clone(), typed_currency)
+            .await?;
+        let blockers = blockers(&view);
+        if !blockers.is_empty() {
+            return Err(Refusal::ValidationBlocked(blockers));
+        }
+        let now = self.clock.now();
+        let verdict = crate::studies::freeze(
+            &view.stored,
+            &judgment,
+            &view.years,
+            view.price.as_ref(),
+            view.trailing_eps.as_ref(),
+            view.price_stale,
+            now,
+        )
+        .ok_or_else(|| {
+            tracing::warn!(study = %id, "nothing blocks, yet the verdict is not full");
+            Refusal::ValidationBlocked(vec![Blocker::NotFull])
+        })?;
+        let verdict =
+            serde_json::to_string(&verdict).map_err(|e| Refusal::Internal(e.to_string()))?;
+        let stored = &view.stored;
+        // The state of the revision before, unchanged: a validation changes no judgment (INV-1).
+        let facts = stored
+            .used
+            .iter()
+            .map(|fact| Pinned {
+                fact: *fact,
+                tag: stored.tags.get(fact).cloned(),
+            })
+            .collect();
+        let new = NewEntry {
+            kind: "validation",
+            target: "validation",
+            judgment: &stored.revision.judgment,
+            rationale: stored.revision.rationale.as_deref(),
+            basis: &stored.revision.basis,
+            facts,
+            typed: None,
+            pin_typed: false,
+            undoes: None,
+            validation: Some(&verdict),
+        };
+        let validated = self
+            .write(caller, id, member.id, token, version, &new)
+            .await?;
+        tracing::info!(study = %id, "a study is validated");
+        Ok(validated)
+    }
+}
