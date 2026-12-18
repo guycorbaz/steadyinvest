@@ -4,6 +4,7 @@ mod access;
 mod accounts;
 mod backups;
 mod clock;
+mod entry;
 mod form;
 mod mail;
 mod members;
@@ -17,6 +18,7 @@ pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
 pub use backups::{BackupState, NIGHTLY_KEPT};
 pub use clock::{Clock, SystemClock};
+pub use entry::{Entry, JudgmentDetails, LockTaken, RATIONALE_MAX};
 pub use form::study_json;
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
@@ -110,6 +112,26 @@ pub enum Refusal {
     InvalidCurrency,
     #[error("the data provider has no recent price of this security")]
     NoRecentPrice,
+    /// Another member holds the lock of the study (E03-REQ-31).
+    #[error("another member edits this study")]
+    StudyLocked { by: String, since: String },
+    /// The change comes without the valid lock (E03-REQ-32, INV-3).
+    #[error("the lock of the study is not held with this token")]
+    NoLock,
+    /// The change names an earlier version of the study (E03-REQ-33).
+    #[error("the study changed since this version")]
+    StaleVersion,
+    /// The entry names no figure, judgment or cell of the study.
+    #[error("not an entry of this study")]
+    InvalidEntry,
+    /// A figure that is not a decimal number.
+    #[error("not a number")]
+    InvalidNumber,
+    #[error("the rationale is too long")]
+    RationaleTooLong { max: usize },
+    /// No own entry of the editing session is left to undo (E03-REQ-67).
+    #[error("nothing to undo")]
+    NothingToUndo,
     #[error("the private folder of the server cannot be used: {0}")]
     PrivateFolder(String),
     #[error("a backup is running")]

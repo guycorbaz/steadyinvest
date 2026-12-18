@@ -4,6 +4,7 @@
 //! Figures leave the server as decimal strings rounded for display (AD-10): the page changes only
 //! their separators. Words are codes; the sentences are in the catalogue (AD-16).
 
+use crate::entry::bases;
 use crate::studies::{CellView, StudyView};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -62,7 +63,47 @@ fn cell_json(kind: &str, cell: &CellView) -> Value {
         "author": fact.author,
         "at": fact.first_seen_at.to_string(),
         "revision": fact.revision,
+        "tag": cell.tag,
         "earlier": cell.earlier.iter().map(revision_json).collect::<Vec<_>>(),
+    })
+}
+
+/// The judgments as the member typed them, exact, with who set each one and when (E03-REQ-45 to
+/// 51). Their figures for display are in sections 1 and 4.
+fn judgment_json(view: &StudyView) -> Value {
+    let j = &view.judgment;
+    let exact = |m: Option<steadyinvest_contract::Money>| {
+        m.map_or(Value::Null, |m| {
+            json!(m.as_decimal().normalize().to_string())
+        })
+    };
+    let basis: serde_json::Map<String, Value> = bases(&view.stored.revision.basis)
+        .into_iter()
+        .map(|(field, b)| {
+            let value = json!({
+                "author": b.author,
+                "at": b.at,
+                "revision": b.revision,
+                "method_version": b.method_version,
+            });
+            (field, value)
+        })
+        .collect();
+    json!({
+        "values": {
+            "judged_avg_high_pe": exact(j.judged_avg_high_pe),
+            "judged_avg_low_pe": exact(j.judged_avg_low_pe),
+            "estimated_high_eps": exact(j.estimated_high_eps),
+            "estimated_low_eps": exact(j.estimated_low_eps),
+            "projected_sales_growth_pct": exact(j.projected_sales_growth_pct),
+            "projected_eps_growth_pct": exact(j.projected_eps_growth_pct),
+            "recent_severe_low": exact(j.recent_severe_low),
+            "present_full_year_dividend": exact(j.present_full_year_dividend),
+        },
+        "option": option_letter(j.forecast_low_option),
+        "excluded_years": j.excluded_years,
+        "rationale": view.stored.revision.rationale,
+        "basis": basis,
     })
 }
 
@@ -267,6 +308,15 @@ pub fn study_json(view: &StudyView) -> Value {
             "author": s.revision.author,
             "at": s.revision.at.to_string(),
         },
+        // The version that an entry names (E03-REQ-33).
+        "version": s.revision.number,
+        "editor": s.editor.as_ref().map(|e| json!({
+            "name": e.name,
+            "since": e.since.to_string(),
+            "you": view.editing,
+        })),
+        "typed_currency": view.typed_currency,
+        "judgment": judgment_json(view),
         // Validation comes with its own story: every study is a draft until then.
         "state": "draft",
         "price": price,

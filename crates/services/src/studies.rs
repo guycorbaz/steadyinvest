@@ -11,7 +11,9 @@ use steadyinvest_contract::{
 };
 use steadyinvest_core::SsgOutputs;
 use steadyinvest_ingestion::fetch_close;
-use steadyinvest_store::{Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, YEARLY_KINDS};
+use steadyinvest_store::{
+    Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
+};
 use uuid::Uuid;
 
 const NAME_MAX: usize = 100;
@@ -42,6 +44,8 @@ pub struct Opened {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellView {
     pub fact: Fact,
+    /// `to_review` or `validated`; `None` until a member checks it (E03-REQ-39).
+    pub tag: Option<String>,
     /// Earlier revisions of the same figure, oldest first.
     pub earlier: Vec<Fact>,
 }
@@ -67,9 +71,14 @@ pub struct StudyView {
     pub outputs: Option<SsgOutputs>,
     /// The sections that this member keeps folded.
     pub folded: Vec<i16>,
+    /// This member holds the lock (E03-REQ-31).
+    pub editing: bool,
+    /// The currency typed when the study was created empty, when a later fetch brought another
+    /// one: the provider's currency applies (lead decision of 2026-12-18).
+    pub typed_currency: Option<String>,
 }
 
-fn empty_judgment() -> Judgment {
+pub(crate) fn empty_judgment() -> Judgment {
     Judgment {
         estimated_high_eps: None,
         estimated_low_eps: None,
@@ -81,6 +90,7 @@ fn empty_judgment() -> Judgment {
         recent_severe_low: None,
         present_full_year_dividend: None,
         ai_placed: Default::default(),
+        excluded_years: Vec::new(),
     }
 }
 
@@ -106,7 +116,7 @@ fn checked_name(name: Option<&str>) -> Result<Option<String>, Refusal> {
 
 /// The latest revision of the latest period of a kind: price by session date, trailing earnings
 /// by period.
-fn latest(facts: &[Fact], kind: &str) -> Option<Fact> {
+pub(crate) fn latest(facts: &[Fact], kind: &str) -> Option<Fact> {
     facts
         .iter()
         .filter(|f| f.kind == kind)
@@ -114,9 +124,18 @@ fn latest(facts: &[Fact], kind: &str) -> Option<Fact> {
         .cloned()
 }
 
+/// A figure typed by a member, or one from the provider.
+fn source_of(fact: &Fact) -> Source {
+    if fact.provider == TYPED {
+        Source::Manual
+    } else {
+        Source::Provider
+    }
+}
+
 fn provenance(fact: &Fact) -> Provenance {
     Provenance {
-        source: Source::Provider,
+        source: source_of(fact),
         logical_version: u64::try_from(fact.revision).unwrap_or_default(),
         timestamp: steadyinvest_contract::Timestamp(fact.first_seen_at.to_string()),
         hash_of_dependencies: String::new(),
@@ -124,13 +143,17 @@ fn provenance(fact: &Fact) -> Provenance {
     }
 }
 
-/// A cell for the engine. No cell is checked yet: tags come with the entry of figures.
-fn cell(fact: Option<&Fact>) -> Cell {
+/// A cell for the engine, with the tag a member gave it: only a validated cell opens its gate.
+fn cell(fact: Option<&Fact>, tag: Option<&str>) -> Cell {
     Cell {
         value: fact.map(|f| Money::from(f.value)),
-        source: Source::Provider,
+        source: fact.map_or(Source::Provider, source_of),
         freshness: Freshness::Current,
-        review: Review::None,
+        review: match tag {
+            Some("validated") => Review::Validated,
+            Some("to_review") => Review::ToReview,
+            _ => Review::None,
+        },
         coverage: if fact.is_some() {
             Coverage::Present
         } else {
@@ -148,7 +171,7 @@ fn cell(fact: Option<&Fact>) -> Cell {
 }
 
 /// The years of the form from the facts the study uses, each kind in its place.
-fn years(stored: &StoredStudy) -> Vec<YearView> {
+pub(crate) fn years(stored: &StoredStudy) -> Vec<YearView> {
     let mut years: BTreeMap<i32, BTreeMap<&str, CellView>> = BTreeMap::new();
     for fact in stored.facts.iter().filter(|f| stored.used.contains(&f.id)) {
         let (Some(kind), Ok(year)) = (
@@ -168,6 +191,7 @@ fn years(stored: &StoredStudy) -> Vec<YearView> {
             kind,
             CellView {
                 fact: fact.clone(),
+                tag: stored.tags.get(&fact.id).cloned(),
                 earlier,
             },
         );
@@ -186,14 +210,17 @@ fn years(stored: &StoredStudy) -> Vec<YearView> {
 
 /// The study in the shape of the engine's single construction path (`report::form`).
 fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[YearView]) -> Study {
-    fn get<'a>(y: &'a YearView, kind: &str) -> Option<&'a Fact> {
+    fn get<'a>(y: &'a YearView, kind: &str) -> Option<&'a CellView> {
         y.cells
             .iter()
             .find(|(k, _)| *k == kind)
             .and_then(|(_, c)| c.as_ref())
-            .map(|c| &c.fact)
     }
-    let optional = |y: &YearView, kind: &str| get(y, kind).map(|f| cell(Some(f)));
+    let full = |y: &YearView, kind: &str| {
+        let c = get(y, kind);
+        cell(c.map(|c| &c.fact), c.and_then(|c| c.tag.as_deref()))
+    };
+    let optional = |y: &YearView, kind: &str| get(y, kind).map(|_| full(y, kind));
     let mut study = Study::new(
         stored.id,
         Uuid::nil(),
@@ -203,14 +230,15 @@ fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[YearView]) -
         steadyinvest_contract::Timestamp(stored.created_at.to_string()),
     );
     study.company_name = stored.company_name.clone();
+    study.rationale = stored.revision.rationale.clone();
     study.years = years
         .iter()
         .map(|y| YearData {
             year: y.year,
-            sales: cell(get(y, "sales")),
-            eps: cell(get(y, "eps")),
-            high_price: cell(get(y, "high_price")),
-            low_price: cell(get(y, "low_price")),
+            sales: full(y, "sales"),
+            eps: full(y, "eps"),
+            high_price: full(y, "high_price"),
+            low_price: full(y, "low_price"),
             dividend_per_share: optional(y, "dividend_per_share"),
             pre_tax_profit: optional(y, "pre_tax_profit"),
             book_value_per_share: optional(y, "book_value_per_share"),
@@ -313,7 +341,7 @@ impl Services {
     /// A study for reading, with the figures the server calculates (E03-REQ-21 to 28).
     pub async fn study(&self, caller: &Caller, id: Uuid) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::ReadStudies)?.id;
-        let stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
+        let (stored, typed_currency) = self.stored_study(id).await?;
         let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
         let years = years(&stored);
@@ -327,6 +355,7 @@ impl Services {
             trailing_eps.as_ref(),
         );
         let folded = self.store.folded(member, id).await?;
+        let editing = stored.editor.as_ref().is_some_and(|e| e.member == member);
         Ok(StudyView {
             stored,
             judgment,
@@ -335,7 +364,30 @@ impl Services {
             trailing_eps,
             outputs,
             folded,
+            editing,
+            typed_currency,
         })
+    }
+
+    /// A study as stored, in the currencies that apply: when a fetch describes the security, the
+    /// provider's quote currency wins over the one typed for an empty study, and the typed one is
+    /// given back so that the page says so (lead decision of 2026-12-18). A study without its
+    /// statement currency takes the provider's.
+    pub(crate) async fn stored_study(
+        &self,
+        id: Uuid,
+    ) -> Result<(StoredStudy, Option<String>), Refusal> {
+        let mut stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
+        let typed = match stored.provider_quote_currency.clone() {
+            Some(provider) if provider != stored.quote_currency => {
+                Some(std::mem::replace(&mut stored.quote_currency, provider))
+            }
+            _ => None,
+        };
+        if stored.statement_currency.is_none() {
+            stored.statement_currency = stored.provider_statement_currency.clone();
+        }
+        Ok((stored, typed))
     }
 
     /// Keep a section folded or open for this member (E03-REQ-22).
@@ -358,7 +410,7 @@ impl Services {
     /// study does not change: its price follows the market.
     pub async fn refresh_price(&self, caller: &Caller, id: Uuid) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
-        let stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
+        let (stored, _) = self.stored_study(id).await?;
         let key = self.provider_key()?;
         let now = self.clock.now();
         let from = jiff::tz::TimeZone::UTC
