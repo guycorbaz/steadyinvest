@@ -3,7 +3,7 @@ title: "The proposed projection and the verdict bar"
 type: feature
 ticket: 5
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: '96c64404fc24eb54d707d0093a09b4bce69fd59b'
 route: full
 route_source: auto
