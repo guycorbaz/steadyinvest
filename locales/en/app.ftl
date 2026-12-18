@@ -389,3 +389,4 @@ error-invalid-entry = This entry does not fit the study. Reload the page.
 error-invalid-number = Type a number, with a point or a comma for the decimals.
 error-rationale-too-long = The rationale can have at most { $max } characters.
 error-nothing-to-undo = No entry of yours in this editing session is left to undo.
+error-checked-cell = This figure is checked (✓). Clear the ✓ first: the figure is then to review and can be typed.

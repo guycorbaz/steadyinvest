@@ -472,6 +472,12 @@ impl Services {
                 if before.map(|f| f.value) == value {
                     return Ok(None);
                 }
+                // A ✓ cell is protected: the member clears the ✓ first, which leaves it to review.
+                if before.is_some_and(|f| {
+                    stored.tags.get(&f.id).map(String::as_str) == Some("validated")
+                }) {
+                    return Err(Refusal::CheckedCell);
+                }
                 if let Some(before) = before {
                     facts.retain(|p| p.fact != before.id);
                 }

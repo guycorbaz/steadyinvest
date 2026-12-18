@@ -388,3 +388,4 @@ error-invalid-entry = Cette saisie ne correspond pas à l'étude. Rechargez la p
 error-invalid-number = Tapez un nombre, avec un point ou une virgule pour les décimales.
 error-rationale-too-long = La justification peut compter au plus { $max } caractères.
 error-nothing-to-undo = Il ne reste aucune saisie de votre part à annuler dans cette session de modification.
+error-checked-cell = Ce chiffre est vérifié (✓). Retirez d'abord le ✓ : le chiffre passe à revoir et peut être saisi.

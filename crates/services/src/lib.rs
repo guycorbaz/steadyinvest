@@ -132,6 +132,9 @@ pub enum Refusal {
     /// No own entry of the editing session is left to undo (E03-REQ-67).
     #[error("nothing to undo")]
     NothingToUndo,
+    /// A ✓ cell is protected: its figure is typed or cleared only once the ✓ is cleared (E03-REQ-40).
+    #[error("the figure is checked")]
+    CheckedCell,
     #[error("the private folder of the server cannot be used: {0}")]
     PrivateFolder(String),
     #[error("a backup is running")]

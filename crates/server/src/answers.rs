@@ -93,6 +93,7 @@ impl From<Refusal> for Answer {
                 bad("rationale_too_long").with(json!({ "max": max }))
             }
             Refusal::NothingToUndo => Self::new(StatusCode::CONFLICT, "nothing_to_undo"),
+            Refusal::CheckedCell => Self::new(StatusCode::CONFLICT, "checked_cell"),
             Refusal::BackupRunning => Self::new(StatusCode::CONFLICT, "backup_running"),
             Refusal::UnknownBackup => Self::new(StatusCode::NOT_FOUND, "unknown_backup"),
             Refusal::Backup(e) => {

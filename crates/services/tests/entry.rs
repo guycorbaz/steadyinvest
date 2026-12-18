@@ -257,7 +257,16 @@ async fn cells_are_checked_one_by_one_and_typed_figures_are_facts() {
     let bad = editing.enter(figure("sales", 2024, Some("12,5"))).await;
     assert!(matches!(bad, Err(Refusal::InvalidNumber)), "{bad:?}");
 
-    // A typed figure replaces the validated one, untagged, with Bob as its source.
+    // A ✓ cell is protected: typing or clearing it is refused until the ✓ is cleared, which
+    // leaves it to review.
+    let refused = editing.enter(figure("sales", 2024, Some("9612.5"))).await;
+    assert!(matches!(refused, Err(Refusal::CheckedCell)), "{refused:?}");
+    let refused = editing.enter(figure("sales", 2024, None)).await;
+    assert!(matches!(refused, Err(Refusal::CheckedCell)), "{refused:?}");
+    let study = editing.enter(check("sales", 2024, false)).await.unwrap();
+    assert_eq!(study["years"][1]["cells"]["sales"]["tag"], "to_review");
+
+    // A typed figure replaces the one to review, untagged, with Bob as its source.
     here.clock.advance(SignedDuration::from_mins(1));
     let study = editing
         .enter(figure("sales", 2024, Some("9612.5")))
@@ -549,11 +558,12 @@ async fn the_provider_currency_wins_over_the_typed_one() {
     here.db.remove().await;
 }
 
-/// Done when — after a restart, every confirmed entry is there with its author; and the check
+/// Done when — read again by new services over the same database, every confirmed entry is
+/// there with its author; and the check
 /// beyond the criteria: 200 random entries, whose last revision equals the study rebuilt from
 /// them.
 #[tokio::test]
-async fn random_entries_survive_a_restart_and_rebuild_the_study() {
+async fn random_entries_are_read_again_by_new_services_and_rebuild_the_study() {
     let here = here().await.with_key().await;
     let bob = here.member("Bob", AccessLevel::Studies).await;
     let id = fetched(&here, &bob).await;
@@ -602,7 +612,14 @@ async fn random_entries_survive_a_restart_and_rebuild_the_study() {
                 let (kind, year) = cells[next(4) as usize];
                 let value = format!("{}", 1 + next(9000));
                 let key = format!("{kind}:{year}");
+                let protected = state.tags.get(&key).map(String::as_str) == Some("validated");
                 if state.figures.get(&key) != Some(&value) {
+                    if protected {
+                        // A ✓ cell is refused and nothing changes.
+                        let refused = editing.enter(figure(kind, year, Some(&value))).await;
+                        assert!(matches!(refused, Err(Refusal::CheckedCell)), "{refused:?}");
+                        continue;
+                    }
                     state.figures.insert(key.clone(), value.clone());
                     state.tags.remove(&key);
                 }
@@ -644,7 +661,7 @@ async fn random_entries_survive_a_restart_and_rebuild_the_study() {
     let last = read(&here.services, &bob, id).await;
     assert_eq!(Model::of(&last), state);
 
-    // A restart: the same study, every revision with Bob as its author.
+    // New services over the same database: the same study, every revision with Bob as its author.
     let services = Services::new(
         here.db.store().await,
         here.clock.clone(),
