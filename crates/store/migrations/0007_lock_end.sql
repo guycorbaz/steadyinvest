@@ -17,3 +17,7 @@ ALTER TABLE study_edit_session_ends
     ADD CONSTRAINT study_edit_session_ends_reason_check
         CHECK (reason IN ('finished', 'replaced', 'idle', 'administrator')),
     ADD CONSTRAINT study_edit_session_ends_by_check CHECK ((reason = 'idle') = (ended_by IS NULL));
+
+-- The last input of the open session is read on every poll, read and write of a study: its
+-- revisions by session, newest first (the signals have their index above).
+CREATE INDEX study_revisions_by_session ON study_revisions (session_id, created_at DESC);
