@@ -1,5 +1,6 @@
 // The member of `first-day.test.ts`, now behind a proxy that adds HTTPS.
 import { expect, test } from '@playwright/test';
+import { openAdministration } from './page';
 
 test.use({ ignoreHTTPSErrors: true }); // the proxy of the test signs its own certificate
 
@@ -15,7 +16,7 @@ test('a member signs in over HTTPS with a secure cookie', async ({ page, context
 	await expect(page.getByRole('heading')).toHaveText('Bienvenue, Anna');
 
 	// Here the server trusts the certificate of the mailbox.
-	await page.getByRole('link', { name: 'E-mail' }).click();
+	await openAdministration(page, 'E-mail');
 	await page.getByLabel('Envoyer à').fill('anna@example.org');
 	await page.getByRole('button', { name: 'Envoyer un e-mail de test' }).click();
 	await expect(page.getByText("Le serveur SMTP a accepté l'e-mail.")).toBeVisible();

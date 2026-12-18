@@ -18,18 +18,55 @@
 
 	const links = $derived([
 		{ href: '/studies', text: t('menu-studies') },
-		{ href: '/watchlist', text: t('menu-watchlist') },
-		...(session.installation?.member?.access_level === 'administrator'
+		{ href: '/watchlist', text: t('menu-watchlist') }
+	]);
+	/** The administrator's pages, under one disclosure so that the bar holds on one line in French
+	 * at 1280 px (UX review 2026-12-18, item 12). */
+	const administration = $derived(
+		session.installation?.member?.access_level === 'administrator'
 			? [
 					{ href: '/accounts', text: t('menu-accounts') },
 					{ href: '/mail', text: t('menu-mail') },
 					{ href: '/backups', text: t('menu-backups') },
 					{ href: '/provider', text: t('menu-provider') }
 				]
-			: []),
-		{ href: '/account', text: t('menu-own-account') }
-	]);
+			: []
+	);
+	const own = $derived({ href: '/account', text: t('menu-own-account') });
+	const inAdministration = $derived(administration.some((l) => l.href === page.url.pathname));
+
+	let menuOpen = $state(false);
+	let menuButton = $state<HTMLButtonElement | null>(null);
+	let menu = $state<HTMLElement | null>(null);
+
+	// A page reached through the menu closes it.
+	$effect(() => {
+		void page.url.pathname;
+		menuOpen = false;
+	});
+
+	/** Escape closes the menu and gives the focus back to its button. */
+	function menuKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && menuOpen) {
+			e.preventDefault();
+			menuOpen = false;
+			menuButton?.focus();
+		}
+	}
+
+	/** A click or the focus outside the menu closes it. */
+	function outside(e: Event) {
+		const target = e.target as Node | null;
+		if (!menuOpen || !target) return;
+		if (menu?.contains(target) || menuButton?.contains(target)) return;
+		menuOpen = false;
+	}
+
+	const linkClass =
+		'underline-offset-4 hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-primary';
 </script>
+
+<svelte:window onclick={outside} onfocusin={outside} onkeydown={menuKey} />
 
 {#if session.refusal}
 	<main class="mx-auto max-w-sm space-y-4 px-4 py-20 text-center">
@@ -55,16 +92,60 @@
 		<header class="border-b border-line bg-white">
 			<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
 				<a href="/" class="text-lg font-semibold text-primary">{t('app-name')}</a>
-				<nav aria-label={t('menu')} class="mr-auto flex flex-wrap gap-x-4 gap-y-1 text-sm">
+				<nav aria-label={t('menu')} class="mr-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
 					{#each links as link (link.href)}
 						<a
 							href={link.href}
 							aria-current={page.url.pathname === link.href ? 'page' : undefined}
-							class="underline-offset-4 hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+							class={linkClass}
 						>
 							{link.text}
 						</a>
 					{/each}
+					{#if administration.length > 0}
+						<!-- A disclosure, not an ARIA menu: Tab moves through its links, Escape closes it. -->
+						<div class="relative">
+							<button
+								type="button"
+								bind:this={menuButton}
+								aria-expanded={menuOpen}
+								aria-controls="administration-menu"
+								onclick={() => (menuOpen = !menuOpen)}
+								class="flex min-h-6 items-center gap-1 underline-offset-4 hover:underline {inAdministration
+									? 'font-semibold text-primary'
+									: ''}"
+							>
+								{t('menu-administration')}<span aria-hidden="true" class="text-muted"
+									>{menuOpen ? '▴' : '▾'}</span
+								>
+							</button>
+							<ul
+								id="administration-menu"
+								bind:this={menu}
+								hidden={!menuOpen}
+								class="absolute left-0 z-30 mt-2 min-w-48 rounded-lg border border-line bg-white py-1 shadow-md"
+							>
+								{#each administration as link (link.href)}
+									<li>
+										<a
+											href={link.href}
+											aria-current={page.url.pathname === link.href ? 'page' : undefined}
+											class="block px-3 py-2 hover:bg-surface {linkClass}"
+										>
+											{link.text}
+										</a>
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+					<a
+						href={own.href}
+						aria-current={page.url.pathname === own.href ? 'page' : undefined}
+						class={linkClass}
+					>
+						{own.text}
+					</a>
 				</nav>
 				{#if session.notice}
 					<p role="alert" class="text-sm text-error">{session.notice.text()}</p>

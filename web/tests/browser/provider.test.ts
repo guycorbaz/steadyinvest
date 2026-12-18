@@ -1,7 +1,7 @@
 // Anna saves the EODHD key, which the page never shows again. No test asks EODHD anything: the
 // only fetch is tried before the key is saved.
 import { expect, test } from '@playwright/test';
-import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
 const key = process.env.PROVIDER_KEY!;
 
@@ -20,7 +20,7 @@ test('an administrator saves the provider key and never sees it again', async ({
 	await expect(ticker).toHaveValue('NESN.SW');
 	await expectSoundPage(page);
 
-	await page.getByRole('link', { name: 'Fournisseur de données' }).click();
+	await openAdministration(page, 'Fournisseur de données');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fournisseur de données');
 	await expect(page.getByText("Aucune clé n'est encore enregistrée.")).toBeVisible();
 	await page.getByLabel('Clé EODHD').fill(key);

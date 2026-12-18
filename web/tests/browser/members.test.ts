@@ -1,7 +1,14 @@
 // An administrator creates one account for each level, and looks after the e-mail settings.
 // Anna exists since `first-day.test.ts`.
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+import {
+	choosePassword,
+	expectSoundPage,
+	failOnErrors,
+	openAdministration,
+	PASSWORD,
+	signIn
+} from './page';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -43,7 +50,7 @@ async function open(browser: Browser, name: string, password: string): Promise<P
 test('each level signs in, and only an administrator sees accounts and settings', async ({
 	browser
 }) => {
-	await anna.getByRole('link', { name: 'Accounts' }).click();
+	await openAdministration(anna, 'Accounts');
 	await expect(anna.getByRole('heading', { level: 1 })).toHaveText('Accounts');
 	for (const [name, level] of [
 		['Ben', 'studies'],
@@ -57,11 +64,32 @@ test('each level signs in, and only an administrator sees accounts and settings'
 		await choosePassword(page, PASSWORD);
 		const links = page.getByRole('navigation').getByRole('link');
 		const manages = level === 'administrator';
-		await expect(links).toHaveText(
-			manages
-				? ['Studies', 'Watchlist', 'Accounts', 'E-mail', 'Backups', 'Data provider', 'My account']
-				: ['Studies', 'Watchlist', 'My account']
-		);
+		await expect(links).toHaveText(['Studies', 'Watchlist', 'My account']);
+		// The administrator's pages are under one disclosure, used with the keyboard alone.
+		const menu = page.getByRole('button', { name: 'Administration' });
+		await expect(menu).toHaveCount(manages ? 1 : 0);
+		if (manages) {
+			await expect(menu).toHaveAttribute('aria-expanded', 'false');
+			await menu.focus();
+			await page.keyboard.press('Enter');
+			await expect(menu).toHaveAttribute('aria-expanded', 'true');
+			await expect(links).toHaveText([
+				'Studies',
+				'Watchlist',
+				'Accounts',
+				'E-mail',
+				'Backups',
+				'Data provider',
+				'My account'
+			]);
+			await expectSoundPage(page);
+			await page.keyboard.press('Tab');
+			await expect(page.getByRole('link', { name: 'Accounts' })).toBeFocused();
+			await page.keyboard.press('Escape');
+			await expect(menu).toHaveAttribute('aria-expanded', 'false');
+			await expect(menu).toBeFocused();
+			await expect(page.getByRole('link', { name: 'Accounts' })).toHaveCount(0);
+		}
 		if (!manages) {
 			for (const path of ['/accounts', '/mail', '/backups', '/provider']) {
 				await page.goto(path);
@@ -93,7 +121,7 @@ test('a reset and a closing end the sessions of that member', async ({ browser }
 	await expect(anna.getByLabel('Access level of Chloe')).toBeVisible();
 	// Dora takes her own rights away: the page keeps nothing she may no longer use.
 	const dora = await open(browser, 'Dora', PASSWORD);
-	await dora.getByRole('link', { name: 'Accounts' }).click();
+	await openAdministration(dora, 'Accounts');
 	await dora.getByLabel('Access level of Dora').selectOption('studies');
 	dora.once('dialog', (d) => d.accept());
 	await dora.getByRole('button', { name: 'Save the access level of Dora' }).click();
@@ -133,7 +161,7 @@ test('an administrator who closes their own account learns it', async ({ browser
 	const password = await create('Fred', 'administrator');
 	const fred = await open(browser, 'Fred', password);
 	await choosePassword(fred, PASSWORD);
-	await fred.getByRole('link', { name: 'Accounts' }).click();
+	await openAdministration(fred, 'Accounts');
 	fred.once('dialog', (d) => d.accept());
 	await fred.getByRole('button', { name: 'Close the account of Fred' }).click();
 	await expect(fred.getByRole('heading', { level: 1 })).toHaveText('Sign in');
@@ -142,7 +170,7 @@ test('an administrator who closes their own account learns it', async ({ browser
 });
 
 test('the e-mail settings are kept, and a test tells why it failed', async () => {
-	await anna.getByRole('link', { name: 'E-mail' }).click();
+	await openAdministration(anna, 'E-mail');
 	await anna.getByLabel('SMTP server').fill('mailbox');
 	await anna.getByLabel('Port').fill('1025');
 	await expect(anna.getByLabel('SMTP password')).toHaveCount(0); // without a user, no password
