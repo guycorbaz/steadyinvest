@@ -1,7 +1,7 @@
 // Anna takes the lock of the study that `studies.test.ts` created, checks figures with N and Space,
 // types a figure with Enter and gives one back with Escape, types each judgment and opens the
-// details of one. A change without the lock, or on an earlier version, is refused. Her number
-// format is `1 234,56` since that test.
+// details of one. A ✓ cell is not typed; a change without the lock, or on an earlier version, is
+// refused, and a lost lock ends editing. Her number format is `1 234,56` since that test.
 import { expect, test, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
 
@@ -49,6 +49,13 @@ test('a member checks and types figures and types every judgment', async ({ page
 	);
 	await page.keyboard.press('n');
 	await expect(page.locator(':focus')).toHaveAccessibleName(/\(Cours haut 2019, d'EODHD\)$/);
+	// A ✓ cell is protected: it is not typed until its ✓ is cleared, and the page says why.
+	const checked = page.getByRole('button', { name: /\(Ventes 2019, d'EODHD, validé\)$/ });
+	await checked.focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByText(/Ce chiffre est vérifié \(✓\)\. Retirez d'abord le ✓/)).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'Ventes 2019', exact: true })).toHaveCount(0);
+	await expect(checked).toBeFocused();
 	// E03-REQ-42 — no action checks more than one cell.
 	await expect(page.getByRole('button', { name: /tout|toutes|all/i })).toHaveCount(0);
 
@@ -87,6 +94,11 @@ test('a member checks and types figures and types every judgment', async ({ page
 		await page.getByLabel(label, { exact: true }).fill(value);
 		await saving(page, () => page.keyboard.press('Tab'));
 	}
+	// Leaving the field by a click elsewhere saves too.
+	const growth = page.getByLabel('Croissance estimée des ventes, % par an', { exact: true });
+	await growth.fill('5,5');
+	await saving(page, () => page.getByRole('heading', { level: 1 }).click());
+	await expect(growth).toHaveValue('5,5');
 	const highPe = page.getByLabel('C/B moyen haut', { exact: true });
 	await expect(highPe).toHaveValue('18,5');
 	await highPe.fill('99');
@@ -99,7 +111,12 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await saving(page, () => page.getByRole('radio', { name: '(c) plus bas sévère récent' }).check());
 	await expect(page.getByText(/^\(c\) plus bas sévère récent = 80,00 · retenu$/)).toBeVisible();
 	await saving(page, () => page.getByRole('checkbox', { name: 'Laisser 2019 de côté' }).check());
-	await page.getByLabel('Justification', { exact: true }).fill('Marques solides.\nMarges stables.');
+	// N in a field is a letter: it does not move to the next unchecked cell.
+	const rationale = page.getByLabel('Justification', { exact: true });
+	await rationale.fill('Marques solides.\nMarges stables. Croissa');
+	await page.keyboard.type('nce.');
+	await expect(rationale).toBeFocused();
+	await expect(rationale).toHaveValue('Marques solides.\nMarges stables. Croissance.');
 	await saving(page, () => page.keyboard.press('Tab'));
 
 	// E03-REQ-44 — a typed price.
@@ -156,6 +173,22 @@ test('a member checks and types figures and types every judgment', async ({ page
 		[409, 'no_lock'],
 		[409, 'stale_version']
 	]);
+
+	// A lock that ended elsewhere: the next save is refused, and the page leaves editing.
+	await page.evaluate(async (id) => {
+		const token = sessionStorage.getItem(`steadyinvest-lock-${id}`);
+		await fetch(`/app/studies/${id}/lock/end`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ token })
+		});
+	}, id);
+	await lowPe.fill('13');
+	await page.keyboard.press('Enter');
+	await expect(page.getByText(/Vous ne tenez plus le verrou de cette étude/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Modifier' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Terminer la modification' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Modifier' }).click();
 
 	// The lock ends; every entry is there after reading the study again.
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();

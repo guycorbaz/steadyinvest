@@ -165,6 +165,18 @@
 				refusal: refused,
 				retry: lost.includes(refused.code) ? retry : null
 			};
+			if (refused.code === 'no_lock') {
+				// The lock is gone: the page leaves editing, says so above the form, and offers
+				// "Edit" again.
+				remember(null);
+				token = null;
+				typing = null;
+				status = null;
+				refusal = (await session.attempt(read)) ?? refused;
+			} else if (refused.code === 'stale_version') {
+				// Another version is saved: the page shows it; the fields keep what was typed.
+				await session.attempt(read);
+			}
 			return false;
 		};
 		const next = queue.then(run, run);
@@ -228,6 +240,53 @@
 		return save({ kind: 'price', value });
 	}
 
+	/** A ✓ cell is protected: it is typed only once its ✓ is cleared, and the page says so. */
+	function startTyping(year: number, kind: Kind, cell: server.FactCell | null, initial?: string) {
+		if (cell?.tag === 'validated') {
+			status = { kind: 'failed', refusal: new server.Refusal('checked_cell'), retry: null };
+			return;
+		}
+		typing = { year, kind, initial };
+	}
+
+	/** E03-REQ-44 — the option is saved when chosen with the mouse, Space or Return, or when
+	 * the focus leaves the group; arrow keys alone only move through the choices. */
+	let arrowed = false;
+	async function confirmOption(letter: 'a' | 'b' | 'c' | 'd') {
+		if (!study || study.judgment.option === letter) return;
+		const saved = await save({ kind: 'option', letter });
+		if (!saved) {
+			await tick();
+			// A choice that was not saved is not shown as chosen.
+			document
+				.querySelectorAll<HTMLInputElement>('input[name="forecast-low-option"]')
+				.forEach((r) => (r.checked = r.value === study?.judgment.option));
+		}
+	}
+
+	function optionChange(e: Event) {
+		const radio = e.currentTarget as HTMLInputElement;
+		if (arrowed) arrowed = false;
+		else void confirmOption(radio.value as 'a' | 'b' | 'c' | 'd');
+	}
+
+	function optionKey(e: KeyboardEvent) {
+		const radio = e.currentTarget as HTMLInputElement;
+		if (e.key.startsWith('Arrow')) arrowed = true;
+		else if (e.key === 'Enter' && radio.checked) {
+			e.preventDefault();
+			void confirmOption(radio.value as 'a' | 'b' | 'c' | 'd');
+		}
+	}
+
+	function optionLeave(e: FocusEvent) {
+		const group = e.currentTarget as HTMLElement;
+		if (group.contains(e.relatedTarget as Node | null)) return;
+		arrowed = false;
+		const chosen = group.querySelector<HTMLInputElement>('input:checked');
+		if (chosen) void confirmOption(chosen.value as 'a' | 'b' | 'c' | 'd');
+	}
+
 	/** E03-REQ-41, 43 — Space sets ✓ on one cell; on a ✓ cell it sets "to review". */
 	function check(year: number, kind: Kind, cell: server.FactCell) {
 		void save({ kind: 'check', figure: kind, year, checked: cell.tag !== 'validated' });
@@ -258,10 +317,10 @@
 			if (cell) check(year, kind, cell);
 		} else if (e.key === 'Enter' || e.key === 'F2') {
 			e.preventDefault();
-			typing = { year, kind };
+			startTyping(year, kind, cell);
 		} else if (/^[0-9.,-]$/.test(e.key)) {
 			e.preventDefault();
-			typing = { year, kind, initial: e.key };
+			startTyping(year, kind, cell, e.key);
 		}
 	}
 
@@ -650,7 +709,7 @@
 			<dt>{judgmentName('forecast_low_option')}</dt>
 			<dd>
 				{#if editing}
-					<fieldset>
+					<fieldset onfocusout={optionLeave}>
 						<legend class="sr-only">{judgmentName('forecast_low_option')}</legend>
 						{#each ['a', 'b', 'c', 'd'] as const as letter (letter)}
 							<label class="flex items-center gap-2">
@@ -659,7 +718,8 @@
 									name="forecast-low-option"
 									value={letter}
 									checked={study.judgment.option === letter}
-									onchange={() => save({ kind: 'option', letter })}
+									onchange={optionChange}
+									onkeydown={optionKey}
 								/>
 								{optionName(letter)}
 							</label>
@@ -898,7 +958,7 @@
 															aria-pressed={opened?.year === year.year && opened?.kind === kind}
 															onclick={() => (opened = { year: year.year, kind })}
 															onfocus={() => editing && (opened = { year: year.year, kind })}
-															ondblclick={() => editing && (typing = { year: year.year, kind })}
+															ondblclick={() => editing && startTyping(year.year, kind, cell)}
 															onkeydown={(e) => cellKey(e, year.year, kind, cell)}
 														>
 															{amount(cell.value)}<sup aria-hidden="true" class="ml-0.5 text-[0.6rem] text-muted"
