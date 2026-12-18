@@ -187,6 +187,14 @@ async fn each_editing_session_has_its_start_and_its_end() {
     let third = Editing::start(&here.services, &bob, id).await;
     assert_ne!(second.lock.token, third.lock.token);
 
+    // E03-REQ-51: a judgment that nobody set has empty details.
+    let never = here
+        .services
+        .judgment_details(&bob, id, "rationale")
+        .await
+        .unwrap();
+    assert_eq!((never.basis, never.facts.len()), (None, 0));
+
     let sessions = here.db.store().await.edit_sessions(id).await.unwrap();
     assert_eq!(sessions.len(), 3);
     let start = "2027-03-14T08:00:00Z".parse::<jiff::Timestamp>().unwrap();
