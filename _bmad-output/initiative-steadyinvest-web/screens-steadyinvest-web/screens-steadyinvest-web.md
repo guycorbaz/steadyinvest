@@ -115,6 +115,10 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 - In edit mode, a panel beside « Validate » lists what still blocks it, for example « 3 cells to review · 1 proposed value · rationale empty ». Each item leads to its place. « Validate » stays disabled until the list is empty.
 - « Validate » records the verdict with the name of the validator and the date.
 - A later difference with the validated verdict shows a band only when the zone, a criterion, the method version or parked data changed (r1-ux §7). Small numeric differences stay behind « Compare with the validation ».
+- What blocks (story 3.7, 2026-12-18): a figure the verdict uses not checked, to review or missing; a value proposed by the line that the verdict uses (a proposal beside a growth that the verdict does not use does not block); an empty judgment that the verdict uses, the input of the chosen forecast-low option included; an empty rationale; a missing price or one older than 7 days, with « Refresh price » beside it; fewer than 5 complete years (the engine gives no full verdict then); a figure typed in a currency that the study no longer uses, to be typed again. The panel counts the figures of each kind and leads to the first.
+- « Changed since validation » (story 3.7): the judgments, the rationale or the facts the study uses differ from those of the latest validation; going back to the validated values makes it « Validated » again. The validation is a revision; « Undo » never takes it back.
+- **[OWNER]** Story 3.7 keeps the colour rule of story 3.5: the bar is in full colour when every input is checked and fresh, whatever the state; the state is said in text below it (« Draft, never validated », « Validated by … on … », « Changed since the validation of … »). The table « States of a study » above hatches a draft; to settle at the text reconciliation (H3).
+- The band names the zone, each of the four criteria and the method version (parked data: epic 4). Section 4 states the four criteria; the comparison is a table of every validated figure beside its present value, with « differs » or « same » in text.
 
 ### Notes
 

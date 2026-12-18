@@ -62,7 +62,7 @@ Under \textbf{My account}, \textbf{Number format} chooses how numbers are writte
 
 \section{Studies}
 
-\textbf{Studies} in the menu lists the studies of the club. Each security has one study. Columns that later versions fill, such as the zone, show a dash.
+\textbf{Studies} in the menu lists the studies of the club. Each security has one study. Each line shows the state of the study (draft, validated, or changed since its validation), the zone and the upside/downside ratio of its latest validation, the date and the name of that validation, and who edits it now. The number of notes comes in a later version and shows a dash.
 
 With the studies level, choose \textbf{New study}. Type the ticker with the suffix of its exchange and choose \textbf{Fetch the company}, then \textbf{Create the study}: the study takes the yearly figures that EODHD gives, and a cell with no figure says \emph{missing}. If the security already has a study, that study opens. For figures typed by hand, use \textbf{Create an empty study}: type the ticker and, when the company was never fetched, the quote currency in three letters.
 
@@ -95,6 +95,14 @@ The verdict bar stays at the top of the study while you scroll. It names where t
 Section 1 draws the sales, the earnings per share and the price range of each year on a semi-logarithmic scale, as on the NAIC form: equal slopes are equal growth. Each projected growth runs dashed from the latest point of its line to five years after the latest complete year; while the growth is only proposed, its line is dotted and labelled \emph{Proposed}. Thin lines show 5\,\% to 30\,\% a year from the latest point of the earnings line. Section 3 draws the high and low P/E of each year, their averages, and your average high and low P/E as lines; a P/E line that is not set yet starts from the average and says \emph{not set}.
 
 While you edit, you move a line with the mouse, or with the arrow keys once it has the focus: each key moves it by 0.1. Each line also has its field below the chart; the field and the line always show the same value. While the line moves, the verdict bar follows: the server calculates each position and stores nothing. The value is stored, as your judgment with your name and the date, once you release the line, once the arrow keys rest, or when the line loses the focus; a screen reader then hears the new verdict once. Each chart has a table of its values for screen readers.
+
+\subsection{Validating a study}
+
+While you edit, a panel beside \textbf{Validate} lists what still blocks the validation, for example \emph{Figures to review: 3}, \emph{Proposed value: estimated high earnings per share} or \emph{Rationale empty}. Each item takes you to its place. \textbf{Validate} stays disabled until the list is empty. A validation needs every figure that the verdict uses checked, no value proposed by the line in the verdict, the judgments that the verdict uses and the rationale filled in, a price at most 7 days old (\textbf{Refresh price} or \textbf{Type the price}), at least 5 complete years, and no figure typed in a currency that the study no longer uses. Notes and concerns never block it.
+
+\textbf{Validate} records the verdict of that moment with your name and the date, as a new revision of the study; nothing before it is changed. The figures of a validated verdict are kept with 6 decimals, and two figures count as equal when they differ by at most one unit of the sixth decimal. The bar then says \emph{Validated by Anna on 18.12.2026}. When a judgment, the rationale or a figure of the study changes afterwards, the study is \emph{Changed since the validation}; a new price or new trailing earnings alone do not change it, and going back to the validated values makes it validated again. A study never validated is a \emph{Draft}. The colour of the bar still follows the checks of its inputs, not the state.
+
+When the zone, one of the four criteria (upside/downside at least 3, relative value under its ceiling, price in the buy zone, appreciation at least double) or the method version differs from the validation, a band says so. Section 4 states the four criteria as they are now. \textbf{Compare with the validation} shows every figure of the validation beside its present value, and says which differ.
 
 \section{Watchlist}
 
