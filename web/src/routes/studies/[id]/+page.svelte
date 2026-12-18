@@ -982,7 +982,17 @@
 				<p class="text-sm text-muted">{t('study-form-title')}</p>
 				<h1 class="text-2xl font-semibold">{study.company_name ?? study.symbol}</h1>
 			</div>
-			<p class="rounded border border-field px-2 py-1 text-sm max-sm:hidden">{stateText(study.state)}</p>
+			<div class="flex flex-wrap items-center gap-3">
+				<!-- E03-REQ-117 — any reader downloads the study, in their own language; E03-REQ-116 —
+				     not on a narrow screen, which keeps the summary only. -->
+				<a
+					href={server.studyPdfAddress(study.id)}
+					download
+					title={t('study-pdf-hint')}
+					class="text-sm text-primary underline max-sm:hidden">{t('study-pdf')}</a
+				>
+				<p class="rounded border border-field px-2 py-1 text-sm max-sm:hidden">{stateText(study.state)}</p>
+			</div>
 		</div>
 		<!-- E03-REQ-116 — a narrow screen keeps the name of the study, not its details. -->
 		<dl

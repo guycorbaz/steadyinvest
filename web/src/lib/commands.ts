@@ -116,6 +116,8 @@ export type BackupState = {
 };
 export const readBackups = () => ask<BackupState>('GET', 'backups');
 export const requestBackup = () => ask<{ name: string }>('POST', 'backups');
+/** E03-REQ-117 — the PDF of a study, in the reader's language. */
+export const studyPdfAddress = (id: string) => `/app/studies/${encodeURIComponent(id)}/pdf`;
 export const backupAddress = (name: string) => `/app/backups/${encodeURIComponent(name)}`;
 
 /** Of the key, only whether one is saved. */
