@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
 
 const ticker = 'Symbole avec le suffixe de sa bourse';
+const emptyTicker = "Symbole de l'étude vide, avec le suffixe de sa bourse";
 
 async function openStudies(page: Page) {
 	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
@@ -107,13 +108,13 @@ test('a member creates an empty study for figures typed by hand', async ({ page 
 	await openStudies(page);
 	await page.getByRole('link', { name: 'Nouvelle étude' }).click();
 	const empty = page.getByRole('region', { name: 'Étude vide' });
-	await empty.getByLabel(ticker).fill('HAND.SW');
+	await empty.getByLabel(emptyTicker).fill('HAND.SW');
 	await empty.getByLabel('Monnaie de cotation').fill('CHFX');
 	await empty.getByRole('button', { name: 'Créer une étude vide' }).click();
 	await expect(
 		empty.getByText('Tapez la monnaie de cotation en trois lettres, comme CHF.')
 	).toBeVisible();
-	await expect(empty.getByLabel(ticker)).toHaveValue('HAND.SW');
+	await expect(empty.getByLabel(emptyTicker)).toHaveValue('HAND.SW');
 	await empty.getByLabel('Monnaie de cotation').fill('chf');
 	await empty.getByLabel('Nom de la société (facultatif)').fill('Example Hand AG');
 	await empty.getByRole('button', { name: 'Créer une étude vide' }).click();
@@ -122,4 +123,25 @@ test('a member creates an empty study for figures typed by hand', async ({ page 
 	await expectSoundPage(page);
 	await openStudies(page);
 	await expect(page.getByRole('row')).toHaveCount(3);
+
+	// On a phone, each study is a card, nothing scrolls sideways, and no study is created there
+	// (UX review 2026-12-18, items 3 and 4).
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(page.getByRole('row')).toHaveCount(0);
+	const cards = page.getByRole('list', { name: 'Études' }).getByRole('listitem');
+	await expect(cards).toHaveCount(2);
+	const hand = cards.filter({ hasText: 'Example Hand AG' });
+	await expect(hand.getByRole('term')).toHaveText([
+		'État',
+		'Zone',
+		'Hausse/baisse',
+		'Dernière validation',
+		'Notes'
+	]);
+	await expect(hand.getByRole('definition').first()).toHaveText('Brouillon');
+	await expect(page.getByRole('link', { name: 'Nouvelle étude' })).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await expectSoundPage(page);
+	await hand.getByRole('link', { name: 'Example Hand AG' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Hand AG');
 });

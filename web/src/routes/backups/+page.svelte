@@ -9,7 +9,7 @@
 	} from '#lib/commands.ts';
 	import Form from '#lib/Form.svelte';
 	import { session } from '#lib/session.svelte.ts';
-	import { moment, t } from '#lib/text.svelte.ts';
+	import { shortMoment, t } from '#lib/text.svelte.ts';
 
 	let found = $state<BackupState | null>(null);
 	let refusal = $state<Refusal | null>(null);
@@ -47,9 +47,9 @@
 		{#if !found.last}
 			{t('backups-none')}
 		{:else if found.last.reason !== null}
-			{t('backups-last-failed', { date: moment(found.last.at), reason: found.last.reason })}
+			{t('backups-last-failed', { date: shortMoment(found.last.at), reason: found.last.reason })}
 		{:else}
-			{t('backups-last-good', { date: moment(found.last.at) })}
+			{t('backups-last-good', { date: shortMoment(found.last.at) })}
 		{/if}
 	</p>
 	{#if found.folder_reason !== null}
@@ -61,7 +61,7 @@
 		<ul class="mt-6 divide-y divide-line rounded-lg border border-line bg-white">
 			{#each found.files as file (file.name)}
 				<li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">
-					<span class="min-w-56">{moment(file.at)}</span>
+					<span class="min-w-56">{shortMoment(file.at)}</span>
 					<span class="mr-auto text-sm text-muted">{t(`backups-kind-${file.kind}`)}</span>
 					<span class="text-sm text-muted">
 						{t('backups-size', { size: Math.ceil(file.bytes / 1000) })}
@@ -69,7 +69,7 @@
 					<a
 						href={backupAddress(file.name)}
 						download={file.name}
-						aria-label={t('backups-download-of', { date: moment(file.at) })}
+						aria-label={t('backups-download-of', { date: shortMoment(file.at) })}
 						class="text-sm text-primary underline">{t('backups-download')}</a
 					>
 				</li>

@@ -54,25 +54,6 @@ export function hasText(id: string): boolean {
 	return bundles.en.hasMessage(id);
 }
 
-/** A moment in the language of the reader and the time zone of the browser. */
-export function moment(at: string): string {
-	// English with the day first, as the group is European.
-	const format = new Intl.DateTimeFormat(current === 'en' ? 'en-GB' : 'fr-CH', {
-		dateStyle: 'long',
-		timeStyle: 'short'
-	});
-	return format.format(new Date(at));
-}
-
-/** A day without time, such as a trading session (`2026-12-17`), in the language of the reader. */
-export function day(date: string): string {
-	const format = new Intl.DateTimeFormat(current === 'en' ? 'en-GB' : 'fr-CH', {
-		dateStyle: 'long',
-		timeZone: 'UTC'
-	});
-	return format.format(new Date(`${date}T00:00:00Z`));
-}
-
 export const NUMBER_FORMATS = ['apostrophe', 'comma', 'space'] as const;
 export type NumberFormat = (typeof NUMBER_FORMATS)[number];
 

@@ -5,7 +5,7 @@
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
 	import { session } from '#lib/session.svelte.ts';
-	import { amount, day, moment, t } from '#lib/text.svelte.ts';
+	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
 	import { positionText } from '#lib/verdict.ts';
 
 	let securities = $state<server.WatchedSecurity[] | null>(null);
@@ -64,7 +64,8 @@
 </div>
 
 {#if changes}
-	<section class="mt-4 max-w-md space-y-4">
+	<!-- A phone reads the watchlist; a company is fetched on a wider screen (UX review, item 4). -->
+	<section class="mt-4 max-w-md space-y-4 max-sm:hidden">
 		<Form action={t('watchlist-look-up')} send={lookUp}>
 			<Field
 				label={t('watchlist-ticker')}
@@ -98,7 +99,37 @@
 	{#if securities.length === 0}
 		<p class="mt-8">{t('watchlist-empty')}</p>
 	{:else}
-		<div class="mt-8 overflow-x-auto">
+		<!-- Below 640 px, each security is a card, for reading (UX review, item 3). -->
+		<ul class="mt-6 space-y-3 sm:hidden" aria-label={t('watchlist-title')}>
+			{#each securities as line (line.symbol)}
+				<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-card>
+					{#if line.study}
+						<a
+							href="/studies/{line.study}"
+							class="font-medium text-primary underline-offset-4 hover:underline">{line.symbol}</a
+						>
+					{:else}
+						<span class="font-medium">{line.symbol}</span>
+					{/if}
+					{#if line.company?.name}<span class="text-muted">· {line.company.name}</span>{/if}
+					<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+						<dt class="text-muted">{t('watchlist-price')}</dt>
+						<dd>
+							{line.price
+								? t('study-price-of', {
+										value: amount(line.price.value),
+										currency: line.price.currency,
+										date: shortDay(line.price.date)
+									})
+								: t('watchlist-unknown')}
+						</dd>
+						<dt class="text-muted">{t('watchlist-zone')}</dt>
+						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
+					</dl>
+				</li>
+			{/each}
+		</ul>
+		<div class="mt-8 overflow-x-auto max-sm:hidden">
 			<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
 				<thead class="border-b border-line">
 					<tr>
@@ -129,10 +160,12 @@
 							<td class="px-3 py-2 whitespace-nowrap">
 								{line.price ? `${amount(line.price.value)} ${line.price.currency}` : t('watchlist-unknown')}
 							</td>
-							<td class="px-3 py-2">{line.price ? day(line.price.date) : t('watchlist-unknown')}</td>
+							<td class="px-3 py-2 whitespace-nowrap">
+								{line.price ? shortDay(line.price.date) : t('watchlist-unknown')}
+							</td>
 							<td class="px-3 py-2">{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</td>
 							<td class="px-3 py-2 text-muted">
-								{t('watchlist-added-by', { name: line.followed_by, date: moment(line.followed_at) })}
+								{t('watchlist-added-by', { name: line.followed_by, date: shortMoment(line.followed_at) })}
 							</td>
 							{#if changes}
 								<td class="px-3 py-2 text-right">
