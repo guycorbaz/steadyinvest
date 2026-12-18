@@ -3,14 +3,14 @@ title: "A member enters figures and judgments"
 type: feature
 ticket: 3
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: '47deec755b8461c5439c754089a0b23abd875f1b'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
@@ -65,11 +65,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `contract`/`report` -- excluded years carried to the engine.
-- [ ] `store` -- migration 0006, lock, entry write, state reads; rights test lists the new tables.
-- [ ] `services` -- entry rules, undo, details, currency; tests per matrix row, restart, 200 random entries replayed.
-- [ ] `server` -- routes and codes; levels test.
-- [ ] `web` -- edit mode, Entry component, tags and N/Space, judgment fields and details, undo, status line; decimal parser unit test; browser test in the image test; catalogue EN/FR.
+- [x] `contract`/`report` -- excluded years carried to the engine.
+- [x] `store` -- migration 0006, lock, entry write, state reads; rights test lists the new tables.
+- [x] `services` -- entry rules, undo, details, currency; tests per matrix row, restart, 200 random entries replayed.
+- [x] `server` -- routes and codes; levels test.
+- [x] `web` -- edit mode, Entry component, tags and N/Space, judgment fields and details, undo, status line; decimal parser unit test; browser test in the image test; catalogue EN/FR.
 
 **Acceptance Criteria:**
 - WHEN the server restarts after entries, every confirmed entry shall be present with its author.
@@ -78,9 +78,38 @@ context:
 
 ## Implementation Notes
 
+- Implemented directly in this session (the lead's rule: no implementation subagent), commits per layer on `feat/enter-figures-and-judgments`.
+- `contract::Judgment.excluded_years` (serde default, skipped when empty: older JSON and fingerprints unchanged); 14 literals gained `excluded_years: Vec::new()`; `report::form::to_judgment_inputs` maps it, so the digest's `j.excluded_years` now sees exclusions.
+- Migration 0006: `study_edit_sessions` (token uuid v4, unique), `study_edit_session_ends` (`finished`, `replaced`), revision columns `session_id`, `target`, `undoes`, `basis jsonb`, and `study_revision_facts.tag`. All history; the rights test lists UPDATE/DELETE on each.
+- `Store::add_entry` takes the security's advisory lock, checks holder + token + latest number in the same transaction, inserts a typed fact (`provider = member`, next revision of its kind and period) and the revision with its pinned facts and tags. `services::entry` computes the new state; an entry that changes nothing adds no revision and answers the study as it is.
+- Basis per judgment in `study_revisions.basis`: `{author_id, author, at, revision, method_version}`; the details give the facts pinned by that revision. Undo copies revision n−1 whole (basis included) and names `undoes = n`.
+- Engine cells now carry the member's tag (`Review::Validated`/`ToReview`) and `Source::Manual` for a typed figure, so the gates follow the checks.
+- Currency decision: `Services::stored_study` swaps in the provider's quote currency when a profile says otherwise and returns the typed one (`typed_currency` in the JSON, sentence `study-typed-currency`); a missing statement currency takes the provider's.
+- Web: `Entry.svelte` (confirm on Enter/Tab/blur, Escape reverts, unsaved draft kept, Ctrl+Enter in the rationale), `decimal.ts` (point or comma, group separators by three), page edit mode with a serialized save queue and a status line, cells as buttons (Space, N, Enter/F2/digit to type, double click), Judgments block with Details, Add a year, Type the price, Undo, Finish editing. Lock token in `sessionStorage` per study.
+- The catalogue test refuses "hold" and "enter" as advice words: "Return" names the key in English.
+- User manual: subsection "Editing a study".
+- E03-REQ-67 (undo) was brought forward from story 4 by the lead session's scope.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Lens `quick` (one context-free reviewer, 12 findings): high 0, medium 4, low 7, false 0, rejected 1. No intent_gap or bad_plan; 9 patches, 2 deferred.
+
+| # | Finding | Verdict | Route | Evidence / handling |
+|---|---------|---------|-------|---------------------|
+| 1 | An entry that changes nothing answers 200 without checking the token (E03-REQ-32) | medium | patch | `Editor` carries the session token; `holds()` compares member and token before any work; test: unchanged entry with another token → `no_lock` |
+| 2 | Unreadable judgments or basis replaced by empty ones on the next entry (checklist §1) | medium | patch | Both now refused as `Internal`; `StudyView.bases` parsed once in `study()` |
+| 3 | "Typed currency" inferred from a mismatch, also for a fetched study (checklist §2) | low | patch | The sentence now says "the currency given when the study was created", true for both origins; no new column |
+| 4 | Figures typed before a fetch in another currency feed the engine unconverted (AD-3) | medium | defer | Same class as the unconverted statements of 3.2; needs an owner rule; deferred-work.md |
+| 5 | A single comma under the `1,234.56` format read as decimal | medium | patch | `typedNumber(text, commaGroups)`: a comma before three digits groups them in that format; unit test |
+| 6 | Clearing a judgment records a basis | low | patch | A cleared judgment or rationale removes its basis; services test |
+| 7 | `\r\n` refused in the rationale | low | patch | Normalised to `\n` first; unit test |
+| 8 | Typed price dated by the UTC day | low | defer | Same as "Refresh price"; no installation time zone yet; deferred-work.md |
+| 9 | Retry offered for refusals that cannot succeed; "nothing to undo" shown as a failed save | low | patch | Retry only for an unreachable server or database or an internal error; nothing-to-undo goes to the page alert |
+| 10 | "Every figure is checked" on an empty study, hidden after the first save | low | patch | Needs at least one figure; own line, cleared at the next save |
+| 11 | `study_edit_session_ends.reason` without CHECK | low | patch | CHECK (`finished`, `replaced`); story 3.4 widens it |
+| 12 | `end_lock` on an unknown study answers `no_lock` | low | patch | `unknown_study` first |
 
 ## Design Notes
 
@@ -93,6 +122,12 @@ context:
 - Token kept in `sessionStorage` per study, so a reload keeps editing.
 
 ## Verification
+
+**Verification record (2026-12-18, after the review patches):**
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` -- clean
+- `cargo test --workspace --locked` -- all pass (services `entry` 8 incl. 200 random entries replayed and a restart; `entry` unit 2; store rights with the new tables; server levels list with the five new commands)
+- `npm run check` 0 warnings; `npm test` 11 pass (decimal parser 5)
+- `docker build … e3s3 && STEADYINVEST_PORT=18233 docker/test-image.sh e3s3` -- "All checks passed", with `entry.test.ts` (N and Space, Enter and Escape on a figure, each judgment, option, excluded year, rationale, typed price, details, an aborted save then Retry, Undo, `no_lock` and `stale_version` refused, values after reload); image removed. No real EODHD request.
 
 **Commands:**
 - `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace --locked` -- all pass
