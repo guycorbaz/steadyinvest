@@ -88,3 +88,4 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
   summary: Until story 3.4 a lock never ends unless its holder finishes (no idle release, no administrator end), so a forgotten lock blocks the study for everyone else; story 3.4 must ship before any release tag.
   evidence: `study_edit_session_ends.reason` accepts only `finished` and `replaced`; nothing else ends a session (independent review of PR #315).
+  done (story 3.4, 2026-12-18): a lock ends `idle` 15 minutes after its last input, recorded by the server from its own clock whenever the lock is looked at or written, and an administrator can end another member's lock (`end_lock_of`); migration 0007 widens the reasons.
