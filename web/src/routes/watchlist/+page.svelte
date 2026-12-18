@@ -6,6 +6,7 @@
 	import Form from '#lib/Form.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import { amount, day, moment, t } from '#lib/text.svelte.ts';
+	import { positionText } from '#lib/verdict.ts';
 
 	let securities = $state<server.WatchedSecurity[] | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
@@ -129,7 +130,7 @@
 								{line.price ? `${amount(line.price.value)} ${line.price.currency}` : t('watchlist-unknown')}
 							</td>
 							<td class="px-3 py-2">{line.price ? day(line.price.date) : t('watchlist-unknown')}</td>
-							<td class="px-3 py-2">{line.zone ?? t('watchlist-unknown')}</td>
+							<td class="px-3 py-2">{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</td>
 							<td class="px-3 py-2 text-muted">
 								{t('watchlist-added-by', { name: line.followed_by, date: moment(line.followed_at) })}
 							</td>

@@ -52,7 +52,8 @@ test('a provisional verdict says so in text, with the date of its data and why',
 		ratio: { kind: 'ratio', value: '2.0' },
 		return: '9.5',
 		integrity: 'provisional',
-		reasons: ['to_review', 'proposed', 'stale']
+		reasons: ['to_review', 'proposed', 'stale'],
+		criteria: null
 	};
 	expect(integrityText(verdict, price)).toBe(
 		'Provisional · data of 15.12.2026 · figures not checked · a proposed value · price older than 7 days'

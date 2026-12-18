@@ -2,7 +2,8 @@
      price stands outside the forecast range, the price and its date, the upside/downside ratio and
      the projected return. Saturated colour goes to the three zones only (screens, section 1), and
      in full only when every input is checked and fresh; otherwise the box is hatched and says
-     "Provisional" in text with the date of its data. Text on a zone is dark ink. -->
+     "Provisional" in text with the date of its data. Text on a zone is dark ink. The state of the
+     study follows in text (E03-REQ-101). -->
 <script lang="ts">
 	import type { Study } from '#lib/commands.ts';
 	import { t } from '#lib/text.svelte.ts';
@@ -11,7 +12,8 @@
 		positionText,
 		priceText,
 		ratioText,
-		returnText
+		returnText,
+		stateText
 	} from '#lib/verdict.ts';
 
 	let { study }: { study: Study } = $props();
@@ -61,6 +63,8 @@
 	{:else}
 		<p>{t('verdict-unavailable')}</p>
 	{/if}
+	<!-- E03-REQ-101 — the state in text: draft, validated by whom and when, or changed since. -->
+	<p class="mt-1" data-state={study.state}>{stateText(study)}</p>
 </section>
 
 <style>
