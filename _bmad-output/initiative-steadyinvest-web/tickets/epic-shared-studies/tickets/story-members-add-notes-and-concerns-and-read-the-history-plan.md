@@ -95,7 +95,7 @@ context:
 
 ## Review Triage Log
 
-Review run by the implementing agent itself (the coordinator's brief forbade sub-subagents), reading the diff against the plan, the arch spine and the checklist. Counts: high 0, medium 1, low 2, false 2.
+Review run by the implementing agent itself (the coordinator's brief forbade sub-subagents), reading the diff against the plan, the arch spine and the checklist. Counts: high 0, medium 1, low 2, false 2. Rows 6 to 11 come from the coordinator's independent review of PR #320 (no important defect, six minor), all patched.
 
 | # | Finding | Verdict | Route | Evidence |
 |---|---------|---------|-------|----------|
@@ -104,6 +104,12 @@ Review run by the implementing agent itself (the coordinator's brief forbade sub
 | 3 | A reader who is not editing learns of another member's note only when the page reads the study again: the 5-second poll carries the version, which a note does not change. | low | defer | By design (INV-3: a note is no revision); recorded in deferred work and in the screens document. |
 | 4 | A concurrent second correction of the same note could insert two corrections. | false | rejected | `corrects` is UNIQUE and the insert is `ON CONFLICT (corrects) DO NOTHING` → `note_corrected`. |
 | 5 | `for_closed_account` is derived from "withdrawn by someone else", not from a stored reason (checklist §2). | false | rejected | It compares identities (`withdrawn_by` vs `author_id`); the only path for a non-author is an administrator for a closed account, checked in `services::notes` before the insert. |
+| 6 | Independent review: below 640 px the lock holder's judgment fields stayed editable while the lock tools were hidden. | low | patch | Below `sm` the judgments are read-only values, each under its name (fields, option and year choices, "Accept" hidden); `notes.test.ts` checks the lock holder on a phone, `chart.test.ts` the hidden field. |
+| 7 | Independent review: "Copy this value" was offered for an unset earlier value. | low | patch | `History.svelte` shows it only when the earlier value is set. |
+| 8 | Independent review: an earlier revision used today's security profile. | low | patch | `profile_up_to` filters `seen_at <= revision time`, like the facts; store test `an_earlier_revision_reads_with_the_profile_of_then`. |
+| 9 | Independent review: no test that PUT/PATCH/DELETE on a note or its withdrawal is refused (E03-REQ-107). | low | patch | `http.rs` checks the six requests get `not_found` and the note is unchanged. |
+| 10 | Independent review: no store test of a duplicate correction. | low | patch | Store test `a_note_is_corrected_only_once`: the second gives `AlreadyCorrected`, one correction row. |
+| 11 | Independent review: `maxlength` counts UTF-16 units, the server characters. | low | patch | Comment in `Notes.svelte`: the browser is the stricter on purpose. |
 
 ## Design Notes
 
@@ -116,6 +122,9 @@ Review run by the implementing agent itself (the coordinator's brief forbade sub
 ## Verification
 
 **Record (2026-12-18):** `cargo test --workspace --locked` 55 suites ok, no failure; `cargo fmt --all --check` clean; clippy `-D warnings` clean; `npm run check` 0 errors 0 warnings; `npm test` 26 passed; manuals built (`docs/manual/build.sh`); image test `e3s8` "All checks passed" with the new `notes` browser test (two earlier runs failed on `chart.test.ts`'s phone expectation and on loose locators in `notes.test.ts`, both fixed), image removed. Screenshots (not committed): desktop study with a note and a concern, history panel with an earlier revision, phone at 500 px. No EODHD call: the local stand-in only.
+
+
+**Record after the independent review (2026-12-18):** 56 suites ok (the new store `notes` suite included); `an_administrator_makes_and_downloads_a_backup` first failed with 408 while the machine was under another project's build (load ~15, `pg_dump` past the 30 s request limit) and passed alone once the load dropped (1.9 s); this branch does not touch backups. fmt, clippy `-D warnings`, `npm run check` (0/0), `npm test` 26 passed; image test `e3s8` "All checks passed", image removed; screenshot of the lock holder on a phone added.
 
 **Commands:**
 - `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace --locked` -- all pass
