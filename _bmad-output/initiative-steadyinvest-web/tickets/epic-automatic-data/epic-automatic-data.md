@@ -4,12 +4,14 @@ title: "Market data arrives by itself"
 parent: "initiative-steadyinvest-web"
 covers: [CAP-4]
 okrs: []
-invariants: [INV-1, INV-2, INV-6]
+invariants: [INV-1, INV-2, INV-3, INV-4, INV-5, INV-6, INV-8, INV-9, INV-10]
 sources:
   - _bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
-companions: []
-refined: false
+companions:
+  - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
+  - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
+refined: true
 risk: high
 ---
 
@@ -27,7 +29,151 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 
 - **INV-1 — Judgments are human:** Automatic jobs and AI clients shall never create, change or confirm a judgment in a study.
 - **INV-2 — Accepted facts:** A study's verdict and zones shall use only company data that a member accepted, with the latest price and trailing EPS.
+- **INV-3 — One editor:** The server shall refuse a study change from anyone who does not hold that study's lock.
+- **INV-4 — Nothing erased:** Corrections to portfolio entries and studies shall add a record that names its author and keeps the earlier one.
+- **INV-5 — Exact amounts:** The server shall store and calculate prices, quantities, amounts and rates as exact decimals.
 - **INV-6 — Unconfirmed split:** IF a share split awaits confirmation, THEN the server shall suspend that security's price alerts.
+- **INV-8 — Neutral wording:** Screens, e-mails and PDFs shall state facts without buy or sell advice, in English and in French.
+- **INV-9 — Secrets:** The server shall keep provider keys and the SMTP password out of the database, backups and logs.
+- **INV-10 — Alert basis:** Zone alerts shall use the forecast band of the last validated study.
+
+## Requirements
+
+### Manual run, pacing and daily budget
+
+- **E04-REQ-01 — Update now:** WHEN an administrator chooses "Update now" on the "Data provider" page, the server shall start a run for every followed or studied security.
+- **E04-REQ-02 — One run at a time:** IF a run is going, THEN the server shall refuse a second run with the reason "A run is going".
+- **E04-REQ-03 — Phase order:** The server shall run the phases in the order splits, prices, exchange rates, statements, each phase committing its own results.
+- **E04-REQ-04 — Prices:** During a run, the server shall fetch each security's closes from its latest stored session, that session included, and store them as traded.
+- **E04-REQ-05 — Corrected close:** IF a fetched close differs from the stored close of its session, THEN the server shall add a revision and keep the earlier value.
+- **E04-REQ-06 — First prices:** IF a security has no stored close, THEN the server shall fetch its closes of the last 10 years.
+- **E04-REQ-07 — One request at a time:** The server shall keep at most one EODHD request in flight, for runs and members' fetches together.
+- **E04-REQ-08 — Pause:** The server shall start an EODHD request at least one second after the end of the previous one.
+- **E04-REQ-09 — No repeat:** IF an EODHD request of a run fails, THEN the server shall not send it again during that run.
+- **E04-REQ-10 — Calls counted:** The server shall count, per provider day, 10 calls for a fundamentals request and 1 for any other request, failed requests included.
+- **E04-REQ-11 — Daily budget:** WHEN an administrator saves a daily call budget on the "Data provider" page, the server shall use it in place of 10,000 calls.
+- **E04-REQ-12 — Budget reached:** IF a request would pass the daily budget, THEN the server shall not send it, for runs and members' fetches alike.
+- **E04-REQ-13 — Key refused:** IF EODHD refuses the key, THEN the server shall stop the run and record "key refused".
+- **E04-REQ-14 — Provider limit:** IF EODHD says the account's limit is reached, THEN the server shall send no request before the next provider day, despite any retry delay.
+- **E04-REQ-15 — Kept over a restart:** The server shall keep the provider day's call count and a stop until the next provider day across a restart.
+- **E04-REQ-16 — Job writes:** The job's database role shall have write rights only on facts, splits, exchange rates, runs and the call count.
+- **E04-REQ-17 — Nothing else:** IF the job's role writes study data, a lock, a note, a concern, the watchlist or an account, THEN PostgreSQL shall refuse it.
+- **E04-REQ-18 — Judgments untouched:** A run shall never create, change or confirm a judgment, a study revision or a validation.
+- **E04-REQ-19 — Run log:** The server shall record each run with its start, end, kind, securities updated, securities failed with their cause, and calls used.
+- **E04-REQ-20 — Provider page:** The "Data provider" page shall show the budget, the calls used this provider day and the last 30 runs.
+- **E04-REQ-21 — Price follows:** WHEN a run stores a newer close, the watchlist and the verdict bar shall show that price and its session date.
+
+### A new split suspends the security
+
+- **E04-REQ-22 — Split feed:** During a run, the server shall fetch the split feed of each security.
+- **E04-REQ-23 — New split:** WHEN the split feed holds a new entry, the server shall record it as awaiting confirmation, with its date, ratio and date first seen.
+- **E04-REQ-24 — Earlier splits:** The server shall record the splits dated before a security's first fetch as history, not awaiting confirmation.
+- **E04-REQ-25 — Every entry:** The server shall ask confirmation for every new entry of the split feed, whatever its ratio.
+- **E04-REQ-26 — Confirmed splits only:** The server shall rebase prices only with splits stored as history or confirmed, never with a waiting or rejected split.
+- **E04-REQ-27 — Statements held:** WHILE a split of a security awaits confirmation, the statements phase shall skip that security.
+- **E04-REQ-28 — Suspended alerts:** WHILE a split of a security awaits confirmation, the server shall mark that security's price alerts as suspended.
+- **E04-REQ-29 — Split shown:** WHILE a split awaits confirmation, the watchlist, the study and the "Data provider" page shall show "Split <ratio> of <date> awaiting confirmation. Price alerts suspended."
+- **E04-REQ-30 — Verdict hatched:** WHILE a split awaits confirmation, the verdict bar shall hatch the verdict and give the waiting split as its reason.
+- **E04-REQ-31 — Validation refused:** IF a split of the security awaits confirmation, THEN the server shall refuse validation of its study with the reason.
+- **E04-REQ-32 — Reject:** WHEN a studies member rejects a waiting split, the server shall record the rejection with the member and the date, and end the suspension.
+
+### Scheduled runs
+
+- **E04-REQ-33 — Off by default:** The server shall start no scheduled run until an administrator saves an update time.
+- **E04-REQ-34 — Suggested time:** WHEN an administrator turns scheduling on, the "Data provider" page shall suggest 06:00 in the Europe/Zurich time zone.
+- **E04-REQ-35 — Time zone:** WHEN an administrator saves the installation's time zone on the "Data provider" page, the server shall count days and the update time in that zone.
+- **E04-REQ-36 — Scheduled run:** WHEN the saved update time arrives, the server shall start a run for every followed or studied security.
+- **E04-REQ-37 — Scheduling off:** WHEN an administrator turns scheduling off, the server shall start no further scheduled run.
+- **E04-REQ-38 — Next run:** The "Data provider" page shall show the update time, the time zone and the next scheduled run, or "Off".
+
+### Failures, days and staleness
+
+- **E04-REQ-39 — One day:** The server shall take today's date in the installation's time zone for a typed price, "Refresh price", the PDF and the nightly backup.
+- **E04-REQ-40 — Kept values:** IF a security's update fails, THEN the server shall keep its last stored values with their dates.
+- **E04-REQ-41 — Cause:** The server shall record each failed security's cause: no key, key refused, unknown ticker, limit reached, budget reached, network, provider error or unreadable answer.
+- **E04-REQ-42 — Cause on the watchlist:** IF the last update of a security failed, THEN the watchlist line shall show the price date and "Last update failed" with the cause.
+- **E04-REQ-43 — Cause in the study:** IF the last update of a studied security failed, THEN the verdict bar shall show the cause beside the price date.
+- **E04-REQ-44 — Stopped run:** IF a run stops before its end, THEN the "Data provider" page shall show the cause of the stop above the run log.
+- **E04-REQ-45 — No key:** IF no EODHD key is saved, THEN the run shall send no request and record "no key".
+- **E04-REQ-46 — Next try:** WHEN a run starts, the server shall try again every security whose last update failed, except those marked "not found".
+- **E04-REQ-47 — Not found:** IF EODHD does not know a ticker on 7 runs in a row, THEN the server shall mark it "not found" and stop requesting it.
+- **E04-REQ-48 — Asked again:** WHEN a member fetches a ticker marked "not found", the server shall include it in later runs again.
+- **E04-REQ-49 — Not found shown:** WHILE a ticker is marked "not found", the watchlist shall show "Not found by the provider since <date>".
+- **E04-REQ-50 — One stale rule:** The server shall count a price as stale when its session is more than 7 calendar days before today.
+- **E04-REQ-51 — Stale shown:** IF a price is stale, THEN the watchlist line, the verdict bar and the PDF shall mark its date as stale.
+
+### Exchange rates and catch-up
+
+- **E04-REQ-52 — Rates:** During a run, the server shall store the closing rate to CHF of each currency in use, for each session since its latest stored one.
+- **E04-REQ-53 — Currencies in use:** The server shall count as in use each quote and statement currency of a followed or studied security, other than CHF.
+- **E04-REQ-54 — Rates shown:** The "Data provider" page shall show the latest rate of each currency in use with its session date.
+- **E04-REQ-55 — Failed rate:** IF a rate cannot be fetched, THEN the server shall keep the last rate with its date and record the cause in the run log.
+- **E04-REQ-56 — Catch-up:** WHEN the server starts after a scheduled update time passed without a finished run, the server shall start a run at once.
+- **E04-REQ-57 — Since the last session:** During a catch-up run, the server shall fetch each security's closes and each rate from its latest stored session, in one request each.
+- **E04-REQ-58 — Session order:** The server shall store the sessions of one answer oldest first.
+- **E04-REQ-59 — Interrupted run:** IF the budget or the provider limit stops a run, THEN the next run shall fetch each security and rate from its latest stored session.
+- **E04-REQ-60 — Sessions covered:** The run log shall name the first and the last session that a catch-up run brought.
+
+### New results wait beside the confirmed study
+
+- **E04-REQ-61 — Statements:** During a run, the server shall fetch the statements of each security whose last statements fetch is 7 days old or more.
+- **E04-REQ-62 — Daily statements:** WHEN an administrator chooses daily statements on the "Data provider" page, the server shall fetch the statements in every run.
+- **E04-REQ-63 — New period:** The server shall detect new results by a period not stored before, never by the provider's filing date.
+- **E04-REQ-64 — Interim periods:** The server shall store each interim period with its measured length, and mark "to check" a period that contradicts its year.
+- **E04-REQ-65 — Pending facts:** The server shall keep a new or restated yearly fact out of a study's accepted facts until a member applies it.
+- **E04-REQ-66 — Computed state:** The server shall compute "New data waiting" from the pending facts, and never write it on the study.
+- **E04-REQ-67 — Band:** WHILE a study has pending facts, the study page shall show "<year> results are available. Your judgments are unchanged." with "Review".
+- **E04-REQ-68 — List mark:** The studies list and the watchlist shall mark each study that has pending facts.
+- **E04-REQ-69 — Latest-data result:** The server shall calculate, from the same judgments, a result with the latest data beside the confirmed result.
+- **E04-REQ-70 — Confirmed verdict:** The server shall take the zones, the verdict and the validation from the confirmed result only.
+- **E04-REQ-71 — Drafts too:** The server shall keep new facts pending for a draft study as for a validated one.
+
+### A member reviews new data
+
+- **E04-REQ-72 — Review lines:** WHEN a member chooses "Review", the study page shall show each pending value beside the value the study uses, one line each.
+- **E04-REQ-73 — Lock needed:** IF a member without the study's lock applies or declines a line, THEN the server shall refuse it and change nothing.
+- **E04-REQ-74 — Apply:** WHEN the lock holder applies a line, the server shall record that fact revision as accepted, with the member and the time.
+- **E04-REQ-75 — Decline:** WHEN the lock holder declines a line, the server shall record the refusal and stop counting that fact revision as pending.
+- **E04-REQ-76 — Confirm or change:** WHEN no line waits, the study page shall show "Confirm" and "Change" on each judgment that the verdict uses.
+- **E04-REQ-77 — Verdict held:** WHILE a judgment awaits "Confirm" or "Change", the verdict shall use the facts accepted before the review, hatched with "New data under review".
+- **E04-REQ-78 — Switch:** WHEN the last judgment is confirmed or changed, the server shall calculate the verdict from the newly accepted facts.
+- **E04-REQ-79 — Confirmation recorded:** WHEN the lock holder confirms a judgment, the server shall record the confirmation with the member, the time and the facts accepted.
+- **E04-REQ-80 — Unfinished review:** The server shall count a review as unfinished from its first applied or declined line until each judgment the verdict uses is confirmed or changed.
+- **E04-REQ-81 — Validation refused:** IF a review is unfinished, THEN the server shall refuse validation and list "Review of new data" among the blockers.
+- **E04-REQ-82 — Validation band:** IF a study holds pending facts, THEN the difference band of the validation shall name the data waiting.
+- **E04-REQ-83 — History:** The history shall list each applied line, declined line and confirmed judgment with its author and time.
+
+### A member confirms a split
+
+- **E04-REQ-84 — Confirm:** WHEN a studies member confirms a waiting split, the server shall record the confirmation with the member and the date, and end the suspension.
+- **E04-REQ-85 — Before confirming:** WHEN a member asks to confirm a split, the page shall show its ratio, its date and each per-share value before and after.
+- **E04-REQ-86 — Statements again:** WHEN a member confirms a split, the server shall fetch the security's statements once, through the paced line.
+- **E04-REQ-87 — Fetch failed:** IF the statements cannot be fetched, THEN the server shall refuse the confirmation with the cause and keep the split waiting.
+- **E04-REQ-88 — Not yet restated:** IF the latest accepted year's fetched EPS is not yet divided by the ratio, THEN the server shall refuse the confirmation with the reason.
+- **E04-REQ-89 — Ratio:** The server shall take a split's ratio as the new shares for one old share, 2 for a 2:1 split.
+- **E04-REQ-90 — Rescaled judgments:** WHEN a split of a studied security is confirmed, the server shall add one study revision with each per-share judgment divided by the ratio.
+- **E04-REQ-91 — Typed values:** The rescaled revision shall divide each typed per-share fact by the ratio.
+- **E04-REQ-92 — Rounding:** The server shall round each rescaled value half up to 6 decimal places.
+- **E04-REQ-93 — Accepted periods only:** The rescaled revision shall accept the restated revisions of the periods the study already uses, and leave new periods pending.
+- **E04-REQ-94 — Author:** The server shall record the confirming member as the author of the rescaled revision.
+- **E04-REQ-95 — Ratios unchanged:** The rescaled revision shall leave the P/E judgments, the growth judgments and the upside/downside ratio unchanged.
+- **E04-REQ-96 — Lock held by another:** IF another member holds the study's lock, THEN the server shall refuse the confirmation and name the holder.
+- **E04-REQ-97 — Validation kept:** The server shall compare a validation's per-share figures rescaled by the splits confirmed since that validation.
+- **E04-REQ-98 — Rescaled band:** The server shall give the last validated forecast band rescaled by the splits confirmed since that validation.
+- **E04-REQ-99 — Split in the history:** The history shall list the confirmed split with its ratio, its date and the confirming member.
+
+## Story Coverage Matrix
+
+| Story | Slice | Requirements | Invariants |
+| --- | --- | --- | --- |
+| **S1** | An administrator runs an update by hand, one paced request at a time, within a daily budget | E04-REQ-01 to 21 | INV-1, INV-4, INV-5, INV-8, INV-9 |
+| **S2** | A new split suspends its security until a member decides | E04-REQ-22 to 32 | INV-1, INV-4, INV-6, INV-8 |
+| **S3** | An administrator turns on the nightly run in the installation's time zone | E04-REQ-33 to 38 | INV-1 |
+| **S4** | A failed update keeps the last dated values and says why | E04-REQ-39 to 51 | INV-2, INV-8, INV-9 |
+| **S5** | Exchange rates arrive too, and a stopped server catches up | E04-REQ-52 to 60 | INV-1, INV-4, INV-5 |
+| **S6** | New results wait beside the confirmed study | E04-REQ-61 to 71 | INV-1, INV-2, INV-4, INV-5, INV-8 |
+| **S7** | A member reviews the new data line by line | E04-REQ-72 to 83 | INV-1, INV-2, INV-3, INV-4, INV-8 |
+| **S8** | A member confirms a split and the study moves to the new share basis | E04-REQ-84 to 99 | INV-1, INV-3, INV-4, INV-5, INV-6, INV-10 |
 
 ## Done when
 
@@ -35,16 +181,63 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - A new fiscal year appears beside the confirmed result and enters the study only after a member accepts it.
 - A split suspends the price alerts of its security until a member confirms it.
 - A failed update keeps the last dated values and its cause is visible.
-- A server stopped for three days catches up in date order.
+- A server stopped for three days catches up, each security from its latest stored session, oldest session first.
+- EODHD never receives two requests at once nor two within one second, a day's weighted calls stay within the budget, and a refused key or a reached limit stops the requests.
 
 ## Boundaries
 
 - Non-goal: intraday prices and a second data provider.
-- Not here: sending e-mails; owner: epic-warnings-and-reviews.
+- Not here: sending e-mails, the digest, the alerts themselves, the failure e-mail to administrators and Home; owner: epic-warnings-and-reviews. This epic records the suspension of a security's price alerts (INV-6) as a state that epic 6 reads, and gives it the rescaled validated band (INV-10).
+- Not here: replaying missed days one by one for stops, valuation and alerts (AD-12); owners: epic-shared-portfolio and epic-warnings-and-reviews. This epic stores every missed session.
+- Not here: rescaling quantities, costs and stops on a confirmed split, held securities in the run, values in CHF; owner: epic-shared-portfolio. The rates of this epic are its input.
+- Not here: "review due" after new interim results; owner: epic-warnings-and-reviews. This epic stores interim periods only.
+- Not here: the epic-2 carry-over (backup runs left out of backups, "Back up now" outside the 30-second limit; retrospective of epic 3, B1); the lead schedules it.
+- Touch point: epic-shared-studies — the "Data provider" page, the paced line (E03-REQ-08), the fact revisions a study uses (E03-REQ-25, 26), the lock, the verdict bar, the validation blockers and the history.
+- Touch point: epic-method-rules — interim periods measured and checked (AD-4) and trailing EPS come from `ingestion`.
 
 ## References
 
 - parent — {project-root}/_bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md, section Capabilities
 - decisions — {project-root}/_bmad-output/initiative-steadyinvest-web/owner-decisions.md
+- architecture — {project-root}/_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-2, AD-3, AD-4, AD-5, AD-7, AD-8, AD-11, AD-12, AD-16, AD-17)
+- design — {project-root}/_bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 (Data provider) and 4 (States of a study, Facts and judgments, Validation)
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r1-architect.md, section 5
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-architect.md, section 3
+- study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-naic.md (stale price, split, stale study)
+- study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/eodhd-test.md
+- retrospective — {project-root}/_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/epic-shared-studies-retrospective.md (G1, B5, duplications)
+- deferred — {project-root}/_bmad-output/initiative-steadyinvest/deferred-work.md (two stale notions, UTC days, parked data band)
+
+## Notes
+
+- Decision: 2026-12-18, owner constraint given through the lead: the account is a paid EODHD account; the server sends one request at a time with a pause between two, so that the account is never blocked. The first story makes it testable: one request in flight, at least one second between the end of one and the start of the next, a weighted daily call budget kept across restarts, and a stop on a refused key or a reached limit, tested on recorded EODHD answers without real calls.
+- Decision: 2026-12-18, owner constraint given through the lead: a split suspends its security's price alerts until confirmed (INV-6). The alerts belong to epic-warnings-and-reviews; this epic builds the waiting split, its suspension state, its display, and its confirmation or rejection.
+- Decision: 2026-12-18, owner constraint given through the lead: e-mails, the digest and the alerts belong to epic-warnings-and-reviews, not here.
+- Decision: 2026-12-18, slicing, lead after an independent review: eight stories in build order. The manual run comes first and the scheduler stays off until an administrator saves a time, so the first real run is the owner's "Update now". The split story comes second, before history gathers prices rebased with an unconfirmed split. Scheduling comes third, with the time zone it needs; failures, rates and catch-up, pending results, their review and the split confirmation follow.
+- Decision: 2026-12-18, lead: the study-page stories form one lane; the split story (the first of them) starts by moving the lock/poll state and the save queue out of the study page (retrospective of epic 3, G1 and B5).
+- Decision: 2026-12-18, lead: the job's role is denied by default (AD-7) and may write only facts, splits, exchange rates, runs and the call count; "New data waiting" is a computed state, never written on the study.
+- Decision: 2026-12-18, lead: catch-up works per security from its latest stored session; the day-by-day replay of AD-12 belongs to epics 5 and 6.
+- Decision: 2026-12-18, lead: no "Not confirmed" verdict beside the confirmed one; the screens (section 4) do not show it. The latest-data result of AD-5 is calculated for later epics only.
+- Decision: 2026-12-18, owner decision applies over r2-architect: a new fiscal year waits for a member even on a draft study. r2-architect proposed that a never-validated study takes new years directly; owner-decisions.md says "enters the study only when a member accepts it" and wins.
+- Decision: 2026-12-18, one stale rule (deferred-work, story 3.5; retrospective duplication): a price is stale after 7 calendar days in the installation's time zone (initiative Notes; r2-naic: "one trading day is too strict and breaks on holidays"). `report::price_age` and its trading-day rule give way.
+- Decision: 2026-12-18, one day (deferred-work, stories 3.3 and 3.9; retrospective duplication): every "today" of the server comes from one helper in the installation's time zone.
+- Decision: 2026-12-18, the "parked data" item of the validation band (screens, section 4, Validation) is the "Validation band" requirement of the review story.
+- Source conflict: AD-11 says that `store` keeps prices as traded, while `ingestion` puts each year's high and low price into the shares of the fetch day (`adapters/common.rs`, `rebase_price`, issue #217). Resolution, lead 2026-12-18: daily closes are stored as traded; `ingestion` rebases only with splits stored as history or confirmed, never with a waiting or rejected split; the statements phase skips a security whose split waits; a confirmed split brings the restated facts of the periods already accepted, never a second rescaling.
+- Assumption (owner to confirm): statements are checked weekly by default; an administrator may choose daily.
+- Assumption (owner to confirm against the subscription): the daily budget is 10,000 weighted calls by default, configurable; 10 calls for fundamentals, 1 for any other request, failed requests included.
+- Assumption (owner to confirm): the pause between two EODHD requests is one second.
+- Assumption (owner to confirm): a ticker unknown to EODHD on 7 runs in a row is marked "not found" and no longer requested until a member fetches it again.
+- Assumption (owner to confirm): an unfinished review blocks validation; pending data without a review does not.
+- Assumption (owner to confirm): a confirmed split needs no new validation (r2-naic: "One confirmation, no new validation"); the validation is compared on rescaled figures.
+- Assumption (owner to confirm): draft studies keep new data pending too.
+- Assumption (owner to confirm): exchange rates are taken against CHF, the currency of the portfolio.
+- Assumption (owner to confirm): 06:00 in Europe/Zurich is the time suggested when an administrator turns scheduling on.
+- Assumption (owner to confirm): the provider day is the UTC day, on which EODHD resets its daily count.
+- Assumption: a security's first prices reach back 10 years; later runs fetch from the latest stored session, that session included.
+- Assumption: a run covers the followed and the studied securities; epic-shared-portfolio adds the held ones.
+- Assumption: EODHD's daily `close` is the price as traded; the first story checks it on a recorded answer around a known split.
+- Assumption: the per-share judgments are the estimated high and low EPS, the recent severe low and the present dividend; P/E and growth have no share basis. Rescaled values are rounded half up to 6 decimal places, as validated figures are (E03-REQ-99).
+- Assumption: a studies member confirms or rejects a split; an administrator has that level too.
+- Step for a person: the owner chooses "Update now" for the first real run on a few securities and compares the calls used on the "Data provider" page with the EODHD dashboard. Builders use recorded answers and the stand-in only; no provider call with the real key without the owner's say-so.
+- Step for a person: the owner confirms a real split once EODHD shows one for a followed security.
+- Decision: 2026-12-18, the lead session approved the requirements and the eight stories on the owner's mandate, after the independent review and its corrections.
