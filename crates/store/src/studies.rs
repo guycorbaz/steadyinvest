@@ -46,7 +46,7 @@ pub enum Creation {
     NoCurrency,
 }
 
-/// One line of the list of studies.
+/// One line of the list of studies (E03-REQ-20).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StudyLine {
     pub id: Uuid,
@@ -54,6 +54,28 @@ pub struct StudyLine {
     pub company_name: Option<String>,
     pub created_by: String,
     pub created_at: Timestamp,
+    /// The state of the latest revision: what a validation is compared with.
+    pub latest: RevisionState,
+    /// The latest validation, if any.
+    pub validation: Option<Validation>,
+    /// The open editing session, if any; the services count its idle time.
+    pub editor: Option<Editor>,
+}
+
+/// The latest validation of a study (E03-REQ-98): who validated it, when, the verdict kept then
+/// (JSON, figures rounded to 6 decimals), and the state it validated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Validation {
+    pub number: i32,
+    pub author: String,
+    pub at: Timestamp,
+    /// The verdict, as JSON.
+    pub verdict: String,
+    /// The judgments, as JSON.
+    pub judgment: String,
+    pub rationale: Option<String>,
+    /// The fact revisions that the validated revision used.
+    pub facts: Vec<Uuid>,
 }
 
 /// A revision of a study.
@@ -95,6 +117,8 @@ pub struct StoredStudy {
     pub provider_statement_currency: Option<String>,
     /// The open editing session, if any (E03-REQ-31).
     pub editor: Option<Editor>,
+    /// The latest validation, if any (E03-REQ-98).
+    pub validation: Option<Validation>,
 }
 
 /// An open editing session: who holds the lock, since when.
@@ -215,6 +239,8 @@ pub struct NewEntry<'a> {
     pub pin_typed: bool,
     /// The revision that an undo takes back.
     pub undoes: Option<i32>,
+    /// The verdict that a validation keeps, as JSON (E03-REQ-98); `None` for any other entry.
+    pub validation: Option<&'a str>,
 }
 
 /// What became of an entry.
@@ -301,6 +327,57 @@ async fn pinned(db: &mut PgConnection, revision: Uuid) -> Result<Vec<Pinned>, sq
             })
         })
         .collect()
+}
+
+/// The latest validation of a study, with the state it validated.
+async fn last_validation(
+    db: &mut PgConnection,
+    study: Uuid,
+) -> Result<Option<Validation>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT r.id, r.number, r.created_at, v.verdict::text AS verdict, \
+         r.judgment::text AS judgment, r.rationale, m.name FROM study_revisions r \
+         JOIN study_validations v ON v.revision_id = r.id \
+         JOIN members m ON m.id = r.author_id WHERE r.study_id = $1 \
+         ORDER BY r.number DESC LIMIT 1",
+    )
+    .bind(study)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let id: Uuid = row.try_get("id")?;
+    let at: jiff_sqlx::Timestamp = row.try_get("created_at")?;
+    let facts = pinned(db, id).await?.into_iter().map(|p| p.fact).collect();
+    Ok(Some(Validation {
+        number: row.try_get("number")?,
+        author: row.try_get("name")?,
+        at: at.to_jiff(),
+        verdict: row.try_get("verdict")?,
+        judgment: row.try_get("judgment")?,
+        rationale: row.try_get("rationale")?,
+        facts,
+    }))
+}
+
+/// The state that the latest revision of a study records.
+async fn latest_state(db: &mut PgConnection, study: Uuid) -> Result<RevisionState, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id, number, judgment::text AS judgment, rationale, basis::text AS basis \
+         FROM study_revisions WHERE study_id = $1 ORDER BY number DESC LIMIT 1",
+    )
+    .bind(study)
+    .fetch_one(&mut *db)
+    .await?;
+    let id: Uuid = row.try_get("id")?;
+    Ok(RevisionState {
+        number: row.try_get("number")?,
+        judgment: row.try_get("judgment")?,
+        rationale: row.try_get("rationale")?,
+        basis: row.try_get("basis")?,
+        facts: pinned(db, id).await?,
+    })
 }
 
 /// The open editing session of a study: the latest one, if it has no end. Its last input is the
@@ -666,6 +743,15 @@ impl Store {
         .bind(entry.basis)
         .execute(&mut *tx)
         .await?;
+        if let Some(verdict) = entry.validation {
+            sqlx::query(
+                "INSERT INTO study_validations (revision_id, verdict) VALUES ($1, $2::jsonb)",
+            )
+            .bind(id)
+            .bind(verdict)
+            .execute(&mut *tx)
+            .await?;
+        }
         for pinned in &facts {
             sqlx::query(
                 "INSERT INTO study_revision_facts (revision_id, fact_id, tag) VALUES ($1, $2, $3)",
@@ -913,28 +999,44 @@ impl Store {
         Ok(study_of(&mut db, security).await?)
     }
 
-    /// Every study, by symbol (E03-REQ-20).
+    /// Every study, by symbol, with its latest state, its latest validation and its editor
+    /// (E03-REQ-20).
     pub async fn studies(&self) -> Result<Vec<StudyLine>, StoreError> {
+        let mut db = self.pool.acquire().await?;
         let rows = sqlx::query(
             "SELECT t.id, s.symbol, t.company_name, m.name AS created_by, t.created_at \
              FROM studies t JOIN securities s ON s.id = t.security_id \
              JOIN members m ON m.id = t.created_by ORDER BY s.symbol",
         )
+        .fetch_all(&mut *db)
+        .await?;
+        let mut lines = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let id: Uuid = r.try_get("id")?;
+            let at: jiff_sqlx::Timestamp = r.try_get("created_at")?;
+            lines.push(StudyLine {
+                id,
+                symbol: r.try_get("symbol")?,
+                company_name: r.try_get("company_name")?,
+                created_by: r.try_get("created_by")?,
+                created_at: at.to_jiff(),
+                latest: latest_state(&mut db, id).await?,
+                validation: last_validation(&mut db, id).await?,
+                editor: editor(&mut db, id).await?,
+            });
+        }
+        Ok(lines)
+    }
+
+    /// The verdict of the latest validation of each validated study, as JSON (E03-REQ-13).
+    pub async fn last_validations(&self) -> Result<HashMap<Uuid, String>, StoreError> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (r.study_id) r.study_id, v.verdict::text FROM study_revisions r \
+             JOIN study_validations v ON v.revision_id = r.id ORDER BY r.study_id, r.number DESC",
+        )
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
-            .map(|r| {
-                let at: jiff_sqlx::Timestamp = r.try_get("created_at")?;
-                Ok(StudyLine {
-                    id: r.try_get("id")?,
-                    symbol: r.try_get("symbol")?,
-                    company_name: r.try_get("company_name")?,
-                    created_by: r.try_get("created_by")?,
-                    created_at: at.to_jiff(),
-                })
-            })
-            .collect::<Result<_, sqlx::Error>>()
-            .map_err(Into::into)
+        Ok(rows.into_iter().collect())
     }
 
     /// A study with its latest revision and the facts of its security.
@@ -970,6 +1072,7 @@ impl Store {
         let profile = latest_profile(&mut db, security).await?;
         let facts = facts_of(&mut db, security).await?;
         let editor = editor(&mut db, id).await?;
+        let validation = last_validation(&mut db, id).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
         let at: jiff_sqlx::Timestamp = revision.try_get("created_at")?;
         Ok(Some(StoredStudy {
@@ -999,6 +1102,7 @@ impl Store {
             tags,
             facts,
             editor,
+            validation,
         }))
     }
 

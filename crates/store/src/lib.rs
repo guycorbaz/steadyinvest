@@ -23,7 +23,7 @@ pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use studies::{
     AdminEnd, Creation, EditSession, Editor, LockState, LockTaking, LockTime, NewEntry, NewStudy,
     Pinned, Revision, RevisionState, SessionEnd, SessionRevision, Signal, StoredStudy, StudyLine,
-    TYPED, Written, YEARLY_KINDS,
+    TYPED, Validation, Written, YEARLY_KINDS,
 };
 
 use jiff::Timestamp;
