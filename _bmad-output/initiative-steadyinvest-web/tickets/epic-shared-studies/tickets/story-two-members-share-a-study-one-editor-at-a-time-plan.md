@@ -3,7 +3,7 @@ title: "Two members share a study, one editor at a time"
 type: feature
 ticket: 4
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: '09eaaaff1eebd25bb08a6d2bcad0f8eaacd49649'
 route: full
 route_source: auto
