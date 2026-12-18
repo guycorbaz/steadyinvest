@@ -44,3 +44,4 @@ pdf-annex-book = Valeur comptable
 pdf-tags = ✓ vérifié · ? à revoir · sans marque : pas encore vérifié. Ventes et bénéfice avant impôt en millions.
 pdf-axis-billions = Md
 pdf-file-name = { $symbol }-etude.pdf
+pdf-file-name-plain = etude.pdf

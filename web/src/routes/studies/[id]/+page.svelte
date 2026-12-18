@@ -824,6 +824,24 @@
 		return (server.YEARLY_KINDS as readonly string[]).includes(kind) ? kindName(kind as Kind) : kind;
 	}
 
+	let downloading = $state(false);
+	/** The PDF of the study as a download; on a refusal, the page says why (E03-REQ-117). */
+	async function downloadPdf() {
+		if (downloading) return;
+		downloading = true;
+		const failed = await attempt(async () => {
+			const { pdf, name } = await server.readStudyPdf(id);
+			const address = URL.createObjectURL(pdf);
+			const link = document.createElement('a');
+			link.href = address;
+			link.download = name;
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(address), 60_000);
+		});
+		if (failed) refusal = failed;
+		downloading = false;
+	}
+
 	async function refresh() {
 		if (refreshing) return;
 		refreshing = true;
@@ -983,14 +1001,17 @@
 				<h1 class="text-2xl font-semibold">{study.company_name ?? study.symbol}</h1>
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
-				<!-- E03-REQ-117 — any reader downloads the study, in their own language; E03-REQ-116 —
-				     not on a narrow screen, which keeps the summary only. -->
-				<a
-					href={server.studyPdfAddress(study.id)}
-					download
+				<!-- E03-REQ-117 — any reader downloads the study, in their own language; a refusal is
+				     said on the page. E03-REQ-116 — not on a narrow screen, which keeps the summary only. -->
+				<button
+					type="button"
+					onclick={downloadPdf}
+					disabled={downloading}
 					title={t('study-pdf-hint')}
-					class="text-sm text-primary underline max-sm:hidden">{t('study-pdf')}</a
+					class="text-sm text-primary underline disabled:opacity-60 max-sm:hidden"
 				>
+					{t('study-pdf')}
+				</button>
 				<p class="rounded border border-field px-2 py-1 text-sm max-sm:hidden">{stateText(study.state)}</p>
 			</div>
 		</div>

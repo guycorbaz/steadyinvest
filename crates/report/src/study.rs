@@ -374,10 +374,12 @@ fn verdict(doc: &mut Doc<'_>, input: &StudyPdf<'_>, frame: &StudyFrame, say: Say
         parts.join(" · ")
     };
     let state = state_text(input.state, say);
-    let fill = if full {
-        BoxFill::Full(hue)
-    } else {
-        BoxFill::Hatched(hue)
+    // As `VerdictBar.svelte`: the zone colour only for a full verdict in a zone; a full verdict
+    // outside the zones stays white.
+    let fill = match (full, place) {
+        (true, Position::Zone(_)) => BoxFill::Full(hue),
+        (true, _) => BoxFill::Plain,
+        (false, _) => BoxFill::Hatched(hue),
     };
     doc.verdict_box(
         &head,
@@ -1227,6 +1229,62 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("figures not checked"))
         );
+    }
+
+    #[test]
+    fn a_validated_study_with_a_stale_price_is_provisional() {
+        // E03-REQ-121: validated, every figure checked, but the price older than 7 days.
+        let study = demo_study();
+        let mut facts = demo_facts();
+        facts.price.as_mut().unwrap().origin.aged = true;
+        let state = validated();
+        let setters = BTreeMap::new();
+        let bytes = render_study_pdf(
+            &input(&study, &facts, NumberStyle::Comma, &state, &[], &setters),
+            &Catalogue::new("en"),
+        );
+        let first = &page_streams(&bytes)[0];
+        assert!(
+            first.windows(3).any(|w| w == b"W n" || w == b"W\nn"),
+            "hatched"
+        );
+        let text = text_of(&bytes);
+        assert!(
+            text.iter()
+                .any(|t| t.starts_with("Provisional") && t.contains("price older than 7 days")),
+            "{text:?}"
+        );
+        assert!(text.iter().any(|t| t == "Validated by Ana on 11.03.2026"));
+    }
+
+    #[test]
+    fn a_full_verdict_outside_the_zones_is_not_coloured() {
+        // As the screen: a validated, complete study whose price is above the forecast high has
+        // no zone, so its box is neither filled nor hatched.
+        let study = demo_study();
+        let mut facts = demo_facts();
+        facts.price.as_mut().unwrap().value = money_of("100000");
+        let state = validated();
+        let setters = BTreeMap::new();
+        let bytes = render_study_pdf(
+            &input(&study, &facts, NumberStyle::Comma, &state, &[], &setters),
+            &Catalogue::new("en"),
+        );
+        let text = text_of(&bytes);
+        assert!(text.iter().any(|t| t == "Every input checked"), "{text:?}");
+        let first = &page_streams(&bytes)[0];
+        assert!(
+            !first.windows(3).any(|w| w == b"W n" || w == b"W\nn"),
+            "not hatched"
+        );
+        // No fill in the grey of « outside the zones » (17 % tint).
+        let grey = crate::pdf::tint(NO_HUE, 0.17);
+        let fill = |ink: Ink| format!("{} {} {} rg", ink[0], ink[1], ink[2]);
+        assert!(!contains(&bytes, &fill(grey)), "no grey fill");
+        // The control: the same study in a zone is filled with that zone's tint.
+        let in_zone = pdf("en", NumberStyle::Comma, &validated(), &[]);
+        let tints = [BUY_HUE, HOLD_HUE, SELL_HUE].map(|h| fill(crate::pdf::tint(h, 0.17)));
+        assert!(tints.iter().any(|t| contains(&in_zone, t)), "{tints:?}");
     }
 
     #[test]

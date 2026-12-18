@@ -140,7 +140,7 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	await expect(iris.getByRole('button', { name: /^Correct|^Withdraw/ })).toHaveCount(0);
 	// E03-REQ-117 — a read-only member downloads the study as a PDF, in English.
 	const coming = iris.waitForEvent('download');
-	await iris.getByRole('link', { name: 'Download as PDF' }).click();
+	await iris.getByRole('button', { name: 'Download as PDF' }).click();
 	const pdf = await coming;
 	expect(pdf.suggestedFilename()).toMatch(/^[A-Z0-9.-]+-study\.pdf$/);
 	expect(await pdf.failure()).toBeNull();

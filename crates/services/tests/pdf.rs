@@ -127,14 +127,28 @@ fn writes(pdf: &[u8], s: &str) -> bool {
         .iter()
         .flat_map(|b| format!("{b:02X}").into_bytes())
         .collect();
-    // pdf-writer leaves balanced parentheses unescaped.
+    // pdf-writer leaves balanced parentheses unescaped: that form is a match only when the text
+    // itself is balanced, so an unbalanced « ) » can never pass for an escaped one.
+    let mut depth = 0i32;
+    let is_balanced = raw.iter().all(|b| {
+        depth += match b {
+            b'(' => 1,
+            b')' => -1,
+            _ => 0,
+        };
+        depth >= 0
+    }) && depth == 0;
     let balanced: Vec<u8> = literal
         .iter()
         .enumerate()
         .filter(|(i, b)| !(**b == b'\\' && matches!(literal.get(i + 1), Some(b'(' | b')'))))
         .map(|(_, b)| *b)
         .collect();
-    [literal, balanced, hex]
+    let mut forms = vec![literal, hex];
+    if is_balanced {
+        forms.push(balanced);
+    }
+    forms
         .iter()
         .any(|needle| pdf.windows(needle.len()).any(|w| w == needle.as_slice()))
 }

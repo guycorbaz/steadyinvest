@@ -43,3 +43,4 @@ pdf-annex-book = Book value
 pdf-tags = ✓ checked · ? to review · no mark: not checked yet. Sales and pre-tax profit in millions.
 pdf-axis-billions = bn
 pdf-file-name = { $symbol }-study.pdf
+pdf-file-name-plain = study.pdf

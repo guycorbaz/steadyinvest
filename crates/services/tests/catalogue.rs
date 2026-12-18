@@ -208,6 +208,24 @@ fn both_languages_hold_the_same_neutral_texts() {
     }
 }
 
+/// The screen's and the PDF's texts load into one bundle: an identifier in both files of one
+/// language would be refused or shadow the other (E03-REQ-118).
+#[test]
+fn no_identifier_is_in_both_the_screen_and_the_pdf_files() {
+    let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    for language in ["en", "fr"] {
+        let ids = |file: &str| -> BTreeSet<String> {
+            texts(&std::fs::read_to_string(locales.join(language).join(file)).unwrap())
+                .into_keys()
+                .collect()
+        };
+        let (app, report) = (ids("app.ftl"), ids("report.ftl"));
+        assert!(!report.is_empty());
+        let shared: Vec<_> = app.intersection(&report).collect();
+        assert!(shared.is_empty(), "{language}: {shared:?}");
+    }
+}
+
 #[test]
 fn each_kind_of_problem_is_found() {
     let check = |en: &str, fr: &str| problems(&texts(en), &texts(fr));

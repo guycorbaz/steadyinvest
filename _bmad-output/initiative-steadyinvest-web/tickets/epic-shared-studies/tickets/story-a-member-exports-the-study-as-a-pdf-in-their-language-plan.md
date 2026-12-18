@@ -119,3 +119,14 @@ Lens `quick` (independent subagent, same model), 2026-12-18.
 - `cargo fmt --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace` (PostgreSQL at 127.0.0.1:55432) -- expected: green.
 - `npm run check && npm test` in `web/` -- expected: green.
 - `STEADYINVEST_PDF_SAMPLES=<scratchpad>/screens cargo test -p steadyinvest-services --test pdf` -- writes `study-en.pdf`, `study-fr.pdf` for inspection.
+
+Independent review of PR #321 (lead session), 2026-12-18 — six minor findings, all patched:
+
+| # | Finding | Action |
+|---|---------|--------|
+| 1 | `writes` in `services/tests/pdf.rs` accepted the unescaped-parentheses form for any text, so a real break-out could pass | That form is accepted only when the text's parentheses are balanced. |
+| 2 | A validated, complete verdict outside any zone got a grey full fill; the screen keeps it white | `BoxFill::Plain`; test with a control in a zone. |
+| 3 | No test of a validated study with a stale price | `a_validated_study_with_a_stale_price_is_provisional`: hatched, « price older than 7 days ». |
+| 4 | A symbol with nothing left after the filter gave « -study.pdf » | `pdf-file-name-plain` (« study.pdf » / « etude.pdf »); unit test. |
+| 5 | The link sent the browser to a JSON refusal | A button fetches the PDF; a refusal is said in the page's alert, otherwise the blob is downloaded. |
+| 6 | Nothing stopped one identifier in both `app.ftl` and `report.ftl` | Catalogue test `no_identifier_is_in_both_the_screen_and_the_pdf_files`. |

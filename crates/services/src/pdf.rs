@@ -5,7 +5,7 @@ use crate::accounts::NumberFormat;
 use crate::studies::{engine_study, market_facts};
 use crate::texts::Catalogue;
 use crate::validation::StudyState;
-use crate::{Caller, Permission, Refusal, Services};
+use crate::{Caller, Language, Permission, Refusal, Services};
 use std::collections::BTreeMap;
 use steadyinvest_report::{Concern, NumberStyle, Setter, StudyPdf, render_study_pdf};
 use uuid::Uuid;
@@ -101,14 +101,40 @@ impl Services {
                 member.language.code()
             )));
         }
-        let symbol: String = view
-            .stored
-            .symbol
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
-            .collect();
-        let file_name =
-            crate::texts::text(member.language, "pdf-file-name", &[("symbol", &symbol)])?;
+        let file_name = file_name(member.language, &view.stored.symbol)?;
         Ok(StudyDocument { file_name, bytes })
+    }
+}
+
+/// The download's name: the symbol (letters, digits, dots and hyphens only) and the reader's word
+/// for a study; the word alone when nothing of the symbol is left.
+fn file_name(language: Language, symbol: &str) -> Result<String, Refusal> {
+    let symbol: String = symbol
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+        .collect();
+    if symbol.is_empty() {
+        crate::texts::text(language, "pdf-file-name-plain", &[])
+    } else {
+        crate::texts::text(language, "pdf-file-name", &[("symbol", &symbol)])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_name_keeps_only_safe_characters_and_never_starts_with_a_dash() {
+        assert_eq!(
+            file_name(Language::English, "NESN.SW").unwrap(),
+            "NESN.SW-study.pdf"
+        );
+        assert_eq!(
+            file_name(Language::French, "A\"/B C").unwrap(),
+            "ABC-etude.pdf"
+        );
+        assert_eq!(file_name(Language::English, "\"/ é").unwrap(), "study.pdf");
+        assert_eq!(file_name(Language::French, "").unwrap(), "etude.pdf");
     }
 }

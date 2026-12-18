@@ -1300,6 +1300,7 @@ impl<'w> Doc<'w> {
         match fill {
             BoxFill::Full(ink) => fill_rect_ink(&mut self.cur, x0, top, w, h, tint(ink, 0.17)),
             BoxFill::Hatched(ink) => hatch(&mut self.cur, x0, top, w, h, tint(ink, 0.22)),
+            BoxFill::Plain => {}
         }
         let [r, g, b] = edge;
         self.cur.set_stroke_rgb(r, g, b);
@@ -1873,10 +1874,12 @@ fn fill_rect_ink(content: &mut Content, x: f32, top_y: f32, w: f32, h: f32, ink:
 pub(crate) enum BoxFill {
     Full(Ink),
     Hatched(Ink),
+    /// White: a full verdict outside any zone (the screen's bar is coloured only for a zone).
+    Plain,
 }
 
 /// `ink` mixed with white: `share` of the hue (the screen's `color-mix`).
-fn tint(ink: Ink, share: f32) -> Ink {
+pub(crate) fn tint(ink: Ink, share: f32) -> Ink {
     ink.map(|c| c * share + (1.0 - share))
 }
 
