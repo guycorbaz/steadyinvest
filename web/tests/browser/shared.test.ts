@@ -162,13 +162,17 @@ test('an administrator ends a lock after seeing the last input, and the holder l
 	await expect(
 		anna.getByText(new RegExp(`^Gina modifie cette étude depuis ${time}\\. Vous pouvez la lire, ou`))
 	).toBeVisible({ timeout: 8000 });
-	anna.once('dialog', async (dialog) => {
-		expect(dialog.message()).toMatch(
-			new RegExp(`^Mettre fin à la modification de Gina \\? Sa dernière saisie date de ${time}\\.`)
-		);
-		await dialog.accept();
-	});
+	// The question is asked in the page; Annuler leaves Gina's editing open.
+	const ask = anna.getByRole('dialog');
 	await anna.getByRole('button', { name: 'Mettre fin à cette modification' }).click();
+	await expect(ask).toContainText(
+		new RegExp(`^Mettre fin à la modification de Gina \\? Sa dernière saisie date de ${time}\\.`)
+	);
+	await ask.getByRole('button', { name: 'Annuler' }).click();
+	await expect(ask).toBeHidden();
+	await expect(anna.getByRole('button', { name: 'Modifier', exact: true })).toBeDisabled();
+	await anna.getByRole('button', { name: 'Mettre fin à cette modification' }).click();
+	await ask.getByRole('button', { name: 'Mettre fin à la modification' }).click();
 	await expect(anna.getByText('La modification de Gina a pris fin.')).toBeVisible();
 	await expect(anna.getByRole('button', { name: 'Modifier', exact: true })).toBeEnabled();
 

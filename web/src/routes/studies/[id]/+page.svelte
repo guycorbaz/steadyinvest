@@ -58,6 +58,10 @@
 	let polling = false;
 	/** Changes whenever this tab takes or drops a lock: an answer to a poll sent before is stale. */
 	let epoch = 0;
+	/** The number of the last lock request sent, and of the last answer applied: an answer older
+	 * than one already applied is dropped. */
+	let sent = 0;
+	let applied = 0;
 	type Status =
 		| { kind: 'saving' }
 		| { kind: 'saved'; at: string }
@@ -120,7 +124,17 @@
 	const pct = (value: string | null | undefined) => (value == null ? none() : `${amount(value)} %`);
 
 	async function read() {
-		study = await server.readStudy(id);
+		const fresh = await server.readStudy(id);
+		// This tab's session ended since the last poll (an administrator, the idle time): the page
+		// learns when and why first, so that the fields stay with what was typed (E03-REQ-58).
+		if (token !== null && !(fresh.editor?.you && fresh.editor.session === mySession)) {
+			await poll(true);
+			if (token !== null) {
+				ended = { at: null, reason: 'unknown', by: null };
+				hold(null);
+			}
+		}
+		study = fresh;
 		folded = study.folded;
 		newer = null;
 		// A reload keeps editing when this tab's session is still the open one.
@@ -193,11 +207,13 @@
 	async function poll(now = false) {
 		if (!study || (polling && !now)) return;
 		polling = true;
-		const asked = { id, epoch };
+		const asked = { id, epoch, number: ++sent };
 		try {
 			const state = await server.readLock(id, mySession);
-			// An answer for another study, or from before this tab took or dropped a lock, is stale.
-			if (asked.id !== id || asked.epoch !== epoch) return;
+			// An answer for another study, from before this tab took or dropped a lock, or older
+			// than one already applied, is stale.
+			if (asked.id !== id || asked.epoch !== epoch || asked.number < applied) return;
+			applied = asked.number;
 			applyLock(state);
 			offline = false;
 			signedOut = false;
@@ -272,12 +288,27 @@
 		});
 		const open = state?.editor;
 		if (!open?.session || !open.last_input) return;
-		const question = t('study-end-question', { name: open.name, time: when(open.last_input) });
-		if (!confirm(question)) return;
-		const session_ = open.session;
+		asking = {
+			name: open.name,
+			session: open.session,
+			question: t('study-end-question', { name: open.name, time: when(open.last_input) })
+		};
+	}
+
+	/** The administrator's question before ending another member's editing, in the page. */
+	let asking = $state<{ name: string; session: string; question: string } | null>(null);
+	let askingDialog = $state<HTMLDialogElement | null>(null);
+	$effect(() => {
+		if (asking && askingDialog && !askingDialog.open) askingDialog.showModal();
+	});
+
+	async function endConfirmed() {
+		const asked = asking;
+		askingDialog?.close();
+		if (!asked) return;
 		refusal = await attempt(async () => {
-			await server.endLockOf(id, session_);
-			done = t('study-ended-by-you', { name: open.name });
+			await server.endLockOf(id, asked.session);
+			done = t('study-ended-by-you', { name: asked.name });
 		});
 		await poll(true);
 	}
@@ -536,15 +567,18 @@
 		}
 	}
 
-	/** N, anywhere but in a field. A key typed in a field is input (E03-REQ-54); the chart of
-	 * story 3.6 calls `signal()` when a line is dragged. */
+	/** E03-REQ-54 — whatever changes a field (a key, a paste, a cut) is input; the chart of story
+	 * 3.6 calls `signal()` when a line is dragged. */
+	function pageInput(e: Event) {
+		const target = e.target as HTMLElement | null;
+		if (editing && target?.closest('input, textarea')) void signal();
+	}
+
+	/** N, anywhere but in a field. */
 	function pageKey(e: KeyboardEvent) {
 		if (!editing || e.ctrlKey || e.metaKey || e.altKey) return;
 		const target = e.target as HTMLElement | null;
-		if (target?.closest('input, textarea, select')) {
-			void signal();
-			return;
-		}
+		if (target?.closest('input, textarea, select')) return;
 		if (e.key === 'n' || e.key === 'N') {
 			e.preventDefault();
 			void nextUnchecked();
@@ -728,7 +762,7 @@
 	const td = 'px-2 py-1 text-right tabular-nums';
 </script>
 
-<svelte:window onkeydown={pageKey} />
+<svelte:window onkeydown={pageKey} oninput={pageInput} />
 
 <svelte:head>
 	<title>{study ? (study.company_name ?? study.symbol) : t('studies-title')} · {t('app-name')}</title>
@@ -925,6 +959,32 @@
 					{t('study-held', { name: study.editor.name, since: when(study.editor.since) })}
 				{/if}
 			</p>
+		{/if}
+		{#if asking}
+			<dialog
+				bind:this={askingDialog}
+				onclose={() => (asking = null)}
+				aria-labelledby="end-question"
+				class="m-auto max-w-md rounded-lg border border-line bg-white p-4 backdrop:bg-black/30"
+			>
+				<p id="end-question">{asking.question}</p>
+				<div class="mt-4 flex justify-end gap-2">
+					<button
+						type="button"
+						onclick={() => askingDialog?.close()}
+						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					>
+						{t('study-end-cancel')}
+					</button>
+					<button
+						type="button"
+						onclick={endConfirmed}
+						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					>
+						{t('study-end-confirm')}
+					</button>
+				</div>
+			</dialog>
 		{/if}
 		{#if newer}
 			<!-- E03-REQ-66 — the values shown stay until the reader asks. -->
