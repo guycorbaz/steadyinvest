@@ -293,6 +293,25 @@ impl Services {
         caller.allowed(Permission::ReadStudies)?;
         Ok(self.store.watchlist().await?)
     }
+
+    /// Where the price stood at the latest validation of each validated study: its zone, or
+    /// outside the forecast range (E03-REQ-13). A study without a validation is not listed.
+    pub async fn validated_positions(
+        &self,
+        caller: &Caller,
+    ) -> Result<std::collections::HashMap<uuid::Uuid, Option<&'static str>>, Refusal> {
+        caller.allowed(Permission::ReadStudies)?;
+        self.store
+            .last_validations()
+            .await?
+            .into_iter()
+            .map(|(study, json)| {
+                let verdict: steadyinvest_contract::FrozenVerdict = serde_json::from_str(&json)
+                    .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
+                Ok((study, crate::form::verdict_position(&verdict)))
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

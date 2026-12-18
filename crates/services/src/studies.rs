@@ -6,12 +6,12 @@ use crate::{Caller, Permission, Refusal, Services};
 use jiff::SignedDuration;
 use std::collections::BTreeMap;
 use steadyinvest_contract::{
-    Cell, Coverage, ForecastLowOption, Freshness, Judgment, MarketFacts, Money, PriceFact,
-    PriceOrigin, Provenance, Review, Source, Study, TrailingEpsFact, YearData,
+    Cell, Coverage, ForecastLowOption, Freshness, FrozenVerdict, Judgment, MarketFacts, Money,
+    PriceFact, PriceOrigin, Provenance, Review, Source, Study, TrailingEpsFact, YearData,
 };
 use steadyinvest_core::SsgOutputs;
 use steadyinvest_core::normalize::CanonicalYear;
-use steadyinvest_core::verdict::{GateState, Verdict};
+use steadyinvest_core::verdict::{GateState, OpenGate, Verdict};
 use steadyinvest_ingestion::fetch_close;
 use steadyinvest_store::{
     Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
@@ -26,6 +26,22 @@ pub const PRICE_STALE_DAYS: i64 = 7;
 const REFRESH_DAYS: i64 = 14;
 /// The sections of the form, which a member folds (E03-REQ-22).
 pub const SECTIONS: std::ops::RangeInclusive<i16> = 1..=5;
+
+/// One line of the list of studies (E03-REQ-20).
+#[derive(Debug, Clone)]
+pub struct ListedStudy {
+    pub line: StudyLine,
+    pub validation: Option<crate::validation::ValidationView>,
+    /// The member who edits it now.
+    pub editor: Option<String>,
+}
+
+impl ListedStudy {
+    /// Draft, validated, or changed since its validation (E03-REQ-101).
+    pub fn state(&self) -> crate::validation::StudyState {
+        crate::validation::StudyState::of(self.validation.as_ref())
+    }
+}
 
 /// What a member gives to create a study.
 #[derive(Debug, Clone, Default)]
@@ -89,6 +105,21 @@ pub struct StudyView {
     /// The currency typed when the study was created empty, when a later fetch brought another
     /// one: the provider's currency applies (lead decision of 2026-12-18).
     pub typed_currency: Option<String>,
+    /// The inputs of the verdict that are not ✓ and fresh, from the same frame: what blocks a
+    /// validation (E03-REQ-91).
+    pub open_gates: Vec<OpenGate>,
+    /// The present verdict in the shape of a validated one, figures rounded to 6 decimals: the
+    /// present side of the comparison (E03-REQ-105). `None` with the outputs.
+    pub record: Option<FrozenVerdict>,
+    /// The latest validation, if any (E03-REQ-98).
+    pub validation: Option<crate::validation::ValidationView>,
+}
+
+impl StudyView {
+    /// Draft, validated, or changed since its validation (E03-REQ-101).
+    pub fn state(&self) -> crate::validation::StudyState {
+        crate::validation::StudyState::of(self.validation.as_ref())
+    }
 }
 
 /// Whether the verdict rests on inputs that are all checked (✓), given by a member and fresh, and
@@ -343,6 +374,10 @@ pub struct Figures {
     pub integrity: Integrity,
     /// The canonical yearly series of the same frame, for the chart (E03-REQ-83).
     pub series: Vec<CanonicalYear>,
+    /// The inputs of that verdict that are not ✓ and fresh (E03-REQ-91).
+    pub open_gates: Vec<OpenGate>,
+    /// That verdict in the shape of a validated one, figures rounded to 6 decimals (E03-REQ-105).
+    pub record: FrozenVerdict,
 }
 
 /// The figures of the engine for a study (E03-REQ-28): the facts the study uses, its judgments,
@@ -354,20 +389,47 @@ pub fn figures(
     price: Option<&Fact>,
     trailing: Option<&Fact>,
     price_stale: bool,
+    now: jiff::Timestamp,
 ) -> Option<Figures> {
     let study = engine_study(stored, judgment, years);
     let facts = market_facts(price, trailing, price_stale);
     match steadyinvest_report::form::build_frame(&study, &facts) {
-        Ok(frame) => Some(Figures {
-            outputs: frame.snapshot.outputs().clone(),
-            integrity: Integrity::of(frame.snapshot.verdict()),
-            series: frame.series,
-        }),
+        Ok(frame) => {
+            let stamp = steadyinvest_contract::Timestamp(now.to_string());
+            let record = steadyinvest_report::form::verdict_record(&study, &facts, &frame, &stamp);
+            Some(Figures {
+                outputs: frame.snapshot.outputs().clone(),
+                integrity: Integrity::of(frame.snapshot.verdict()),
+                open_gates: frame.snapshot.verdict().open_gates().to_vec(),
+                record: steadyinvest_report::frozen::rounded(&record),
+                series: frame.series,
+            })
+        }
         Err(e) => {
             tracing::warn!(study = %stored.id, error = %e, "the facts of a study do not form a frame");
             None
         }
     }
+}
+
+/// The verdict of a study frozen as a validation keeps it (E03-REQ-98, 99): only a Full verdict
+/// of one frame (`report::form::freeze`), its figures rounded to 6 decimals. `None` when the
+/// verdict is not full or the facts do not form a frame.
+pub(crate) fn freeze(
+    stored: &StoredStudy,
+    judgment: &Judgment,
+    years: &[YearView],
+    price: Option<&Fact>,
+    trailing: Option<&Fact>,
+    price_stale: bool,
+    now: jiff::Timestamp,
+) -> Option<FrozenVerdict> {
+    let study = engine_study(stored, judgment, years);
+    let facts = market_facts(price, trailing, price_stale);
+    let stamp = steadyinvest_contract::Timestamp(now.to_string());
+    steadyinvest_report::form::freeze(&study, &facts, &stamp)
+        .ok()
+        .map(|v| steadyinvest_report::frozen::rounded(&v))
 }
 
 impl Services {
@@ -406,10 +468,37 @@ impl Services {
         }
     }
 
-    /// Every study (E03-REQ-20).
-    pub async fn studies(&self, caller: &Caller) -> Result<Vec<StudyLine>, Refusal> {
+    /// Every study, with its state, its latest validation and who edits it now (E03-REQ-20).
+    pub async fn studies(&self, caller: &Caller) -> Result<Vec<ListedStudy>, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
-        Ok(self.store.studies().await?)
+        let now = self.clock.now();
+        self.store
+            .studies()
+            .await?
+            .into_iter()
+            .map(|line| {
+                let validation = match &line.validation {
+                    Some(v) => Some(crate::validation::ValidationView::of(
+                        v,
+                        &line.latest.judgment,
+                        line.latest.rationale.as_ref(),
+                        line.latest.facts.iter().map(|p| p.fact),
+                    )?),
+                    None => None,
+                };
+                // A lock past its idle time has ended, recorded or not (E03-REQ-57).
+                let editor = line
+                    .editor
+                    .as_ref()
+                    .filter(|e| e.last_input + crate::entry::IDLE > now)
+                    .map(|e| e.name.clone());
+                Ok(ListedStudy {
+                    line,
+                    validation,
+                    editor,
+                })
+            })
+            .collect()
     }
 
     /// A study for reading, with the figures the server calculates (E03-REQ-21 to 28).
@@ -443,10 +532,26 @@ impl Services {
             price.as_ref(),
             trailing_eps.as_ref(),
             price_stale,
+            self.clock.now(),
         );
-        let (outputs, integrity, series) = match figures {
-            Some(f) => (Some(f.outputs), Some(f.integrity), f.series),
-            None => (None, None, Vec::new()),
+        let (outputs, integrity, series, open_gates, record) = match figures {
+            Some(f) => (
+                Some(f.outputs),
+                Some(f.integrity),
+                f.series,
+                f.open_gates,
+                Some(f.record),
+            ),
+            None => (None, None, Vec::new(), Vec::new(), None),
+        };
+        let validation = match &stored.validation {
+            Some(v) => Some(crate::validation::ValidationView::of_judgment(
+                v,
+                &judgment,
+                stored.revision.rationale.as_ref(),
+                stored.used.iter().copied(),
+            )?),
+            None => None,
         };
         let folded = self.store.folded(member, stored.id).await?;
         let editing = stored.editor.as_ref().is_some_and(|e| e.member == member);
@@ -465,6 +570,9 @@ impl Services {
             editing,
             bases,
             typed_currency,
+            open_gates,
+            record,
+            validation,
         })
     }
 

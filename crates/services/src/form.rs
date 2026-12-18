@@ -7,13 +7,17 @@
 use crate::studies::{CellView, StudyView};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use steadyinvest_contract::ForecastLowOption;
+use std::str::FromStr;
+use steadyinvest_contract::{
+    ForecastLowOption, FrozenCriterion, FrozenUpsideDownside, FrozenVerdict, FrozenZone, Money,
+};
 use steadyinvest_core::method::{FORECAST_HORIZON_YEARS, growth_warning_pct, spread_warning_pct};
 use steadyinvest_core::normalize::YearUsability;
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
 use steadyinvest_core::ssg::{
     EstimateSource, NoTrendLine, PricePosition, Trend, TrendLine, UpsideDownside, Zone, project,
 };
+use steadyinvest_report::frozen::{Difference, differences, same_figure};
 use steadyinvest_store::Fact;
 
 /// A figure rounded for display, with all its decimals (`12.30`).
@@ -212,6 +216,223 @@ fn verdict_json(view: &StudyView) -> Value {
         "return": opt(out.returns.projected_total_annualized_return_pct, DisplayField::Percent),
         "integrity": if integrity.full { "full" } else { "provisional" },
         "reasons": integrity.reasons,
+        // The four SSG criteria, stated as facts (E03-REQ-103).
+        "criteria": view.record.as_ref().map(criteria_json),
+    })
+}
+
+/// A criterion as a code: met, unmet, unknown (inputs insufficient), or withheld (the price is
+/// outside the forecast range).
+fn criterion(c: FrozenCriterion) -> &'static str {
+    match c {
+        FrozenCriterion::Met => "met",
+        FrozenCriterion::Unmet => "unmet",
+        FrozenCriterion::UnmetByInsufficiency => "unknown",
+        FrozenCriterion::WithheldOutsideRange => "withheld",
+    }
+}
+
+/// The four criteria (E03-REQ-103): upside/downside at least 3, relative value under its
+/// ceiling, price in the buy zone, appreciation at least double.
+fn criteria_json(v: &FrozenVerdict) -> Value {
+    json!({
+        "ratio": criterion(v.ud_at_or_above_target),
+        "relative_value": criterion(v.relative_value_below_ceiling),
+        "low_zone": criterion(v.present_price_in_low_zone),
+        "appreciation": criterion(v.appreciation_at_or_above_double),
+    })
+}
+
+/// Where the price stood in a verdict kept as a validation keeps it: a zone, or outside the
+/// forecast range, by the price it was calculated with. `None` when nothing says.
+pub fn verdict_position(v: &FrozenVerdict) -> Option<&'static str> {
+    match v.present_zone {
+        Some(FrozenZone::Low) => Some("buy"),
+        Some(FrozenZone::Middle) => Some("hold"),
+        Some(FrozenZone::High) => Some("sell"),
+        None => {
+            let price = v
+                .inputs
+                .get("q.current_price")
+                .and_then(|p| Decimal::from_str(p).ok())?;
+            let zones = v.zones.as_ref()?;
+            if price < zones.forecast_low.as_decimal() {
+                Some("forecast_to_review")
+            } else if price > zones.forecast_high.as_decimal() {
+                Some("above_forecast_high")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The upside/downside ratio of a kept verdict, as the bar shows one.
+pub fn verdict_ratio(v: &FrozenVerdict) -> Value {
+    ratio_json(steadyinvest_report::frozen::upside_downside(
+        &v.upside_downside,
+    ))
+}
+
+fn difference_code(d: Difference) -> &'static str {
+    match d {
+        Difference::Zone => "zone",
+        Difference::Ratio => "ratio",
+        Difference::RelativeValue => "relative_value",
+        Difference::LowZone => "low_zone",
+        Difference::Appreciation => "appreciation",
+        Difference::Method => "method",
+    }
+}
+
+/// One row of the comparison (E03-REQ-105): the validated value, the present one, and whether
+/// they differ beyond the tolerance (E03-REQ-100).
+fn row(key: &str, validated: Value, present: Value, differs: bool) -> Value {
+    json!({ "key": key, "validated": validated, "present": present, "differs": differs })
+}
+
+fn number_row(
+    key: &str,
+    validated: Option<Money>,
+    present: Option<Money>,
+    field: DisplayField,
+) -> Value {
+    let (a, b) = (
+        validated.map(Money::as_decimal),
+        present.map(Money::as_decimal),
+    );
+    row(key, opt(a, field), opt(b, field), !same_figure(a, b))
+}
+
+fn ratio_value(ud: &FrozenUpsideDownside) -> Option<Decimal> {
+    match ud {
+        FrozenUpsideDownside::Ratio(r) => Some(r.as_decimal()),
+        _ => None,
+    }
+}
+
+/// Every validated figure beside its present value (E03-REQ-105).
+fn comparison(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Value> {
+    use DisplayField::{Percent, Price};
+    let price = |v: &FrozenVerdict| {
+        v.inputs
+            .get("q.current_price")
+            .and_then(|p| Decimal::from_str(p).ok())
+            .map(Money::from)
+    };
+    let zone = |v: &FrozenVerdict, pick: fn(&steadyinvest_contract::FrozenZoneBounds) -> Money| {
+        v.zones.as_ref().map(pick)
+    };
+    let (pa, pb) = (verdict_position(validated), verdict_position(present));
+    let (ra, rb) = (&validated.upside_downside, &present.upside_downside);
+    let ratio_differs = std::mem::discriminant(ra) != std::mem::discriminant(rb)
+        || !same_figure(ratio_value(ra), ratio_value(rb));
+    let criterion_row = |key: &str, a: FrozenCriterion, b: FrozenCriterion| {
+        row(key, json!(criterion(a)), json!(criterion(b)), a != b)
+    };
+    vec![
+        row("position", json!(pa), json!(pb), pa != pb),
+        number_row("price", price(validated), price(present), Price),
+        row(
+            "ratio",
+            verdict_ratio(validated),
+            verdict_ratio(present),
+            ratio_differs,
+        ),
+        number_row(
+            "relative_value",
+            validated.relative_value_pct,
+            present.relative_value_pct,
+            Percent,
+        ),
+        number_row(
+            "appreciation",
+            validated.projected_appreciation_pct,
+            present.projected_appreciation_pct,
+            Percent,
+        ),
+        number_row(
+            "total_return",
+            validated.total_return_pct,
+            present.total_return_pct,
+            Percent,
+        ),
+        number_row(
+            "forecast_low",
+            zone(validated, |z| z.forecast_low),
+            zone(present, |z| z.forecast_low),
+            Price,
+        ),
+        number_row(
+            "buy_top",
+            zone(validated, |z| z.low_zone_top),
+            zone(present, |z| z.low_zone_top),
+            Price,
+        ),
+        number_row(
+            "hold_top",
+            zone(validated, |z| z.middle_zone_top),
+            zone(present, |z| z.middle_zone_top),
+            Price,
+        ),
+        number_row(
+            "forecast_high",
+            zone(validated, |z| z.forecast_high),
+            zone(present, |z| z.forecast_high),
+            Price,
+        ),
+        criterion_row(
+            "criterion_ratio",
+            validated.ud_at_or_above_target,
+            present.ud_at_or_above_target,
+        ),
+        criterion_row(
+            "criterion_relative_value",
+            validated.relative_value_below_ceiling,
+            present.relative_value_below_ceiling,
+        ),
+        criterion_row(
+            "criterion_low_zone",
+            validated.present_price_in_low_zone,
+            present.present_price_in_low_zone,
+        ),
+        criterion_row(
+            "criterion_appreciation",
+            validated.appreciation_at_or_above_double,
+            present.appreciation_at_or_above_double,
+        ),
+        row(
+            "method",
+            json!(validated.method_version),
+            json!(present.method_version),
+            validated.method_version != present.method_version,
+        ),
+    ]
+}
+
+/// The latest validation (E03-REQ-98, 101, 104, 105): who and when, what makes the band, and
+/// the comparison. `null` for a draft.
+fn validation_json(view: &StudyView) -> Value {
+    let Some(v) = &view.validation else {
+        return Value::Null;
+    };
+    let (differences, rows) = match &view.record {
+        Some(present) => (
+            differences(&v.verdict, present)
+                .into_iter()
+                .map(difference_code)
+                .collect::<Vec<_>>(),
+            comparison(&v.verdict, present),
+        ),
+        // No present figures: nothing to set beside the validated ones.
+        None => (Vec::new(), Vec::new()),
+    };
+    json!({
+        "by": v.by,
+        "at": v.at.to_string(),
+        "revision": v.number,
+        "differences": differences,
+        "rows": rows,
     })
 }
 
@@ -477,8 +698,14 @@ pub fn study_json(view: &StudyView) -> Value {
         })),
         "typed_currency": view.typed_currency,
         "judgment": judgment_json(view),
-        // Validation comes with its own story: every study is a draft until then.
-        "state": "draft",
+        // Draft, validated, or changed since its validation (E03-REQ-101).
+        "state": view.state().code(),
+        "validation": validation_json(view),
+        // What blocks a validation now, each with its place (E03-REQ-91).
+        "blockers": crate::validation::blockers(view)
+            .iter()
+            .map(crate::validation::Blocker::json)
+            .collect::<Vec<_>>(),
         "price": price,
         "trailing_eps": trailing,
         "folded": view.folded,
