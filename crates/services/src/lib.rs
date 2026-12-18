@@ -32,7 +32,10 @@ pub use steadyinvest_store::{
     Access, BackupError, BackupFile, BackupRun, Backups, Fact, Kind, Price, Profile, Store,
     StoreError, StoredStudy, StudyLine, WatchLine,
 };
-pub use studies::{CellView, Opened, SECTIONS, StudyRequest, StudyView, YearView, figures};
+pub use studies::{
+    CellView, Integrity, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView, YearView,
+    figures,
+};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
@@ -135,6 +138,9 @@ pub enum Refusal {
     /// No own entry of the editing session is left to undo (E03-REQ-67).
     #[error("nothing to undo")]
     NothingToUndo,
+    /// "Accept" on a growth without a line: there is no proposal to accept (E03-REQ-75).
+    #[error("no proposal")]
+    NoProposal,
     /// A ✓ cell is protected: its figure is typed or cleared only once the ✓ is cleared (E03-REQ-40).
     #[error("the figure is checked")]
     CheckedCell,

@@ -10,6 +10,7 @@ use steadyinvest_contract::{
     PriceOrigin, Provenance, Review, Source, Study, TrailingEpsFact, YearData,
 };
 use steadyinvest_core::SsgOutputs;
+use steadyinvest_core::verdict::{GateState, Verdict};
 use steadyinvest_ingestion::fetch_close;
 use steadyinvest_store::{
     Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
@@ -17,6 +18,9 @@ use steadyinvest_store::{
 use uuid::Uuid;
 
 const NAME_MAX: usize = 100;
+/// A price is stale when its session is more than this many calendar days before today (epic
+/// Notes): the verdict is then provisional (E03-REQ-82).
+pub const PRICE_STALE_DAYS: i64 = 7;
 /// "Refresh price" asks for the bars of this many days: enough for long holidays, one request.
 const REFRESH_DAYS: i64 = 14;
 /// The sections of the form, which a member folds (E03-REQ-22).
@@ -69,6 +73,10 @@ pub struct StudyView {
     pub trailing_eps: Option<Fact>,
     /// `None` when the facts cannot be brought into one frame.
     pub outputs: Option<SsgOutputs>,
+    /// How far the verdict of that frame can be trusted (E03-REQ-82); `None` with the outputs.
+    pub integrity: Option<Integrity>,
+    /// The price is older than [`PRICE_STALE_DAYS`].
+    pub price_stale: bool,
     /// The sections that this member keeps folded.
     pub folded: Vec<i16>,
     /// This member holds the lock (E03-REQ-31).
@@ -78,6 +86,51 @@ pub struct StudyView {
     /// The currency typed when the study was created empty, when a later fetch brought another
     /// one: the provider's currency applies (lead decision of 2026-12-18).
     pub typed_currency: Option<String>,
+}
+
+/// Whether the verdict rests on inputs that are all checked (✓), given by a member and fresh, and
+/// what else it rests on (E03-REQ-82). From the engine's own gates (`core::verdict`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Integrity {
+    /// `Verdict::Full`: every input ✓ and fresh, nothing proposed, enough years.
+    pub full: bool,
+    /// Why it is not full, each once, in this order: `missing`, `to_review`, `proposed`,
+    /// `stale`, `low_confidence`.
+    pub reasons: Vec<&'static str>,
+}
+
+impl Integrity {
+    fn of(verdict: &Verdict) -> Self {
+        let open = verdict.open_gates();
+        let has = |state: GateState| open.iter().any(|g| g.state == state);
+        let reasons = [
+            (has(GateState::Missing), "missing"),
+            (has(GateState::NotValidated), "to_review"),
+            (has(GateState::Proposed), "proposed"),
+            (has(GateState::Stale), "stale"),
+            (verdict.low_confidence(), "low_confidence"),
+        ]
+        .into_iter()
+        .filter_map(|(raised, reason)| raised.then_some(reason))
+        .collect();
+        Integrity {
+            full: matches!(verdict, Verdict::Full(_)),
+            reasons,
+        }
+    }
+}
+
+/// A price session more than [`PRICE_STALE_DAYS`] before the UTC day of `now`, the day basis of
+/// "Refresh price" and of a typed price. A date that does not read is stale too.
+pub(crate) fn price_is_stale(price: &Fact, now: jiff::Timestamp) -> bool {
+    let today = jiff::tz::TimeZone::UTC.to_datetime(now).date();
+    match jiff::civil::Date::strptime("%Y-%m-%d", &price.period) {
+        Ok(session) => session
+            .until(today)
+            .ok()
+            .is_none_or(|span| i64::from(span.get_days()) > PRICE_STALE_DAYS),
+        Err(_) => true,
+    }
 }
 
 fn empty_judgment() -> Judgment {
@@ -250,7 +303,8 @@ fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[YearView]) -
 }
 
 /// The latest price and trailing earnings, described (AD-2: beside the judgments, never in them).
-fn market_facts(price: Option<&Fact>, trailing: Option<&Fact>) -> MarketFacts {
+/// A stale price is marked aged on this read: the verdict's price gate is then open.
+fn market_facts(price: Option<&Fact>, trailing: Option<&Fact>, price_stale: bool) -> MarketFacts {
     MarketFacts {
         price: price.map(|p| PriceFact {
             value: Money::from(p.value),
@@ -261,7 +315,7 @@ fn market_facts(price: Option<&Fact>, trailing: Option<&Fact>) -> MarketFacts {
                 at: steadyinvest_contract::Timestamp(p.first_seen_at.to_string()),
                 session_date: Some(p.period.clone()),
                 freshness: Freshness::Current,
-                aged: false,
+                aged: price_stale,
             },
         }),
         trailing_eps: trailing.and_then(|t| {
@@ -279,18 +333,23 @@ fn market_facts(price: Option<&Fact>, trailing: Option<&Fact>) -> MarketFacts {
 }
 
 /// The figures of the engine for a study (E03-REQ-28): the facts the study uses, its judgments,
-/// the latest price and trailing earnings. `None` when the facts cannot be brought into one frame.
+/// the latest price and trailing earnings; with the integrity of the verdict of the same frame
+/// (E03-REQ-82). `None` when the facts cannot be brought into one frame.
 pub fn figures(
     stored: &StoredStudy,
     judgment: &Judgment,
     years: &[YearView],
     price: Option<&Fact>,
     trailing: Option<&Fact>,
-) -> Option<SsgOutputs> {
+    price_stale: bool,
+) -> Option<(SsgOutputs, Integrity)> {
     let study = engine_study(stored, judgment, years);
-    let facts = market_facts(price, trailing);
+    let facts = market_facts(price, trailing, price_stale);
     match steadyinvest_report::form::build_frame(&study, &facts) {
-        Ok(frame) => Some(frame.snapshot.outputs().clone()),
+        Ok(frame) => Some((
+            frame.snapshot.outputs().clone(),
+            Integrity::of(frame.snapshot.verdict()),
+        )),
         Err(e) => {
             tracing::warn!(study = %stored.id, error = %e, "the facts of a study do not form a frame");
             None
@@ -349,13 +408,18 @@ impl Services {
         let years = years(&stored);
         let price = latest(&stored.facts, "price");
         let trailing_eps = latest(&stored.facts, "trailing_eps");
-        let outputs = figures(
+        let price_stale = price
+            .as_ref()
+            .is_some_and(|p| price_is_stale(p, self.clock.now()));
+        let (outputs, integrity) = figures(
             &stored,
             &judgment,
             &years,
             price.as_ref(),
             trailing_eps.as_ref(),
-        );
+            price_stale,
+        )
+        .unzip();
         let folded = self.store.folded(member, id).await?;
         let editing = stored.editor.as_ref().is_some_and(|e| e.member == member);
         let bases = crate::entry::bases(&stored.revision.basis)?;
@@ -366,6 +430,8 @@ impl Services {
             price,
             trailing_eps,
             outputs,
+            integrity,
+            price_stale,
             folded,
             editing,
             bases,
