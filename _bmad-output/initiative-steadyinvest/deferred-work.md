@@ -106,3 +106,12 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-exports-the-study-as-a-pdf-in-their-language-plan.md`
   summary: The study PDF uses the standard Helvetica (WinAnsi): a note or a name holding a character outside Latin-1 (Greek, Cyrillic, CJK, most emoji) prints as « ? ».
   evidence: `report::pdf::winansi_byte` maps the rest to « ? »; only « ∞ » and « ✓ » come from Symbol and ZapfDingbats. Embedding a Unicode font (with its licence and the image size) is the fix if members write in other scripts.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — a negative upside/downside ratio ("-0.1" when the price is above the forecast high) reads oddly; show "— (price above forecast high)" or the NAIC "x to 1" wording.
+  evidence: Ergonomics review of the built epic-3 screens, 2026-12-18, section "For the owner" (screenshots 10, 11b, 13b). A NAIC display choice, not applied by the UX pass.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — the PDF chart graduates only the EPS axis, sales and price have their own unlabelled log scales; the NAIC form uses one shared semi-log grid.
+  evidence: Ergonomics review of the built epic-3 screens, 2026-12-18, section "For the owner" (screenshots 13, 13b). A method/form choice, not applied by the UX pass.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/ux-pass-epic3-plan.md`
+  summary: OWNER — French number format: the default `1'234.56` (owner decision) may call for a default per language (`1 234,56` for French).
+  evidence: Ergonomics review of the built epic-3 screens, 2026-12-18, section "For the owner" (French screenshots). An owner decision, not applied by the UX pass.
