@@ -94,6 +94,8 @@ context:
 
 ## Review Triage Log
 
+Independent review of PR #315 (lead session, 2026-12-18): 7 findings, all fixed on the branch — ✓ cell protected (`checked_cell`); editing ends on `no_lock`, the study is read again on `stale_version`; undo of one's own ✓ stated as a rule; the option is saved on a confirmed choice and restored on failure; the open-lock risk deferred to story 3.4; the services test named "new services over the same database"; browser steps for leaving a field and for N typed in the rationale.
+
 Lens `quick` (one context-free reviewer, 12 findings): high 0, medium 4, low 7, false 0, rejected 1. No intent_gap or bad_plan; 9 patches, 2 deferred.
 
 | # | Finding | Verdict | Route | Evidence / handling |
@@ -114,6 +116,9 @@ Lens `quick` (one context-free reviewer, 12 findings): high 0, medium 4, low 7, 
 ## Design Notes
 
 - A revision is a full snapshot (judgment JSON, rationale, basis, pinned facts with tags). Entry targets: `fact:<kind>:<year>`, `tag:<kind>:<year>`, `judgment:<field>`, `forecast_low_option`, `excluded_years`, `rationale`, `price`.
+- A ✓ cell is protected (lead decision after the independent review of PR #315): the server refuses a figure typed or cleared on it (`checked_cell`, 409) until the member clears the ✓, which leaves it to review; the page does not open it for typing and says why.
+- Undo takes back the member's own latest entry, whatever it was: undoing their own ✓ on an untagged cell leaves it untagged again. This is accepted: it reverts that member's own action in the session, not a ✓ of someone else.
+- After `no_lock` the page drops its token and reads the study again ("Edit" is offered again); after `stale_version` it reads the study again and the fields keep what was typed. The forecast-low option is saved on a confirmed choice (mouse, Space, Return, or the focus leaving the group), not on each arrow key; a choice not saved goes back to the saved one.
 - Basis (E03-REQ-50): `{field: {author_id, author, at, revision, method_version}}`; starting facts = the facts pinned by that revision. Undo restores the basis with the state.
 - Undo: the latest entry of the caller's open session that is not an undo, not undone and not `price`; the new revision copies revision n−1 (LIFO keeps this exact) and names `undoes = n`.
 - Typed yearly fact currency: statement currency, else quote. Clearing a typed cell unpins it (cell missing). An unchanged value adds nothing.

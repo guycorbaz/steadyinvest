@@ -85,3 +85,6 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
   summary: A typed price, like "Refresh price", is dated by the UTC day, so a price typed between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
   evidence: `services::entry` and `refresh_price` use `TimeZone::UTC.to_datetime(now).date()`; the conventions show dates in the installation's time zone. Settle with the installation time zone setting (none exists yet).
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
+  summary: Until story 3.4 a lock never ends unless its holder finishes (no idle release, no administrator end), so a forgotten lock blocks the study for everyone else; story 3.4 must ship before any release tag.
+  evidence: `study_edit_session_ends.reason` accepts only `finished` and `replaced`; nothing else ends a session (independent review of PR #315).
