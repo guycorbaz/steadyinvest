@@ -9,6 +9,7 @@ mod form;
 mod mail;
 mod members;
 mod notes;
+mod pdf;
 mod provider;
 mod secret;
 mod secrets;
@@ -28,6 +29,7 @@ pub use form::{history_json, notes_json, study_json, verdict_position, verdict_r
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
+pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState};
 pub use steadyinvest_ingestion::{EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};

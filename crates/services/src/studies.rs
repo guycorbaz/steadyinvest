@@ -11,7 +11,7 @@ use steadyinvest_contract::{
 };
 use steadyinvest_core::SsgOutputs;
 use steadyinvest_core::normalize::CanonicalYear;
-use steadyinvest_core::verdict::{GateState, OpenGate, Verdict};
+use steadyinvest_core::verdict::{OpenGate, Verdict};
 use steadyinvest_ingestion::fetch_close;
 use steadyinvest_store::{
     Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
@@ -138,22 +138,8 @@ pub struct Integrity {
 
 impl Integrity {
     fn of(verdict: &Verdict) -> Self {
-        let open = verdict.open_gates();
-        let has = |state: GateState| open.iter().any(|g| g.state == state);
-        let reasons = [
-            (has(GateState::Missing), "missing"),
-            (has(GateState::NotValidated), "to_review"),
-            (has(GateState::Proposed), "proposed"),
-            (has(GateState::Stale), "stale"),
-            (verdict.low_confidence(), "low_confidence"),
-        ]
-        .into_iter()
-        .filter_map(|(raised, reason)| raised.then_some(reason))
-        .collect();
-        Integrity {
-            full: matches!(verdict, Verdict::Full(_)),
-            reasons,
-        }
+        let (full, reasons) = steadyinvest_report::form::integrity(verdict);
+        Integrity { full, reasons }
     }
 }
 
@@ -301,7 +287,7 @@ pub(crate) fn years(stored: &StoredStudy) -> Vec<YearView> {
 }
 
 /// The study in the shape of the engine's single construction path (`report::form`).
-fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[YearView]) -> Study {
+pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[YearView]) -> Study {
     fn get<'a>(y: &'a YearView, kind: &str) -> Option<&'a CellView> {
         y.cells
             .iter()
@@ -341,7 +327,11 @@ fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[YearView]) -
 
 /// The latest price and trailing earnings, described (AD-2: beside the judgments, never in them).
 /// A stale price is marked aged on this read: the verdict's price gate is then open.
-fn market_facts(price: Option<&Fact>, trailing: Option<&Fact>, price_stale: bool) -> MarketFacts {
+pub(crate) fn market_facts(
+    price: Option<&Fact>,
+    trailing: Option<&Fact>,
+    price_stale: bool,
+) -> MarketFacts {
     MarketFacts {
         price: price.map(|p| PriceFact {
             value: Money::from(p.value),
