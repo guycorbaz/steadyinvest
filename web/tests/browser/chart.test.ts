@@ -194,10 +194,12 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	expect(entries).toBe(0);
 	await expect(unset).toHaveAttribute('aria-valuetext', /^non fixé, depuis /);
 
-	// Screens, section 3 — no line dragging on a narrow screen; the fields stay.
+	// Screens, section 3 — no line dragging on a narrow screen; the charts and their fields are
+	// hidden (E03-REQ-116), the judgment keeps its field among the judgments.
 	await page.setViewportSize({ width: 500, height: 900 });
 	await expect(page.getByRole('slider')).toHaveCount(0);
-	await expect(lowField2).toBeVisible();
+	await expect(lowField2).toBeHidden();
+	await expect(page.getByLabel('C/B moyen bas', { exact: true })).toBeVisible();
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await expect(page.getByRole('slider')).toHaveCount(4);
 

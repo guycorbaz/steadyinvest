@@ -3,6 +3,7 @@
      holder copies an earlier judgment into its field, where it waits to be confirmed like a typed
      one (INV-1: nothing is saved by the copy). -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import * as server from '#lib/commands.ts';
 	import { editable } from '#lib/decimal.ts';
 	import { asRefusal } from '#lib/session.svelte.ts';
@@ -20,8 +21,11 @@
 		optionName: (letter: server.ForecastLowOption) => string;
 		/** Put a value in the field of a judgment, unsaved. */
 		copy: (field: server.DecimalJudgment | 'rationale', text: string) => void;
+		/** Changes with each revision, note or withdrawal that the page learns of. */
+		mark: string;
 	};
-	let { study, editing, decimal, judgmentName, figureName, optionName, copy }: Props = $props();
+	let { study, editing, decimal, judgmentName, figureName, optionName, copy, mark }: Props =
+		$props();
 
 	let open = $state(false);
 	let items = $state<server.HistoryItem[] | null>(null);
@@ -35,6 +39,14 @@
 		items = null;
 		revision = null;
 		refusal = null;
+	});
+
+	// An open list follows what the page learns: its own entries, a note, "Show them".
+	$effect(() => {
+		void mark;
+		untrack(() => {
+			if (open) void load();
+		});
 	});
 
 	async function load() {

@@ -1995,6 +1995,7 @@
 			{figureName}
 			{optionName}
 			copy={copyValue}
+			mark={`${study.version}:${study.notes.map((n) => `${n.id}${n.withdrawal ? '-' : ''}`).join()}`}
 		/>
 	</div>
 {:else if !refusal}
