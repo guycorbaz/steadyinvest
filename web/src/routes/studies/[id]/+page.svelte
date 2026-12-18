@@ -1823,7 +1823,10 @@
 																			year: String(year.year),
 																			source: sourceName(cell)
 																		})}</span
-															>
+															>{#if !cell.tag}<!-- The tint said in words to a screen reader. --><span
+																	class="sr-only"
+																	data-unchecked-word>{' '}{t('study-cell-unchecked')}</span
+																>{/if}
 														</button>
 													{:else if editing}
 														<button

@@ -101,8 +101,8 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 
 	// Checks in a row by one member are one line, opened with the keyboard (UX review, item 10).
 	const group = history.locator('[data-group]').first();
-	await expect(group.getByRole('cell').nth(2)).toHaveText(/^\d+ vérifications de Anna$/);
-	const checks = group.getByRole('button', { name: /^Afficher les \d+ vérifications de Anna$/ });
+	await expect(group.getByRole('cell').nth(2)).toHaveText(/^\d+ vérifications par Anna$/);
+	const checks = group.getByRole('button', { name: /^Afficher les \d+ vérifications par Anna$/ });
 	await expect(checks).toHaveAttribute('aria-expanded', 'false');
 	const count = Number((await group.getByRole('cell').nth(2).innerText()).replace(/\D/g, ''));
 	const shownChecks = history.getByRole('cell', { name: /^Vérification : / });

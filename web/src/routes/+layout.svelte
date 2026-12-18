@@ -111,7 +111,7 @@
 								aria-expanded={menuOpen}
 								aria-controls="administration-menu"
 								onclick={() => (menuOpen = !menuOpen)}
-								class="flex min-h-6 items-center gap-1 underline-offset-4 hover:underline {inAdministration
+								class="flex min-h-6 items-center gap-1 underline-offset-4 hover:underline max-sm:min-h-8 {inAdministration
 									? 'font-semibold text-primary'
 									: ''}"
 							>

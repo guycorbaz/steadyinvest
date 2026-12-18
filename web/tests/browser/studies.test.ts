@@ -52,7 +52,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 
 	// A cell names its source, and its details give date, author and earlier values.
 	const sales = page.getByRole('button', {
-		name: /^10'400(\.\d+)? \(Ventes 2024, d'EODHD\)$/
+		name: /^10'400(\.\d+)? \(Ventes 2024, d'EODHD\)( pas encore vérifié)?$/
 	});
 	await sales.click();
 	const details = page.getByRole('region', { name: 'Ventes 2024' });
@@ -89,7 +89,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 	await expect(page.getByText('121,80 CHF du 18.12.2026', { exact: true })).toBeVisible();
 	await expect(
 		page.getByRole('button', {
-			name: /^10\s400(,\d+)? \(Ventes 2024, d'EODHD\)$/
+			name: /^10\s400(,\d+)? \(Ventes 2024, d'EODHD\)( pas encore vérifié)?$/
 		})
 	).toBeVisible();
 

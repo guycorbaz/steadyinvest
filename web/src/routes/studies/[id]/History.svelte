@@ -194,13 +194,16 @@
 
 {#snippet line(item: server.HistoryItem)}
 	<!-- A validation stands out by its weight and its edge, never by colour alone. -->
+	<!-- The edge is on the first cell: a table row draws no border of its own. -->
 	<tr
-		class="border-b border-line last:border-0 {isValidation(item)
-			? 'border-l-4 border-l-ink font-semibold'
-			: ''}"
+		class="border-b border-line last:border-0 {isValidation(item) ? 'font-semibold' : ''}"
 		data-validation={isValidation(item) ? '' : undefined}
 	>
-		<td class="px-2 py-1 whitespace-nowrap tabular-nums">{shortMoment(item.at)}</td>
+		<td
+			class="px-2 py-1 whitespace-nowrap tabular-nums {isValidation(item)
+				? 'border-l-4 border-l-ink'
+				: ''}">{shortMoment(item.at)}</td
+		>
 		<td class="px-2 py-1">{who(item)}</td>
 		<td class="px-2 py-1">{what(item)}</td>
 		<td class="px-2 py-1">
@@ -285,7 +288,7 @@
 									<td class="px-2 py-1">
 										<button
 											type="button"
-											class="flex min-h-6 items-center gap-1 rounded border border-field px-2 hover:bg-surface"
+											class="flex min-h-6 items-center gap-1 rounded border border-field px-2 hover:bg-surface max-sm:min-h-8"
 											aria-expanded={shown}
 											aria-controls="history-group-{row.key}"
 											aria-label={t('history-checked-show', {

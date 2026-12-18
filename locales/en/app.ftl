@@ -225,6 +225,7 @@ study-mark-typed = typed
 study-year = Year
 study-missing = missing
 study-cell-label = ({ $figure } { $year }, { $source })
+study-cell-unchecked = not checked yet
 study-kind-sales = Sales
 study-kind-eps = Earnings per share
 study-kind-high-price = High price

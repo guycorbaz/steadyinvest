@@ -101,7 +101,7 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
   summary: A note or a withdrawn concern reaches another open page only when it reads the study again (its own entry, "Show them", a reload); the lock poll does not announce it.
   evidence: A note adds no revision (INV-3), so the version that the 5-second poll compares does not move. A count of notes in the lock state would let the page read the notes again; left to the UX review at the end of epic 3.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-exports-the-study-as-a-pdf-in-their-language-plan.md`
-  summary: The study PDF dates recorded events (creation, validation, concerns, judgments) by their UTC day, so an event between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
+  summary: The study PDF dates recorded events (creation, validation, concerns, judgments) and its print day (page footer) by their UTC day, so an event between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
   evidence: `services::pdf::utc_day` uses `TimeZone::UTC`, as every day the server states today (typed price, "Refresh price"); the screen shows moments in the browser's zone. Settle with the installation time zone setting (none exists yet), together with the typed-price entry above.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-exports-the-study-as-a-pdf-in-their-language-plan.md`
   summary: The study PDF uses the standard Helvetica (WinAnsi): a note or a name holding a character outside Latin-1 (Greek, Cyrillic, CJK, most emoji) prints as « ? ».
