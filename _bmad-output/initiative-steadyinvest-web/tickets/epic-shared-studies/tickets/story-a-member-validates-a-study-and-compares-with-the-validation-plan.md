@@ -102,10 +102,21 @@ Review run by the implementing agent itself (the coordinator's brief forbade sub
 |---|---------|---------|-------|----------|
 | 1 | Blockers are computed outside the write transaction: a concurrent change could slip in between. | false | rejected | `write` checks the lock and the version inside the transaction (AD-8); any change in between bumps the version and the validation is refused `stale_version`. |
 | 2 | Undo after a validation could take back the validation. | false | rejected | `undo` only picks revisions of kind `entry`; a `validation` revision is never chosen. Undoing an earlier entry makes the study "changed", as intended. |
-| 3 | The studies list runs two queries per study (latest state, last validation). | low | rejected | A club holds tens of studies; the fix (one joined query) adds complexity for no visible gain. |
-| 4 | The bar does not hatch a draft as screens §4 draws it. | medium | defer (owner) | Deliberate: story 3.5's colour rule follows integrity; the state is in text. Recorded in the screens document as an [OWNER] item for H3. |
+| 3 | The studies list runs two queries per study (latest state, last validation). | low | fixed after review | The independent review asked for it; see below. |
+| 4 | The bar does not hatch a draft as screens §4 draws it. | medium | fixed after review | Lead decision: screens §4 as written; see the independent review below. |
 | 5 | Browser test: the row locator `/^Cours /` matched the criterion row "Cours dans la zone d'achat". | low | patch | Fixed with an exact row-header filter; image test then passed. |
 | 6 | Two "Brouillon" texts on a draft broke `studies.test.ts`. | low | patch | The bar's state line now shows only once a validation exists. |
+
+**Independent review of PR #319 (lead session)** — no important defect; six minor, all fixed:
+
+| # | Finding | Fix |
+|---|---------|-----|
+| R1 | `Store::studies` made about five queries per line. | Five queries in all: `DISTINCT ON` for the latest revisions, the latest validations and the open sessions, one read of the pinned facts by revision id. |
+| R2 | A verdict not Full with no blocker gave `internal` (500). | Refused `validation_blocked` with `not_full` (texts EN/FR); the page reads the study again. |
+| R3 | Without present figures the comparison was empty. | Differences `["zone"]`, every validated row beside `null` ("—"); unit test in `form.rs`. |
+| R4 | Missing tests: undo after a validation, a new fact, a typed price in the list. | `undo_after_a_validation_keeps_the_validation`, `a_new_fact_changes_the_study_and_a_check_or_a_price_does_not`. |
+| R5 | The blocker list was named twice to screen readers. | The `sr-only` paragraph is gone; the list keeps its `aria-label`. |
+| R6 | Validating an unchanged validated study wrote another validation. | Blocker `already_validated`: "Validate" disabled, the server refuses; test `an_unchanged_validated_study_is_not_validated_again`. |
 
 ## Design Notes
 
@@ -114,7 +125,8 @@ Review run by the implementing agent itself (the coordinator's brief forbade sub
 - Validated vs changed (E03-REQ-102): the latest revision's judgments (value equality), rationale and pinned fact ids against those of the last validation. Tags, price and trailing EPS do not count. A later validation replaces the reference.
 - The validation revision copies the state of the one before (judgments, basis, facts, tags) and adds `validation` = `FrozenVerdict` with figures rounded to 6 decimals; its author and time are the validator and the date. Undo never takes back a validation (it is not an entry).
 - Band (E03-REQ-104): zone, each of the four criteria, method version, between the stored verdict and the present one (any integrity). Compare rows: position, price (`q.current_price`), ratio, relative value, appreciation, total return, forecast low/high and zone tops, criteria, method; `differs` beyond 0.000001.
-- Colour: the bar keeps story 3.5's rule (full colour from integrity); the state is said in text beside it ("Validated by …", "Changed since the validation of …", "Draft"). Screens §4 shows a draft hatched; recorded for the owner (H3).
+- Colour (lead decision on the owner's mandate, after the independent review): screens §4 as written — full zone colour only for a Validated study whose every input is checked and fresh; Draft and Changed are hatched with "Provisional" and "not validated" / "changed since the validation" in text. Who validated it and when is said below the bar.
+- A validated study that nothing changed since is blocked `already_validated`; a verdict that is not Full while no gate is open is refused `not_full` (the page reads the study again).
 - Lists: zone and ratio of the last validation, its date, the open lock's holder within the idle time; notes `null`.
 
 ## Verification
