@@ -60,6 +60,8 @@ pub struct StudyLine {
     pub validation: Option<Validation>,
     /// The open editing session, if any; the services count its idle time.
     pub editor: Option<Editor>,
+    /// The number of notes, corrections included (E03-REQ-20).
+    pub notes: i64,
 }
 
 /// The latest validation of a study (E03-REQ-98): who validated it, when, the verdict kept then
@@ -329,19 +331,22 @@ async fn pinned(db: &mut PgConnection, revision: Uuid) -> Result<Vec<Pinned>, sq
         .collect()
 }
 
-/// The latest validation of a study, with the state it validated.
+/// The latest validation of a study up to a revision number (all of them with `None`).
 async fn last_validation(
     db: &mut PgConnection,
     study: Uuid,
+    up_to: Option<i32>,
 ) -> Result<Option<Validation>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT r.id, r.number, r.created_at, v.verdict::text AS verdict, \
          r.judgment::text AS judgment, r.rationale, m.name FROM study_revisions r \
          JOIN study_validations v ON v.revision_id = r.id \
-         JOIN members m ON m.id = r.author_id WHERE r.study_id = $1 \
+         JOIN members m ON m.id = r.author_id \
+         WHERE r.study_id = $1 AND ($2::integer IS NULL OR r.number <= $2) \
          ORDER BY r.number DESC LIMIT 1",
     )
     .bind(study)
+    .bind(up_to)
     .fetch_optional(&mut *db)
     .await?;
     let Some(row) = row else {
@@ -1097,6 +1102,12 @@ impl Store {
             );
         }
         let mut editors = open_editors(&mut db).await?;
+        let notes: HashMap<Uuid, i64> =
+            sqlx::query_as("SELECT study_id, count(*) FROM study_notes GROUP BY study_id")
+                .fetch_all(&mut *db)
+                .await?
+                .into_iter()
+                .collect();
         let mut lines = Vec::with_capacity(rows.len());
         for r in &rows {
             let id: Uuid = r.try_get("id")?;
@@ -1113,6 +1124,7 @@ impl Store {
                 latest,
                 validation: validated.remove(&id),
                 editor: editors.remove(&id),
+                notes: notes.get(&id).copied().unwrap_or(0),
             });
         }
         Ok(lines)
@@ -1131,6 +1143,21 @@ impl Store {
 
     /// A study with its latest revision and the facts of its security.
     pub async fn study(&self, id: Uuid) -> Result<Option<StoredStudy>, StoreError> {
+        self.study_up_to(id, None).await
+    }
+
+    /// A study as revision `number` left it, for reading (E03-REQ-114): its judgments and the
+    /// facts it used, the facts known at its time, the validation in force then, and no editor.
+    /// `None` when the study or that revision does not exist.
+    pub async fn study_at(&self, id: Uuid, number: i32) -> Result<Option<StoredStudy>, StoreError> {
+        self.study_up_to(id, Some(number)).await
+    }
+
+    async fn study_up_to(
+        &self,
+        id: Uuid,
+        number: Option<i32>,
+    ) -> Result<Option<StoredStudy>, StoreError> {
         let mut db = self.pool.acquire().await?;
         let row = sqlx::query(
             "SELECT t.*, s.symbol, m.name AS creator FROM studies t \
@@ -1147,12 +1174,19 @@ impl Store {
         let revision = sqlx::query(
             "SELECT r.*, r.judgment::text AS judgment_text, r.basis::text AS basis_text, \
              m.name AS author FROM study_revisions r JOIN members m ON m.id = r.author_id \
-             WHERE r.study_id = $1 ORDER BY r.number DESC LIMIT 1",
+             WHERE r.study_id = $1 AND ($2::integer IS NULL OR r.number = $2) \
+             ORDER BY r.number DESC LIMIT 1",
         )
         .bind(id)
-        .fetch_one(&mut *db)
+        .bind(number)
+        .fetch_optional(&mut *db)
         .await?;
+        let Some(revision) = revision else {
+            return Ok(None);
+        };
         let revision_id: Uuid = revision.try_get("id")?;
+        let at: jiff_sqlx::Timestamp = revision.try_get("created_at")?;
+        let at = at.to_jiff();
         let pinned = pinned(&mut db, revision_id).await?;
         let used = pinned.iter().map(|p| p.fact).collect();
         let tags = pinned
@@ -1160,11 +1194,19 @@ impl Store {
             .filter_map(|p| Some((p.fact, p.tag?)))
             .collect();
         let profile = latest_profile(&mut db, security).await?;
-        let facts = facts_of(&mut db, security).await?;
-        let editor = editor(&mut db, id).await?;
-        let validation = last_validation(&mut db, id).await?;
+        let mut facts = facts_of(&mut db, security).await?;
+        let editor = match number {
+            None => editor(&mut db, id).await?,
+            // An earlier revision is for reading: nobody edits it.
+            Some(_) => None,
+        };
+        if number.is_some() {
+            // The facts known when the revision was written: its price and trailing EPS were
+            // the latest of then.
+            facts.retain(|f| f.first_seen_at <= at);
+        }
+        let validation = last_validation(&mut db, id, number).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
-        let at: jiff_sqlx::Timestamp = revision.try_get("created_at")?;
         Ok(Some(StoredStudy {
             id,
             symbol: row.try_get("symbol")?,
@@ -1186,7 +1228,7 @@ impl Store {
                 rationale: revision.try_get("rationale")?,
                 basis: revision.try_get("basis_text")?,
                 author: revision.try_get("author")?,
-                at: at.to_jiff(),
+                at,
             },
             used,
             tags,
