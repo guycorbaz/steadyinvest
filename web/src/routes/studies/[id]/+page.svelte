@@ -1335,10 +1335,15 @@
 	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
 		<h2 id="judgments-title" class="text-lg font-semibold">{t('study-judgments')}</h2>
 		<p class="text-sm text-muted">{t('study-judgments-rule')}</p>
-		<dl class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm">
+		<!-- E03-REQ-116 — on a narrow screen the judgments are for reading, even for the lock holder,
+		     whose tools are hidden there: each value under its name, so a long one does not wrap word
+		     by word; the fields are for a wide screen. -->
+		<dl
+			class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm max-sm:grid-cols-[1fr_auto] max-sm:gap-y-0"
+		>
 			{#each server.DECIMAL_JUDGMENTS as field (field)}
 				{@const value = lineValue(field)}
-				<dt>
+				<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">
 					{#if fieldsShown}
 						<label for="j-{field}">{judgmentName(field)}</label>
 					{:else}
@@ -1352,8 +1357,9 @@
 							value={editable(value, decimal)}
 							readonly={!editing}
 							confirm={(text) => confirmJudgment(field, text)}
-							class="w-32 rounded border border-field px-2 py-1 text-right read-only:bg-surface"
+							class="w-32 rounded border border-field px-2 py-1 text-right read-only:bg-surface max-sm:hidden"
 						/>
+						<span class="sm:hidden" data-judgment={field}>{value == null ? none() : amount(value)}</span>
 					{:else}
 						{value == null ? none() : amount(value)}
 					{/if}
@@ -1376,13 +1382,13 @@
 					{@const gap = earnings ? f.s1.eps_gap : null}
 					{@const reason = value == null && !proposal && !('growth' in line)}
 					{#if (value == null && proposal) || reason || gap != null}
-						<dd class="col-span-3 -mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+						<dd class="col-span-3 -mt-1 flex flex-wrap max-sm:col-span-2 max-sm:mt-0 items-center gap-x-3 gap-y-1 text-sm">
 							{#if value == null && proposal}
 								<span class="underline decoration-dotted underline-offset-4">{proposalText(proposal)}</span>
 								{#if editing}
 									<button
 										type="button"
-										class="rounded border border-field px-2 hover:bg-surface"
+										class="rounded border border-field px-2 hover:bg-surface max-sm:hidden"
 										aria-label={t('study-accept-of', { judgment: judgmentName(field) })}
 										onclick={() => acceptProposal(field)}>{t('study-accept')}</button
 									>
@@ -1400,10 +1406,13 @@
 					{/if}
 				{/if}
 			{/each}
-			<dt>{judgmentName('forecast_low_option')}</dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">{judgmentName('forecast_low_option')}</dt>
 			<dd>
 				{#if editing}
-					<fieldset onfocusout={optionLeave}>
+					<span class="sm:hidden" data-judgment="forecast_low_option"
+						>{optionName(study.judgment.option)}</span
+					>
+					<fieldset onfocusout={optionLeave} class="max-sm:hidden">
 						<legend class="sr-only">{judgmentName('forecast_low_option')}</legend>
 						{#each ['a', 'b', 'c', 'd'] as const as letter (letter)}
 							<label class="flex items-center gap-2">
@@ -1431,10 +1440,15 @@
 					onclick={() => showDetails('forecast_low_option')}>{t('study-j-details')}</button
 				>
 			</dd>
-			<dt>{judgmentName('excluded_years')}</dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">{judgmentName('excluded_years')}</dt>
 			<dd>
 				{#if editing && study.years.length > 0}
-					<fieldset class="flex flex-wrap gap-x-4">
+					<span class="sm:hidden" data-judgment="excluded_years"
+						>{study.judgment.excluded_years.length === 0
+							? t('study-j-excluded-none')
+							: study.judgment.excluded_years.join(', ')}</span
+					>
+					<fieldset class="flex flex-wrap gap-x-4 max-sm:hidden">
 						<legend class="sr-only">{judgmentName('excluded_years')}</legend>
 						{#each study.years as year (year.year)}
 							<label class="flex items-center gap-1">
@@ -1462,7 +1476,7 @@
 					onclick={() => showDetails('excluded_years')}>{t('study-j-details')}</button
 				>
 			</dd>
-			<dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">
 				{#if fieldsShown}
 					<label for="j-rationale">{judgmentName('rationale')}</label>
 				{:else}
@@ -1477,8 +1491,9 @@
 						value={study.judgment.rationale ?? ''}
 						readonly={!editing}
 						confirm={(text) => save({ kind: 'rationale', text })}
-						class="h-24 w-full rounded border border-field px-2 py-1 read-only:bg-surface"
+						class="h-24 w-full rounded border border-field px-2 py-1 read-only:bg-surface max-sm:hidden"
 					/>
+					<p class="whitespace-pre-line sm:hidden" data-judgment="rationale">{study.judgment.rationale ?? none()}</p>
 				{:else}
 					<p class="whitespace-pre-line">{study.judgment.rationale ?? none()}</p>
 				{/if}

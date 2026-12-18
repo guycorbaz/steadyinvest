@@ -158,6 +158,22 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	await shoot(gina, 'phone');
 	await gina.context().close();
 
+	// E03-REQ-116 — on a phone the lock holder reads the judgments too: no field, each value under
+	// its name.
+	await page.setViewportSize({ width: 500, height: 900 });
+	const judgments = page.getByRole('region', { name: 'Jugements', exact: true });
+	await expect(judgments).toBeVisible();
+	for (const role of ['textbox', 'radio', 'checkbox'] as const) {
+		await expect(judgments.getByRole(role)).toHaveCount(0);
+	}
+	await expect(judgments.getByRole('button', { name: /^Accepter/ })).toHaveCount(0);
+	await expect(judgments.locator('[data-judgment="judged_avg_high_pe"]')).toHaveText(/\d/);
+	await expect(judgments.locator('[data-judgment="forecast_low_option"]')).toBeVisible();
+	await expect(judgments.locator('[data-judgment="rationale"]')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Terminer la modification' })).toBeHidden();
+	await shoot(page, 'phone-lock-holder');
+	await page.setViewportSize({ width: 1280, height: 900 });
+
 	// E03-REQ-20 — the list counts the notes, the correction included.
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
