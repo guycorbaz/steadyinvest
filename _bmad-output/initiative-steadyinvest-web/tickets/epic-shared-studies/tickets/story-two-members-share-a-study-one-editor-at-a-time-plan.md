@@ -104,6 +104,17 @@ Lens `quick` (one context-free reviewer, 10 findings): high 0, medium 3, low 7, 
 | 9 | Restart tests no longer run `Store::open` again | medium | patch | The restart tests of `studies.rs`, `provider.rs` and `entry.rs` open a full store again and use only it afterwards; `backups.rs` keeps one store because both services answer afterwards (its point is memory, not the store), now said in a comment |
 | 10 | An administrator can end their own lock through `end-for`, recorded `administrator` | low | reject | The page never offers it; the record is true (that administrator ended it); a guard would need the holder's id through the store |
 
+Independent review of PR #316 (2026-12-18, one important, five minor): all six patched.
+
+| # | Finding | Verdict | Route | Evidence / handling |
+|---|---------|---------|-------|---------------------|
+| R1 | The last input reads `max(created_at)` of `study_revisions` by session on every poll, read and write, without an index | important | patch | `study_revisions_by_session (session_id, created_at DESC)` in `0007` (unmerged); the signals already had `study_edit_activity_by_session` |
+| R2 | `read()` replaced the study when this tab's session had ended between polls (an administrator), so the fields went away (E03-REQ-58) | minor | patch | `read()` asks the lock state first (`poll(true)`) and keeps the fields read-only with the reason; without an answer, the "unknown" end |
+| R3 | Ctrl/Meta keys and a paste did not count as input | minor | patch | `signal()` runs on every `input` event of a field (window `oninput`), still at most once in 30 s |
+| R4 | Poll answers arriving out of order could raise a false "other tab" band | minor | patch | Each lock request is numbered; an answer older than the last one applied is dropped |
+| R5 | "End this editing" asked through the browser's `confirm()` | minor | patch | An in-page `<dialog>` with the question and catalogue buttons (`study-end-confirm`, `study-end-cancel`, both languages); `shared.test.ts` checks Annuler, then the end |
+| R6 | The 3.8 band text, and the stale shared store after a restart-style `store()` | minor | patch | The deferred-work entry for 3.8 was already there; `shared_store()` now says that after a restart the shared store and its services are stale |
+
 ## Design Notes
 
 - No timer: the release is recorded lazily, under the security's advisory lock, by whatever looks at or writes the lock (lock state, take, entry, signal, end, study read); its `ended_at` is last input + 15 min, so the record is the same whenever it is written.
@@ -121,6 +132,8 @@ Lens `quick` (one context-free reviewer, 10 findings): high 0, medium 3, low 7, 
 - `cd web && npm run check` 0 warnings; `npm test` 11 pass
 - `docs/manual/build.sh 0.1.0` -- both manuals built
 - `docker build … e3s4 && STEADYINVEST_PORT=18234 docker/test-image.sh e3s4` -- "All checks passed", with `entry.test.ts` (ended lock keeps the field read-only, "Modifier à nouveau") and `shared.test.ts` (Anna, Gina, Iris in three contexts: holder band per level and disabled Edit with its reason, "saved changes — Show them" with focus kept, 5 s poll and none while hidden, second tab "Modifier ici", administrator end with the last input in the confirmation and the holder told who, end warning and "Keep editing", idle end message with the unconfirmed field, network cut and ended session with Retry); image removed. No real EODHD request.
+
+**After the independent review of PR #316 (2026-12-18):** fmt, clippy, `cargo test --workspace` and `npm run check`/`npm test` pass again; the image test passes with the in-page end dialog.
 
 **Commands:**
 - `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace --locked` -- all pass
