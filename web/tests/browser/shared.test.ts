@@ -65,8 +65,9 @@ test('the others see who edits, and Edit is disabled with the reason', async () 
 	await expect(gina.getByText(band)).toBeVisible();
 	const edit = gina.getByRole('button', { name: 'Edit', exact: true });
 	await expect(edit).toBeDisabled();
-	await expect(edit).toHaveAccessibleDescription('Anna is editing this study.');
-	await expect(gina.getByText('Anna is editing this study.')).toBeVisible();
+	// The reason is the band, said once (UX review 2026-12-18, item 7).
+	await expect(edit).toHaveAccessibleDescription(band);
+	await expect(gina.getByText('Anna is editing this study.')).toHaveCount(0);
 	await expectSoundPage(gina);
 
 	// A read-only member: the band of their level, and nothing to edit.
@@ -208,14 +209,18 @@ test('the end warning offers Keep editing, and an end keeps the field not confir
 		}
 		await route.fulfill({ response, json: state });
 	});
-	await expect(gina.getByText(new RegExp(`^Editing ends at ${time} without more input\\.`))).toBeVisible({
-		timeout: 8000
-	});
+	// A warning by its word and its sign, with a countdown (UX review 2026-12-18, item 8).
+	const warning = gina.locator('[data-warning]');
+	await expect(warning).toContainText(
+		new RegExp(`^⚠\\s*Attention:\\s*Editing ends at ${time} without more input\\.`),
+		{ timeout: 8000 }
+	);
+	await expect(warning.locator('[data-countdown]')).toHaveText(/^\(1 min \d\d s left\)$/);
 	const signalled = gina.waitForResponse((r) => r.url().endsWith('/lock/activity'));
 	await gina.getByRole('button', { name: 'Keep editing' }).click();
 	expect((await signalled).status()).toBe(204);
 	await gina.unroute(LOCK_STATE);
-	await expect(gina.getByText(/^Editing ends at/)).toHaveCount(0, { timeout: 8000 });
+	await expect(warning).toHaveCount(0, { timeout: 8000 });
 
 	// E03-REQ-57, 58 — the lock ends without input: when and why, and the field not confirmed.
 	const lowPe = gina.getByLabel('Average low P/E', { exact: true });

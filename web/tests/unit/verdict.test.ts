@@ -65,9 +65,8 @@ test('a provisional verdict says so in text, with the date of its data and why',
 	expect(isFull(checked, 'validated')).toBe(true);
 	expect(integrityText(checked, price, 'draft')).toBe('Provisional · data of 15.12.2026 · not validated');
 	expect(isFull(checked, 'draft')).toBe(false);
-	expect(integrityText(checked, price, 'changed')).toBe(
-		'Provisional · data of 15.12.2026 · changed since the validation'
-	);
+	// A changed study says so in its state line, not twice (UX review 2026-12-18).
+	expect(integrityText(checked, price, 'changed')).toBe('Provisional · data of 15.12.2026');
 	expect(isFull(checked, 'changed')).toBe(false);
 	const study = { price, verdict, state: 'validated' } as Study;
 	expect(verdictSummary(study)).toBe(

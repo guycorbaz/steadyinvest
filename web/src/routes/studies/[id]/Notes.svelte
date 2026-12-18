@@ -128,7 +128,7 @@
 									onclick={() => correct(note)}
 									disabled={sending}
 									aria-label={t('notes-correct-of', { date: shortMoment(note.at) })}
-									class="rounded border border-field px-2 hover:bg-surface disabled:opacity-60"
+									class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface disabled:opacity-60"
 								>
 									{t('notes-correct')}
 								</button>
@@ -142,7 +142,7 @@
 										name: note.author,
 										date: shortMoment(note.at)
 									})}
-									class="rounded border border-field px-2 hover:bg-surface disabled:opacity-60"
+									class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface disabled:opacity-60"
 								>
 									{t('notes-withdraw')}
 								</button>
@@ -179,8 +179,13 @@
 				required
 				class="h-24 w-full rounded border border-field px-2 py-1"
 			></textarea>
-			<label class="flex items-start gap-2">
-				<input type="checkbox" bind:checked={concern} aria-describedby="concern-hint" class="mt-1" />
+			<label class="flex min-h-6 items-center gap-2 max-sm:min-h-8">
+				<input
+					type="checkbox"
+					bind:checked={concern}
+					aria-describedby="concern-hint"
+					class="size-4 max-sm:size-5"
+				/>
 				<span>{t('notes-mark-concern')}</span>
 			</label>
 			<p id="concern-hint" class="text-muted">{t('notes-concern-hint')}</p>
