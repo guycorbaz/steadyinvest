@@ -3,14 +3,14 @@ title: "A member validates a study and compares with the validation"
 type: feature
 ticket: 7
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: '6aff63bf8c79700482e653139135a038694f9961'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick-self]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
@@ -55,7 +55,7 @@ context:
 
 ## Code Map
 
-- `crates/store/migrations/0008_validation.sql` (new) -- `study_revisions.validation jsonb` (NULL except kind `validation`). History table: INSERT only.
+- `crates/store/migrations/0008_validation.sql` (new) -- table `study_validations (revision_id uuid PRIMARY KEY REFERENCES study_revisions, verdict jsonb NOT NULL)`; a history table: INSERT/SELECT only (rights test extended).
 - `crates/store/src/studies.rs` -- `NewEntry.validation`; `add_entry` inserts it; `Validation {number, author, at, verdict, judgment, rationale, facts}` and `StoredStudy.validation` (latest revision with a validation); `studies()` lines gain latest state, validation, editor; `last_validations()` for the watchlist.
 - `crates/report/src/frozen.rs` -- add `FIGURE_SCALE`, `rounded(&FrozenVerdict)`, `same_figure`, `differences(validated, present)`; reuse `form::freeze` and `form::verdict_record`. Do not change `same`/`causes`.
 - `crates/services/src/studies.rs` -- `figures()` gains `now`, the open gates, low confidence and the rounded current record; `StudyView` gains `open_gates`, `record`, `validation`, `state`; `freeze()`; list lines with state, editor (idle-aware).
@@ -63,20 +63,20 @@ context:
 - `crates/services/src/form.rs` -- JSON `state`, `blockers`, `validation {by, at, revision, differences, rows}`, `verdict.criteria`; `position(frozen)`.
 - `crates/services/src/{lib.rs,provider.rs}` -- `Refusal::ValidationBlocked`; watchlist zone.
 - `crates/server/src/{routes.rs,answers.rs}`, `tests/http.rs` -- `POST /studies/{id}/validation`; list and watchlist columns; code `validation_blocked` 409.
-- `web/src/lib/{commands.ts,verdict.ts}`, `web/src/routes/studies/[id]/{+page.svelte,VerdictBar.svelte,Validation.svelte (new)}`, `web/src/routes/{studies,watchlist}/+page.svelte`, `locales/{en,fr}/app.ftl`.
+- `web/src/lib/{commands.ts,verdict.ts}`, `web/src/routes/studies/[id]/{+page.svelte,VerdictBar.svelte,Comparison.svelte (new)}`, `web/src/routes/{studies,watchlist}/+page.svelte`, `locales/{en,fr}/app.ftl`.
 - Tests: `crates/report` unit tests, `crates/services/tests/validation.rs` (new), `web/tests/browser/validation.test.ts` (new) after `chart` in `docker/test-image.sh`; manual `docs/manual/user-manual.tex`; screens document (decisions).
 
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `crates/report/src/frozen.rs` -- rounding, tolerance, differences + unit tests (1e-23) -- E03-REQ-99, 100, 104.
-- [ ] `crates/store/{migrations/0008_validation.sql,src/studies.rs}` -- validation column, latest validation, list lines -- E03-REQ-98, 20.
-- [ ] `crates/services/src/{studies.rs,validation.rs,form.rs,lib.rs,provider.rs}` -- blockers, validate, state, band, rows, criteria, lists -- E03-REQ-91 to 105.
-- [ ] `crates/server/src/{routes.rs,answers.rs}`, `tests/http.rs` -- route, codes, columns.
-- [ ] `crates/services/tests/validation.rs` -- matrix rows; every golden case that its blockers allow is validated and stays validated with no band.
-- [ ] `web/...`, `locales/*` -- panel, Validate, state line, band, compare, criteria, lists.
-- [ ] `web/tests/browser/validation.test.ts`, `docker/test-image.sh` -- browser rows 91/92, 98/101, 102, 104/105, 20, 13; axe.
-- [ ] `docs/manual/user-manual.tex`, screens document -- decisions (checklist §8).
+- [x] `crates/report/src/frozen.rs` -- rounding, tolerance, differences + unit tests (1e-23) -- E03-REQ-99, 100, 104.
+- [x] `crates/store/{migrations/0008_validation.sql,src/studies.rs}` -- validation table, latest validation, list lines -- E03-REQ-98, 20.
+- [x] `crates/services/src/{studies.rs,validation.rs,form.rs,lib.rs,provider.rs}` -- blockers, validate, state, band, rows, criteria, lists -- E03-REQ-91 to 105.
+- [x] `crates/server/src/{routes.rs,answers.rs}`, `tests/http.rs` -- route, codes, columns.
+- [x] `crates/services/tests/validation.rs` -- matrix rows; every golden case that its blockers allow is validated and stays validated with no band.
+- [x] `web/...`, `locales/*` -- panel, Validate, state line, band, compare, criteria, lists.
+- [x] `web/tests/browser/validation.test.ts`, `docker/test-image.sh` -- browser rows 91/92, 98/101, 102, 104/105, 20, 13; axe.
+- [x] `docs/manual/user-manual.tex`, screens document -- decisions (checklist §8).
 
 **Acceptance Criteria:**
 - WHEN a validation is refused, the server shall add no revision.
@@ -85,9 +85,27 @@ context:
 
 ## Implementation Notes
 
+- The validation is kept in a new history table `study_validations` (one row per validation revision) rather than a column: the store's backup test requires the latest migration to create a table, and a separate table keeps `study_revisions` unchanged. The rights test now also refuses UPDATE and DELETE on it.
+- `figures()` takes `now` so that the price gate and the frozen record use the same clock as the validation.
+- `golden_facts` moved to `crates/services/tests/common/mod.rs` so that the studies and the validation tests share it. Every golden case that nothing blocks is validated and stays validated with no band; g08 and g09 stay drafts by design (few years, typed currency).
+- The bar says the state only once a validation exists; a draft is already said in the header ("Draft"), and two "Draft" texts broke an earlier test's locator.
+- The comparison is its own component (`Comparison.svelte`), below the sticky verdict block, for every reader; section 4 lists the four criteria.
+- `deferred-work.md`: the typed-currency item of story 3.3 is marked done by the `currency` blocker.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Review run by the implementing agent itself (the coordinator's brief forbade sub-subagents), reading the staged diff against the plan, the arch spine and the checklist.
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---------|---------|-------|----------|
+| 1 | Blockers are computed outside the write transaction: a concurrent change could slip in between. | false | rejected | `write` checks the lock and the version inside the transaction (AD-8); any change in between bumps the version and the validation is refused `stale_version`. |
+| 2 | Undo after a validation could take back the validation. | false | rejected | `undo` only picks revisions of kind `entry`; a `validation` revision is never chosen. Undoing an earlier entry makes the study "changed", as intended. |
+| 3 | The studies list runs two queries per study (latest state, last validation). | low | rejected | A club holds tens of studies; the fix (one joined query) adds complexity for no visible gain. |
+| 4 | The bar does not hatch a draft as screens §4 draws it. | medium | defer (owner) | Deliberate: story 3.5's colour rule follows integrity; the state is in text. Recorded in the screens document as an [OWNER] item for H3. |
+| 5 | Browser test: the row locator `/^Cours /` matched the criterion row "Cours dans la zone d'achat". | low | patch | Fixed with an exact row-header filter; image test then passed. |
+| 6 | Two "Brouillon" texts on a draft broke `studies.test.ts`. | low | patch | The bar's state line now shows only once a validation exists. |
 
 ## Design Notes
 
@@ -101,8 +119,10 @@ context:
 
 ## Verification
 
+**Record (2026-12-18):** `cargo test --workspace --locked` 54 suites ok, no failure (golden cases unchanged); `cargo fmt --all --check` clean; clippy `-D warnings` clean; `npm run check` 0 errors 0 warnings; `npm test` 26 passed; image test `e3s7` "All checks passed" (validation browser test included), image removed. No EODHD call: the local stand-in only.
+
 **Commands:**
 - `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace --locked` -- all pass, golden cases unchanged
 - `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` -- clean
-- `cd web && npm run check && npm run lint && npm test` -- pass
+- `cd web && npm run check && npm test` -- pass (the web app has no `lint` script; CI runs check and test)
 - `docker build -q -f docker/Dockerfile -t gcorbaz/steadyinvest:e3s7 . && STEADYINVEST_PORT=18237 docker/test-image.sh e3s7` -- "All checks passed", then remove the image

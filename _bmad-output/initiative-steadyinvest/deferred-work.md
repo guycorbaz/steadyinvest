@@ -82,6 +82,7 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
   summary: Figures typed on an empty study before a fetch in another currency keep their typed currency and still feed the engine unconverted once the provider's currency applies.
   evidence: `engine_study` builds cells from `Fact.value` only (story 3.2 design: statements pass unconverted); AD-3 asks `services` to convert before any comparison. A typed EUR high/low price beside a CHF price can shift the zones. Needs an owner rule (convert, mark, or ask the member to retype) — a fit for the FX work or story 3.7 blockers.
+  done (story 3.7, 2026-12-18, on the owner's mandate): a typed yearly figure whose currency is not the study's blocks the validation (`currency`), and the panel asks the member to type it again; the bar still uses it unconverted until then.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
   summary: A typed price, like "Refresh price", is dated by the UTC day, so a price typed between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
   evidence: `services::entry` and `refresh_price` use `TimeZone::UTC.to_datetime(now).date()`; the conventions show dates in the installation's time zone. Settle with the installation time zone setting (none exists yet).
@@ -95,3 +96,6 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
 - source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-the-proposed-projection-and-the-verdict-bar-plan.md`
   summary: Two notions of a stale price exist: the web verdict counts 7 calendar days by the UTC date (`services::studies::PRICE_STALE_DAYS`), while `report::price_age` counts trading days in the owner's time zone; epic-automatic-data must unify them.
   evidence: Story 3.5 follows the epic Notes (7 calendar days) and marks the read copy `aged`; `report::price_age::apply_price_age` (desktop rule, default 1 trading day) is not called by `services`. Independent review of PR #317.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-validates-a-study-and-compares-with-the-validation-plan.md`
+  summary: The verdict bar keeps story 3.5's colour rule (integrity) and says the study's state in text, while screens §4 hatches a draft; the owner settles which rule applies.
+  evidence: `VerdictBar.svelte` colours by `verdict.integrity`; screens document, Validation section, [OWNER] line of story 3.7.
