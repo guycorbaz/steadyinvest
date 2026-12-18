@@ -1071,7 +1071,7 @@
 		</div>
 	{/if}
 	</div>
-	<p class="sr-only" aria-live="polite">{announced}</p>
+	<p id="verdict-announced" class="sr-only" aria-live="polite">{announced}</p>
 
 	<!-- E03-REQ-45 to 51 — the judgments of the study, typed by the lock holder. -->
 	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
