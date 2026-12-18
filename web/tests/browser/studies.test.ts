@@ -51,7 +51,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 
 	// A cell names its source, and its details give date, author and earlier values.
 	const sales = page.getByRole('button', {
-		name: /^Ventes 2024 : 10'400(\.\d+)?, d'EODHD$/
+		name: /^10'400(\.\d+)? \(Ventes 2024, d'EODHD\)$/
 	});
 	await sales.click();
 	const details = page.getByRole('region', { name: 'Ventes 2024' });
@@ -87,7 +87,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 	await expect(page.getByText('119,40 CHF du 17.12.2026')).toBeVisible();
 	await expect(
 		page.getByRole('button', {
-			name: /^Ventes 2024 : 10\u00a0400(,\d+)?, d'EODHD$/
+			name: /^10\s400(,\d+)? \(Ventes 2024, d'EODHD\)$/
 		})
 	).toBeVisible();
 

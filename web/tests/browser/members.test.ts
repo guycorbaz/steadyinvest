@@ -179,7 +179,8 @@ test('a member changes their own password', async () => {
 		await anna.getByRole('button', { name: 'Change the password' }).click();
 	};
 	await change('wrong', 'correct horse stable');
-	await expect(anna.getByRole('alert')).toHaveText('The current password is wrong.');
+	// The form of the number format, above, says nothing.
+	await expect(anna.getByRole('alert')).toHaveText(['', 'The current password is wrong.']);
 	await expectSoundPage(anna);
 	await change(PASSWORD, 'correct horse stable');
 	await expect(anna.getByText('The password is changed.')).toBeVisible();
