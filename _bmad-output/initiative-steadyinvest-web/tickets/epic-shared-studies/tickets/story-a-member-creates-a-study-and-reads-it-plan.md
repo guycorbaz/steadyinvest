@@ -1,5 +1,95 @@
 ---
 title: "A member creates a study and reads it"
+type: feature
 ticket: 2
-status: draft
+created: '2026-12-18'
+status: in-progress
+baseline_revision: 'e792cb018c46b9377ff145b25d6cf681b1402435'
+route: full
+route_source: auto
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+context:
+  - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
+  - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
+  - docs/review-checklist.md
 ---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Traces:** E03-REQ-16, E03-REQ-17, E03-REQ-18, E03-REQ-19, E03-REQ-20, E03-REQ-21, E03-REQ-22, E03-REQ-23, E03-REQ-24, E03-REQ-25, E03-REQ-26, E03-REQ-27, E03-REQ-28, E03-REQ-29, E03-REQ-30; INV-2, INV-4, INV-5, INV-8; leftovers of 3.1: E03-REQ-12 (studied securities on the watchlist), E03-REQ-15 (removal leaves the study unchanged)
+
+**Problem:** A fetched company has facts and a watchlist line, but no study: nobody can read its SSG form.
+
+**Approach:** A studies member creates one study per security, from the stored facts of a fetch or empty. Its first revision records the fact revisions it uses. The server builds the engine frame from those facts with the latest price and trailing EPS (`report::form::build_frame`), and returns the header and sections 1 to 5 with display-rounded figures; the page renders the form for reading, foldable per member, in the member's number format.
+
+## Boundaries & Constraints
+
+**Always:** INV-2 (Accepted facts), INV-4 (Nothing erased), INV-5 (Exact amounts), INV-8 (Neutral wording). Studies, revisions and the facts a revision uses are history (INSERT/SELECT only); only the fold state is changeable. SQL in `store` only; rights in `services`; every figure from `core` on the server, sent as decimal strings (AD-10); every text in both catalogues; refusals are codes.
+
+**Never:** call the real EODHD service in a test; build entry, tags or the lock (3.3, 3.4), the verdict bar, zone names, proposed projection (3.5), charts (3.6), validation (3.7), notes or history (3.8), parking new facts (epic-automatic-data), FX conversion of statements.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E03-REQ-16 | Second creation | Study of NESN.SW exists | The existing study's id; no second row (unique security) | — |
+| E03-REQ-17, E03-REQ-25 | Create after fetch | Fetched NESN.SW | Revision 1 names every yearly fact revision it uses; cells filled | Never fetched → `unknown_security` |
+| E03-REQ-18 | Partial fetch | A year without dividend | Cell marked missing; study created | — |
+| E03-REQ-19 | Empty study | Ticker, currency | Study with no fact; form with "—" | Bad currency → `invalid_currency` |
+| E03-REQ-26 | Fetch again | Sales changed, new price | Study keeps the earlier sales revision; price and trailing EPS follow | — |
+| E03-REQ-27 | Refresh price | Studies member | One paced `/eod` request; new price fact and date | Provider reasons of 3.1 |
+| E03-REQ-28 | Golden cases | Each golden loaded as a study | Server outputs equal the engine on the same inputs | — |
+| E03-REQ-30 | Two currencies | Quote GBP, statements USD | Header names both | — |
+| E03-REQ-12, E03-REQ-15 | Watchlist | Studied security, then removed | Listed, then hidden with a record; study unchanged | — |
+| Levels | Read-only member | Create, refresh | `not_allowed`; reading allowed | — |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `crates/store/migrations/0005_studies.sql` (new) -- `studies` (unique security), `study_revisions`, `study_revision_facts`, `study_folds` (changeable), `members.number_format`, `facts.member_id`, `security_profiles.listing_subunit`.
+- `crates/store/src/{securities.rs,studies.rs,rights.rs,accounts.rs}` -- `record_fetch` gains the member; watchlist query adds studied securities; studies use cases; `CHANGEABLE` gets `study_folds`.
+- `crates/ingestion/src/{adapters/eodhd.rs,fetch.rs}` -- one-request close (`/eod` from a date) for "Refresh price".
+- `crates/services/src/{studies.rs,form.rs,access.rs,accounts.rs,provider.rs}` -- create/open/list/refresh/fold, frame via `report::form::build_frame`, form JSON rounded with `core::rounding`; `EditStudies` permission; number format.
+- `crates/server/src/{routes.rs,answers.rs,settings.rs,main.rs}`, `tests/http.rs` -- routes, codes, `STEADYINVEST_EODHD_ADDRESS` (tests only).
+- `web/src/lib/{commands.ts,text.svelte.ts}`, `web/src/routes/studies/...`, `account`, `+layout.svelte`, `locales/*/app.ftl`, `web/tests/*`, `docker/test-image.sh` (a static stand-in for EODHD).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `store` -- migration 0005, studies store, watchlist with studied securities, fold upsert, number format; store tests (rights list).
+- [ ] `ingestion` -- `fetch_close` with one request; unit test.
+- [ ] `services` -- studies use cases, form JSON, permissions; tests: create/partial/empty/one per security/fetch again/refresh counting requests/golden cases/two currencies/restart/watchlist/levels.
+- [ ] `server` -- routes `/studies`, `/studies/{id}`, `/studies/{id}/price`, `/studies/{id}/folds`, `/number-format`; levels test.
+- [ ] `web` -- Studies list, New study, Study page (header, sections 1–5 foldable with summaries, lettered columns, source marks, cell details), number format in My account; catalogue EN/FR; unit and browser tests; image test with a static EODHD stand-in.
+
+**Acceptance Criteria:**
+- WHEN the server restarts, the study shall be present and unchanged.
+- The browser shall calculate no financial value: figures arrive as strings and only their separators change.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+- Facts used: a revision pins the yearly facts (sales, eps, high/low price, dividend, pre-tax profit, book value) by fact id. Price and trailing EPS are never pinned: the latest by session date or period.
+- Cells come from the pinned facts, all in the quote currency for the engine (the desktop behaviour: statements in another currency pass unconverted); the header names both currencies and says the figures are not converted.
+- Section 4 shows the four zone bounds as numbers; zone names wait for 3.5 (their wording exception).
+- Refresh price: `/eod` from 14 days before today, last close as traded (AD-11), hundredths converted with the profile's `listing_subunit`; split checks belong to epic-automatic-data.
+
+## Verification
+
+**Commands:**
+- `CARGO_TARGET_DIR=/home/gcorbaz/devel/steadyinvest/target cargo test --workspace --locked` -- all pass
+- `cargo fmt --all --check`; `cargo clippy --all-targets --all-features --locked -- -D warnings` -- clean
+- `cd web && npm run check && npm test` -- pass
+- `docker build -q -f docker/Dockerfile -t gcorbaz/steadyinvest:e3s2 . && STEADYINVEST_PORT=18232 docker/test-image.sh e3s2` -- "All checks passed"

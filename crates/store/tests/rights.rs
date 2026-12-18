@@ -16,6 +16,11 @@ async fn the_application_cannot_change_or_delete_history() {
         "DELETE FROM facts",
         "UPDATE security_profiles SET name = 'other'",
         "DELETE FROM watchlist_events",
+        "UPDATE studies SET company_name = 'other'",
+        "DELETE FROM study_revisions",
+        "UPDATE study_revisions SET judgment = '{}'",
+        "DELETE FROM study_revision_facts",
+        "DELETE FROM study_folds",
         "UPDATE securities SET symbol = 'other'",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
@@ -32,7 +37,7 @@ async fn the_application_cannot_change_or_delete_history() {
     // Every table that can change is listed on purpose; the rest is history.
     assert_eq!(
         store.tables_with_right("UPDATE").await,
-        ["members", "sessions"]
+        ["members", "sessions", "study_folds"]
     );
     assert_eq!(
         store.tables_with_right("DELETE").await,
