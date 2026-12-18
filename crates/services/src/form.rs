@@ -410,23 +410,41 @@ fn comparison(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Value> 
     ]
 }
 
+/// What makes the band and the rows of the comparison. Without present figures the zone is no
+/// longer known (the band says so), and each validated figure stands beside `null` ("—").
+fn compared(
+    validated: &FrozenVerdict,
+    present: Option<&FrozenVerdict>,
+) -> (Vec<&'static str>, Vec<Value>) {
+    match present {
+        Some(present) => (
+            differences(validated, present)
+                .into_iter()
+                .map(difference_code)
+                .collect(),
+            comparison(validated, present),
+        ),
+        None => (
+            vec![difference_code(Difference::Zone)],
+            comparison(validated, validated)
+                .into_iter()
+                .map(|mut row| {
+                    row["present"] = Value::Null;
+                    row["differs"] = Value::Bool(true);
+                    row
+                })
+                .collect(),
+        ),
+    }
+}
+
 /// The latest validation (E03-REQ-98, 101, 104, 105): who and when, what makes the band, and
 /// the comparison. `null` for a draft.
 fn validation_json(view: &StudyView) -> Value {
     let Some(v) = &view.validation else {
         return Value::Null;
     };
-    let (differences, rows) = match &view.record {
-        Some(present) => (
-            differences(&v.verdict, present)
-                .into_iter()
-                .map(difference_code)
-                .collect::<Vec<_>>(),
-            comparison(&v.verdict, present),
-        ),
-        // No present figures: nothing to set beside the validated ones.
-        None => (Vec::new(), Vec::new()),
-    };
+    let (differences, rows) = compared(&v.verdict, view.record.as_ref());
     json!({
         "by": v.by,
         "at": v.at.to_string(),
@@ -714,4 +732,46 @@ pub fn study_json(view: &StudyView) -> Value {
         "chart": chart(view),
         "verdict": verdict_json(view),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use steadyinvest_contract::{FrozenCriterion, FrozenUpsideDownside, Timestamp};
+
+    #[test]
+    fn without_present_figures_the_band_names_the_zone_and_each_row_shows_a_dash() {
+        let validated = FrozenVerdict {
+            frozen_at: Timestamp("2026-12-18T12:00:00Z".to_string()),
+            method_version: "ssg-1.3.0".to_string(),
+            inputs_hash: "h".to_string(),
+            quality_value_candidate: false,
+            present_zone: None,
+            ud_at_or_above_target: FrozenCriterion::Met,
+            relative_value_below_ceiling: FrozenCriterion::Unmet,
+            present_price_in_low_zone: FrozenCriterion::Unmet,
+            appreciation_at_or_above_double: FrozenCriterion::Met,
+            upside_downside: FrozenUpsideDownside::Unknown,
+            relative_value_pct: None,
+            projected_appreciation_pct: None,
+            total_return_pct: None,
+            appreciation_only_pct: None,
+            zones: None,
+            inputs: BTreeMap::new(),
+        };
+        let (differences, rows) = compared(&validated, None);
+        assert_eq!(differences, ["zone"]);
+        assert!(!rows.is_empty());
+        for row in &rows {
+            assert_eq!(row["present"], Value::Null, "{row}");
+            assert_eq!(row["differs"], true, "{row}");
+        }
+        let method = rows.iter().find(|r| r["key"] == "method").unwrap();
+        assert_eq!(method["validated"], "ssg-1.3.0");
+        // With the same figures, nothing differs.
+        let (differences, rows) = compared(&validated, Some(&validated));
+        assert!(differences.is_empty());
+        assert!(rows.iter().all(|r| r["differs"] == false));
+    }
 }

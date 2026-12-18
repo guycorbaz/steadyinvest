@@ -65,7 +65,9 @@ test('each row of the comparison gives both sides in words', () => {
 		{ key: 'total_return', validated: '1234.5', present: null, differs: true },
 		{ key: 'forecast_high', validated: '200.00', present: '200.00', differs: false },
 		{ key: 'criterion_appreciation', validated: 'met', present: 'unmet', differs: true },
-		{ key: 'method', validated: 'ssg-1.3.0', present: 'ssg-1.3.0', differs: false }
+		{ key: 'method', validated: 'ssg-1.3.0', present: 'ssg-1.3.0', differs: false },
+		// The present figures do not calculate together: "—" beside the validated value.
+		{ key: 'criterion_ratio', validated: 'unmet', present: null, differs: true }
 	];
 	expect(rows.map((r) => [rowName(r.key), rowValue(r, 'validated'), rowValue(r, 'present')])).toEqual([
 		['Zone', 'Hold zone', 'Buy zone'],
@@ -73,7 +75,8 @@ test('each row of the comparison gives both sides in words', () => {
 		['Projected return a year', "1'234.5 %", '—'],
 		['Forecast high price', '200.00', '200.00'],
 		['Appreciation at least double', 'met', 'not met'],
-		['Method version', 'ssg-1.3.0', 'ssg-1.3.0']
+		['Method version', 'ssg-1.3.0', 'ssg-1.3.0'],
+		['Upside/downside at least 3', 'not met', '—']
 	]);
 });
 
@@ -101,4 +104,7 @@ test('the panel counts the figures of each kind and names each judgment, each wi
 	// Each item leads to the first of its places.
 	expect(items[0]?.place).toEqual({ kind: 'to_review', figure: 'eps', year: 2021 });
 	expect(blockerItems([], String)).toEqual([]);
+	expect(blockerItems([{ kind: 'already_validated' }], String)[0]?.text).toBe(
+		'Already validated, nothing changed since'
+	);
 });

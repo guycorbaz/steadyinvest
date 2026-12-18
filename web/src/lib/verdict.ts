@@ -183,9 +183,11 @@ export function rowName(key: ComparedRow['key']): string {
 
 /** One side of a figure of the comparison, in words; `—` when there is none. */
 export function rowValue(row: ComparedRow, side: 'validated' | 'present'): string {
+	// No present figures: each validated one stands beside "—".
+	if (row[side] === null) return t('study-none');
 	switch (row.key) {
 		case 'position':
-			return row[side] === null ? t('study-none') : positionText(row[side]);
+			return positionText(row[side]);
 		case 'ratio':
 			return ratioText(row[side]);
 		case 'method':

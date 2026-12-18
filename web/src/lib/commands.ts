@@ -243,14 +243,24 @@ export type Blocker =
 	| { kind: 'unchecked' | 'to_review' | 'missing'; figure: YearlyKind; year: number }
 	| { kind: 'currency'; figure: YearlyKind; year: number; currency: string }
 	| { kind: 'proposed' | 'empty_judgment'; field: DecimalJudgment }
-	| { kind: 'rationale' | 'stale_price' | 'missing_price' | 'few_years' | 'no_figures' };
+	| {
+			kind:
+				| 'rationale'
+				| 'stale_price'
+				| 'missing_price'
+				| 'few_years'
+				| 'no_figures'
+				| 'not_full'
+				| 'already_validated';
+	  };
 /** What differs from the validation enough to show the band (E03-REQ-104). */
 export type Difference = 'zone' | 'ratio' | 'relative_value' | 'low_zone' | 'appreciation' | 'method';
 /** One figure of the comparison (E03-REQ-105): numbers are display strings; the position, the
- * criteria, the ratio and the method are codes. */
+ * criteria, the ratio and the method are codes. `present` is null when the present figures do
+ * not calculate together. */
 export type ComparedRow =
-	| { key: 'position'; validated: Position; present: Position; differs: boolean }
-	| { key: 'ratio'; validated: Ratio; present: Ratio; differs: boolean }
+	| { key: 'position'; validated: Position; present: Position | null; differs: boolean }
+	| { key: 'ratio'; validated: Ratio; present: Ratio | null; differs: boolean }
 	| {
 			key:
 				| 'criterion_ratio'
@@ -258,10 +268,10 @@ export type ComparedRow =
 				| 'criterion_low_zone'
 				| 'criterion_appreciation';
 			validated: Criterion;
-			present: Criterion;
+			present: Criterion | null;
 			differs: boolean;
 	  }
-	| { key: 'method'; validated: string; present: string; differs: boolean }
+	| { key: 'method'; validated: string; present: string | null; differs: boolean }
 	| {
 			key:
 				| 'price'
