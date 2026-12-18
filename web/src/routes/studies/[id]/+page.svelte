@@ -672,7 +672,10 @@
 		done = null;
 		refusal = await attempt(async () => {
 			await server.refreshPrice(id);
+			const before = study ? verdictSummary(study) : '';
 			await read();
+			// A new price recalculates the verdict: said once, like after an entry.
+			announce(before);
 			done = t('study-price-refreshed');
 		});
 		refreshing = false;

@@ -270,12 +270,16 @@ async fn accept_and_type_store_the_members_judgment_and_no_line_proposes_nothing
         accepted["figures"]["s4"]["high_eps_source"],
         "judged_growth"
     );
-    // Accepting what is already the judgment changes nothing.
-    let again = editing
-        .enter(accept("projected_eps_growth_pct"))
-        .await
-        .unwrap();
-    assert_eq!(again["version"], accepted["version"]);
+    // Once the growth is judged, nothing is proposed beside it: Accept is refused, nothing
+    // written.
+    assert!(matches!(
+        editing.enter(accept("projected_eps_growth_pct")).await,
+        Err(Refusal::NoProposal)
+    ));
+    assert_eq!(
+        read(&here.services, &bob, id).await["version"],
+        accepted["version"]
+    );
 
     here.clock.advance(SignedDuration::from_mins(1));
     let own = editing

@@ -28,12 +28,12 @@ use steadyinvest_contract::{
     FrozenVerdict, FrozenZone, FrozenZoneBounds, Judgment, MarketFacts, Money, PriceFact, Study,
     Timestamp,
 };
+use steadyinvest_core::method::LOAD_BEARING_JUDGMENT_INPUTS;
 use steadyinvest_core::normalize::{
     self, CanonicalFinancials, CanonicalYear, Finding, NormalizeError, RawAmount, RawFinancials,
     RawYear, YearUsability,
 };
 use steadyinvest_core::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
-use steadyinvest_core::method::LOAD_BEARING_JUDGMENT_INPUTS;
 use steadyinvest_core::verdict::{GateState, InputGates, StudySnapshot, YearGates};
 
 // ── contract → core mapping (pure, unit-tested, no I/O) ──

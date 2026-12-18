@@ -747,8 +747,9 @@ impl Services {
                     .map(crate::form::proposed_growth)
                     .map_err(|_| Refusal::NoProposal)?;
                 let slot = slot(&mut judgment, field).ok_or(Refusal::InvalidEntry)?;
-                if slot.map(Money::as_decimal) == Some(value) {
-                    return Ok(None);
+                // A judged growth hides the proposal: nothing is proposed beside it any more.
+                if slot.is_some() {
+                    return Err(Refusal::NoProposal);
                 }
                 *slot = Some(Money::from(value));
                 judged = Some(*field);

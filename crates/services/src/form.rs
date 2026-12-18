@@ -8,10 +8,10 @@ use crate::studies::{CellView, StudyView};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use steadyinvest_contract::ForecastLowOption;
+use steadyinvest_core::method::{growth_warning_pct, spread_warning_pct};
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
 use steadyinvest_core::ssg::{
-    EstimateSource, NoTrendLine, PricePosition, Trend, TrendLine, TrendWarning, UpsideDownside,
-    Zone,
+    EstimateSource, NoTrendLine, PricePosition, Trend, TrendLine, UpsideDownside, Zone,
 };
 use steadyinvest_store::Fact;
 
@@ -152,17 +152,20 @@ fn proposal(
     let (Ok(line), None) = (line, judged) else {
         return Value::Null;
     };
-    let warnings: Vec<&str> = line
-        .warnings()
-        .into_iter()
-        .filter_map(|w| match w {
-            TrendWarning::FastGrowth => Some("fast_growth"),
-            TrendWarning::Irregular => earnings.then_some("irregular"),
-        })
-        .collect();
+    // The thresholds of the engine (`TrendLine::warnings`), applied to the values as shown: "20.0 %"
+    // never stands beside "Above 20 % a year".
+    let growth = proposed_growth(line);
+    let spread = round_for_display(line.spread_pct, DisplayField::Percent);
+    let mut warnings = Vec::new();
+    if growth > growth_warning_pct() {
+        warnings.push("fast_growth");
+    }
+    if earnings && spread > spread_warning_pct() {
+        warnings.push("irregular");
+    }
     json!({
-        "growth": shown(proposed_growth(line), DisplayField::Percent),
-        "spread": shown(line.spread_pct, DisplayField::Percent),
+        "growth": shown(growth, DisplayField::Percent),
+        "spread": shown(spread, DisplayField::Percent),
         "warnings": warnings,
     })
 }

@@ -92,6 +92,8 @@ context:
 - The existing `studies.test.ts` matched the header's price as a substring; the bar repeats it ("Cours 119.40 CHF du …"), so those three checks are now exact.
 - Screens document: two lines under "Proposed projection" carry the decisions above (checklist §8). User manual: subsection "The proposed growth and the verdict bar".
 
+- After the independent review of PR #317 (lead session): `report::form::build_frame` closes the high-estimate gate again (`Missing`) when the engine derives no high estimate although a growth is judged (a loss year kept, too few years after exclusions): never Full, never frozen. Same inputs, same digest; core untouched. Warnings are tested on the values as shown. Accept is refused (`no_proposal`) once the growth is judged. "Refresh price" announces a changed verdict. The hold edge is `#b37a00` (3.7:1 on white).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -106,6 +108,17 @@ Lens `quick` run as a self-review by inspection of the diff since the baseline (
 | 4 | Decisions (accept as shown, judged growth opens the gate, withheld shown as provisional) only in the plan (checklist §8) | low | patch | Two lines in the screens document, "Proposed projection" |
 | 5 | Accept could store a value the page never showed (rounding mismatch) | false | reject | Both the JSON and the stored value come from `form::proposed_growth`; services test compares them |
 
+Independent review of PR #317 (lead session, 2026-12-18): 1 important, 5 minor; all fixed on the branch.
+
+| # | Finding | Verdict | Route | Evidence / handling |
+|---|---------|---------|-------|---------------------|
+| R1 | A judged growth opened the high-EPS gate even when the EPS line fails: Full verdict without forecast high, and freezable | high | patch | `build_frame` rebuilds the snapshot with the gate `Missing` when `estimated_high_eps` is None; report test with a loss year kept (Withheld, `freeze` refused) and with too few kept years |
+| R2 | "20.0 %" could stand beside "Above 20 % a year" | low | patch | Thresholds applied to the rounded growth and spread in `services::form::proposal` |
+| R3 | Two notions of stale | low | defer | Documented in Design Notes and the manual; deferred-work.md entry for epic-automatic-data |
+| R4 | No announcement after "Refresh price" | low | patch | `refresh()` calls `announce(before)` |
+| R5 | Hold edge `#e69f00` 2.25:1 on white | low | patch | Edge `--color-zone-hold-edge: #b37a00` (3.7:1); fill unchanged |
+| R6 | Accept accepted when the growth was already judged | low | patch | `no_proposal`; services test |
+
 ## Design Notes
 
 - Accept stores the proposal **as shown** (rounded to the display scale of a percentage, one decimal): what the member saw is what becomes their judgment, and typing the same number gives the same state. The server computes it again from the stored study; the page sends only the field name.
@@ -113,7 +126,7 @@ Lens `quick` run as a self-review by inspection of the diff since the baseline (
 - Warnings: `fast_growth` on both growth lines ("Above 20 % a year"); `irregular` on the EPS line only (its text names earnings).
 - Verdict integrity: `full` only for `Verdict::Full`; `Provisional` and `Withheld` both show hatched "Provisional", with reasons from the open gates (`missing`, `to_review`, `proposed`, `stale`) and `low_confidence`.
 - Zone `Neutral` is named "hold zone" (screens §5). Hues: buy `#009E73`, hold `#E69F00` with dark ink, sell `#D55E00`, fill 15–18 % with a full-colour edge. "Forecast to review" and "Above the forecast high" carry no zone colour; the latter has a heavier border and a mark in text.
-- Stale price: older than 7 calendar days by the UTC date of the services clock (epic Notes; same day basis as "Refresh price").
+- Stale price: older than 7 calendar days by the UTC date of the services clock (epic Notes; same day basis as "Refresh price"). This is not `report::price_age` (trading days, owner's time zone): two notions coexist until epic-automatic-data unifies them (deferred-work.md).
 
 ## Verification
 

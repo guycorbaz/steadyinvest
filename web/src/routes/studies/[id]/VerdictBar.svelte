@@ -29,6 +29,10 @@
 				return 'var(--color-field)';
 		}
 	});
+	/** The edge of the box: the hue, darker for hold so that it reaches 3:1 on white. */
+	const edge = $derived(
+		verdict?.position === 'hold' ? 'var(--color-zone-hold-edge)' : hue
+	);
 	const zone = $derived(
 		verdict?.position === 'buy' || verdict?.position === 'hold' || verdict?.position === 'sell'
 	);
@@ -43,6 +47,7 @@
 				class:hatched={verdict.integrity !== 'full'}
 				class:signal={verdict.position === 'above_forecast_high'}
 				style:--zone={hue}
+				style:--edge={edge}
 				data-position={verdict.position ?? 'unknown'}
 				data-integrity={verdict.integrity}
 			>
@@ -60,7 +65,7 @@
 
 <style>
 	.verdict {
-		border: 2px solid var(--zone);
+		border: 2px solid var(--edge);
 		background-color: white;
 	}
 	/* A full verdict: the zone's fill, light enough for dark ink (screens, section 6). */
