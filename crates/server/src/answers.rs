@@ -79,6 +79,10 @@ impl From<Refusal> for Answer {
             Refusal::ProviderBusy => Self::new(StatusCode::SERVICE_UNAVAILABLE, "provider_busy"),
             Refusal::ProviderAnswer => Self::new(StatusCode::BAD_GATEWAY, "provider_answer"),
             Refusal::UnknownSecurity => Self::new(StatusCode::NOT_FOUND, "unknown_security"),
+            Refusal::UnknownStudy => Self::new(StatusCode::NOT_FOUND, "unknown_study"),
+            Refusal::UnknownSection => bad("unknown_section"),
+            Refusal::InvalidCurrency => bad("invalid_currency"),
+            Refusal::NoRecentPrice => Self::new(StatusCode::NOT_FOUND, "no_recent_price"),
             Refusal::BackupRunning => Self::new(StatusCode::CONFLICT, "backup_running"),
             Refusal::UnknownBackup => Self::new(StatusCode::NOT_FOUND, "unknown_backup"),
             Refusal::Backup(e) => {

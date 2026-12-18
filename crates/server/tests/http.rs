@@ -113,12 +113,22 @@ async fn from_the_first_page_to_signing_out() {
     let french = json!({ "language": "fr" });
     let changed = here.send("PUT", "/app/language", &cookie, french).await;
     assert_eq!(changed.status, StatusCode::NO_CONTENT);
+    let format = json!({ "number_format": "space" });
+    let changed = here
+        .send("PUT", "/app/number-format", &cookie, format)
+        .await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT);
+    let unknown = json!({ "number_format": "dots" });
+    let refused = here
+        .send("PUT", "/app/number-format", &cookie, unknown)
+        .await;
+    assert_eq!(refused.body["code"], "invalid_request");
     let state = here.get("/app/state", &format!("other=1; {cookie}")).await;
     assert_eq!(state.body["needs_setup"], false);
     assert_eq!(
         state.body["member"],
         json!({ "name": "Anna", "access_level": "administrator", "language": "fr",
-            "must_change_password": false })
+            "must_change_password": false, "number_format": "space" })
     );
 
     let out = here.send("POST", "/app/sign-out", &cookie, json!({})).await;
@@ -261,6 +271,8 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
     let ticker = json!({ "ticker": "NESN.SW" });
     let one = |rest: &str| format!("/app/members/{member}/{rest}");
     let app = |path: &str| format!("/app/{path}");
+    // No study has this identifier: a level that may ask learns that, the others are refused.
+    let study = |rest: &str| format!("/app/studies/{member}{rest}");
     let mail = json!({ "host": "mail", "port": 25, "encryption": "none", "user": "",
         "sender": "a@example.org" });
     vec![
@@ -316,7 +328,23 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
         ("POST", app("securities/fetch"), ticker.clone(), studies),
         ("GET", app("watchlist"), json!({}), Some("read_only")),
         ("POST", app("watchlist"), ticker.clone(), studies),
-        ("POST", app("watchlist/remove"), ticker, studies),
+        ("POST", app("watchlist/remove"), ticker.clone(), studies),
+        (
+            "PUT",
+            app("number-format"),
+            json!({ "number_format": "space" }),
+            Some("read_only"),
+        ),
+        ("GET", app("studies"), json!({}), Some("read_only")),
+        ("POST", app("studies"), ticker, studies),
+        ("GET", study(""), json!({}), Some("read_only")),
+        ("POST", study("/price"), json!({}), studies),
+        (
+            "PUT",
+            study("/folds"),
+            json!({ "section": 1, "folded": true }),
+            Some("read_only"),
+        ),
     ]
 }
 
@@ -398,6 +426,8 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
     assert_eq!(provider.body, json!({ "key_saved": false }));
     let watchlist = here.get("/app/watchlist", &admin).await;
     assert_eq!(watchlist.body, json!({ "securities": [] }));
+    let studies = here.get("/app/studies", &admin).await;
+    assert_eq!(studies.body, json!({ "studies": [] }));
     here.db.remove().await;
 }
 

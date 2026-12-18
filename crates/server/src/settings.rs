@@ -16,6 +16,8 @@ pub struct Settings {
     pub backup_folder: PathBuf,
     /// The folder of `pg_dump`, `pg_restore` and `psql`, when the system does not find the right ones.
     pub postgres_tools: Option<PathBuf>,
+    /// Another address of EODHD, such as a stand-in for the tests of the image. The key goes there.
+    pub eodhd_address: Option<String>,
 }
 
 /// The address members type in their browser, as `scheme://host[:port]`.
@@ -151,6 +153,7 @@ impl Settings {
                     .unwrap_or("backups".to_string())
                     .into(),
                 postgres_tools: value("POSTGRES_TOOLS").map(PathBuf::from),
+                eodhd_address: value("EODHD_ADDRESS"),
             }),
             _ => Err(problems),
         }

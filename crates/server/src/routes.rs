@@ -20,7 +20,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, Language, MailSettings, Member, Profile, Refusal, Services, Session,
+    AccessLevel, Caller, Language, MailSettings, Member, NumberFormat, Profile, Refusal, Services,
+    Session, StudyRequest,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -70,6 +71,11 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/securities/fetch", post(look_up))
         .route("/watchlist", get(watchlist).post(follow))
         .route("/watchlist/remove", post(stop_following))
+        .route("/number-format", put(set_number_format))
+        .route("/studies", get(studies).post(create_study))
+        .route("/studies/{id}", get(study))
+        .route("/studies/{id}/price", post(refresh_price))
+        .route("/studies/{id}/folds", put(fold))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
         .method_not_allowed_fallback(async || {
             Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
@@ -225,6 +231,7 @@ fn member_json(member: &Member) -> Value {
         "access_level": member.access_level.code(),
         "language": member.language.code(),
         "must_change_password": member.must_change_password,
+        "number_format": member.number_format.code(),
     })
 }
 
@@ -616,6 +623,7 @@ async fn look_up(
         .await?;
     let mut answer = profile_json(&company.profile);
     answer["symbol"] = json!(company.symbol);
+    answer["study"] = json!(company.study);
     Ok(Json(answer))
 }
 
@@ -638,6 +646,7 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                 "zone": null,
                 "followed_by": line.followed_by,
                 "followed_at": line.followed_at.to_string(),
+                "study": line.study,
             })
         })
         .collect();
@@ -663,6 +672,115 @@ async fn stop_following(
     shared
         .services
         .stop_following(&caller, &body(sent)?.ticker)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct SetNumberFormat {
+    number_format: String,
+}
+
+async fn set_number_format(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SetNumberFormat>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let format =
+        NumberFormat::from_code(&body(sent)?.number_format).ok_or_else(Answer::invalid_request)?;
+    shared.services.set_number_format(&caller, format).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let lines: Vec<Value> = shared
+        .services
+        .studies(&caller)
+        .await?
+        .into_iter()
+        .map(|line| {
+            // Zone, ratio, validation, editor and notes come with their own stories.
+            json!({
+                "id": line.id,
+                "symbol": line.symbol,
+                "company_name": line.company_name,
+                "state": "draft",
+                "zone": null,
+                "ratio": null,
+                "validated_at": null,
+                "editor": null,
+                "notes": null,
+                "created_by": line.created_by,
+                "created_at": line.created_at.to_string(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "studies": lines })))
+}
+
+#[derive(Deserialize)]
+struct CreateStudy {
+    ticker: String,
+    #[serde(default)]
+    empty: bool,
+    #[serde(default)]
+    currency: Option<String>,
+    #[serde(default)]
+    company_name: Option<String>,
+}
+
+async fn create_study(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<CreateStudy>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let request = StudyRequest {
+        ticker: sent.ticker,
+        empty: sent.empty,
+        currency: sent.currency,
+        company_name: sent.company_name,
+    };
+    let opened = shared.services.create_study(&caller, &request).await?;
+    Ok(Json(json!({ "id": opened.id, "existed": opened.existed })))
+}
+
+async fn study(State(shared): State<Shared>, headers: HeaderMap, study: Id) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let view = shared.services.study(&caller, id(study)?).await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+async fn refresh_price(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared.services.refresh_price(&caller, id(study)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Fold {
+    section: i16,
+    folded: bool,
+}
+
+async fn fold(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Fold>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .fold(&caller, id(study)?, sent.section, sent.folded)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
