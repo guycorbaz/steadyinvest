@@ -82,6 +82,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}/lock/end-for", post(end_lock_of))
         .route("/studies/{id}/entries", post(enter))
         .route("/studies/{id}/undo", post(undo))
+        .route("/studies/{id}/preview", post(preview))
         .route("/studies/{id}/judgments/{field}", get(judgment_details))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
         .method_not_allowed_fallback(async || {
@@ -909,6 +910,23 @@ async fn enter(
     let view = shared
         .services
         .enter(&caller, id(study)?, sent.token, sent.version, &entry)
+        .await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+/// E03-REQ-87 — the study calculated with a line where the member drags it; nothing is stored.
+async fn preview(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Change>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let entry = sent.entry.ok_or_else(Answer::invalid_request)?;
+    let view = shared
+        .services
+        .preview(&caller, id(study)?, sent.token, sent.version, &entry)
         .await?;
     Ok(Json(steadyinvest_services::study_json(&view)))
 }
