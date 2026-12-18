@@ -298,6 +298,29 @@ pub enum NotFrozen {
     Normalize(NormalizeError),
 }
 
+/// Whether a verdict rests on inputs that are all checked (✓), given by a member and fresh, and
+/// what else it rests on (E03-REQ-82): `(full, reasons)`, each reason once, in this order —
+/// `missing`, `to_review`, `proposed`, `stale`, `low_confidence`. From the engine's own gates; one
+/// rule for the screen and the PDF.
+pub fn integrity(verdict: &steadyinvest_core::verdict::Verdict) -> (bool, Vec<&'static str>) {
+    let open = verdict.open_gates();
+    let has = |state: GateState| open.iter().any(|g| g.state == state);
+    let reasons = [
+        (has(GateState::Missing), "missing"),
+        (has(GateState::NotValidated), "to_review"),
+        (has(GateState::Proposed), "proposed"),
+        (has(GateState::Stale), "stale"),
+        (verdict.low_confidence(), "low_confidence"),
+    ]
+    .into_iter()
+    .filter_map(|(raised, reason)| raised.then_some(reason))
+    .collect();
+    (
+        matches!(verdict, steadyinvest_core::verdict::Verdict::Full(_)),
+        reasons,
+    )
+}
+
 /// Freeze the study's verdict (Story 8.8, FR68, A13) — ONLY a [`Verdict::Full`] of ONE coherent
 /// frame, with that frame's outputs and the inputs its digest covers. Nothing is recomputed later:
 /// the result is stored as is.

@@ -1,0 +1,140 @@
+//! The study PDF (E03-REQ-117 to 122): any member who reads studies gets it in their own language
+//! and number format, its texts from the catalogue (AD-16).
+
+use crate::accounts::NumberFormat;
+use crate::studies::{engine_study, market_facts};
+use crate::texts::Catalogue;
+use crate::validation::StudyState;
+use crate::{Caller, Language, Permission, Refusal, Services};
+use std::collections::BTreeMap;
+use steadyinvest_report::{Concern, NumberStyle, Setter, StudyPdf, render_study_pdf};
+use uuid::Uuid;
+
+/// The day of an instant, as the PDF dates recorded events: the UTC day, as every day the server
+/// states until an installation time zone exists (deferred-work).
+fn utc_day(at: jiff::Timestamp) -> jiff::civil::Date {
+    jiff::tz::TimeZone::UTC.to_datetime(at).date()
+}
+
+fn number_style(format: NumberFormat) -> NumberStyle {
+    match format {
+        NumberFormat::Apostrophe => NumberStyle::Apostrophe,
+        NumberFormat::Comma => NumberStyle::Comma,
+        NumberFormat::Space => NumberStyle::Space,
+    }
+}
+
+/// The PDF of a study, with the name its file takes.
+#[derive(Debug, Clone)]
+pub struct StudyDocument {
+    /// `NESN.SW-study.pdf` in the reader's language: the symbol, letters, digits, dots and hyphens
+    /// only.
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+impl Services {
+    /// The PDF of a study for its reader (E03-REQ-117): in the reader's language and number
+    /// format, with the state of the study, its open concerns and who set each judgment. A
+    /// read-only member gets it too.
+    pub async fn study_pdf(&self, caller: &Caller, id: Uuid) -> Result<StudyDocument, Refusal> {
+        let member = caller.allowed(Permission::ReadStudies)?;
+        let view = self.study(caller, id).await?;
+        let study = engine_study(&view.stored, &view.judgment, &view.years);
+        let facts = market_facts(
+            view.price.as_ref(),
+            view.trailing_eps.as_ref(),
+            view.price_stale,
+        );
+        let state = match (&view.validation, view.state()) {
+            (Some(v), StudyState::Validated) => steadyinvest_report::StudyState::Validated {
+                by: v.by.clone(),
+                on: utc_day(v.at),
+            },
+            (Some(v), StudyState::Changed) => steadyinvest_report::StudyState::Changed {
+                by: v.by.clone(),
+                on: utc_day(v.at),
+            },
+            _ => steadyinvest_report::StudyState::Draft,
+        };
+        let concerns: Vec<Concern> = view
+            .notes
+            .iter()
+            .filter(|n| n.open_concern())
+            .map(|n| Concern {
+                author: n.note.author.clone(),
+                on: utc_day(n.note.at),
+                text: n.note.text.clone(),
+            })
+            .collect();
+        let setters: BTreeMap<String, Setter> = view
+            .bases
+            .iter()
+            .filter_map(|(field, basis)| {
+                let at: jiff::Timestamp = basis.at.parse().ok()?;
+                Some((
+                    field.clone(),
+                    Setter {
+                        name: basis.author.clone(),
+                        on: utc_day(at),
+                    },
+                ))
+            })
+            .collect();
+        let input = StudyPdf {
+            study: &study,
+            facts: &facts,
+            numbers: number_style(member.number_format),
+            exchange: view.stored.exchange.as_deref(),
+            statement_currency: view.stored.statement_currency.as_deref(),
+            created_by: &view.stored.created_by,
+            created_on: utc_day(view.stored.created_at),
+            state: &state,
+            concerns: &concerns,
+            setters: &setters,
+        };
+        let catalogue = Catalogue::new(member.language);
+        let bytes = render_study_pdf(&input, &catalogue);
+        if let Some(id) = catalogue.missing() {
+            return Err(Refusal::Internal(format!(
+                "no text {id} in {}",
+                member.language.code()
+            )));
+        }
+        let file_name = file_name(member.language, &view.stored.symbol)?;
+        Ok(StudyDocument { file_name, bytes })
+    }
+}
+
+/// The download's name: the symbol (letters, digits, dots and hyphens only) and the reader's word
+/// for a study; the word alone when nothing of the symbol is left.
+fn file_name(language: Language, symbol: &str) -> Result<String, Refusal> {
+    let symbol: String = symbol
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+        .collect();
+    if symbol.is_empty() {
+        crate::texts::text(language, "pdf-file-name-plain", &[])
+    } else {
+        crate::texts::text(language, "pdf-file-name", &[("symbol", &symbol)])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_name_keeps_only_safe_characters_and_never_starts_with_a_dash() {
+        assert_eq!(
+            file_name(Language::English, "NESN.SW").unwrap(),
+            "NESN.SW-study.pdf"
+        );
+        assert_eq!(
+            file_name(Language::French, "A\"/B C").unwrap(),
+            "ABC-etude.pdf"
+        );
+        assert_eq!(file_name(Language::English, "\"/ é").unwrap(), "study.pdf");
+        assert_eq!(file_name(Language::French, "").unwrap(), "etude.pdf");
+    }
+}

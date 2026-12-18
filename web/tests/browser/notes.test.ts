@@ -2,10 +2,11 @@
 // 116). While Anna (administrator, French) edits, Gina (studies, English) adds a concern; Anna
 // sees it beside the verdict and validates all the same. Anna reads the history, opens an earlier
 // revision and copies a value from it into its field. Gina withdraws her concern and corrects her
-// note; Iris (read-only) reads the notes and cannot add one; on a phone, Gina sees only the
+// note; Iris (read-only) reads the notes, cannot add one and downloads the PDF; on a phone, Gina sees only the
 // verdict bar, the judgments and the notes, with "Add a note".
 //
 // With SCREENS set to a folder, the test also leaves screenshots there.
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
 
@@ -137,6 +138,14 @@ test('members add notes and concerns, and read the history', async ({ page, brow
 	await expect(iris.getByRole('region', { name: 'Notes', exact: true }).locator('[data-note]')).toHaveCount(2);
 	await expect(iris.getByRole('button', { name: 'Add a note', exact: true })).toHaveCount(0);
 	await expect(iris.getByRole('button', { name: /^Correct|^Withdraw/ })).toHaveCount(0);
+	// E03-REQ-117 — a read-only member downloads the study as a PDF, in English.
+	const coming = iris.waitForEvent('download');
+	await iris.getByRole('button', { name: 'Download as PDF' }).click();
+	const pdf = await coming;
+	expect(pdf.suggestedFilename()).toMatch(/^[A-Z0-9.-]+-study\.pdf$/);
+	expect(await pdf.failure()).toBeNull();
+	const bytes = await readFile(await pdf.path());
+	expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
 	await iris.context().close();
 
 	// E03-REQ-116 — a phone: the verdict bar, the judgments, the notes and "Add a note" only.

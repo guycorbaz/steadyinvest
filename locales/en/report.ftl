@@ -1,0 +1,46 @@
+# Texts of the study PDF that no screen shows (E03-REQ-118). The PDF takes every other text from
+# app.ftl, as the screen says it. `crates/services/tests/catalogue.rs` checks both languages.
+
+pdf-pair = { $label }: { $value }
+pdf-state-changed = Changed since the validation of { $date } by { $name }
+pdf-judgment-set = { $judgment }: { $value } (set by { $name } on { $date })
+pdf-judged-note = * a value judged by a member
+pdf-proposed = (proposed, not judged yet)
+pdf-proposed-results = These figures use a proposed estimated high earnings per share that nobody has judged yet.
+pdf-chart-legend = Earnings per share (thick blue line) · Sales (thin green line) · High–low price (bars) · Projected earnings per share (dotted) · Growth guides 5–30 % (light grey, rates in the right margin)
+pdf-chart-scale = Logarithmic scales, one for each series; the graduated axis is that of earnings per share.
+pdf-chart-guides = The guides start from the positive earnings per share of { $year } and cover the { $years } years of the forecast.
+pdf-chart-no-guides = No positive earnings per share: no guides.
+pdf-chart-on-line = The projection starts on the trend line in { $year }.
+pdf-chart-proposed = Its estimated high earnings per share is proposed, not judged yet.
+pdf-chart-from = The projection starts from the earnings per share of { $year }.
+pdf-chart-not-drawn = No projection: the earnings per share of { $year } is not positive.
+pdf-chart-no-base = No projection: no usable year.
+pdf-average-five = 5-year average
+pdf-average-fewer = Average over fewer than five known years: A { $a }, B { $b }.
+pdf-total = Total
+pdf-total-unknown = Total “—”: at least one year of the period lacks the figure of the column.
+pdf-total-undefined = Total “—”: the ratio is not defined for at least one year (earnings per share, or the low price for H, zero or less).
+pdf-total-overflow = Total “—”: the sum is beyond the range that can be calculated.
+pdf-price-in-buy = The price { $price } is in the buy zone.
+pdf-price-in-hold = The price { $price } is in the hold zone.
+pdf-price-in-sell = The price { $price } is in the sell zone.
+pdf-price-below = The price { $price } is below the forecast low price: forecast to review.
+pdf-price-above = The price { $price } is above the forecast high price.
+pdf-price-absent = There is no price: its place in the zoning is not known.
+pdf-bar-price = Price { $price }
+pdf-bar-below = Price { $price }, below the range
+pdf-bar-above = Price { $price }, above the range
+pdf-compounded = Yearly rates are compounded: (high ÷ price)^(1/5) − 1.
+pdf-annex-title = Yearly figures
+pdf-annex-sales = Sales (M)
+pdf-annex-pre-tax = Pre-tax profit (M)
+pdf-annex-eps = EPS
+pdf-annex-high = High price
+pdf-annex-low = Low price
+pdf-annex-dividend = Dividend
+pdf-annex-book = Book value
+pdf-tags = ✓ checked · ? to review · no mark: not checked yet. Sales and pre-tax profit in millions.
+pdf-axis-billions = bn
+pdf-file-name = { $symbol }-study.pdf
+pdf-file-name-plain = study.pdf

@@ -3,7 +3,7 @@ title: "Members add notes and concerns and read the history"
 type: feature
 ticket: 8
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: '339e4734f13500ee3c2b82e533752570c49ce115'
 route: full
 route_source: auto

@@ -338,6 +338,7 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
         ("GET", app("studies"), json!({}), Some("read_only")),
         ("POST", app("studies"), ticker, studies),
         ("GET", study(""), json!({}), Some("read_only")),
+        ("GET", study("/pdf"), json!({}), Some("read_only")),
         ("POST", study("/price"), json!({}), studies),
         (
             "PUT",
@@ -554,6 +555,38 @@ async fn an_administrator_manages_accounts_and_mail_over_http() {
     let test = here.send("POST", "/app/mail/test", &admin, to).await;
     assert_eq!(test.body["code"], "mail_unreachable");
     assert!(!test.body["params"]["reason"].as_str().unwrap().is_empty());
+    here.db.remove().await;
+}
+
+/// E03-REQ-117 — the PDF of a study comes as a download named after its symbol, in the reader's
+/// language; an unknown study has none.
+#[tokio::test]
+async fn a_member_downloads_the_study_as_a_pdf() {
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let body = json!({ "ticker": "HAND.SW", "empty": true, "currency": "CHF" });
+    let created = here.send("POST", "/app/studies", &admin, body).await;
+    let id = created.body["id"].as_str().unwrap().to_string();
+    let request = Request::get(format!("/app/studies/{id}/pdf")).header("cookie", &admin);
+    let answer = here
+        .app
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(answer.headers()["content-type"], "application/pdf");
+    assert_eq!(
+        answer.headers()["content-disposition"],
+        "attachment; filename=\"HAND.SW-study.pdf\""
+    );
+    let sent = to_bytes(answer.into_body(), 1 << 24).await.unwrap();
+    assert!(sent.starts_with(b"%PDF-"));
+    // An empty study: no verdict, the reason said in words.
+    assert!(sent.windows(10).any(|w| w == b"Stock sele"));
+    let unknown = format!("/app/studies/{}/pdf", uuid::Uuid::nil());
+    let got = here.get(&unknown, &admin).await;
+    assert_eq!(got.body["code"], "unknown_study");
     here.db.remove().await;
 }
 

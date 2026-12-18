@@ -74,6 +74,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/number-format", put(set_number_format))
         .route("/studies", get(studies).post(create_study))
         .route("/studies/{id}", get(study))
+        .route("/studies/{id}/pdf", get(study_pdf))
         .route("/studies/{id}/price", post(refresh_price))
         .route("/studies/{id}/folds", put(fold))
         .route("/studies/{id}/lock", get(lock_state).post(take_lock))
@@ -777,6 +778,23 @@ async fn study(State(shared): State<Shared>, headers: HeaderMap, study: Id) -> R
     let caller = caller(&shared, &headers).await?;
     let view = shared.services.study(&caller, id(study)?).await?;
     Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+/// E03-REQ-117 — the PDF of a study, in the reader's language, as a download.
+async fn study_pdf(State(shared): State<Shared>, headers: HeaderMap, study: Id) -> Reply<Response> {
+    let caller = caller(&shared, &headers).await?;
+    let document = shared.services.study_pdf(&caller, id(study)?).await?;
+    let mut response = (
+        [(axum::http::header::CONTENT_TYPE, "application/pdf")],
+        document.bytes,
+    )
+        .into_response();
+    // The name holds letters, digits, dots and hyphens only.
+    let disposition = format!("attachment; filename=\"{}\"", document.file_name);
+    if let Ok(value) = HeaderValue::from_str(&disposition) {
+        response.headers_mut().insert(CONTENT_DISPOSITION, value);
+    }
+    Ok(response)
 }
 
 async fn refresh_price(
