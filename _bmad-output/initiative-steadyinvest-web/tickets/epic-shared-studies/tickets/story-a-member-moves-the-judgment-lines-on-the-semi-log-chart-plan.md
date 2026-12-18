@@ -3,7 +3,7 @@ title: "A member moves the judgment lines on the semi-log chart"
 type: feature
 ticket: 6
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: '3e61131a508d96564ef260064cc1a69728194e91'
 route: full
 route_source: auto
