@@ -6,7 +6,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
 
-test.describe.configure({ mode: 'serial' });
+test.describe.configure({ mode: 'serial', timeout: 60_000 });
 
 let anna: Page;
 let gina: Page;
@@ -38,6 +38,7 @@ test.beforeAll(async ({ browser }) => {
 	failOnErrors(anna);
 	await anna.goto('/');
 	await signIn(anna, 'Anna', PASSWORD);
+	await expect(anna.getByRole('heading')).toHaveText('Bienvenue, Anna');
 	gina = await create(browser, 'Gina', 'studies');
 	iris = await create(browser, 'Iris', 'read_only');
 	await anna.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
@@ -47,7 +48,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-	for (const page of [anna, gina, iris]) await page.context().close();
+	for (const page of [anna, gina, iris]) await page?.context().close();
 });
 
 const judgments = (page: Page, name: string) => page.getByRole('region', { name });

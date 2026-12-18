@@ -282,11 +282,12 @@
 		refusal = await session.attempt(async () => {
 			const lock = await server.takeLock(id);
 			hold({ token: lock.token, session: lock.session });
-			// The fields of an ended lock become editable again, with what was typed in them.
-			ended = null;
 			status = null;
 			lastSignal = Date.now();
 			await read();
+			// The fields of an ended lock become editable again, with what was typed in them: they
+			// stay shown until the page knows that it edits.
+			ended = null;
 		});
 	}
 
@@ -345,15 +346,15 @@
 				retry: lost.includes(refused.code) ? retry : null
 			};
 			if (refused.code === 'no_lock') {
-				// The lock is gone: the page says when and why, keeps the fields read-only, and
-				// offers "Edit again" (E03-REQ-58).
+				// The lock is gone: the page says it once above the form, then when and why, keeps
+				// the fields read-only, and offers "Edit again" (E03-REQ-58).
+				status = null;
 				refusal = refused;
 				await poll(true);
 				if (token !== null) {
 					ended = { at: new Date().toISOString(), reason: 'finished', by: null };
 					hold(null);
 				}
-				status = null;
 			} else if (refused.code === 'stale_version') {
 				// Another version is saved: the page shows it; the fields keep what was typed.
 				await session.attempt(read);
