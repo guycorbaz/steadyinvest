@@ -91,11 +91,23 @@ pub(crate) async fn latest_profile(
     db: &mut PgConnection,
     security: Uuid,
 ) -> Result<Option<Profile>, sqlx::Error> {
+    profile_up_to(db, security, None).await
+}
+
+/// The latest profile of a security seen up to a moment (all of them with `None`): the profile
+/// that an earlier revision of a study was read with (E03-REQ-114).
+pub(crate) async fn profile_up_to(
+    db: &mut PgConnection,
+    security: Uuid,
+    up_to: Option<Timestamp>,
+) -> Result<Option<Profile>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT name, exchange, quote_currency, statement_currency, provider, listing_subunit \
-         FROM security_profiles WHERE security_id = $1 ORDER BY seen_at DESC, id DESC LIMIT 1",
+         FROM security_profiles WHERE security_id = $1 \
+         AND ($2::timestamptz IS NULL OR seen_at <= $2) ORDER BY seen_at DESC, id DESC LIMIT 1",
     )
     .bind(security)
+    .bind(up_to.map(|t| t.to_sqlx()))
     .fetch_optional(db)
     .await?;
     row.map(|r| {

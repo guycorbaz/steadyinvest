@@ -2,7 +2,8 @@
 //! (INV-4); only the fold state of a member changes.
 
 use crate::securities::{
-    Fact, NewFact, add_typed_fact, facts_of, insert_security, latest_profile, lock, security,
+    Fact, NewFact, add_typed_fact, facts_of, insert_security, latest_profile, lock, profile_up_to,
+    security,
 };
 use crate::{Store, StoreError};
 use jiff::{SignedDuration, Timestamp};
@@ -1193,7 +1194,9 @@ impl Store {
             .into_iter()
             .filter_map(|p| Some((p.fact, p.tag?)))
             .collect();
-        let profile = latest_profile(&mut db, security).await?;
+        // The profile and the facts known when the revision was written, for an earlier one.
+        let then = number.map(|_| at);
+        let profile = profile_up_to(&mut db, security, then).await?;
         let mut facts = facts_of(&mut db, security).await?;
         let editor = match number {
             None => editor(&mut db, id).await?,
