@@ -96,6 +96,16 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	});
 	const announced = page.locator('#verdict-announced');
 	const said = await announced.textContent();
+	// Every text the live region takes, from here on: one announcement per release.
+	await announced.evaluate((el) => {
+		const w = window as unknown as { heard: string[] };
+		w.heard = [];
+		new MutationObserver(() => {
+			const text = el.textContent ?? '';
+			if (w.heard.at(-1) !== text) w.heard.push(text);
+		}).observe(el, { childList: true, characterData: true, subtree: true });
+	});
+	const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
 	const highPe = page.getByRole('slider', { name: LINES.highPe });
 	const highField = page.getByLabel(LINES.highPe, { exact: true }).and(page.getByRole('textbox'));
 	await grab(page, LINES.highPe, -70);
@@ -103,6 +113,7 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	expect(Number(shown)).toBeGreaterThan(20);
 	await expect(highField).toHaveValue(typed(shown));
 	await expect(announced).toHaveText(said ?? '');
+	expect(await heard()).toEqual([]);
 	await saving(page, () => page.mouse.up());
 	expect(previews).toBeGreaterThan(0);
 	expect(most).toBe(1);
@@ -111,6 +122,8 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	await expect(highPe).toHaveAttribute('aria-valuenow', shown);
 	await expect(announced).not.toHaveText(said ?? '');
 	await expect(announced).toContainText('Hausse/baisse');
+	await page.waitForTimeout(1000);
+	expect(await heard()).toHaveLength(1);
 
 	// E03-REQ-86 — the sales growth dragged: Anna's judgment in place of the proposal.
 	await grab(page, LINES.sales, -30);
@@ -164,6 +177,30 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 		'9.4'
 	);
 	await expectSoundPage(page);
+
+	// AD-6, INV-1 — a line not set, pressed and released with a jitter below one step, stores nothing.
+	const lowField2 = page.getByLabel(LINES.lowPe, { exact: true }).and(page.getByRole('textbox'));
+	await lowField2.fill('');
+	await saving(page, () => page.keyboard.press('Enter'));
+	const unset = page.getByRole('slider', { name: LINES.lowPe });
+	await expect(unset).toHaveAttribute('aria-valuetext', /^non fixé, depuis /);
+	let entries = 0;
+	page.on('request', (r) => {
+		if (/\/entries$/.test(r.url())) entries += 1;
+	});
+	await grab(page, LINES.lowPe, 0.2);
+	await page.mouse.up();
+	await page.waitForTimeout(1500);
+	expect(entries).toBe(0);
+	await expect(unset).toHaveAttribute('aria-valuetext', /^non fixé, depuis /);
+
+	// Screens, section 3 — no line dragging on a narrow screen; the fields stay.
+	await page.setViewportSize({ width: 500, height: 900 });
+	await expect(page.getByRole('slider')).toHaveCount(0);
+	await expect(lowField2).toBeVisible();
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await expect(page.getByRole('slider')).toHaveCount(4);
+
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	await expect(page.getByRole('slider')).toHaveCount(0);
 

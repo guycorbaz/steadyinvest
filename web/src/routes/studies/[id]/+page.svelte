@@ -150,7 +150,9 @@
 			}
 		}
 		study = fresh;
-		dropPreview();
+		// The preview is of the version before; a moved value not saved yet stays shown, like a
+		// typed one (E03-REQ-37).
+		dropPreview(true);
 		folded = study.folded;
 		newer = null;
 		// A reload keeps editing when this tab's session is still the open one.
@@ -462,10 +464,10 @@
 	let nextMove: { field: server.LineJudgment; value: string } | null = null;
 	let generation = 0;
 
-	function dropPreview() {
+	function dropPreview(keepMoved = false) {
 		generation += 1;
 		nextMove = null;
-		moving = null;
+		if (!keepMoved) moving = null;
 		preview = null;
 	}
 
@@ -512,7 +514,8 @@
 		generation += 1;
 		// Not saved: the line and its fields keep the value, and Retry saves it (E03-REQ-37).
 		await save({ kind: 'judgment', field, value });
-		preview = null;
+		// Another line moved meanwhile keeps its own preview.
+		if (!moving || moving.field === field) preview = null;
 	}
 
 	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */
@@ -525,15 +528,9 @@
 			(held, version) => server.enter(id, held, version, entry),
 			() => void save(entry)
 		);
-		// The value of a moved line is stored, by its release or by Retry: the line shows the
-		// study again.
-		if (
-			saved &&
-			entry.kind === 'judgment' &&
-			moving?.field === entry.field &&
-			moving.value === entry.value
-		)
-			moving = null;
+		// A judgment of the moved line is stored (its release, Retry, or a value typed in its
+		// field): the line shows the study again.
+		if (saved && entry.kind === 'judgment' && moving?.field === entry.field) moving = null;
 		return saved;
 	}
 

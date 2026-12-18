@@ -48,6 +48,15 @@
 	/** The last value moved to and not stored yet. */
 	let pending: string | null = null;
 	let dragging = $state(false);
+	/** Screens, section 3 — no line dragging on a phone: the fields stay. */
+	let wide = $state(true);
+	$effect(() => {
+		const query = window.matchMedia('(min-width: 40rem)');
+		wide = query.matches;
+		const changed = () => (wide = query.matches);
+		query.addEventListener('change', changed);
+		return () => query.removeEventListener('change', changed);
+	});
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	// A line that goes away (the editing ended) stores nothing later.
 	$effect(() => () => {
@@ -55,7 +64,9 @@
 	});
 
 	function move(next: string) {
-		if (next === pending || (pending === null && set && next === value)) return;
+		// The value it already shows is no move: a click with a little jitter on a proposed or
+		// unset line stores nothing (AD-6, INV-1).
+		if (next === pending || (pending === null && next === value)) return;
 		pending = next;
 		onmove(next);
 	}
@@ -113,7 +124,7 @@
 	}
 </script>
 
-{#if editing}
+{#if editing && wide}
 	<g
 		class="handle"
 		class:dragging
