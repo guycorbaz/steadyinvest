@@ -121,6 +121,9 @@ docker run -d --name "$eodhd" --network "${project}_default" --network-alias eod
   caddy:2 >/dev/null
 browse "$http" studies
 
+echo "A member checks and types figures and types every judgment"
+browse "$http" entry
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do
