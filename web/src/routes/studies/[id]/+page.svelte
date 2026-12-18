@@ -1,11 +1,16 @@
 <!-- E03-REQ-21 to 30 — a study opens for reading, as the SSG form: the header, then sections 1 to 5,
      each foldable with a summary line. Every figure comes from the server (AD-10): this page only
-     changes the separators of the numbers. -->
+     changes the separators of the numbers.
+     E03-REQ-31 to 51, 67 — "Edit" takes the lock; each confirmed entry is saved at once and the
+     server sends the study back, calculated again. -->
 <script lang="ts">
 	import { page } from '$app/state';
+	import { tick } from 'svelte';
 	import * as server from '#lib/commands.ts';
+	import { editable, typedNumber } from '#lib/decimal.ts';
+	import Entry from '#lib/Entry.svelte';
 	import { session } from '#lib/session.svelte.ts';
-	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
+	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
 
 	type Kind = server.YearlyKind;
 	const id = $derived(page.params.id ?? '');
@@ -15,9 +20,60 @@
 	let done = $state<string | null>(null);
 	let refreshing = $state(false);
 	let folded = $state<number[]>([]);
-	let opened = $state<{ year: number; kind: Kind; cell: server.FactCell } | null>(null);
+	let opened = $state<{ year: number; kind: Kind } | null>(null);
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
 	const f = $derived(study?.figures ?? null);
+
+	/** The token of this tab's editing session, kept while the tab lives (AD-8). */
+	let token = $state<string | null>(null);
+	const editing = $derived(token !== null && study?.editor?.you === true);
+	type Status =
+		| { kind: 'saving' }
+		| { kind: 'saved'; at: string }
+		| { kind: 'failed'; refusal: server.Refusal; retry: (() => void) | null };
+	let status = $state<Status | null>(null);
+	/** One change at a time, each on the version the one before left. */
+	let queue: Promise<unknown> = Promise.resolve();
+	/** The cell being typed in, opened by a key. */
+	let typing = $state<{ year: number; kind: Kind; initial?: string } | null>(null);
+	let extraYears = $state<number[]>([]);
+	let newYear = $state('');
+	let details = $state<{ field: server.JudgmentField; read: server.JudgmentDetails } | null>(null);
+	let allChecked = $state(false);
+	const decimal = $derived(numberFormat() === 'space' ? ',' : '.');
+	const openedCell = $derived(
+		opened && study
+			? (study.years.find((y) => y.year === opened!.year)?.cells[opened.kind] ?? null)
+			: null
+	);
+	/** The years of the form, with those added for typing. */
+	const rows = $derived.by(() => {
+		const years = [...(study?.years ?? [])];
+		for (const year of extraYears) {
+			if (!years.some((y) => y.year === year)) {
+				const cells = Object.fromEntries(server.YEARLY_KINDS.map((k) => [k, null]));
+				years.push({ year, cells: cells as server.StudyYear['cells'] });
+			}
+		}
+		return years.sort((a, b) => a.year - b.year);
+	});
+
+	const lockKey = () => `steadyinvest-lock-${id}`;
+	function remembered(): string | null {
+		try {
+			return sessionStorage.getItem(lockKey());
+		} catch {
+			return null;
+		}
+	}
+	function remember(held: string | null) {
+		try {
+			if (held) sessionStorage.setItem(lockKey(), held);
+			else sessionStorage.removeItem(lockKey());
+		} catch {
+			// The browser keeps nothing: the lock lasts as long as this page.
+		}
+	}
 
 	const none = () => t('study-none');
 	/** A figure from the server in the member's number format, or "—". */
@@ -27,14 +83,318 @@
 	async function read() {
 		study = await server.readStudy(id);
 		folded = study.folded;
+		if (study.editor?.you) token = token ?? remembered();
+		else {
+			token = null;
+			remember(null);
+		}
 	}
 
 	$effect(() => {
 		if (!id) return;
 		opened = null;
 		done = null;
+		token = null;
+		status = null;
+		typing = null;
+		details = null;
+		extraYears = [];
 		session.attempt(read).then((r) => (refusal = r));
 	});
+
+	/** E03-REQ-31 — "Edit" takes the lock for this member. */
+	async function startEditing() {
+		done = null;
+		refusal = await session.attempt(async () => {
+			const lock = await server.takeLock(id);
+			remember(lock.token);
+			token = lock.token;
+			status = null;
+			await read();
+		});
+	}
+
+	async function finishEditing() {
+		const held = token;
+		if (!held) return;
+		await queue;
+		const failed = await session.attempt(() => server.endLock(id, held));
+		if (failed && failed.code !== 'no_lock') {
+			refusal = failed;
+			return;
+		}
+		remember(null);
+		token = null;
+		status = null;
+		typing = null;
+		refusal = await session.attempt(read);
+	}
+
+	/** E03-REQ-35, 37 — a change sent with the lock and the version; the study comes back
+	 * calculated again (E03-REQ-49). The status line says what became of it. */
+	function send(
+		work: (held: string, version: number) => Promise<server.Study>,
+		retry: () => void
+	): Promise<boolean> {
+		const run = async (): Promise<boolean> => {
+			const held = token;
+			if (!held || !study) return false;
+			const version = study.version;
+			status = { kind: 'saving' };
+			allChecked = false;
+			let saved = false;
+			const failed = await session.attempt(async () => {
+				study = await work(held, version);
+				saved = true;
+			});
+			if (saved) {
+				status = { kind: 'saved', at: new Date().toISOString() };
+				return true;
+			}
+			const refused = failed ?? new server.Refusal('not_signed_in');
+			// Nothing to undo is not a failed save: the page says it once, above the form.
+			if (refused.code === 'nothing_to_undo') {
+				status = null;
+				refusal = refused;
+				return false;
+			}
+			// Retry helps only when the server was not reached; a refusal says what to do instead.
+			const lost = ['server_unreachable', 'database_unreachable', 'internal'];
+			status = {
+				kind: 'failed',
+				refusal: refused,
+				retry: lost.includes(refused.code) ? retry : null
+			};
+			if (refused.code === 'no_lock') {
+				// The lock is gone: the page leaves editing, says so above the form, and offers
+				// "Edit" again.
+				remember(null);
+				token = null;
+				typing = null;
+				status = null;
+				refusal = (await session.attempt(read)) ?? refused;
+			} else if (refused.code === 'stale_version') {
+				// Another version is saved: the page shows it; the fields keep what was typed.
+				await session.attempt(read);
+			}
+			return false;
+		};
+		const next = queue.then(run, run);
+		queue = next;
+		return next;
+	}
+
+	function save(entry: server.Entry): Promise<boolean> {
+		return send(
+			(held, version) => server.enter(id, held, version, entry),
+			() => void save(entry)
+		);
+	}
+
+	function undoLast() {
+		void send(
+			(held, version) => server.undo(id, held, version),
+			() => undoLast()
+		);
+	}
+
+	/** E03-REQ-38 — a point or a comma; `undefined` when the text is not a number. */
+	function number(text: string): string | null | undefined {
+		const value = typedNumber(text, numberFormat() === 'comma');
+		if (value === null) {
+			status = { kind: 'failed', refusal: new server.Refusal('invalid_number'), retry: null };
+			return undefined;
+		}
+		return value === '' ? null : value;
+	}
+
+	async function confirmFigure(year: number, kind: Kind, text: string, how: 'enter' | 'leave') {
+		const value = number(text);
+		if (value === undefined) return false;
+		const saved = await save({ kind: 'figure', figure: kind, year, value });
+		if (saved) closeTyping(how);
+		return saved;
+	}
+
+	function closeTyping(how: 'enter' | 'leave' | 'escape') {
+		const was = typing;
+		typing = null;
+		if (was && how !== 'leave') focusCell(was.year, was.kind);
+	}
+
+	async function focusCell(year: number, kind: Kind) {
+		await tick();
+		document.getElementById(`cell-${year}-${kind}`)?.focus();
+	}
+
+	async function confirmJudgment(field: server.DecimalJudgment, text: string) {
+		const value = number(text);
+		if (value === undefined) return false;
+		return save({ kind: 'judgment', field, value });
+	}
+
+	async function confirmPrice(text: string) {
+		const value = number(text);
+		if (value === undefined) return false;
+		if (value === null) return true;
+		return save({ kind: 'price', value });
+	}
+
+	/** A ✓ cell is protected: it is typed only once its ✓ is cleared, and the page says so. */
+	function startTyping(year: number, kind: Kind, cell: server.FactCell | null, initial?: string) {
+		if (cell?.tag === 'validated') {
+			status = { kind: 'failed', refusal: new server.Refusal('checked_cell'), retry: null };
+			return;
+		}
+		typing = { year, kind, initial };
+	}
+
+	/** E03-REQ-44 — the option is saved when chosen with the mouse, Space or Return, or when
+	 * the focus leaves the group; arrow keys alone only move through the choices. */
+	let arrowed = false;
+	async function confirmOption(letter: 'a' | 'b' | 'c' | 'd') {
+		if (!study || study.judgment.option === letter) return;
+		const saved = await save({ kind: 'option', letter });
+		if (!saved) {
+			await tick();
+			// A choice that was not saved is not shown as chosen.
+			document
+				.querySelectorAll<HTMLInputElement>('input[name="forecast-low-option"]')
+				.forEach((r) => (r.checked = r.value === study?.judgment.option));
+		}
+	}
+
+	function optionChange(e: Event) {
+		const radio = e.currentTarget as HTMLInputElement;
+		if (arrowed) arrowed = false;
+		else void confirmOption(radio.value as 'a' | 'b' | 'c' | 'd');
+	}
+
+	function optionKey(e: KeyboardEvent) {
+		const radio = e.currentTarget as HTMLInputElement;
+		if (e.key.startsWith('Arrow')) arrowed = true;
+		else if (e.key === 'Enter' && radio.checked) {
+			e.preventDefault();
+			void confirmOption(radio.value as 'a' | 'b' | 'c' | 'd');
+		}
+	}
+
+	function optionLeave(e: FocusEvent) {
+		const group = e.currentTarget as HTMLElement;
+		if (group.contains(e.relatedTarget as Node | null)) return;
+		arrowed = false;
+		const chosen = group.querySelector<HTMLInputElement>('input:checked');
+		if (chosen) void confirmOption(chosen.value as 'a' | 'b' | 'c' | 'd');
+	}
+
+	/** E03-REQ-41, 43 — Space sets ✓ on one cell; on a ✓ cell it sets "to review". */
+	function check(year: number, kind: Kind, cell: server.FactCell) {
+		void save({ kind: 'check', figure: kind, year, checked: cell.tag !== 'validated' });
+	}
+
+	/** E03-REQ-40 — the next cell after the focused one that is untagged or to review. */
+	async function nextUnchecked() {
+		if (folded.includes(1)) {
+			folded = folded.filter((s) => s !== 1);
+			await tick();
+		}
+		const order = rows.flatMap((y) =>
+			server.YEARLY_KINDS.map((kind) => ({ year: y.year, kind, cell: y.cells[kind] }))
+		);
+		const here = order.findIndex(
+			(c) => document.activeElement?.id === `cell-${c.year}-${c.kind}`
+		);
+		const open = (c: (typeof order)[number]) => c.cell !== null && c.cell.tag !== 'validated';
+		const next = order.find((c, i) => i > here && open(c)) ?? order.find(open);
+		allChecked = !next && order.some((c) => c.cell !== null);
+		if (next) focusCell(next.year, next.kind);
+	}
+
+	function cellKey(e: KeyboardEvent, year: number, kind: Kind, cell: server.FactCell | null) {
+		if (!editing || e.ctrlKey || e.metaKey || e.altKey) return;
+		if (e.key === ' ') {
+			e.preventDefault();
+			if (cell) check(year, kind, cell);
+		} else if (e.key === 'Enter' || e.key === 'F2') {
+			e.preventDefault();
+			startTyping(year, kind, cell);
+		} else if (/^[0-9.,-]$/.test(e.key)) {
+			e.preventDefault();
+			startTyping(year, kind, cell, e.key);
+		}
+	}
+
+	/** N, anywhere but in a field. */
+	function pageKey(e: KeyboardEvent) {
+		if (!editing || e.ctrlKey || e.metaKey || e.altKey) return;
+		const target = e.target as HTMLElement | null;
+		if (target?.closest('input, textarea, select')) return;
+		if (e.key === 'n' || e.key === 'N') {
+			e.preventDefault();
+			void nextUnchecked();
+		}
+	}
+
+	function addYear() {
+		const year = Number(newYear);
+		if (Number.isInteger(year) && year >= 1900 && year <= 2200) {
+			extraYears = [...extraYears, year];
+			newYear = '';
+		} else {
+			status = { kind: 'failed', refusal: new server.Refusal('invalid_entry'), retry: null };
+		}
+	}
+
+	/** E03-REQ-51 — who set a judgment, when, under which method, from which facts. */
+	async function showDetails(field: server.JudgmentField) {
+		refusal = await session.attempt(async () => {
+			details = { field, read: await server.readJudgment(id, field) };
+		});
+	}
+
+	function judgmentName(field: server.JudgmentField): string {
+		switch (field) {
+			case 'judged_avg_high_pe':
+				return t('study-j-judged-avg-high-pe');
+			case 'judged_avg_low_pe':
+				return t('study-j-judged-avg-low-pe');
+			case 'estimated_high_eps':
+				return t('study-j-estimated-high-eps');
+			case 'estimated_low_eps':
+				return t('study-j-estimated-low-eps');
+			case 'projected_sales_growth_pct':
+				return t('study-j-projected-sales-growth-pct');
+			case 'projected_eps_growth_pct':
+				return t('study-j-projected-eps-growth-pct');
+			case 'recent_severe_low':
+				return t('study-j-recent-severe-low');
+			case 'present_full_year_dividend':
+				return t('study-j-present-full-year-dividend');
+			case 'forecast_low_option':
+				return t('study-j-forecast-low-option');
+			case 'excluded_years':
+				return t('study-j-excluded-years');
+			default:
+				return t('study-j-rationale');
+		}
+	}
+
+	function optionName(letter: server.ForecastLowOption): string {
+		if (letter === 'a') return t('study-j-option-a');
+		if (letter === 'b') return t('study-j-option-b');
+		if (letter === 'c') return t('study-j-option-c');
+		return t('study-j-option-d');
+	}
+
+	function tagName(tag: server.FactCell['tag']): string {
+		if (tag === 'validated') return t('study-tag-validated');
+		if (tag === 'to_review') return t('study-tag-to-review');
+		return t('study-tag-none');
+	}
+
+	function figureName(kind: string): string {
+		return (server.YEARLY_KINDS as readonly string[]).includes(kind) ? kindName(kind as Kind) : kind;
+	}
 
 	async function refresh() {
 		if (refreshing) return;
@@ -152,6 +512,8 @@
 	const td = 'px-2 py-1 text-right tabular-nums';
 </script>
 
+<svelte:window onkeydown={pageKey} />
+
 <svelte:head>
 	<title>{study ? (study.company_name ?? study.symbol) : t('studies-title')} · {t('app-name')}</title>
 </svelte:head>
@@ -219,17 +581,275 @@
 				})}
 			</p>
 		{/if}
+		{#if study.typed_currency}
+			<p class="mt-3 text-sm">
+				{t('study-typed-currency', { quote: study.quote_currency, typed: study.typed_currency })}
+			</p>
+		{/if}
 		{#if changes}
-			<button
-				type="button"
-				onclick={refresh}
-				disabled={refreshing}
-				class="mt-3 rounded border border-field px-3 py-1 text-sm hover:bg-surface disabled:opacity-60"
-			>
-				{t('study-refresh-price')}
-			</button>
+			<div class="mt-3 flex flex-wrap items-end gap-2">
+				<button
+					type="button"
+					onclick={refresh}
+					disabled={refreshing}
+					class="rounded border border-field px-3 py-1 text-sm hover:bg-surface disabled:opacity-60"
+				>
+					{t('study-refresh-price')}
+				</button>
+				{#if editing}
+					<label class="flex flex-col text-sm">
+						<span>{t('study-typed-price')}</span>
+						<Entry
+							id="typed-price"
+							value=""
+							confirm={(text) => confirmPrice(text)}
+							class="w-32 rounded border border-field px-2 py-1 text-right"
+						/>
+					</label>
+				{:else}
+					<button
+						type="button"
+						onclick={startEditing}
+						class="rounded bg-primary px-3 py-1 text-sm text-white hover:opacity-90"
+					>
+						{t('study-edit')}
+					</button>
+				{/if}
+			</div>
 		{/if}
 	</header>
+
+	{#if editing}
+		<!-- The tools of the lock holder, and the status line of the entries (E03-REQ-37). -->
+		<div class="sticky top-0 z-10 mt-4 rounded-lg border border-line bg-white px-4 py-2 text-sm">
+			<div class="flex flex-wrap items-center gap-2">
+				<button
+					type="button"
+					onclick={() => nextUnchecked()}
+					aria-keyshortcuts="n"
+					class="rounded border border-field px-3 py-1 hover:bg-surface"
+				>
+					{t('study-next-unchecked')}
+				</button>
+				<button
+					type="button"
+					onclick={undoLast}
+					class="rounded border border-field px-3 py-1 hover:bg-surface"
+				>
+					{t('study-undo')}
+				</button>
+				<button
+					type="button"
+					onclick={finishEditing}
+					class="rounded border border-field px-3 py-1 hover:bg-surface"
+				>
+					{t('study-finish')}
+				</button>
+				<p role="status" class="ml-auto flex items-center gap-2">
+					{#if status?.kind === 'saving'}
+						<span>{t('study-saving')}</span>
+					{:else if status?.kind === 'saved'}
+						<span>{t('study-saved-at', { time: shortTime(status.at) })}</span>
+					{:else if status?.kind === 'failed'}
+						<span class="text-error">{t('study-not-saved')} — {status.refusal.text()}</span>
+						{#if status.retry}
+							<button
+								type="button"
+								onclick={status.retry}
+								class="rounded border border-field px-2 hover:bg-surface"
+							>
+								{t('study-retry')}
+							</button>
+						{/if}
+					{/if}
+					{#if allChecked}
+						<span>{t('study-all-checked')}</span>
+					{/if}
+				</p>
+			</div>
+			<p class="mt-1 text-muted">{t('study-editing-hint')}</p>
+		</div>
+	{/if}
+
+	<!-- E03-REQ-45 to 51 — the judgments of the study, typed by the lock holder. -->
+	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
+		<h2 id="judgments-title" class="text-lg font-semibold">{t('study-judgments')}</h2>
+		<p class="text-sm text-muted">{t('study-judgments-rule')}</p>
+		<dl class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm">
+			{#each server.DECIMAL_JUDGMENTS as field (field)}
+				{@const value = study.judgment.values[field]}
+				<dt>
+					{#if editing}
+						<label for="j-{field}">{judgmentName(field)}</label>
+					{:else}
+						{judgmentName(field)}
+					{/if}
+				</dt>
+				<dd>
+					{#if editing}
+						<Entry
+							id="j-{field}"
+							value={editable(value, decimal)}
+							confirm={(text) => confirmJudgment(field, text)}
+							class="w-32 rounded border border-field px-2 py-1 text-right"
+						/>
+					{:else}
+						{value == null ? none() : amount(value)}
+					{/if}
+				</dd>
+				<dd>
+					<button
+						type="button"
+						class="rounded border border-field px-2 hover:bg-surface"
+						aria-label={t('study-j-details-of', { judgment: judgmentName(field) })}
+						onclick={() => showDetails(field)}>{t('study-j-details')}</button
+					>
+				</dd>
+			{/each}
+			<dt>{judgmentName('forecast_low_option')}</dt>
+			<dd>
+				{#if editing}
+					<fieldset onfocusout={optionLeave}>
+						<legend class="sr-only">{judgmentName('forecast_low_option')}</legend>
+						{#each ['a', 'b', 'c', 'd'] as const as letter (letter)}
+							<label class="flex items-center gap-2">
+								<input
+									type="radio"
+									name="forecast-low-option"
+									value={letter}
+									checked={study.judgment.option === letter}
+									onchange={optionChange}
+									onkeydown={optionKey}
+								/>
+								{optionName(letter)}
+							</label>
+						{/each}
+					</fieldset>
+				{:else}
+					{optionName(study.judgment.option)}
+				{/if}
+			</dd>
+			<dd>
+				<button
+					type="button"
+					class="rounded border border-field px-2 hover:bg-surface"
+					aria-label={t('study-j-details-of', { judgment: judgmentName('forecast_low_option') })}
+					onclick={() => showDetails('forecast_low_option')}>{t('study-j-details')}</button
+				>
+			</dd>
+			<dt>{judgmentName('excluded_years')}</dt>
+			<dd>
+				{#if editing && study.years.length > 0}
+					<fieldset class="flex flex-wrap gap-x-4">
+						<legend class="sr-only">{judgmentName('excluded_years')}</legend>
+						{#each study.years as year (year.year)}
+							<label class="flex items-center gap-1">
+								<input
+									type="checkbox"
+									checked={study.judgment.excluded_years.includes(year.year)}
+									onchange={(e) =>
+										save({ kind: 'excluded', year: year.year, excluded: e.currentTarget.checked })}
+								/>
+								{t('study-j-exclude-year', { year: String(year.year) })}
+							</label>
+						{/each}
+					</fieldset>
+				{:else if study.judgment.excluded_years.length === 0}
+					{t('study-j-excluded-none')}
+				{:else}
+					{study.judgment.excluded_years.join(', ')}
+				{/if}
+			</dd>
+			<dd>
+				<button
+					type="button"
+					class="rounded border border-field px-2 hover:bg-surface"
+					aria-label={t('study-j-details-of', { judgment: judgmentName('excluded_years') })}
+					onclick={() => showDetails('excluded_years')}>{t('study-j-details')}</button
+				>
+			</dd>
+			<dt>
+				{#if editing}
+					<label for="j-rationale">{judgmentName('rationale')}</label>
+				{:else}
+					{judgmentName('rationale')}
+				{/if}
+			</dt>
+			<dd>
+				{#if editing}
+					<Entry
+						id="j-rationale"
+						multiline
+						value={study.judgment.rationale ?? ''}
+						confirm={(text) => save({ kind: 'rationale', text })}
+						class="h-24 w-full rounded border border-field px-2 py-1"
+					/>
+				{:else}
+					<p class="whitespace-pre-line">{study.judgment.rationale ?? none()}</p>
+				{/if}
+			</dd>
+			<dd>
+				<button
+					type="button"
+					class="rounded border border-field px-2 hover:bg-surface"
+					aria-label={t('study-j-details-of', { judgment: judgmentName('rationale') })}
+					onclick={() => showDetails('rationale')}>{t('study-j-details')}</button
+				>
+			</dd>
+		</dl>
+		<div aria-live="polite">
+			{#if details}
+				<section
+					class="mt-3 rounded border border-field bg-surface px-3 py-2 text-sm"
+					aria-labelledby="judgment-details-title"
+				>
+					<div class="flex items-start justify-between gap-4">
+						<h3 id="judgment-details-title" class="font-semibold">
+							{t('study-j-details-of', { judgment: judgmentName(details.field) })}
+						</h3>
+						<button
+							type="button"
+							class="rounded border border-field px-2 hover:bg-white"
+							onclick={() => (details = null)}>{t('study-details-close')}</button
+						>
+					</div>
+					{#if details.read.basis}
+						{@const basis = details.read.basis}
+						<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+							<dt class="text-muted">{t('study-j-set-by')}</dt>
+							<dd>{basis.author}</dd>
+							<dt class="text-muted">{t('study-j-set-at')}</dt>
+							<dd>{shortMoment(basis.at)}</dd>
+							<dt class="text-muted">{t('study-j-method')}</dt>
+							<dd>{basis.method_version}</dd>
+							<dt class="text-muted">{t('study-j-facts')}</dt>
+							<dd>
+								{#if details.read.facts.length === 0}
+									{t('study-j-no-facts')}
+								{:else}
+									<ul class="columns-1 sm:columns-2">
+										{#each details.read.facts as fact (`${fact.kind}-${fact.period}-${fact.revision}`)}
+											<li>
+												{t('study-j-fact', {
+													figure: figureName(fact.kind),
+													period: fact.period,
+													value: amount(fact.value),
+													currency: fact.currency,
+													revision: fact.revision
+												})}
+											</li>
+										{/each}
+									</ul>
+								{/if}
+							</dd>
+						</dl>
+					{:else}
+						<p class="mt-2">{t('study-j-not-set')}</p>
+					{/if}
+				</section>
+			{/if}
+		</div>
+	</section>
 
 	{#if !f}
 		<p class="mt-4 text-sm">{t('study-figures-unavailable')}</p>
@@ -272,9 +892,30 @@
 							</dl>
 						{/if}
 						<h3 class="mt-4 font-semibold">{t('study-facts')}</h3>
-						{#if study.years.length === 0}
+						{#if rows.length === 0}
 							<p class="mt-2">{t('study-no-facts')}</p>
-						{:else}
+						{/if}
+						{#if editing}
+							<div class="mt-2 flex items-end gap-2">
+								<label class="flex flex-col">
+									<span>{t('study-add-year-label')}</span>
+									<input
+										type="text"
+										inputmode="numeric"
+										bind:value={newYear}
+										class="w-24 rounded border border-field px-2 py-1"
+									/>
+								</label>
+								<button
+									type="button"
+									onclick={addYear}
+									class="rounded border border-field px-3 py-1 hover:bg-surface"
+								>
+									{t('study-add-year')}
+								</button>
+							</div>
+						{/if}
+						{#if rows.length > 0}
 							<p class="mt-1 text-muted">
 								{t('study-facts-hint', { mark: t('study-mark-provider') })}
 							</p>
@@ -288,29 +929,75 @@
 									</tr>
 								</thead>
 								<tbody class="divide-y divide-line">
-									{#each study.years as year (year.year)}
+									{#each rows as year (year.year)}
 										<tr>
 											<th scope="row" class="px-2 py-1 text-left font-medium">{year.year}</th>
 											{#each server.YEARLY_KINDS as kind (kind)}
 												{@const cell = year.cells[kind]}
 												<td class="px-1 py-0.5">
-													{#if cell}
+													{#if typing?.year === year.year && typing?.kind === kind}
+														<Entry
+															id="typing-{year.year}-{kind}"
+															value={editable(cell?.exact ?? null, decimal)}
+															initial={typing.initial}
+															autofocus
+															label={t('study-details-title', {
+																figure: kindName(kind),
+																year: String(year.year)
+															})}
+															confirm={(text, how) => confirmFigure(year.year, kind, text, how)}
+															onescape={() => closeTyping('escape')}
+															onsame={(how) => closeTyping(how)}
+															class="w-full min-w-20 rounded border border-primary px-1 py-0.5 text-right"
+														/>
+													{:else if cell}
 														<button
 															type="button"
+															id="cell-{year.year}-{kind}"
 															class={cellClass}
 															aria-pressed={opened?.year === year.year && opened?.kind === kind}
-															onclick={() => (opened = { year: year.year, kind, cell })}
+															onclick={() => (opened = { year: year.year, kind })}
+															onfocus={() => editing && (opened = { year: year.year, kind })}
+															ondblclick={() => editing && startTyping(year.year, kind, cell)}
+															onkeydown={(e) => cellKey(e, year.year, kind, cell)}
 														>
 															{amount(cell.value)}<sup aria-hidden="true" class="ml-0.5 text-[0.6rem] text-muted"
 																>{cell.source === 'typed'
 																	? t('study-mark-typed')
 																	: t('study-mark-provider')}</sup
-															>
+															>{#if cell.tag}<span
+																	aria-hidden="true"
+																	class="ml-0.5 font-semibold {cell.tag === 'validated'
+																		? 'text-ink'
+																		: 'text-muted'}">{cell.tag === 'validated' ? '✓' : '?'}</span
+																>{/if}
 															<span class="sr-only"
-																>{t('study-cell-label', {
+																>{cell.tag
+																	? t('study-cell-label-tagged', {
+																			figure: kindName(kind),
+																			year: String(year.year),
+																			source: sourceName(cell),
+																			tag: tagName(cell.tag)
+																		})
+																	: t('study-cell-label', {
+																			figure: kindName(kind),
+																			year: String(year.year),
+																			source: sourceName(cell)
+																		})}</span
+															>
+														</button>
+													{:else if editing}
+														<button
+															type="button"
+															id="cell-{year.year}-{kind}"
+															class="{cellClass} text-muted italic"
+															ondblclick={() => (typing = { year: year.year, kind })}
+															onkeydown={(e) => cellKey(e, year.year, kind, null)}
+														>
+															{t('study-missing')}<span class="sr-only"
+																>{t('study-cell-label-missing', {
 																	figure: kindName(kind),
-																	year: String(year.year),
-																	source: sourceName(cell)
+																	year: String(year.year)
 																})}</span
 															>
 														</button>
@@ -323,8 +1010,9 @@
 									{/each}
 								</tbody>
 							</table>
-							<div aria-live="polite">
-								{#if opened}
+							<!-- While editing, the details follow the focused cell: they are not read out each time. -->
+							<div aria-live={editing ? 'off' : 'polite'}>
+								{#if opened && openedCell}
 									<section
 										class="mt-3 rounded border border-field bg-surface px-3 py-2"
 										aria-labelledby="details-title"
@@ -344,20 +1032,20 @@
 										</div>
 										<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
 											<dt class="text-muted">{t('study-details-value')}</dt>
-											<dd>{amount(opened.cell.exact)} {opened.cell.currency}</dd>
+											<dd>{amount(openedCell.exact)} {openedCell.currency}</dd>
 											<dt class="text-muted">{t('study-details-source')}</dt>
-											<dd>{sourceName(opened.cell)}</dd>
+											<dd>{sourceName(openedCell)}</dd>
 											<dt class="text-muted">{t('study-details-date')}</dt>
-											<dd>{shortMoment(opened.cell.at)}</dd>
+											<dd>{shortMoment(openedCell.at)}</dd>
 											<dt class="text-muted">{t('study-details-author')}</dt>
-											<dd>{opened.cell.author ?? none()}</dd>
+											<dd>{openedCell.author ?? none()}</dd>
 											<dt class="text-muted">{t('study-details-earlier')}</dt>
 											<dd>
-												{#if opened.cell.earlier.length === 0}
+												{#if openedCell.earlier.length === 0}
 													{t('study-details-no-earlier')}
 												{:else}
 													<ul>
-														{#each opened.cell.earlier as earlier (earlier.revision)}
+														{#each openedCell.earlier as earlier (earlier.revision)}
 															<li>
 																{t('study-details-earlier-value', {
 																	value: amount(earlier.value),

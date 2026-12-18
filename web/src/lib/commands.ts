@@ -183,6 +183,8 @@ export type FactCell = FactRevision & {
 	exact: string;
 	source: 'provider' | 'typed';
 	provider: string;
+	/** Untagged until a member checks it (E03-REQ-39). */
+	tag: 'to_review' | 'validated' | null;
 	earlier: FactRevision[];
 };
 export const YEARLY_KINDS = [
@@ -274,6 +276,28 @@ export type Figures = {
 		total_return: Figure;
 	};
 };
+export const DECIMAL_JUDGMENTS = [
+	'judged_avg_high_pe',
+	'judged_avg_low_pe',
+	'estimated_high_eps',
+	'estimated_low_eps',
+	'projected_sales_growth_pct',
+	'projected_eps_growth_pct',
+	'recent_severe_low',
+	'present_full_year_dividend'
+] as const;
+export type DecimalJudgment = (typeof DECIMAL_JUDGMENTS)[number];
+export type JudgmentField = DecimalJudgment | 'forecast_low_option' | 'excluded_years' | 'rationale';
+export type ForecastLowOption = 'a' | 'b' | 'c' | 'd';
+export type Basis = { author: string; at: string; revision: number; method_version: string };
+/** The judgments as typed, exact, with who set each one (E03-REQ-45 to 50). */
+export type JudgmentState = {
+	values: Record<DecimalJudgment, string | null>;
+	option: ForecastLowOption;
+	excluded_years: number[];
+	rationale: string | null;
+	basis: Partial<Record<JudgmentField, Basis>>;
+};
 /** Every figure comes from the server (AD-10): the page calculates nothing. */
 export type Study = {
 	id: string;
@@ -285,6 +309,12 @@ export type Study = {
 	created_by: string;
 	created_at: string;
 	revision: { number: number; author: string; at: string };
+	/** The version that an entry names (E03-REQ-33). */
+	version: number;
+	editor: { name: string; since: string; you: boolean } | null;
+	/** The currency typed for an empty study, when the provider's one applies since. */
+	typed_currency: string | null;
+	judgment: JudgmentState;
 	state: 'draft' | 'validated' | 'changed';
 	price: {
 		value: string;
@@ -312,3 +342,35 @@ export const saveFold = (id: string, section: number, folded: boolean) =>
 		section,
 		folded
 	});
+
+/** The lock of a study: its token and the version the next entry names (AD-8). */
+export type Lock = { token: string; version: number };
+export const takeLock = (id: string) =>
+	ask<Lock>('POST', `studies/${encodeURIComponent(id)}/lock`);
+export const endLock = (id: string, token: string) =>
+	ask<void>('POST', `studies/${encodeURIComponent(id)}/lock/end`, { token });
+
+/** One confirmed entry. Decimals as `12.5`, never a float (AD-10). */
+export type Entry =
+	| { kind: 'figure'; figure: YearlyKind; year: number; value: string | null }
+	| { kind: 'check'; figure: YearlyKind; year: number; checked: boolean }
+	| { kind: 'judgment'; field: DecimalJudgment; value: string | null }
+	| { kind: 'option'; letter: ForecastLowOption }
+	| { kind: 'excluded'; year: number; excluded: boolean }
+	| { kind: 'rationale'; text: string }
+	| { kind: 'price'; value: string };
+/** The answer is the study, calculated again (E03-REQ-49). */
+export const enter = (id: string, token: string, version: number, entry: Entry) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/entries`, { token, version, entry });
+export const undo = (id: string, token: string, version: number) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/undo`, { token, version });
+
+export type JudgmentDetails = {
+	basis: Basis | null;
+	facts: { kind: string; period: string; value: string; currency: string; revision: number }[];
+};
+export const readJudgment = (id: string, field: JudgmentField) =>
+	ask<JudgmentDetails>(
+		'GET',
+		`studies/${encodeURIComponent(id)}/judgments/${encodeURIComponent(field)}`
+	);

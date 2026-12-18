@@ -115,6 +115,7 @@ mod tests {
     fn judgment() -> Judgment {
         Judgment {
             ai_placed: Default::default(),
+            excluded_years: Vec::new(),
             estimated_high_eps: Some(Money::from(Decimal::from_str_exact("100.50").unwrap())),
             estimated_low_eps: None,
             projected_sales_growth_pct: None,

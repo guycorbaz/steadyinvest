@@ -1,11 +1,14 @@
 //! Studies, their revisions and the facts each revision uses. Records are added, never changed
 //! (INV-4); only the fold state of a member changes.
 
-use crate::securities::{Fact, facts_of, insert_security, latest_profile, lock, security};
+use crate::securities::{
+    Fact, NewFact, add_typed_fact, facts_of, insert_security, latest_profile, lock, security,
+};
 use crate::{Store, StoreError};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
 use sqlx::{PgConnection, Row};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// The yearly facts that a study uses. Price and trailing earnings follow the market (E03-REQ-26).
@@ -61,6 +64,8 @@ pub struct Revision {
     /// The judgments, as JSON.
     pub judgment: String,
     pub rationale: Option<String>,
+    /// The basis of each judgment, as JSON (E03-REQ-50).
+    pub basis: String,
     pub author: String,
     pub at: Timestamp,
 }
@@ -81,9 +86,114 @@ pub struct StoredStudy {
     pub revision: Revision,
     /// The fact revisions that the latest revision uses (E03-REQ-25).
     pub used: Vec<Uuid>,
+    /// The tag of each used fact that has one: `to_review` or `validated` (E03-REQ-39 to 43).
+    pub tags: HashMap<Uuid, String>,
     /// Every revision of every fact of the security.
     pub facts: Vec<Fact>,
+    /// The currencies of the provider's latest profile, when a fetch described the security.
+    pub provider_quote_currency: Option<String>,
+    pub provider_statement_currency: Option<String>,
+    /// The open editing session, if any (E03-REQ-31).
+    pub editor: Option<Editor>,
 }
+
+/// An open editing session: who holds the lock, since when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Editor {
+    pub session: Uuid,
+    pub member: Uuid,
+    /// The token of the session: checked on every change, never sent to a page but its holder's.
+    pub token: Uuid,
+    pub name: String,
+    pub since: Timestamp,
+}
+
+/// What taking the lock gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockTaking {
+    /// The token of the new session, and the version of the study.
+    Taken {
+        token: Uuid,
+        version: i32,
+    },
+    /// Another member holds it.
+    Held {
+        by: String,
+        since: Timestamp,
+    },
+    UnknownStudy,
+}
+
+/// A fact that a revision uses, with the tag of its cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pinned {
+    pub fact: Uuid,
+    pub tag: Option<String>,
+}
+
+/// The state that a revision records: everything an undo gives back (E03-REQ-67).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevisionState {
+    pub number: i32,
+    pub judgment: String,
+    pub rationale: Option<String>,
+    pub basis: String,
+    pub facts: Vec<Pinned>,
+}
+
+/// One confirmed entry, as a whole new state of the study.
+#[derive(Debug, Clone)]
+pub struct NewEntry<'a> {
+    /// `entry` or `undo`.
+    pub kind: &'a str,
+    /// What changed: `judgment:judged_avg_high_pe`, `fact:sales:2024`, `tag:sales:2024`, `price`…
+    pub target: &'a str,
+    pub judgment: &'a str,
+    pub rationale: Option<&'a str>,
+    /// The basis of each judgment, as JSON (E03-REQ-50).
+    pub basis: &'a str,
+    /// The facts the new revision uses, with their tags.
+    pub facts: Vec<Pinned>,
+    /// A figure typed by the member: stored as a fact with the member as its source (E03-REQ-44).
+    pub typed: Option<NewFact>,
+    /// Whether the new revision uses the typed fact, untagged (a yearly figure; not a price).
+    pub pin_typed: bool,
+    /// The revision that an undo takes back.
+    pub undoes: Option<i32>,
+}
+
+/// What became of an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    /// The new version of the study.
+    Saved(i32),
+    /// The caller does not hold the lock with this token (INV-3).
+    NoLock,
+    /// The study is at this version, not the one the entry names (E03-REQ-33).
+    Stale(i32),
+}
+
+/// An editing session, open or ended (E03-REQ-34).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditSession {
+    pub id: Uuid,
+    pub member: String,
+    pub started_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+    pub reason: Option<String>,
+}
+
+/// One revision of an editing session, for undo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRevision {
+    pub number: i32,
+    pub kind: String,
+    pub target: Option<String>,
+    pub undoes: Option<i32>,
+}
+
+/// The provider tag of a figure typed by a member.
+pub const TYPED: &str = "member";
 
 async fn study_of(db: &mut PgConnection, security: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar("SELECT id FROM studies WHERE security_id = $1")
@@ -121,7 +231,329 @@ async fn insert_revision(
     Ok(id)
 }
 
+async fn pinned(db: &mut PgConnection, revision: Uuid) -> Result<Vec<Pinned>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT fact_id, tag FROM study_revision_facts WHERE revision_id = $1 ORDER BY fact_id",
+    )
+    .bind(revision)
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(Pinned {
+                fact: r.try_get("fact_id")?,
+                tag: r.try_get("tag")?,
+            })
+        })
+        .collect()
+}
+
+/// The open editing session of a study: the latest one, if it has no end.
+async fn editor(db: &mut PgConnection, study: Uuid) -> Result<Option<Editor>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT s.id, s.member_id, s.token, s.started_at, m.name FROM study_edit_sessions s \
+         JOIN members m ON m.id = s.member_id WHERE s.study_id = $1 \
+         AND NOT EXISTS (SELECT FROM study_edit_session_ends e WHERE e.session_id = s.id) \
+         ORDER BY s.started_at DESC, s.id DESC LIMIT 1",
+    )
+    .bind(study)
+    .fetch_optional(db)
+    .await?;
+    row.map(|r| {
+        let since: jiff_sqlx::Timestamp = r.try_get("started_at")?;
+        Ok(Editor {
+            session: r.try_get("id")?,
+            member: r.try_get("member_id")?,
+            token: r.try_get("token")?,
+            name: r.try_get("name")?,
+            since: since.to_jiff(),
+        })
+    })
+    .transpose()
+}
+
+/// The symbol of a study's security, under the lock of that security: one write at a time.
+async fn locked_study(db: &mut PgConnection, study: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    let row: Option<(String, Uuid)> = sqlx::query_as(
+        "SELECT s.symbol, s.id FROM studies t JOIN securities s ON s.id = t.security_id \
+         WHERE t.id = $1",
+    )
+    .bind(study)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((symbol, security)) = row else {
+        return Ok(None);
+    };
+    lock(db, &symbol).await?;
+    Ok(Some(security))
+}
+
+async fn latest_number(db: &mut PgConnection, study: Uuid) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT max(number) FROM study_revisions WHERE study_id = $1")
+        .bind(study)
+        .fetch_one(db)
+        .await
+}
+
+async fn end_session(
+    db: &mut PgConnection,
+    session: Uuid,
+    reason: &str,
+    by: Uuid,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO study_edit_session_ends (session_id, ended_at, reason, ended_by) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(session)
+    .bind(now.to_sqlx())
+    .bind(reason)
+    .bind(by)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 impl Store {
+    /// Give the lock of a study to a member: a new editing session with its token (E03-REQ-31,
+    /// E03-REQ-34). A member who holds it already gets a new session; the old one ends `replaced`.
+    pub async fn take_lock(
+        &self,
+        study: Uuid,
+        member: Uuid,
+        now: Timestamp,
+    ) -> Result<LockTaking, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        if locked_study(&mut tx, study).await?.is_none() {
+            return Ok(LockTaking::UnknownStudy);
+        }
+        if let Some(open) = editor(&mut tx, study).await? {
+            if open.member != member {
+                return Ok(LockTaking::Held {
+                    by: open.name,
+                    since: open.since,
+                });
+            }
+            end_session(&mut tx, open.session, "replaced", member, now).await?;
+        }
+        let token = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO study_edit_sessions (id, study_id, member_id, token, started_at) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(study)
+        .bind(member)
+        .bind(token)
+        .bind(now.to_sqlx())
+        .execute(&mut *tx)
+        .await?;
+        let version = latest_number(&mut tx, study).await?;
+        tx.commit().await?;
+        Ok(LockTaking::Taken { token, version })
+    }
+
+    /// End the caller's editing session. `false` when this member holds no lock with this token.
+    pub async fn end_lock(
+        &self,
+        study: Uuid,
+        member: Uuid,
+        token: Uuid,
+        now: Timestamp,
+    ) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        if locked_study(&mut tx, study).await?.is_none() {
+            return Ok(false);
+        }
+        let Some(open) = self.holding(&mut tx, study, member, token).await? else {
+            return Ok(false);
+        };
+        end_session(&mut tx, open, "finished", member, now).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// The open session of a study when this member holds it with this token.
+    async fn holding(
+        &self,
+        db: &mut PgConnection,
+        study: Uuid,
+        member: Uuid,
+        token: Uuid,
+    ) -> Result<Option<Uuid>, sqlx::Error> {
+        let Some(open) = editor(db, study).await? else {
+            return Ok(None);
+        };
+        let held: Uuid = sqlx::query_scalar("SELECT token FROM study_edit_sessions WHERE id = $1")
+            .bind(open.session)
+            .fetch_one(db)
+            .await?;
+        Ok((open.member == member && held == token).then_some(open.session))
+    }
+
+    /// Add one confirmed entry as a new revision (E03-REQ-35), after checking in the same
+    /// transaction that the member holds the lock with this token (E03-REQ-32) and that the study
+    /// is at the version the entry names (E03-REQ-33). Nothing changes otherwise.
+    pub async fn add_entry(
+        &self,
+        study: Uuid,
+        member: Uuid,
+        token: Uuid,
+        expected: i32,
+        entry: &NewEntry<'_>,
+        now: Timestamp,
+    ) -> Result<Written, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let Some(security) = locked_study(&mut tx, study).await? else {
+            return Ok(Written::NoLock);
+        };
+        let Some(session) = self.holding(&mut tx, study, member, token).await? else {
+            return Ok(Written::NoLock);
+        };
+        let latest = latest_number(&mut tx, study).await?;
+        if latest != expected {
+            return Ok(Written::Stale(latest));
+        }
+        let mut facts = entry.facts.clone();
+        if let Some(typed) = &entry.typed {
+            let id = add_typed_fact(&mut tx, security, typed, TYPED, member, now).await?;
+            if entry.pin_typed {
+                facts.push(Pinned {
+                    fact: id,
+                    tag: None,
+                });
+            }
+        }
+        let number = latest + 1;
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO study_revisions (id, study_id, number, kind, judgment, rationale, \
+             author_id, created_at, session_id, target, undoes, basis) \
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12::jsonb)",
+        )
+        .bind(id)
+        .bind(study)
+        .bind(number)
+        .bind(entry.kind)
+        .bind(entry.judgment)
+        .bind(entry.rationale)
+        .bind(member)
+        .bind(now.to_sqlx())
+        .bind(session)
+        .bind(entry.target)
+        .bind(entry.undoes)
+        .bind(entry.basis)
+        .execute(&mut *tx)
+        .await?;
+        for pinned in &facts {
+            sqlx::query(
+                "INSERT INTO study_revision_facts (revision_id, fact_id, tag) VALUES ($1, $2, $3)",
+            )
+            .bind(id)
+            .bind(pinned.fact)
+            .bind(&pinned.tag)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(Written::Saved(number))
+    }
+
+    /// The state a revision of a study records, if it exists.
+    pub async fn revision_state(
+        &self,
+        study: Uuid,
+        number: i32,
+    ) -> Result<Option<RevisionState>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let row = sqlx::query(
+            "SELECT id, judgment::text AS judgment, rationale, basis::text AS basis \
+             FROM study_revisions WHERE study_id = $1 AND number = $2",
+        )
+        .bind(study)
+        .bind(number)
+        .fetch_optional(&mut *db)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let id: Uuid = row.try_get("id")?;
+        Ok(Some(RevisionState {
+            number,
+            judgment: row.try_get("judgment")?,
+            rationale: row.try_get("rationale")?,
+            basis: row.try_get("basis")?,
+            facts: pinned(&mut db, id).await?,
+        }))
+    }
+
+    /// The revisions of an editing session, oldest first.
+    pub async fn session_revisions(
+        &self,
+        session: Uuid,
+    ) -> Result<Vec<SessionRevision>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT number, kind, target, undoes FROM study_revisions WHERE session_id = $1 \
+             ORDER BY number",
+        )
+        .bind(session)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(SessionRevision {
+                    number: r.try_get("number")?,
+                    kind: r.try_get("kind")?,
+                    target: r.try_get("target")?,
+                    undoes: r.try_get("undoes")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
+    }
+
+    /// Every editing session of a study, oldest first (E03-REQ-34).
+    pub async fn edit_sessions(&self, study: Uuid) -> Result<Vec<EditSession>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT s.id, m.name, s.started_at, e.ended_at, e.reason \
+             FROM study_edit_sessions s JOIN members m ON m.id = s.member_id \
+             LEFT JOIN study_edit_session_ends e ON e.session_id = s.id \
+             WHERE s.study_id = $1 ORDER BY s.started_at, s.id",
+        )
+        .bind(study)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                let started: jiff_sqlx::Timestamp = r.try_get("started_at")?;
+                let ended: Option<jiff_sqlx::Timestamp> = r.try_get("ended_at")?;
+                Ok(EditSession {
+                    id: r.try_get("id")?,
+                    member: r.try_get("name")?,
+                    started_at: started.to_jiff(),
+                    ended_at: ended.map(|e| e.to_jiff()),
+                    reason: r.try_get("reason")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
+    }
+
+    /// The revisions of a study, oldest first: number, author, target. For checks.
+    pub async fn revision_authors(
+        &self,
+        study: Uuid,
+    ) -> Result<Vec<(i32, String, Option<String>)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT r.number, m.name, r.target FROM study_revisions r \
+             JOIN members m ON m.id = r.author_id WHERE r.study_id = $1 ORDER BY r.number",
+        )
+        .bind(study)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Create the study of a security, or give the one it has (E03-REQ-16). A study from a fetch
     /// uses the latest revision of each yearly fact (E03-REQ-17, E03-REQ-25).
     pub async fn create_study(
@@ -241,8 +673,8 @@ impl Store {
         )
         .await?;
         sqlx::query(
-            "INSERT INTO study_revision_facts (revision_id, fact_id) \
-             SELECT $1, fact_id FROM study_revision_facts WHERE revision_id = $2",
+            "INSERT INTO study_revision_facts (revision_id, fact_id, tag) \
+             SELECT $1, fact_id, tag FROM study_revision_facts WHERE revision_id = $2",
         )
         .bind(revision)
         .bind(last)
@@ -301,22 +733,23 @@ impl Store {
         };
         let security: Uuid = row.try_get("security_id")?;
         let revision = sqlx::query(
-            "SELECT r.*, r.judgment::text AS judgment_text, m.name AS author \
-             FROM study_revisions r JOIN members m ON m.id = r.author_id \
+            "SELECT r.*, r.judgment::text AS judgment_text, r.basis::text AS basis_text, \
+             m.name AS author FROM study_revisions r JOIN members m ON m.id = r.author_id \
              WHERE r.study_id = $1 ORDER BY r.number DESC LIMIT 1",
         )
         .bind(id)
         .fetch_one(&mut *db)
         .await?;
         let revision_id: Uuid = revision.try_get("id")?;
-        let used = sqlx::query_scalar(
-            "SELECT fact_id FROM study_revision_facts WHERE revision_id = $1 ORDER BY fact_id",
-        )
-        .bind(revision_id)
-        .fetch_all(&mut *db)
-        .await?;
+        let pinned = pinned(&mut db, revision_id).await?;
+        let used = pinned.iter().map(|p| p.fact).collect();
+        let tags = pinned
+            .into_iter()
+            .filter_map(|p| Some((p.fact, p.tag?)))
+            .collect();
         let profile = latest_profile(&mut db, security).await?;
         let facts = facts_of(&mut db, security).await?;
+        let editor = editor(&mut db, id).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
         let at: jiff_sqlx::Timestamp = revision.try_get("created_at")?;
         Ok(Some(StoredStudy {
@@ -326,6 +759,10 @@ impl Store {
             exchange: profile.as_ref().and_then(|p| p.exchange.clone()),
             quote_currency: row.try_get("quote_currency")?,
             statement_currency: row.try_get("statement_currency")?,
+            provider_quote_currency: profile.as_ref().map(|p| p.quote_currency.clone()),
+            provider_statement_currency: profile
+                .as_ref()
+                .and_then(|p| p.statement_currency.clone()),
             listing_subunit: profile.and_then(|p| p.listing_subunit),
             created_by: row.try_get("creator")?,
             created_at: created.to_jiff(),
@@ -334,11 +771,14 @@ impl Store {
                 kind: revision.try_get("kind")?,
                 judgment: revision.try_get("judgment_text")?,
                 rationale: revision.try_get("rationale")?,
+                basis: revision.try_get("basis_text")?,
                 author: revision.try_get("author")?,
                 at: at.to_jiff(),
             },
             used,
+            tags,
             facts,
+            editor,
         }))
     }
 

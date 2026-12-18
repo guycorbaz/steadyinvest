@@ -112,8 +112,7 @@ pub fn to_judgment_inputs(judgment: &Judgment) -> JudgmentInputs {
         forecast_low_option: to_forecast_low_option(judgment.forecast_low_option),
         recent_severe_low: money_dec(judgment.recent_severe_low),
         present_full_year_dividend: money_dec(judgment.present_full_year_dividend),
-        // Stored with the shared studies (who excludes a year, and when): not carried yet.
-        excluded_years: Vec::new(),
+        excluded_years: judgment.excluded_years.clone(),
     }
 }
 
@@ -457,6 +456,7 @@ pub(crate) mod tests {
     pub(crate) fn full_study() -> Study {
         let judgment = Judgment {
             ai_placed: Default::default(),
+            excluded_years: Vec::new(),
             estimated_high_eps: Some(money_of("9")),
             estimated_low_eps: Some(money_of("4")),
             projected_sales_growth_pct: None,

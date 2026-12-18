@@ -3,7 +3,7 @@ title: "A member creates a study and reads it"
 type: feature
 ticket: 2
 created: '2026-12-18'
-status: built
+status: done
 baseline_revision: 'e792cb018c46b9377ff145b25d6cf681b1402435'
 route: full
 route_source: auto

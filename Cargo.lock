@@ -2293,6 +2293,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jiff",
  "rust_decimal",
+ "serde",
  "serde_json",
  "sha2",
  "steadyinvest-contract",

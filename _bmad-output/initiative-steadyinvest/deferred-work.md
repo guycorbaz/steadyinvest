@@ -78,3 +78,13 @@ _Throwaway spike (GO). These apply to the **Epic 2 production grid** (Stories 2.
   summary: An empty study keeps its typed quote currency and no statement currency after a later fetch; when the fetch gives another currency, the price and trailing EPS are dropped from the figures without a word.
   evidence: `studies` rows are history (quote_currency fixed at creation); `engine_study` passes `stored.quote_currency` to `Study::new` and `report::form` drops observations in another currency. Which currency wins (typed or fetched) is an owner decision; story 3.3 (entry) is the natural place.
   decision (lead session, on the owner's mandate, 2026-12-18): when a later fetch brings a currency other than the one typed on an empty study, the provider's currency wins and the page says so. To build in story 3.3, not in 3.2.
+
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
+  summary: Figures typed on an empty study before a fetch in another currency keep their typed currency and still feed the engine unconverted once the provider's currency applies.
+  evidence: `engine_study` builds cells from `Fact.value` only (story 3.2 design: statements pass unconverted); AD-3 asks `services` to convert before any comparison. A typed EUR high/low price beside a CHF price can shift the zones. Needs an owner rule (convert, mark, or ask the member to retype) — a fit for the FX work or story 3.7 blockers.
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
+  summary: A typed price, like "Refresh price", is dated by the UTC day, so a price typed between midnight and 01:00 (02:00 in summer) Swiss time carries the day before.
+  evidence: `services::entry` and `refresh_price` use `TimeZone::UTC.to_datetime(now).date()`; the conventions show dates in the installation's time zone. Settle with the installation time zone setting (none exists yet).
+- source_plan: `_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/tickets/story-a-member-enters-figures-and-judgments-plan.md`
+  summary: Until story 3.4 a lock never ends unless its holder finishes (no idle release, no administrator end), so a forgotten lock blocks the study for everyone else; story 3.4 must ship before any release tag.
+  evidence: `study_edit_session_ends.reason` accepts only `finished` and `replaced`; nothing else ends a session (independent review of PR #315).

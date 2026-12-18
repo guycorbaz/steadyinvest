@@ -20,7 +20,10 @@ pub use mail::MailSettings;
 pub use members::Change;
 pub use runs::BackupRun;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
-pub use studies::{Creation, NewStudy, Revision, StoredStudy, StudyLine, YEARLY_KINDS};
+pub use studies::{
+    Creation, EditSession, Editor, LockTaking, NewEntry, NewStudy, Pinned, Revision, RevisionState,
+    SessionRevision, StoredStudy, StudyLine, TYPED, Written, YEARLY_KINDS,
+};
 
 use jiff::Timestamp;
 use sqlx::migrate::Migrator;

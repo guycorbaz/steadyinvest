@@ -96,6 +96,10 @@ pub struct Judgment {
     /// byte-identically to before.
     #[serde(default, skip_serializing_if = "AiPlaced::is_empty")]
     pub ai_placed: AiPlaced,
+    /// Fiscal years a member leaves out of the trend lines (§1), in any order (shared studies,
+    /// E03-REQ-47). Additive and skipped when empty, like `ai_placed`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_years: Vec<i32>,
 }
 
 /// The "placed by AI" marks of a [`Judgment`] — exactly the nine draftable judgment fields
@@ -241,6 +245,7 @@ mod tests {
     fn empty_judgment() -> Judgment {
         Judgment {
             ai_placed: Default::default(),
+            excluded_years: Vec::new(),
             estimated_high_eps: None,
             estimated_low_eps: None,
             projected_sales_growth_pct: None,
