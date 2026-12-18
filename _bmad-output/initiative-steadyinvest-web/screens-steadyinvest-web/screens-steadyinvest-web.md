@@ -125,6 +125,7 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 - Any member with the studies level adds a note **without the lock**. A note shows its author and its date and is never edited. « Correct » writes a new note that names the earlier one (INV-4).
 - A note may be marked **« Concern »** (« Réserve »). A concern stays beside the verdict until its author withdraws it. It never blocks validation. Withdrawing adds a record; nothing is deleted.
 - One study holds one set of judgments. Members' judgments are never averaged.
+- Built (story 3.8, 2026-12-18, lead decisions on the owner's mandate): « Correct » is offered on one's own note only, once (a corrected note is corrected by the newest one); correcting an open concern withdraws it with a record, and the correction carries its own « Concern » choice. An administrator withdraws a concern only when its author's account is closed. A note is plain text of 1 to 4000 characters, line breaks kept. The open concerns stand in a box right under the verdict bar, each linking to its note. The list of studies counts every note, corrections included (« 0 » when none). Notes reach an open page when it reads the study again (its own entries, « Show them », a reload); they are not pushed to it.
 
 ### Reviews
 
@@ -134,6 +135,10 @@ Full zone colour needs also that every input used by the verdict is `✓` and no
 ### History
 
 A « History » panel lists the revisions: who, when, what changed (judgment, fact accepted, validation, note, review). Opening an old revision shows it for reading, with its verdict. Each judgment there offers « Copy this value » for use in editing.
+
+Built (story 3.8, 2026-12-18): the panel is folded at the end of the study and read when opened; the newest change comes first, and a revision, a note, a correction and a withdrawn concern are each a line. An old revision shows its judgments, its rationale and its verdict, calculated with the facts known at its time (its price, stale or not against its own date) and the validation in force then. « Copy this value » (lock holder only) puts the value in the field of the judgment, unsaved, for the eight numeric judgments and the rationale; the forecast-low option and the excluded years are shown for reading.
+
+**Phone (story 3.8):** below 640 px, a study keeps its name, the verdict bar with the open concerns, the judgments and the notes with « Add a note »; the header details, « Edit », the lock bands, the comparison, sections 1 to 5 and the history are hidden.
 
 ## 5. Words
 
