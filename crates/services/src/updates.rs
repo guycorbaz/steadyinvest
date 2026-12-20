@@ -203,7 +203,8 @@ pub(crate) struct RunPlace {
 
 struct End {
     run: Uuid,
-    stop: Cause,
+    /// None: the run did all its work.
+    stop: Option<Cause>,
     at: Timestamp,
 }
 
@@ -359,12 +360,14 @@ impl Services {
                 continue;
             }
             // Without an end, it was cut with its server, unless this one still holds the end.
-            let held = place.unwritten.iter().find(|e| e.run == run.id);
-            run.stop = Some(
-                held.map_or(Cause::ServerStopped, |e| e.stop)
-                    .code()
-                    .to_string(),
-            );
+            let stop = match place.unwritten.iter().find(|e| e.run == run.id) {
+                Some(end) => {
+                    run.ended_at = Some(end.at);
+                    end.stop
+                }
+                None => Some(Cause::ServerStopped),
+            };
+            run.stop = stop.map(|cause| cause.code().to_string());
         }
         let running = place.going.is_some();
         drop(place);
@@ -471,26 +474,27 @@ impl Services {
             Ok(()) => tracing::info!(%run, stop = stop.map(Cause::code), "the update has ended"),
             Err(e) => {
                 tracing::error!(%run, error = %e, "the end of the update is not recorded yet");
-                place.unwritten.push(End {
-                    run,
-                    stop: stop.unwrap_or(Cause::Server),
-                    at,
-                });
+                place.unwritten.push(End { run, stop, at });
             }
         }
     }
 
-    /// Record the ends that the database refused before. One that it refuses again stays here.
+    /// Record the ends that the database refused before. Each one stays here until it is written:
+    /// the request that writes it may be dropped half-way.
     async fn write_ends(&self, place: &mut RunPlace) {
-        let mut left = Vec::new();
-        for end in std::mem::take(&mut place.unwritten) {
-            let stop = Some(end.stop.code());
-            if let Err(e) = self.store.job().record_end(end.run, stop, end.at).await {
-                tracing::error!(run = %end.run, error = %e, "the end of the update is not recorded yet");
-                left.push(end);
+        let mut next = 0;
+        while let Some(End { run, stop, at }) = place.unwritten.get(next) {
+            let stop = stop.map(Cause::code);
+            match self.store.job().record_end(*run, stop, *at).await {
+                Ok(()) => {
+                    place.unwritten.remove(next);
+                }
+                Err(e) => {
+                    tracing::error!(%run, error = %e, "the end of the update is not recorded yet");
+                    next += 1;
+                }
             }
         }
-        place.unwritten = left;
     }
 
     /// When the server stops: end a run under way between two writes, with its record, at most
@@ -595,8 +599,8 @@ mod tests {
         }
     }
 
-    /// A run that breaks off, or whose end the database refuses, bears the cause of the server: no
-    /// server stopped.
+    /// A run that breaks off bears the cause of the server: no server stopped. An end that the
+    /// database refuses is kept as it is, and written later.
     #[tokio::test]
     async fn a_run_that_breaks_off_is_recorded_as_a_failure_of_the_server() {
         let db = TestDatabase::create().await;
@@ -617,20 +621,38 @@ mod tests {
         db.run_as_owner(&format!("REVOKE INSERT ON run_ends FROM {job}"))
             .await;
         services.run(start().await, Nothing).await;
+        services.run(start().await, Panics).await;
+        let held = async || {
+            let place = services.run_place.lock().await;
+            let held = place.unwritten.iter().map(|e| e.stop);
+            held.collect::<Vec<_>>()
+        };
+        assert_eq!(held().await, [None, Some(Cause::Server)]);
         services
             .write_ends(&mut *services.run_place.lock().await)
             .await;
-        assert_eq!(services.run_place.lock().await.unwritten.len(), 1);
+        assert_eq!(held().await, [None, Some(Cause::Server)]);
         assert_eq!(store.last_runs(1).await.unwrap()[0].ended_at, None);
+        // A page that goes away while it writes them loses none.
+        {
+            let mut place = services.run_place.lock().await;
+            tokio::select! {
+                biased;
+                () = services.write_ends(&mut place) => unreachable!("it waits for the database"),
+                () = std::future::ready(()) => {}
+            }
+        }
+        assert_eq!(held().await, [None, Some(Cause::Server)]);
         db.run_as_owner(&format!("GRANT INSERT ON run_ends TO {job}"))
             .await;
         services
             .write_ends(&mut *services.run_place.lock().await)
             .await;
-        assert!(services.run_place.lock().await.unwritten.is_empty());
-        let run = store.last_runs(1).await.unwrap().remove(0);
-        assert_eq!(run.stop.as_deref(), Some("server"));
-        assert!(run.ended_at.is_some());
+        assert_eq!(held().await, []);
+        let runs = store.last_runs(2).await.unwrap();
+        let stops: Vec<_> = runs.iter().map(|r| r.stop.as_deref()).collect();
+        assert_eq!(stops, [Some("server"), None], "the last one first");
+        assert!(runs.iter().all(|r| r.ended_at.is_some()));
         db.remove().await;
     }
 

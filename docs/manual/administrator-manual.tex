@@ -284,7 +284,7 @@ If the file has a \texttt{server} part already, add the new lines to that part. 
 
 steadyinvest reads statements and prices from EODHD with the key of your EODHD account. Open \textbf{Data provider} in the \textbf{Administration} menu of the top bar, type the key and choose \textbf{Save the key}. The page never shows it again; it says only that a key is saved. Type another key to replace it.
 
-The server sends one request to EODHD at a time, with a pause of at least one second between two, so that the account never sees a burst of requests. The first request after a start waits for that pause too. When a request gets no answer in time, the next one waits ten seconds. A fetch of a company takes three requests.
+The server sends one request to EODHD at a time, with a pause of at least one second between two, so that the account never sees a burst of requests. When a request gets no answer in time, the next one waits ten seconds; so does the first request after a start of the server, as the stop may have cut one. A fetch of a company takes three requests.
 
 \begin{caution}
 The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_private}, like the SMTP password. No backup contains it, and the log never shows it.

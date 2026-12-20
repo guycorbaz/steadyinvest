@@ -27,7 +27,7 @@
 	let open = true;
 	/** The page follows a run under way, whoever started it. */
 	let following: Promise<void> | null = null;
-	/** The run that this page started, until a read lists it. */
+	/** The run that this page started, until a read that left after its start has answered. */
 	let expected: string | null = null;
 
 	const FOLLOW_MS = 1000;
@@ -37,7 +37,10 @@
 	const count = (n: number) => amount(String(n));
 
 	async function take() {
+		// The list is cut at its length: such a read settles the run even without it.
+		const settled = expected;
 		found = await readRuns();
+		if (expected === settled || found.runs.some((r) => r.id === expected)) expected = null;
 		refusal = null;
 	}
 
@@ -47,9 +50,7 @@
 	}
 
 	/** A read that left before the start of the expected run says nothing of it. */
-	const underWay = () =>
-		found !== null &&
-		(found.running || (expected !== null && !found.runs.some((r) => r.id === expected)));
+	const underWay = () => found !== null && (found.running || expected !== null);
 
 	function startFollowing() {
 		if (underWay() && !following) following = follow().finally(() => (following = null));
@@ -176,7 +177,7 @@
 		<h2 id="runs" class="text-lg font-semibold">{t('runs-title')}</h2>
 		<p class="mt-2 max-w-2xl">{t('runs-explanation')}</p>
 		<!-- Always there: a screen reader announces a change in a place that it knows already. -->
-		<p class="mt-2 empty:hidden" role="status">{found.running ? t('runs-going') : ''}</p>
+		<p class={{ 'mt-2': found.running }} role="status">{found.running ? t('runs-going') : ''}</p>
 		<div class="mt-4"><Form action={t('runs-start')} done={made} send={update} /></div>
 		{#if found.runs.length === 0}
 			<p class="mt-6">{t('runs-none')}</p>

@@ -445,6 +445,44 @@ async fn a_security_outside_the_subscription_leaves_the_run_going() {
     here.db.remove().await;
 }
 
+/// E04-REQ-13 — without an answer of EODHD, nothing is said of the key: a failure of the network
+/// neither adds to the answers 403 in a row nor starts them again.
+#[tokio::test]
+async fn a_failure_of_the_network_leaves_the_count_of_refusals_as_it_is() {
+    let here = here().await.with_key().await;
+    for ticker in ["A.SW", "B.SW", "C.SW", "D.SW", "E.SW", "F.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    for ticker in ["A.SW", "B.SW"] {
+        here.eodhd.fail(ticker, Some(403));
+    }
+    here.eodhd.drop_connection("C.SW");
+    let run = here.update().await;
+    let first = [
+        ("A.SW", "not_in_plan"),
+        ("B.SW", "not_in_plan"),
+        ("C.SW", "network"),
+    ];
+    assert_eq!(failed(&run), first, "two and a failure are not three");
+    assert_eq!((run.updated, run.stop.as_deref()), (3, None));
+
+    here.eodhd.fail("D.SW", Some(403));
+    let run = here.update().await;
+    assert_eq!(run.stop.as_deref(), Some("key_refused"));
+    let causes = [
+        &first[..],
+        &[
+            ("D.SW", "not_in_plan"),
+            ("E.SW", "key_refused"),
+            ("F.SW", "key_refused"),
+        ],
+    ];
+    assert_eq!(failed(&run), causes.concat());
+    here.db.remove().await;
+}
+
 /// E04-REQ-13
 #[tokio::test]
 async fn a_refused_key_stops_the_run() {

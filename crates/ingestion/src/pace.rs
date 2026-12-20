@@ -67,8 +67,8 @@ pub struct Pacer {
     clock: Arc<dyn PaceClock>,
     /// Held for the whole request: the next one waits for it to end.
     turn: tokio::sync::Mutex<()>,
-    /// The end of the last request. A new line starts as if one had just ended: the server before
-    /// this one may have sent it.
+    /// The end of the last request. A new line starts as if one had just been cut: the server before
+    /// this one may have stopped in the middle of it.
     last: Mutex<End>,
 }
 
@@ -94,7 +94,7 @@ impl Pacer {
     pub fn new(pause: Duration, clock: Arc<dyn PaceClock>) -> Self {
         let last = End {
             at: clock.now(),
-            pause,
+            pause: CUT_PAUSE,
         };
         Self {
             pause,
@@ -263,15 +263,15 @@ mod tests {
         assert_eq!(refused, Err("no"));
         assert!(!departed.load(Ordering::SeqCst));
         pacer.paced(async {}).await;
-        assert_eq!(clock.at(), EODHD_PAUSE, "the pause of a new line, once");
+        assert_eq!(clock.at(), CUT_PAUSE, "the pause of a new line, once");
     }
 
-    /// The server before this one may have sent a request just before it stopped.
+    /// The server before this one may have stopped in the middle of a request.
     #[tokio::test]
-    async fn the_first_request_of_a_line_waits_one_pause() {
+    async fn the_first_request_of_a_line_waits_the_long_pause() {
         let clock = SetClock::new();
         Pacer::new(EODHD_PAUSE, clock.clone()).paced(async {}).await;
-        assert_eq!(clock.at(), EODHD_PAUSE);
+        assert_eq!(clock.at(), CUT_PAUSE);
     }
 
     /// A failure of this side's time limit is a cut; any other one is an end.
@@ -295,7 +295,7 @@ mod tests {
     async fn a_dropped_request_still_counts_for_the_pause() {
         let clock = SetClock::new();
         let pacer = Pacer::new(EODHD_PAUSE, clock.clone());
-        clock.advance(EODHD_PAUSE); // the pause of a new line is over
+        clock.advance(CUT_PAUSE); // the pause of a new line is over
         tokio::select! {
             biased;
             () = pacer.paced(std::future::pending::<()>()) => unreachable!(),

@@ -14,7 +14,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, EODHD_PAUSE, PaceClock, RunLine, Services, StudyRequest,
+    AccessLevel, CUT_PAUSE, Caller, PaceClock, RunLine, Services, StudyRequest,
 };
 use steadyinvest_store::testing::TestDatabase;
 
@@ -112,6 +112,8 @@ struct Inner {
     failing: HashMap<String, Failure>,
     /// Requests for this symbol get no answer.
     held: Option<String>,
+    /// The connection of these price requests is closed without an answer.
+    dropped: std::collections::HashSet<String>,
     /// What the set clock moves while a request is answered.
     answer_time: Duration,
     seen: Vec<Seen>,
@@ -210,6 +212,11 @@ async fn answer(
     if query.get("api_token").map(String::as_str) != Some(KEY) {
         return (StatusCode::UNAUTHORIZED, "Unauthenticated").into_response();
     }
+    if what == "eod" && inner.dropped.contains(&symbol) {
+        drop(inner);
+        // The panic ends the task of the connection: the client sees it close.
+        panic!("constructed: {symbol} gets no answer");
+    }
     if what == "eod"
         && let Some(failure) = inner.failing.get(&symbol)
     {
@@ -277,6 +284,12 @@ impl Eodhd {
         };
     }
 
+    /// Close the connection of the price requests for `symbol`: a failure of the network.
+    pub fn drop_connection(&self, symbol: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.dropped.insert(symbol.to_string());
+    }
+
     pub fn seen(&self) -> Vec<Seen> {
         self.inner.lock().unwrap().seen.clone()
     }
@@ -306,7 +319,7 @@ pub async fn here() -> Here {
     let eodhd = Eodhd::start(pace.clone()).await;
     let services = services.with_eodhd_at(&eodhd.address, pace.clone());
     // The pause of a new server is over.
-    *pace.offset.lock().unwrap() += EODHD_PAUSE;
+    *pace.offset.lock().unwrap() += CUT_PAUSE;
     let anna = caller(&services, &set_up(&services).await).await;
     eodhd.serve(
         "NESN.SW",
