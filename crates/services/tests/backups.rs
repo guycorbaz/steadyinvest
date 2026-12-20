@@ -2,12 +2,15 @@
 
 mod common;
 
-use common::{PASSWORD, caller, installation, member, set_up};
+use common::{PASSWORD, caller, installation, member, set_up, sign_in};
 use jiff::SignedDuration;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
 use steadyinvest_services::{
-    AccessLevel, Backups, Encryption, Kind, MailSettings, Refusal, Services,
+    AccessLevel, Backups, Encryption, Kind, MailSettings, Refusal, STOPPED, Services,
 };
+use steadyinvest_store::testing::TestDatabase;
 
 /// 31 nights would take long with the real tool; `store` tests that one.
 fn quick(real: Backups) -> Backups {
@@ -20,6 +23,19 @@ fn quick(real: Backups) -> Backups {
         tools: Some(tools),
         ..real
     }
+}
+
+/// A pg_dump that waits until the test creates the file given with it.
+fn waiting(real: Backups) -> (Backups, PathBuf) {
+    let backups = quick(real);
+    let go = backups.folder.join("go");
+    let tool = backups.tools.clone().unwrap().join("pg_dump");
+    let script = format!(
+        "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\necho data\n",
+        go.display()
+    );
+    std::fs::write(&tool, script).unwrap();
+    (backups, go)
 }
 
 /// E02-REQ-25 and 36
@@ -194,5 +210,141 @@ async fn a_run_of_a_wrong_clock_in_the_future_stops_nothing() {
     assert!(services.backup_state(&anna).await.unwrap().last.is_none());
     let written = services.nightly_backup().await.unwrap().unwrap();
     assert!(db.folder.join(written.name).exists());
+    db.remove().await;
+}
+
+/// E02-REQ-36 — the start answers before the backup ends; the state says that one runs, then gives
+/// its result under the moment of the start.
+#[tokio::test]
+async fn a_requested_backup_starts_at_once_and_ends_under_its_moment() {
+    let (db, services, _) = installation().await;
+    let (backups, go) = waiting(db.backups());
+    let services = services.with_backups(backups);
+    let anna = caller(&services, &set_up(&services).await).await;
+    assert!(!services.backup_state(&anna).await.unwrap().running);
+
+    let (at, work) = services.start_backup(&anna).unwrap();
+    assert!(services.backup_state(&anna).await.unwrap().running);
+    assert!(matches!(
+        services.start_backup(&anna),
+        Err(Refusal::BackupRunning)
+    ));
+    std::fs::write(&go, "").unwrap();
+    let file = work.await.unwrap().unwrap();
+    let state = services.backup_state(&anna).await.unwrap();
+    assert!(!state.running);
+    let last = state.last.unwrap();
+    assert_eq!((last.at, last.result), (at, Ok(file.name)));
+    db.remove().await;
+}
+
+/// E02-REQ-25 and 28 — on a new machine, a restored backup brings no record of past backups: the
+/// night's backup is written that same day, and the page names no file that is not there.
+#[tokio::test]
+async fn after_a_restore_on_a_new_machine_the_nightly_backup_is_written_that_day() {
+    let (db, services, clock) = installation().await;
+    let services = services.with_backups(db.backups());
+    let anna = caller(&services, &set_up(&services).await).await;
+    services.nightly_backup().await.unwrap().unwrap();
+    let carried = services.request_backup(&anna).await.unwrap();
+
+    let new = TestDatabase::create().await;
+    std::fs::copy(
+        db.folder.join(&carried.name),
+        new.folder.join("copy.backup"),
+    )
+    .unwrap();
+    let content = new.backups().check("copy.backup").await.unwrap();
+    new.backups()
+        .restore("copy.backup", &content)
+        .await
+        .unwrap();
+    let restored = Services::new(
+        new.shared_store().await,
+        clock.clone(),
+        new.private_folder.clone(),
+    )
+    .unwrap()
+    .with_backups(quick(new.backups()));
+    clock.advance(SignedDuration::from_mins(1));
+    let token = sign_in(&restored, "Anna", PASSWORD).await.unwrap();
+    let anna = caller(&restored, &token).await;
+    assert!(restored.backup_state(&anna).await.unwrap().last.is_none());
+
+    let nightly = restored.nightly_backup().await.unwrap();
+    let nightly = nightly.expect("the night's backup of the new machine");
+    let last = restored.backup_state(&anna).await.unwrap().last.unwrap();
+    assert_eq!(last.result, Ok(nightly.name));
+    db.remove().await;
+    new.remove().await;
+}
+
+/// The server stops: a backup that ends in time is waited for; one that does not is recorded as
+/// stopped with the server, under its moment, and none starts afterwards.
+#[tokio::test]
+async fn the_stop_waits_for_a_backup_or_records_it_as_stopped() {
+    let (db, services, clock) = installation().await;
+    let (backups, go) = waiting(db.backups());
+    let services = services.with_backups(backups.clone());
+    let anna = caller(&services, &set_up(&services).await).await;
+
+    let (_, work) = services.start_backup(&anna).unwrap();
+    std::fs::write(&go, "").unwrap();
+    assert!(services.end_backups(Duration::from_secs(60)).await);
+    let file = work.await.unwrap().unwrap();
+    let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+    assert_eq!(last.result, Ok(file.name));
+    assert!(matches!(
+        services.start_backup(&anna),
+        Err(Refusal::BackupRunning)
+    ));
+
+    // The next server over the same database, whose backup does not end.
+    std::fs::remove_file(&go).unwrap();
+    clock.advance(SignedDuration::from_mins(1));
+    let services = Services::new(
+        db.shared_store().await,
+        clock.clone(),
+        db.private_folder.clone(),
+    )
+    .unwrap()
+    .with_backups(backups);
+    let (at, work) = services.start_backup(&anna).unwrap();
+    assert!(!services.end_backups(Duration::from_millis(200)).await);
+    let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+    assert_eq!((last.at, last.result), (at, Err(STOPPED.to_string())));
+    // As the end of the server's runtime does.
+    work.abort();
+    db.remove().await;
+}
+
+/// A night that the server's stop cut short is not a failure: the next server does not wait an hour.
+#[tokio::test]
+async fn a_nightly_backup_cut_by_the_stop_is_written_at_the_next_start() {
+    let (db, services, clock) = installation().await;
+    let (backups, go) = waiting(db.backups());
+    let services = services.with_backups(backups.clone());
+    let anna = caller(&services, &set_up(&services).await).await;
+
+    let night = services.clone();
+    let work = tokio::spawn(async move { night.nightly_backup().await });
+    while !services.backup_state(&anna).await.unwrap().running {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!services.end_backups(Duration::from_millis(200)).await);
+    let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+    assert_eq!(last.result, Err(STOPPED.to_string()));
+    work.abort();
+
+    std::fs::write(&go, "").unwrap();
+    clock.advance(SignedDuration::from_mins(1));
+    let services = Services::new(
+        db.shared_store().await,
+        clock.clone(),
+        db.private_folder.clone(),
+    )
+    .unwrap()
+    .with_backups(backups);
+    assert!(services.nightly_backup().await.unwrap().is_some());
     db.remove().await;
 }

@@ -3,7 +3,9 @@
 use jiff::Timestamp;
 use std::os::unix::fs::PermissionsExt;
 use steadyinvest_store::testing::TestDatabase;
-use steadyinvest_store::{BackupError, Backups, Kind, Store, StoreError, latest_structure};
+use steadyinvest_store::{
+    BackupError, Backups, Kind, NewMember, Store, StoreError, latest_structure,
+};
 
 fn at(text: &str) -> Timestamp {
     text.parse().unwrap()
@@ -24,12 +26,32 @@ async fn mark(store: &Store, kind: &str) {
     store.add_backup_run(&mark).await.unwrap();
 }
 
-/// E02-REQ-28, also for a database owner who is not a superuser, and twice in a row.
+/// Anna, as the data that a restore must bring back.
+async fn anna(store: &Store) {
+    let new = NewMember {
+        id: uuid::Uuid::now_v7(),
+        name: "Anna".to_string(),
+        name_key: "anna".to_string(),
+        password_hash: "x".to_string(),
+        access_level: "administrator",
+        language: "en",
+    };
+    assert!(
+        store
+            .add_first_member(&new, b"t", Timestamp::now())
+            .await
+            .unwrap()
+    );
+}
+
+/// E02-REQ-28, also for a database owner who is not a superuser, and twice in a row. The record of
+/// past backups stays out: it would name files of another machine.
 #[tokio::test]
 async fn a_backup_restores_into_an_empty_database_and_over_a_full_one() {
     let mut from = TestDatabase::create().await;
     from.give_to_plain_owner().await;
     let store = from.store().await;
+    anna(&store).await;
     mark(&store, "first").await;
     let now = at("2027-03-14T02:00:03.5Z");
     let file = from
@@ -50,7 +72,8 @@ async fn a_backup_restores_into_an_empty_database_and_over_a_full_one() {
     for _ in 0..2 {
         backups.restore("copy (1).backup", &content).await.unwrap();
         let restored = to.store().await;
-        assert_eq!(kinds(&restored).await, "first");
+        assert!(restored.has_members().await.unwrap());
+        assert_eq!(kinds(&restored).await, "none");
         mark(&restored, "third").await;
         restored.close().await;
         // What was restored can be saved again.
@@ -70,7 +93,9 @@ async fn a_backup_restores_into_an_empty_database_and_over_a_full_one() {
     ));
     store.close().await;
     own.restore(&file.name, &content).await.unwrap();
-    assert_eq!(kinds(&from.store().await).await, "first");
+    let restored = from.store().await;
+    assert!(restored.has_members().await.unwrap());
+    assert_eq!(kinds(&restored).await, "none");
     from.remove().await;
     to.remove().await;
 }

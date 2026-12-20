@@ -3,9 +3,9 @@
 	import {
 		backupAddress,
 		readBackups,
+		Refusal,
 		requestBackup,
-		type BackupState,
-		type Refusal
+		type BackupState
 	} from '#lib/commands.ts';
 	import Form from '#lib/Form.svelte';
 	import { session } from '#lib/session.svelte.ts';
@@ -13,21 +13,78 @@
 
 	let found = $state<BackupState | null>(null);
 	let refusal = $state<Refusal | null>(null);
+	/** Shown once this page's own backup has ended. */
+	let made = $state('');
+	let open = true;
+	/** The page follows a backup under way, whoever started it. */
+	let following: Promise<void> | null = null;
 
-	async function read() {
+	const FOLLOW_MS = 1000;
+	/** Failed reads in a row before the page says why and asks less often. */
+	const TRIES = 3;
+	const SLOW_MS = 5000;
+
+	async function take() {
 		found = await readBackups();
+		refusal = null;
 	}
 
-	async function make() {
-		try {
-			await requestBackup();
-		} finally {
-			await read(); // a failure is a result too
+	async function read() {
+		await take();
+		startFollowing();
+	}
+
+	function startFollowing() {
+		if (found?.running && !following) following = follow().finally(() => (following = null));
+	}
+
+	/**
+	 * A backup may take longer than a request may wait: the page asks until it ends, also over a
+	 * restart of the server.
+	 */
+	async function follow() {
+		let failures = 0;
+		while (open && found?.running) {
+			await new Promise((done) => setTimeout(done, failures < TRIES ? FOLLOW_MS : SLOW_MS));
+			if (!open) return;
+			const failed = await session.attempt(take);
+			failures = failed ? failures + 1 : 0;
+			if (failures >= TRIES) refusal = failed;
 		}
 	}
 
-	onMount(async () => {
-		refusal = await session.attempt(read);
+	type Last = NonNullable<BackupState['last']>;
+	const reasonOf = (last: Last) => (last.stopped ? t('backups-stopped') : (last.reason ?? ''));
+
+	async function make() {
+		made = '';
+		let started: string;
+		try {
+			started = (await requestBackup()).at;
+		} catch (e) {
+			// It may come from a backup under way: the page follows that one, and keeps this refusal.
+			await session.attempt(read);
+			throw e;
+		}
+		if (found) found.running = true;
+		startFollowing();
+		await following;
+		if (!open) return;
+		// The discriminator rule: the result is this run's only if it bears the moment of its start.
+		const last = found?.last;
+		if (last?.at !== started) {
+			made = t('backups-result-unknown');
+			return;
+		}
+		if (last.reason !== null) throw new Refusal('backup_failed', { reason: reasonOf(last) });
+		made = t('backups-made');
+	}
+
+	onMount(() => {
+		void (async () => {
+			refusal = await session.attempt(read);
+		})();
+		return () => (open = false);
 	});
 </script>
 
@@ -47,15 +104,18 @@
 		{#if !found.last}
 			{t('backups-none')}
 		{:else if found.last.reason !== null}
-			{t('backups-last-failed', { date: shortMoment(found.last.at), reason: found.last.reason })}
+			{t('backups-last-failed', { date: shortMoment(found.last.at), reason: reasonOf(found.last) })}
 		{:else}
 			{t('backups-last-good', { date: shortMoment(found.last.at) })}
 		{/if}
 	</p>
+	{#if found.running}
+		<p class="mt-2" role="status">{t('backups-running')}</p>
+	{/if}
 	{#if found.folder_reason !== null}
 		<p class="mt-2 text-error">{t('backups-folder-failed', { reason: found.folder_reason })}</p>
 	{/if}
-	<div class="mt-4"><Form action={t('backups-make')} done={t('backups-made')} send={make} /></div>
+	<div class="mt-4"><Form action={t('backups-make')} done={made} send={make} /></div>
 
 	{#if found.files.length > 0}
 		<ul class="mt-6 divide-y divide-line rounded-lg border border-line bg-white">
