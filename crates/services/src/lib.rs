@@ -3,6 +3,7 @@
 mod access;
 mod accounts;
 mod backups;
+mod calls;
 mod clock;
 mod entry;
 mod form;
@@ -15,11 +16,13 @@ mod secret;
 mod secrets;
 mod studies;
 mod texts;
+mod updates;
 mod validation;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
+pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};
 pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
@@ -34,21 +37,22 @@ pub use provider::{Company, ProviderRefusal, ProviderState};
 pub use steadyinvest_ingestion::{EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
-    Access, BackupError, BackupFile, BackupRun, Backups, Fact, Kind, Price, Profile, Store,
-    StoreError, StoredStudy, StudyLine, WatchLine,
+    Access, BackupError, BackupFile, BackupRun, Backups, Fact, FailedSecurity, Kind, Price,
+    Profile, RunLine, Store, StoreError, StoredStudy, StudyLine, WatchLine,
 };
 pub use studies::{
     CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
     YearView, figures,
 };
+pub use updates::{Cause, DAILY_BUDGET_MAX, RUNS_SHOWN, RunKind, UpdateState};
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use steadyinvest_ingestion::Pacer;
 use steadyinvest_ingestion::adapters::eodhd::EodhdProvider;
-use steadyinvest_ingestion::{Pacer, Provider};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 
 /// Why a command was refused. The web application holds the sentence of each code.
 #[derive(Debug, thiserror::Error)]
@@ -107,6 +111,13 @@ pub enum Refusal {
     /// Its details are in the log, without the key.
     #[error("the data provider refuses the request")]
     ProviderRefused(ProviderRefusal),
+    /// The request would pass the daily budget: it was not sent (E04-REQ-12).
+    #[error("the daily call budget is reached")]
+    BudgetReached,
+    #[error("not a daily call budget")]
+    InvalidBudget { max: i32 },
+    #[error("a run is going")]
+    RunGoing,
     #[error("the data provider does not answer")]
     ProviderUnreachable,
     /// The fetches of other members came first, and the limit of a request passed in line.
@@ -198,8 +209,13 @@ pub struct Services {
     smtp_secret: SmtpSecret,
     provider_key: ProviderKey,
     one_secret_change: Arc<Semaphore>,
-    /// Every EODHD request of the server, in one line (E03-REQ-08).
-    eodhd: Arc<Provider>,
+    /// Every EODHD request of the server, in one line (E03-REQ-08). A request leaves only through
+    /// `provider_for_members` or the run, which count it.
+    eodhd: EodhdProvider,
+    stopped_day: calls::StoppedDay,
+    one_run: Arc<Semaphore>,
+    /// True once the server stops: a run under way then ends.
+    stopping: Arc<watch::Sender<bool>>,
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
     last_run: Arc<Mutex<Option<BackupRun>>>,
@@ -229,7 +245,10 @@ impl Services {
             smtp_secret: SmtpSecret::new(private_folder.clone()),
             provider_key: ProviderKey::new(private_folder),
             one_secret_change: Arc::new(Semaphore::new(1)),
-            eodhd: Arc::new(Provider::Eodhd(EodhdProvider::new())),
+            eodhd: EodhdProvider::new(),
+            stopped_day: Arc::default(),
+            one_run: Arc::new(Semaphore::new(1)),
+            stopping: Arc::new(watch::Sender::new(false)),
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),
             last_run: Arc::default(),
@@ -247,7 +266,7 @@ impl Services {
     /// EODHD at another address, such as a stand-in for the tests of the image. The key goes there.
     pub fn with_eodhd_address(self, address: &str) -> Self {
         Self {
-            eodhd: Arc::new(Provider::Eodhd(EodhdProvider::with_base_url(address))),
+            eodhd: EodhdProvider::with_base_url(address),
             ..self
         }
     }
@@ -255,9 +274,8 @@ impl Services {
     /// EODHD at another address, with a pacer on another clock: for the tests.
     pub fn with_eodhd_at(self, address: &str, clock: Arc<dyn PaceClock>) -> Self {
         let pacer = Arc::new(Pacer::new(EODHD_PAUSE, clock));
-        let eodhd = EodhdProvider::with_base_url(address).with_pacer(pacer);
         Self {
-            eodhd: Arc::new(Provider::Eodhd(eodhd)),
+            eodhd: EodhdProvider::with_base_url(address).with_pacer(pacer),
             ..self
         }
     }

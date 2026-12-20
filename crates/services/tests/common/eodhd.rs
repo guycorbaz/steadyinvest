@@ -13,7 +13,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use steadyinvest_services::{AccessLevel, Caller, PaceClock, Services};
+use steadyinvest_services::{AccessLevel, Caller, PaceClock, RunLine, Services, StudyRequest};
 use steadyinvest_store::testing::TestDatabase;
 
 /// The key that the stand-in accepts.
@@ -67,14 +67,47 @@ pub struct Seen {
     pub path: String,
     pub started: Duration,
     pub ended: Duration,
+    /// The first day asked for, when the request names one.
+    pub from: Option<String>,
     /// Requests under way when this one arrived, itself included.
     pub under_way: usize,
+}
+
+/// A failure as a fixture describes it.
+#[derive(Clone, serde::Deserialize)]
+pub struct Failure {
+    status: u16,
+    headers: HashMap<String, String>,
+    body: String,
+}
+
+impl Failure {
+    /// `eodhd-<status>-constructed.json`: written from the documented statuses, never recorded.
+    pub fn constructed(status: u16) -> Self {
+        let file = format!("tests/fixtures/eodhd-{status}-constructed.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let mut response = self.body.into_response();
+        *response.status_mut() = StatusCode::from_u16(self.status).unwrap();
+        for (name, value) in self.headers {
+            let name: axum::http::HeaderName = name.parse().unwrap();
+            response.headers_mut().insert(name, value.parse().unwrap());
+        }
+        response
+    }
 }
 
 #[derive(Default)]
 struct Inner {
     fundamentals: HashMap<String, Value>,
     eod: HashMap<String, Value>,
+    /// Answers to `/eod` that take the place of the prices.
+    failing: HashMap<String, Failure>,
     seen: Vec<Seen>,
     under_way: usize,
 }
@@ -146,10 +179,16 @@ async fn answer(
         path: format!("{what}/{symbol}"),
         started: started.0,
         ended: eodhd.clock.at(),
+        from: query.get("from").cloned(),
         under_way: started.1,
     });
     if query.get("api_token").map(String::as_str) != Some(KEY) {
         return (StatusCode::UNAUTHORIZED, "Unauthenticated").into_response();
+    }
+    if what == "eod"
+        && let Some(failure) = inner.failing.get(&symbol)
+    {
+        return failure.clone().into_response();
     }
     let found = match what.as_str() {
         "fundamentals" => inner.fundamentals.get(&symbol).cloned(),
@@ -183,6 +222,24 @@ impl Eodhd {
         let mut inner = self.inner.lock().unwrap();
         inner.fundamentals.insert(symbol.to_string(), fundamentals);
         inner.eod.insert(symbol.to_string(), bars);
+    }
+
+    /// Only the prices: for a security that no fetch described.
+    pub fn serve_prices(&self, symbol: &str, bars: Value) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.eod.insert(symbol.to_string(), bars);
+    }
+
+    /// Answer the next price requests for `symbol` with this failure; `None` ends it.
+    pub fn fail(&self, symbol: &str, status: Option<u16>) {
+        let mut inner = self.inner.lock().unwrap();
+        match status {
+            Some(status) => {
+                let failure = Failure::constructed(status);
+                inner.failing.insert(symbol.to_string(), failure)
+            }
+            None => inner.failing.remove(symbol),
+        };
     }
 
     pub fn seen(&self) -> Vec<Seen> {
@@ -241,5 +298,35 @@ impl Here {
     pub async fn member(&self, name: &str, level: AccessLevel) -> Caller {
         let token = member(&self.services, &self.anna, name, level).await;
         caller(&self.services, &token).await
+    }
+}
+
+/// Bars with these sessions and closes.
+pub fn closes(bars: &[(&str, &str)]) -> Value {
+    let bar = |(date, close): &(&str, &str)| json!({ "date": date, "close": close });
+    Value::Array(bars.iter().map(bar).collect())
+}
+
+impl Here {
+    /// "Update now", to its end.
+    pub async fn update(&self) -> RunLine {
+        let (id, run) = self.services.start_update(&self.anna).await.unwrap();
+        run.await.unwrap();
+        let mut runs = self.services.update_state(&self.anna).await.unwrap().runs;
+        let run = runs.remove(0);
+        assert_eq!(run.id, id);
+        run
+    }
+
+    /// An empty study, so that the security is in the runs and has no stored close.
+    pub async fn empty_study(&self, ticker: &str) -> uuid::Uuid {
+        let request = StudyRequest {
+            ticker: ticker.to_string(),
+            empty: true,
+            currency: Some("CHF".to_string()),
+            company_name: None,
+        };
+        let opened = self.services.create_study(&self.anna, &request).await;
+        opened.unwrap().id
     }
 }

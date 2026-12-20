@@ -658,8 +658,9 @@ impl Services {
         {
             return Err(Refusal::UnknownSecurity);
         }
+        let provider = self.provider_for_members();
         let work = fetch_close(
-            &self.eodhd,
+            &provider,
             symbol,
             Some(&key),
             stored.listing_subunit.as_deref(),
@@ -681,7 +682,7 @@ impl Services {
         };
         if !self
             .store
-            .record_facts(symbol, &[fact], self.eodhd.tag(), Some(member), now)
+            .record_facts(symbol, &[fact], provider.tag(), Some(member), now)
             .await?
         {
             return Err(Refusal::UnknownSecurity);

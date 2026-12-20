@@ -1,0 +1,414 @@
+//! "Update now" (epic 4, story 1), against a stand-in for EODHD. The failures of EODHD come from
+//! constructed answers (`fixtures/eodhd-*-constructed.json`); no test reaches the real service.
+
+mod common;
+
+use common::eodhd::{Here, closes, here};
+use common::{PASSWORD, caller, sign_in};
+use jiff::SignedDuration;
+use std::time::Duration;
+use steadyinvest_services::{
+    AccessLevel, Clock, EODHD_PAUSE, Fact, ProviderRefusal, Refusal, RunLine, Services,
+    StudyRequest, study_json,
+};
+
+/// Each failed security of a run with its cause.
+fn failed(run: &RunLine) -> Vec<(&str, &str)> {
+    run.failed
+        .iter()
+        .map(|f| (f.symbol.as_str(), f.cause.as_str()))
+        .collect()
+}
+
+async fn prices(here: &Here, ticker: &str) -> Vec<Fact> {
+    let mut facts = here.services.facts(&here.anna, ticker).await.unwrap();
+    facts.retain(|f| f.kind == "price");
+    facts
+}
+
+fn limit(refused: Result<steadyinvest_services::Company, Refusal>) -> bool {
+    let limit = ProviderRefusal::Limit;
+    matches!(refused, Err(Refusal::ProviderRefused(r)) if r == limit)
+}
+
+/// E04-REQ-01, 04, 05, 09, 19 and 21 — the new closes as traded, the corrected one beside the
+/// earlier, and the newest on the watchlist and in the verdict bar.
+#[tokio::test]
+async fn an_update_stores_the_new_closes_and_the_pages_follow() {
+    let here = here().await.with_key().await;
+    here.services.look_up(&here.anna, "NESN.SW").await.unwrap();
+    let request = StudyRequest {
+        ticker: "NESN.SW".to_string(),
+        empty: false,
+        currency: None,
+        company_name: None,
+    };
+    let study = here.services.create_study(&here.anna, &request).await;
+    let study = study.unwrap().id;
+    let before = here.eodhd.seen().len();
+    // The latest stored close comes again, corrected, then three new sessions.
+    let answer = [
+        ("2026-12-17", "84.55"),
+        ("2026-12-18", "85.10"),
+        ("2026-12-21", "85.1250"),
+        ("2026-12-22", "86.40"),
+    ];
+    here.eodhd.serve_prices("NESN.SW", closes(&answer));
+    let run = here.update().await;
+    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (1, 1, None));
+    assert_eq!((run.kind.as_str(), failed(&run)), ("manual", vec![]));
+    assert_eq!(run.started_at, here.clock.now());
+    assert_eq!(run.ended_at, Some(here.clock.now()));
+
+    let asked = &here.eodhd.seen()[before..];
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].from.as_deref(), Some("2026-12-17"));
+    let stored = prices(&here, "NESN.SW").await;
+    let stored: Vec<_> = stored
+        .iter()
+        .map(|f| (f.period.as_str(), f.revision, f.value.to_string()))
+        .collect();
+    let expected = [
+        ("2026-12-17", 1, "84.50"),
+        ("2026-12-17", 2, "84.55"),
+        ("2026-12-18", 1, "85.10"),
+        ("2026-12-21", 1, "85.1250"),
+        ("2026-12-22", 1, "86.40"),
+    ]
+    .map(|(day, revision, value)| (day, revision, value.to_string()));
+    assert_eq!(stored, expected);
+
+    let line = here.services.watchlist(&here.anna).await.unwrap().remove(0);
+    let price = line.price.unwrap();
+    assert_eq!(price.session_date, "2026-12-22");
+    assert_eq!(price.value.to_string(), "86.40");
+    let shown = study_json(&here.services.study(&here.anna, study).await.unwrap());
+    assert_eq!(shown["price"]["date"], "2026-12-22");
+    assert_eq!(shown["price"]["value"], "86.40");
+
+    // The same answer again adds nothing, and the request starts at the newest session.
+    here.update().await;
+    assert_eq!(prices(&here, "NESN.SW").await.len(), 5);
+    let last = here.eodhd.seen().pop().unwrap();
+    assert_eq!(last.from.as_deref(), Some("2026-12-22"));
+    here.db.remove().await;
+}
+
+/// E04-REQ-06 — and a security hidden on the watchlist stays in the runs through its study.
+#[tokio::test]
+async fn a_security_without_a_close_gets_those_of_ten_years() {
+    let here = here().await.with_key().await;
+    here.empty_study("HAND.SW").await;
+    here.services
+        .stop_following(&here.anna, "HAND.SW")
+        .await
+        .unwrap();
+    let answer = [("2017-03-14", "40"), ("2027-03-12", "61")];
+    here.eodhd.serve_prices("HAND.SW", closes(&answer));
+    let run = here.update().await;
+    assert_eq!((run.updated, run.calls), (1, 1));
+    let seen = here.eodhd.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].path, "eod/HAND.SW");
+    assert_eq!(seen[0].from.as_deref(), Some("2017-03-14"));
+    let stored = prices(&here, "HAND.SW").await;
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored[1].currency, "CHF");
+    here.db.remove().await;
+}
+
+/// Prices in hundredths whose unit no fetch has learned are not asked for; an answer without any
+/// close names itself.
+#[tokio::test]
+async fn a_close_that_cannot_be_placed_is_absent_and_named() {
+    let here = here().await.with_key().await;
+    here.empty_study("HAND.LSE").await;
+    here.empty_study("NONE.SW").await;
+    here.eodhd.serve_prices("NONE.SW", closes(&[]));
+    let run = here.update().await;
+    assert_eq!(
+        failed(&run),
+        [("HAND.LSE", "no_unit"), ("NONE.SW", "no_close")]
+    );
+    assert_eq!((run.updated, run.calls, run.stop), (0, 1, None));
+    here.db.remove().await;
+}
+
+/// E04-REQ-07, E04-REQ-08 — one line for a run and a member.
+#[tokio::test]
+async fn a_run_and_a_member_share_one_paced_line() {
+    let here = here().await.with_key().await;
+    for code in ["A", "B", "C", "D", "E"] {
+        let ticker = format!("{code}.SW");
+        here.empty_study(&ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(&ticker, bars);
+    }
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (_, run) = here.services.start_update(&here.anna).await.unwrap();
+    while here.eodhd.seen().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    here.services.look_up(&bob, "NESN.SW").await.unwrap();
+    run.await.unwrap();
+    let seen = here.eodhd.seen();
+    assert_eq!(seen.len(), 8, "5 of the run, 3 of the member");
+    let member = seen.iter().position(|s| s.path.ends_with("NESN.SW"));
+    let last = seen.iter().rposition(|s| !s.path.ends_with("NESN.SW"));
+    assert!(member < last, "the member came during the run: {seen:?}");
+    assert!(seen.iter().all(|s| s.under_way == 1), "{seen:?}");
+    for pair in seen.windows(2) {
+        assert!(pair[1].started >= pair[0].ended + EODHD_PAUSE, "{seen:?}");
+    }
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    assert_eq!(state.calls_today, 5 + 12);
+    assert_eq!(
+        state.runs[0].calls, 5,
+        "the calls of the member are not its"
+    );
+    here.db.remove().await;
+}
+
+/// E04-REQ-02, and the end of a run with its server: what it stored stays, the cause is recorded.
+#[tokio::test]
+async fn a_second_run_is_refused_and_a_stop_ends_the_first() {
+    let here = here().await.with_key().await;
+    for ticker in ["A.SW", "B.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    here.pace.stick(); // the second request waits in line for ever
+    let (id, run) = here.services.start_update(&here.anna).await.unwrap();
+    let state = async || here.services.update_state(&here.anna).await.unwrap();
+    while state().await.runs[0].updated == 0 {
+        tokio::task::yield_now().await;
+    }
+    let again = here.services.start_update(&here.anna).await;
+    assert!(matches!(again, Err(Refusal::RunGoing)));
+    let going = state().await;
+    assert!(going.running);
+    assert_eq!(going.runs.len(), 1);
+    assert_eq!((going.runs[0].id, &going.runs[0].stop), (id, &None));
+
+    assert!(here.services.end_updates(Duration::from_secs(5)).await);
+    run.await.unwrap();
+    let ended = state().await;
+    assert!(!ended.running);
+    let run = &ended.runs[0];
+    assert_eq!(run.stop.as_deref(), Some("server_stopped"));
+    assert!(run.ended_at.is_some());
+    assert_eq!((run.updated, run.calls), (1, 1));
+    assert_eq!(prices(&here, "A.SW").await.len(), 1);
+    let again = here.services.start_update(&here.anna).await;
+    assert!(again.is_err(), "no run starts in a server that stops");
+    here.db.remove().await;
+}
+
+/// A run that died with its server shows so, without an end, and the next one starts.
+#[tokio::test]
+async fn a_run_cut_with_its_server_is_shown_as_stopped() {
+    let here = here().await.with_key().await;
+    let store = here.db.shared_store().await;
+    let now = here.clock.now();
+    let died = store.job().start_run("manual", None, now).await.unwrap();
+    drop(died);
+    here.clock.advance(SignedDuration::from_mins(1));
+    while store.run_going().await.unwrap() {}
+    here.update().await;
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    let shown: Vec<_> = state
+        .runs
+        .iter()
+        .map(|r| (r.ended_at.is_some(), r.stop.as_deref()))
+        .collect();
+    assert_eq!(shown, [(true, None), (false, Some("server_stopped"))]);
+    here.db.remove().await;
+}
+
+/// E04-REQ-09, E04-REQ-19 — a failed request goes out once; the other securities are updated.
+#[tokio::test]
+async fn a_failed_request_is_not_sent_again_in_the_run() {
+    let here = here().await.with_key().await;
+    for ticker in ["A.SW", "B.SW", "C.SW", "D.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    here.empty_study("ZERO.SW").await; // the stand-in does not know it
+    here.eodhd.fail("B.SW", Some(500));
+    here.eodhd
+        .serve_prices("C.SW", serde_json::json!("no list"));
+    let run = here.update().await;
+    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (2, 5, None));
+    assert_eq!(
+        failed(&run),
+        [
+            ("B.SW", "provider_error"),
+            ("C.SW", "unreadable_answer"),
+            ("ZERO.SW", "unknown_ticker")
+        ]
+    );
+    assert_eq!(here.eodhd.seen().len(), 5);
+    here.db.remove().await;
+}
+
+/// E04-REQ-10, 11 and 12 — a budget of 12: 10 for the fundamentals, 1 for a failed price request,
+/// 1 for a price; the next one does not leave, for the run or for a member.
+#[tokio::test]
+async fn nothing_leaves_past_the_daily_budget() {
+    let here = here().await.with_key().await;
+    let state = async || here.services.update_state(&here.anna).await.unwrap();
+    assert_eq!(
+        (state().await.budget, state().await.calls_today),
+        (10_000, 0)
+    );
+    here.services
+        .save_daily_budget(&here.anna, 12)
+        .await
+        .unwrap();
+    here.eodhd.fail("NESN.SW", Some(500));
+    let refused = here.services.look_up(&here.anna, "NESN.SW").await;
+    assert!(matches!(refused, Err(Refusal::ProviderUnreachable)));
+    assert_eq!(state().await.calls_today, 11);
+
+    for ticker in ["A.SW", "B.SW", "C.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    let run = here.update().await;
+    assert_eq!((run.updated, run.calls), (1, 1));
+    assert_eq!(run.stop.as_deref(), Some("budget_reached"));
+    let left = [("B.SW", "budget_reached"), ("C.SW", "budget_reached")];
+    assert_eq!(failed(&run), left, "each security has its result");
+    assert_eq!((state().await.budget, state().await.calls_today), (12, 12));
+    let seen = here.eodhd.seen().len();
+    assert_eq!(seen, 3);
+    let refused = here.services.look_up(&here.anna, "NESN.SW").await;
+    assert!(matches!(refused, Err(Refusal::BudgetReached)));
+    assert_eq!(here.eodhd.seen().len(), seen);
+
+    // A larger budget applies at once; so does the next day.
+    here.services
+        .save_daily_budget(&here.anna, 13)
+        .await
+        .unwrap();
+    assert_eq!(here.update().await.calls, 1);
+    here.clock.advance(SignedDuration::from_hours(16));
+    assert_eq!(state().await.calls_today, 0);
+    assert_eq!(here.update().await.updated, 3);
+    for bad in [0, -1, 1_000_001, i64::MAX] {
+        let refused = here.services.save_daily_budget(&here.anna, bad).await;
+        assert!(matches!(refused, Err(Refusal::InvalidBudget { .. })));
+    }
+    here.db.remove().await;
+}
+
+/// E04-REQ-13
+#[tokio::test]
+async fn a_refused_key_stops_the_run() {
+    let here = here().await.with_key().await;
+    for ticker in ["A.SW", "B.SW", "C.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    for (place, status) in [401, 403].into_iter().enumerate() {
+        here.eodhd.fail("B.SW", Some(status));
+        let run = here.update().await;
+        assert_eq!(run.stop.as_deref(), Some("key_refused"), "{status}");
+        assert_eq!((run.updated, run.calls), (1, 2));
+        let left = [("B.SW", "key_refused"), ("C.SW", "key_refused")];
+        assert_eq!(failed(&run), left);
+        assert_eq!(here.eodhd.seen().len(), 2 * (place + 1));
+    }
+    here.db.remove().await;
+}
+
+/// Without a key, the run says so and sends nothing.
+#[tokio::test]
+async fn a_run_without_a_key_sends_nothing() {
+    let here = here().await;
+    here.empty_study("A.SW").await;
+    let run = here.update().await;
+    assert_eq!(run.stop.as_deref(), Some("no_key"));
+    assert_eq!((run.updated, run.calls), (0, 0));
+    assert_eq!(here.eodhd.seen().len(), 0);
+    here.db.remove().await;
+}
+
+/// E04-REQ-14, E04-REQ-15 — no request before the next provider day, from the run or a member,
+/// whatever the retry delay says, and after a restart neither; the count stays too.
+#[tokio::test]
+async fn a_reached_limit_stops_every_request_until_the_next_day() {
+    for status in [429, 402] {
+        let here = here().await.with_key().await;
+        for ticker in ["A.SW", "B.SW"] {
+            here.empty_study(ticker).await;
+            let bars = closes(&[("2027-03-12", "50")]);
+            here.eodhd.serve_prices(ticker, bars);
+        }
+        here.db
+            .run_as_owner(
+                "INSERT INTO provider_calls SELECT gen_random_uuid(), '2027-03-14', 12, NULL, \
+                 now() FROM generate_series(1, 3)",
+            )
+            .await;
+        here.eodhd.fail("A.SW", Some(status));
+        let run = here.update().await;
+        assert_eq!(run.stop.as_deref(), Some("limit_reached"), "{status}");
+        assert_eq!((run.updated, run.calls), (0, 1));
+        here.eodhd.fail("A.SW", None);
+        // Longer than the Retry-After of the answer.
+        here.clock.advance(SignedDuration::from_mins(5));
+        assert!(limit(here.services.look_up(&here.anna, "NESN.SW").await));
+
+        // A new server on the same database.
+        let services = Services::new(
+            here.db.store().await,
+            here.clock.clone(),
+            here.db.private_folder.clone(),
+        )
+        .unwrap()
+        .with_eodhd_at(&here.eodhd.address, here.pace.clone());
+        let anna = sign_in(&services, "Anna", PASSWORD).await.unwrap();
+        let anna = caller(&services, &anna).await;
+        assert!(limit(services.look_up(&anna, "NESN.SW").await));
+        let (_, run) = services.start_update(&anna).await.unwrap();
+        run.await.unwrap();
+        let state = services.update_state(&anna).await.unwrap();
+        assert_eq!((state.calls_today, state.limit_reached), (37, true));
+        assert_eq!(state.runs[0].stop.as_deref(), Some("limit_reached"));
+        assert_eq!(here.eodhd.seen().len(), 1);
+
+        // Midnight in universal time.
+        here.clock
+            .advance(SignedDuration::from_hours(16) - SignedDuration::from_mins(5));
+        services.look_up(&anna, "NESN.SW").await.unwrap();
+        let state = services.update_state(&anna).await.unwrap();
+        assert_eq!((state.calls_today, state.limit_reached), (12, false));
+        here.db.remove().await;
+    }
+}
+
+/// Only an administrator starts a run, saves the budget or reads the log.
+#[tokio::test]
+async fn the_other_levels_start_nothing() {
+    let here = here().await.with_key().await;
+    here.empty_study("A.SW").await;
+    for level in [AccessLevel::ReadOnly, AccessLevel::Studies] {
+        let who = here.member(level.code(), level).await;
+        let services = &here.services;
+        let started = services.start_update(&who).await;
+        assert!(matches!(started, Err(Refusal::NotAllowed)));
+        let saved = services.save_daily_budget(&who, 5).await;
+        assert!(matches!(saved, Err(Refusal::NotAllowed)));
+        let read = services.update_state(&who).await;
+        assert!(matches!(read, Err(Refusal::NotAllowed)));
+    }
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    assert_eq!((state.budget, state.runs.len()), (10_000, 0));
+    assert_eq!(here.eodhd.seen().len(), 0);
+    here.db.remove().await;
+}
