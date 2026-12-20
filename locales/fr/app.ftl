@@ -159,12 +159,16 @@ runs-failed-splits = Liste des splits, { $cause } : { $symbols }
 
 ## Splits that await a member
 
-splits-title = Splits en attente de confirmation
+splits-title = Splits à décider
 split-waiting = Split { $ratio } du { $date } en attente de confirmation. Alertes de cours suspendues.
+split-unlisted = Split { $ratio } du { $date } retiré de la liste du fournisseur, en attente de décision. Alertes de cours suspendues.
+split-announced = Split { $ratio } du { $date } annoncé. Rien n'est suspendu avant ce jour.
 split-reject = Rejeter
 split-reject-of = Rejeter le split { $ratio } du { $date }, { $symbol }
 split-reject-title = Rejeter le split { $ratio } du { $date }, { $symbol } ?
-split-reject-explanation = Le split n'est pas appliqué : aucun cours et aucun jugement ne change. La suspension des alertes de cours prend fin, et ce split n'attend plus de décision. Rien n'annule un rejet.
+split-reject-explanation = Ne rejetez qu'une entrée qui n'est pas un split de ces actions, par exemple une scission. Laissez en attente un véritable split : il n'est pas encore possible de le confirmer.
+split-reject-in-use = Les cours hauts et bas annuels sont calculés avec ce split. Ceux qui sont enregistrés restent ; la prochaine recherche de la société ne l'utilise plus. Si le fournisseur le liste de nouveau, il attend de nouveau.
+split-reject-final = Aucun cours et aucun jugement ne change. Un rejet est définitif : rien ne l'annule.
 split-rejected = Split { $ratio } du { $date } rejeté, { $symbol }.
 
 ## Causes
@@ -391,6 +395,7 @@ error-budget-reached = Le budget d'appels du jour est atteint. Le serveur n'envo
 error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
 error-run-going = Une mise à jour est en cours.
 error-no-waiting-split = Ce split n'attend plus de décision.
+error-announced-split = Ce split s'applique à partir d'un jour ultérieur. Il peut être décidé dès ce jour.
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.
 error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.
@@ -513,7 +518,7 @@ verdict-reason-to-review = chiffres non vérifiés
 verdict-reason-proposed = une valeur proposée
 verdict-reason-stale = cours de plus de 7 jours
 verdict-reason-low-confidence = moins de 5 années complètes
-verdict-reason-waiting-split = un split attend une confirmation
+verdict-reason-waiting-split = un split attend une décision
 verdict-reason-draft = non validée
 verdict-unavailable = Pas de verdict : les chiffres de cette étude ne se calculent pas ensemble.
 error-no-proposal = Il n'y a pas de droite, donc rien n'est proposé. Saisissez une valeur.
@@ -557,7 +562,7 @@ validation-blocker-few-years = Moins de 5 années complètes
 validation-blocker-no-figures = Les chiffres ne se calculent pas ensemble
 validation-blocker-not-full = Verdict pas encore complet : l'étude est relue
 validation-blocker-already-validated = Déjà validée, rien n'a changé depuis
-validation-blocker-waiting-split = Split { $ratio } du { $date } en attente de confirmation
+validation-blocker-waiting-split = Split { $ratio } du { $date } en attente de décision
 validation-draft = Brouillon, jamais validée
 validation-validated-by = Validée par { $name } le { $date }
 validation-changed-by = Validée par { $name } le { $date }, dernière révision par { $changer } le { $changed }

@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, Caller, Entry, Language, MailSettings, Member, NumberFormat, Profile, Refusal,
-    STOPPED, Services, Session, StudyRequest, verdict_position, verdict_ratio, waiting_splits_json,
+    STOPPED, Services, Session, StudyRequest, open_splits_json, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -667,7 +667,7 @@ async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Va
         "limit_reached": state.limit_reached,
         "running": state.running,
         "runs": runs,
-        "waiting_splits": waiting_splits_json(&state.waiting_splits),
+        "open_splits": open_splits_json(&state.open_splits),
     })))
 }
 
@@ -734,7 +734,7 @@ async fn look_up(
 async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
     let positions = shared.services.validated_positions(&caller).await?;
-    let waiting = shared.services.waiting_splits(&caller).await?;
+    let open = shared.services.open_splits(&caller).await?;
     let lines: Vec<Value> = shared
         .services
         .watchlist(&caller)
@@ -758,8 +758,8 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                 "followed_by": line.followed_by,
                 "followed_at": line.followed_at.to_string(),
                 "study": line.study,
-                "waiting_splits":
-                    waiting_splits_json(waiting.iter().filter(|w| w.symbol == line.symbol)),
+                "open_splits":
+                    open_splits_json(open.iter().filter(|w| w.symbol == line.symbol)),
             })
         })
         .collect();

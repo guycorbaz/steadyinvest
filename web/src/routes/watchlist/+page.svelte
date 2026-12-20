@@ -47,11 +47,6 @@
 		refusal ??= await session.attempt(read);
 	}
 
-	async function rejected(said: string | null) {
-		done = said;
-		refusal = await session.attempt(read);
-	}
-
 	onMount(async () => {
 		refusal = await session.attempt(read);
 	});
@@ -132,7 +127,7 @@
 						<dt class="text-muted">{t('watchlist-zone')}</dt>
 						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
 					</dl>
-					<WaitingSplits splits={line.waiting_splits} onrejected={rejected} />
+					<WaitingSplits splits={line.open_splits} {read} />
 				</li>
 			{/each}
 		</ul>
@@ -150,8 +145,8 @@
 						{/if}
 					</tr>
 				</thead>
-				<tbody class="divide-y divide-line">
-					{#each securities as line (line.symbol)}
+				{#each securities as line (line.symbol)}
+					<tbody class="border-b border-line last:border-b-0">
 						<tr>
 							<th scope="row" class="px-3 py-2 font-normal">
 								{#if line.study}
@@ -163,7 +158,6 @@
 									<span class="font-medium">{line.symbol}</span>
 								{/if}
 								{#if line.company?.name}<span class="block text-muted">{line.company.name}</span>{/if}
-								<WaitingSplits splits={line.waiting_splits} onrejected={rejected} />
 							</th>
 							<td class="px-3 py-2 whitespace-nowrap">
 								{line.price ? `${amount(line.price.value)} ${line.price.currency}` : t('watchlist-unknown')}
@@ -186,8 +180,14 @@
 								</td>
 							{/if}
 						</tr>
-					{/each}
-				</tbody>
+						<!-- A row of its own: the name of the line stays its symbol and its company. -->
+						<tr class="splits">
+							<td colspan={changes ? 6 : 5} class="px-3 pb-2">
+								<WaitingSplits splits={line.open_splits} {read} />
+							</td>
+						</tr>
+					</tbody>
+				{/each}
 			</table>
 		</div>
 	{/if}

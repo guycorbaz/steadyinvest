@@ -12,9 +12,9 @@ use steadyinvest_contract::{
 use steadyinvest_core::SsgOutputs;
 use steadyinvest_core::normalize::CanonicalYear;
 use steadyinvest_core::verdict::{OpenGate, Verdict};
-use steadyinvest_ingestion::fetch_close;
+use steadyinvest_ingestion::fetch_splits_and_close;
 use steadyinvest_store::{
-    Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, TYPED, WaitingSplit, YEARLY_KINDS,
+    Creation, Fact, NewFact, NewStudy, OpenSplit, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
 };
 use uuid::Uuid;
 
@@ -118,10 +118,15 @@ pub struct StudyView {
     pub notes: Vec<crate::notes::NoteView>,
     /// The splits of the security that await a member (E04-REQ-29 to 31). Empty for an earlier
     /// revision.
-    pub waiting_splits: Vec<WaitingSplit>,
+    pub open_splits: Vec<OpenSplit>,
 }
 
 impl StudyView {
+    /// A split of the security awaits a member.
+    pub(crate) fn suspended(&self) -> bool {
+        self.open_splits.iter().any(OpenSplit::suspends)
+    }
+
     /// Draft, validated, or changed since its validation (E03-REQ-101).
     pub fn state(&self) -> crate::validation::StudyState {
         crate::validation::StudyState::of(self.validation.as_ref())
@@ -617,13 +622,14 @@ impl Services {
             Reading::Present => self.notes_of(member, stored.id).await?,
             Reading::Preview | Reading::Earlier => Vec::new(),
         };
-        let waiting_splits = match reading {
+        let open_splits = match reading {
             Reading::Present | Reading::Preview => {
-                self.store.waiting_splits(Some(&stored.symbol)).await?
+                self.store.open_splits(Some(&stored.symbol), now).await?
             }
             Reading::Earlier => Vec::new(),
         };
-        let integrity = integrity.map(|i| i.with_waiting(!waiting_splits.is_empty()));
+        let suspended = open_splits.iter().any(OpenSplit::suspends);
+        let integrity = integrity.map(|i| i.with_waiting(suspended));
         Ok(StudyView {
             stored,
             judgment,
@@ -642,7 +648,7 @@ impl Services {
             record,
             validation,
             notes,
-            waiting_splits,
+            open_splits,
         })
     }
 
@@ -677,8 +683,9 @@ impl Services {
         Ok(self.store.set_fold(member, id, section, folded).await?)
     }
 
-    /// Fetch the latest price of a studied security with one paced request (E03-REQ-27). The
-    /// study does not change: its price follows the market.
+    /// Fetch the latest price of a studied security (E03-REQ-27): its split feed first, then the
+    /// price, two paced requests that leave only when the daily budget holds both. Without the feed,
+    /// the price is not asked: it could already be on new shares. The study does not change.
     pub async fn refresh_price(&self, caller: &Caller, id: Uuid) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
         let (stored, _) = self.stored_study(id).await?;
@@ -696,14 +703,20 @@ impl Services {
             return Err(Refusal::UnknownSecurity);
         }
         let provider = self.provider_for_members();
-        let work = fetch_close(
+        let work = fetch_splits_and_close(
             &provider,
             symbol,
             Some(&key),
             stored.listing_subunit.as_deref(),
             &from,
         );
-        let dated = self.within_wait(symbol, &key, work).await?;
+        let (feed, close) = self.within_wait(symbol, &key, work).await?;
+        let feed = crate::splits::to_store(&feed);
+        let tag = provider.tag();
+        self.store
+            .record_splits(symbol, &feed, tag, member, now)
+            .await?;
+        let dated = close.map_err(|e| crate::provider::refusal(&e, &key, symbol))?;
         let Some((close, session)) = dated.and_then(|d| {
             let session = d.session_date?;
             jiff::civil::Date::strptime("%Y-%m-%d", &session).ok()?;
@@ -719,7 +732,7 @@ impl Services {
         };
         if !self
             .store
-            .record_facts(symbol, &[fact], provider.tag(), Some(member), now)
+            .record_facts(symbol, &[fact], tag, Some(member), now)
             .await?
         {
             return Err(Refusal::UnknownSecurity);

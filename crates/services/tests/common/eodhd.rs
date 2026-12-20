@@ -298,6 +298,11 @@ impl Eodhd {
         inner.failing_splits.insert(symbol.to_string(), failure);
     }
 
+    /// The split feed of `symbol` answers again.
+    pub fn answer_splits(&self, symbol: &str) {
+        self.inner.lock().unwrap().failing_splits.remove(symbol);
+    }
+
     /// Give no answer to the requests for `symbol`.
     pub fn hold(&self, symbol: &str) {
         self.inner.lock().unwrap().held = Some(symbol.to_string());

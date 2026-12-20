@@ -330,7 +330,8 @@ async fn a_waiting_split_refuses_the_validation() {
     );
     let waits = Blocker::WaitingSplit {
         date: "2027-03-14".to_string(),
-        ratio: "2:1".to_string(),
+        new: "2".to_string(),
+        old: "1".to_string(),
     };
     let blocked = editing.blocked().await;
     assert_eq!(blocked, [waits.clone(), Blocker::AlreadyValidated]);
@@ -339,7 +340,7 @@ async fn a_waiting_split_refuses_the_validation() {
         .await;
     assert_eq!(editing.blocked().await, [waits]);
 
-    let split = here.services.waiting_splits(&bob).await.unwrap()[0].id;
+    let split = here.services.open_splits(&bob).await.unwrap()[0].id;
     here.services.reject_split(&bob, split).await.unwrap();
     let validated = editing.validate().await.unwrap();
     assert_eq!(validated["verdict"]["integrity"], "full");

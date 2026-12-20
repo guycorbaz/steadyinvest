@@ -85,7 +85,7 @@ pub(crate) fn without_key(text: &str, key: &str) -> String {
 }
 
 /// The reason a member reads. The details go to the log, without the key.
-fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
+pub(crate) fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
     let detail = without_key(&error.to_string(), key);
     tracing::warn!(
         ticker,
@@ -255,7 +255,7 @@ impl Services {
         let tag = company.provider();
         let (_, profile) = self
             .store
-            .record_company(&symbol, &feed, tag, Some(member), now, figures)
+            .record_company(&symbol, Some(&feed), tag, Some(member), now, figures)
             .await?;
         let study = self.store.study_of(&symbol).await?;
         Ok(Company {

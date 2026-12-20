@@ -171,16 +171,20 @@ export type RunState = {
 	/** The last 30, the latest first. */
 	runs: Run[];
 	/** Of every followed or studied security (E04-REQ-29). */
-	waiting_splits: WaitingSplit[];
+	open_splits: OpenSplit[];
 };
-/** A split that awaits a member; the price alerts of its security are suspended. */
-export type WaitingSplit = {
+/** A split to decide. */
+export type OpenSplit = {
 	id: string;
 	symbol: string;
 	study: string | null;
 	date: string;
-	/** New shares first: `2:1`. */
-	ratio: string;
+	new_shares: string;
+	old_shares: string;
+	/** `announced` suspends nothing before its date; `unlisted`: the provider lists it no longer. */
+	state: 'announced' | 'waiting' | 'unlisted';
+	/** It rebases the yearly highs and lows until a member decides. */
+	in_use: boolean;
 };
 /** E04-REQ-32 */
 export const rejectSplit = (id: string) =>
@@ -208,7 +212,7 @@ export type WatchedSecurity = {
 	followed_by: string;
 	followed_at: string;
 	study: string | null;
-	waiting_splits: WaitingSplit[];
+	open_splits: OpenSplit[];
 };
 /** `study`: the study the security already has. */
 export const lookUp = (ticker: string) =>
@@ -310,7 +314,7 @@ export type Verdict = {
 };
 /** What blocks a validation, with its place (E03-REQ-91). */
 export type Blocker =
-	| { kind: 'waiting_split'; date: string; ratio: string }
+	| { kind: 'waiting_split'; date: string; new_shares: string; old_shares: string }
 	| { kind: 'unchecked' | 'to_review' | 'missing'; figure: YearlyKind; year: number }
 	| { kind: 'currency'; figure: YearlyKind; year: number; currency: string }
 	| { kind: 'proposed' | 'empty_judgment'; field: DecimalJudgment }
@@ -509,7 +513,7 @@ export type Study = {
 	state: 'draft' | 'validated' | 'changed';
 	validation: Validation | null;
 	blockers: Blocker[];
-	waiting_splits: WaitingSplit[];
+	open_splits: OpenSplit[];
 	price: {
 		value: string;
 		currency: string;
@@ -589,6 +593,8 @@ export type LockState = {
 		reason: 'finished' | 'replaced' | 'idle' | 'administrator';
 		by: string | null;
 	} | null;
+	/** The splits to decide now: an open page learns of one that starts or stops waiting. */
+	open_splits: OpenSplit[];
 };
 export const readLock = (id: string, session: string | null) =>
 	ask<LockState>(

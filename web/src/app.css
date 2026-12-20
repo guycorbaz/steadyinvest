@@ -44,3 +44,8 @@
 		text-underline-offset: 3px;
 	}
 }
+
+/* The place of the splits to decide: kept in the page while it has nothing to say. */
+.splits:not(:has([data-split])) {
+	display: none;
+}

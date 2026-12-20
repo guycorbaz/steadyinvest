@@ -1,5 +1,5 @@
-// A security that fails in two phases of a run is one security not updated, and each cause names
-// it once.
+// A security that fails in two phases of a run is one security not updated; a failed split feed is
+// told apart from a failed price.
 import { expect, test } from 'vitest';
 import type { Run } from '../../src/lib/commands';
 import { failedCount, failures } from '../../src/lib/runs';
@@ -15,19 +15,18 @@ const run = (failed: [string, string, string][]): Run => ({
 	calls: 0
 });
 
-test('a security that fails in two phases counts once', () => {
-	const both = run([
-		['A.SW', 'splits', 'unknown_ticker'],
-		['A.SW', 'prices', 'unknown_ticker'],
-		['B.SW', 'splits', 'network'],
-		['B.SW', 'prices', 'no_close'],
-		['C.SW', 'prices', 'unknown_ticker']
+test('a security counts once, and a failed split feed is told apart', () => {
+	const failed = run([
+		['A.SW', 'splits', 'network'],
+		['B.SW', 'prices', 'network'],
+		['C.SW', 'prices', 'network'],
+		['C.SW', 'statements', 'unknown_ticker']
 	]);
-	expect(failedCount(both)).toBe(3);
-	expect(failures(both)).toEqual([
-		{ cause: 'unknown_ticker', splits: false, symbols: ['A.SW', 'C.SW'] },
-		{ cause: 'network', splits: true, symbols: ['B.SW'] },
-		{ cause: 'no_close', splits: false, symbols: ['B.SW'] }
+	expect(failedCount(failed)).toBe(3);
+	expect(failures(failed)).toEqual([
+		{ cause: 'network', splits: true, symbols: ['A.SW'] },
+		{ cause: 'network', splits: false, symbols: ['B.SW', 'C.SW'] },
+		{ cause: 'unknown_ticker', splits: false, symbols: ['C.SW'] }
 	]);
 	expect(failedCount(run([]))).toBe(0);
 });

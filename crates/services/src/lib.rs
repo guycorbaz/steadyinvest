@@ -35,13 +35,13 @@ pub use members::{ListedMember, NewAccount};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState};
-pub use splits::{PriceAlerts, split_ratio, waiting_splits_json};
+pub use splits::{PriceAlerts, open_splits_json};
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
     Access, BackupError, BackupFile, BackupRun, Backups, Fact, FailedSecurity, Kind, Price,
     Profile, RunLine, SplitState, Store, StoreError, StoredSplit, StoredStudy, StudyLine,
-    WaitingSplit, WatchLine,
+    WatchLine,
 };
 pub use studies::{
     CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
@@ -124,6 +124,9 @@ pub enum Refusal {
     /// Decided already, replaced by a correction of the feed, or never waiting (E04-REQ-32).
     #[error("no waiting split")]
     NoWaitingSplit,
+    /// The split applies from a later day: there is nothing to decide before it.
+    #[error("the split is only announced")]
+    AnnouncedSplit,
     #[error("the data provider does not answer")]
     ProviderUnreachable,
     /// The fetches of other members came first, and the limit of a request passed in line.

@@ -7,6 +7,7 @@ import type {
 	Criterion,
 	Criteria,
 	Difference,
+	OpenSplit,
 	Position,
 	Proposal,
 	Ratio,
@@ -246,8 +247,7 @@ export function blockerItems(
 			continue;
 		}
 		if (b.kind === 'waiting_split') {
-			const names = { ratio: b.ratio, date: shortDay(b.date) };
-			const text = t('validation-blocker-waiting-split', names);
+			const text = t('validation-blocker-waiting-split', splitNames(b));
 			items.push({ key: `${b.kind}:${b.date}`, text, place: b });
 			continue;
 		}
@@ -275,4 +275,24 @@ export function blockerItems(
 		item.text = t(id, { count: seen.count });
 	}
 	return items;
+}
+
+/** The ratio of a split, new shares first, and its date, in the formats of the member. */
+export const splitNames = (split: {
+	new_shares: string;
+	old_shares: string;
+	date: string;
+	symbol?: string;
+}) => ({
+	ratio: `${amount(split.new_shares)}:${amount(split.old_shares)}`,
+	date: shortDay(split.date),
+	symbol: split.symbol ?? ''
+});
+
+/** E04-REQ-29 — what a split to decide suspends, or that it is only announced. */
+export function splitText(split: OpenSplit): string {
+	const names = splitNames(split);
+	if (split.state === 'announced') return t('split-announced', names);
+	if (split.state === 'unlisted') return t('split-unlisted', names);
+	return t('split-waiting', names);
 }

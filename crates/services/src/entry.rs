@@ -16,7 +16,7 @@ use std::str::FromStr;
 use steadyinvest_contract::{ForecastLowOption, Judgment, Money};
 use steadyinvest_core::METHOD_VERSION;
 use steadyinvest_store::{
-    AdminEnd, Fact, LockTaking, LockTime, NewEntry, NewFact, Pinned, SessionEnd, Signal,
+    AdminEnd, Fact, LockTaking, LockTime, NewEntry, NewFact, OpenSplit, Pinned, SessionEnd, Signal,
     StoredStudy, Written, YEARLY_KINDS,
 };
 use uuid::Uuid;
@@ -134,6 +134,9 @@ pub struct LockView {
     pub holder: Option<LockHolder>,
     /// The end of the session that the caller named, if it is theirs and has ended (E03-REQ-58).
     pub ended: Option<SessionEnd>,
+    /// The splits to decide of the security: a run or another member changes them while the page is
+    /// open, and no new version of the study says so.
+    pub open_splits: Vec<OpenSplit>,
 }
 
 /// Who set a judgment, when, in which revision and under which method (E03-REQ-50).
@@ -173,6 +176,7 @@ pub fn lock_json(view: &LockView) -> serde_json::Value {
             "reason": e.reason,
             "by": e.by,
         })),
+        "open_splits": crate::splits::open_splits_json(&view.open_splits),
     })
 }
 
@@ -428,7 +432,9 @@ impl Services {
                 last_input: (you || admin).then_some(e.last_input),
             }
         });
+        let open_splits = self.store.open_splits(Some(&state.symbol), at.now).await?;
         Ok(LockView {
+            open_splits,
             version: state.version,
             saved_by: state.saved_by,
             now: at.now,

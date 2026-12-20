@@ -1,16 +1,17 @@
 //! The split feed of each security, and what members decided about its entries (E04-REQ-22 to 32).
 //!
-//! An entry is a security, a date and a ratio compared by value (4:2 is 2:1). The latest revision
-//! of a date counts. It waits unless it is history or a member decided about that ratio.
+//! An entry is a security, a date and a ratio compared by value (4:2 is 2:1). [`judge`] says what
+//! each one is; the database only keeps what was read and decided.
 
 use crate::securities::{Origin, lock, security};
-use crate::{JobStore, Store, StoreError, TYPED};
+use crate::{JobStore, Store, StoreError};
 use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use jiff_sqlx::ToSqlx;
 use rust_decimal::Decimal;
-use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// An entry as the feed gives it: `new_shares` for `old_shares`.
@@ -21,15 +22,30 @@ pub struct FeedSplit {
     pub old_shares: Decimal,
 }
 
+impl FeedSplit {
+    /// The same ratio by value. A product too large to compare is another ratio.
+    fn same_ratio(&self, other: &Self) -> bool {
+        let one = self.new_shares.checked_mul(other.old_shares);
+        one.is_some() && one == other.new_shares.checked_mul(self.old_shares)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitState {
-    /// Dated before the first fetch of its security.
+    /// In the first feed of its security, dated before its first figure.
     History,
+    /// Dated after today: nothing to decide before its day.
+    Announced,
     Waiting,
+    /// The provider no longer lists its date, and a member has to decide: the stored prices may
+    /// rest on it.
+    Unlisted,
     Confirmed,
     Rejected,
-    /// Another ratio took its place before anyone decided.
+    /// Another ratio, or the same split under another date, took its place.
     Replaced,
+    /// Announced, and no longer listed before its day: it never applied.
+    Withdrawn,
 }
 
 /// A stored entry.
@@ -40,17 +56,29 @@ pub struct StoredSplit {
     pub revision: i32,
     pub first_seen_at: Timestamp,
     pub state: SplitState,
+    /// It rebases the yearly prices of the next fetch.
+    pub in_use: bool,
     /// Who decided, and when.
     pub decided: Option<(String, Timestamp)>,
 }
 
-/// An entry that awaits a member, with its security.
+/// An entry that a member has to decide, now or from its date on, with its security.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WaitingSplit {
+pub struct OpenSplit {
     pub id: Uuid,
     pub symbol: String,
     pub split: FeedSplit,
     pub study: Option<Uuid>,
+    /// `Announced`, `Waiting` or `Unlisted`.
+    pub state: SplitState,
+    pub in_use: bool,
+}
+
+impl OpenSplit {
+    /// It suspends its security: an announced split does from its date on only.
+    pub fn suspends(&self) -> bool {
+        self.state != SplitState::Announced
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,63 +86,246 @@ pub enum Rejection {
     Done,
     /// No such entry, or it does not wait: history, decided, or replaced.
     NotWaiting,
+    /// It applies from a later day only.
+    Announced,
 }
 
-/// Every entry `e` with the decision `d` about its date and ratio, and whether it is the latest of
-/// its date. A fragment, not a view: a view would carry rights of its own.
-macro_rules! entries {
-    ($columns:literal, $rest:literal) => {
-        concat!(
-            "SELECT ",
-            $columns,
-            " FROM splits e \
-             LEFT JOIN LATERAL (SELECT x.kind, x.member_id, x.decided_at FROM splits o \
-               JOIN split_decisions x ON x.split_id = o.id \
-               WHERE o.security_id = e.security_id AND o.split_date = e.split_date \
-               AND o.new_shares * e.old_shares = e.new_shares * o.old_shares \
-               ORDER BY x.decided_at DESC, x.split_id DESC LIMIT 1) d ON true \
-             CROSS JOIN LATERAL (SELECT NOT EXISTS (SELECT FROM splits n \
-               WHERE n.security_id = e.security_id AND n.split_date = e.split_date \
-               AND n.revision > e.revision) AS latest) l ",
-            $rest
-        )
-    };
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Confirmed,
+    Rejected,
 }
 
-fn feed_split(r: &PgRow) -> Result<FeedSplit, sqlx::Error> {
-    let date: jiff_sqlx::Date = r.try_get("split_date")?;
-    Ok(FeedSplit {
-        date: date.to_jiff(),
-        new_shares: r.try_get("new_shares")?,
-        old_shares: r.try_get("old_shares")?,
-    })
+#[derive(Debug, Clone, Copy)]
+struct Decision {
+    kind: Kind,
+    /// Whether the provider listed the entry at that moment.
+    listed: bool,
+    member: Uuid,
+    at: Timestamp,
 }
 
-/// The earliest trace of an answer of the provider for a security, or `now` without any: a split
-/// dated before it is history (E04-REQ-24). The answers fetched here are all later; a figure typed by
-/// a member may be older than such a split, and nothing here says so.
-async fn first_fetch(
-    db: &mut PgConnection,
+/// What the database keeps of an entry.
+#[derive(Debug, Clone)]
+struct Entry {
+    id: Uuid,
+    split: FeedSplit,
+    revision: i32,
+    history: bool,
+    first_seen_at: Timestamp,
+    /// The last change of its listing: listed or not, and when a feed said so.
+    listing: Option<(bool, Timestamp)>,
+    /// The last decision about this revision.
+    decision: Option<Decision>,
+}
+
+fn utc_day(at: Timestamp) -> Date {
+    TimeZone::UTC.to_datetime(at).date()
+}
+
+/// PURE: the state of each entry of ONE security on the day `today` (UTC), and whether it rebases
+/// prices. The entries come by date, then revision.
+///
+/// - For each date, one entry at most is in use: the latest accepted one. It stays in use while a
+///   correction waits, and while the provider no longer lists its date, until a member decides.
+/// - A decision holds for the ratio, in every revision of the date. A rejection given because the
+///   provider had withdrawn the entry ends when the provider lists it again: it waits.
+/// - An entry that came in the place of one that left the feed (same ratio, another date) replaces
+///   it once confirmed: a split that moved never rebases twice.
+fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
+    let mut judged = Vec::with_capacity(entries.len());
+    for dated in entries.chunk_by(|a, b| a.split.date == b.split.date) {
+        let last = &dated[dated.len() - 1];
+        let (listed, since) = match last.listing {
+            Some((listed, at)) => (listed, Some(at)),
+            None => (true, None),
+        };
+        let alike = |e: &Entry| {
+            let same = dated.iter().filter(|o| o.split.same_ratio(&e.split));
+            let history = same.clone().any(|o| o.history);
+            let decision = same.filter_map(|o| o.decision).max_by_key(|d| d.at);
+            (history, decision)
+        };
+        let accepted = |e: &Entry| match alike(e) {
+            (_, Some(d)) => d.kind == Kind::Confirmed,
+            (history, None) => history,
+        };
+        let used = dated.iter().rposition(accepted);
+        for (i, entry) in dated.iter().enumerate() {
+            let decision = alike(entry).1;
+            let state = if Some(i) == used {
+                match decision {
+                    Some(d) if listed || !d.listed => {
+                        debug_assert_eq!(d.kind, Kind::Confirmed);
+                        SplitState::Confirmed
+                    }
+                    None if listed => SplitState::History,
+                    _ => SplitState::Unlisted,
+                }
+            } else if let Some(d) = decision.filter(|d| d.kind == Kind::Rejected) {
+                let back = listed && !d.listed && i + 1 == dated.len();
+                if back {
+                    SplitState::Waiting
+                } else {
+                    SplitState::Rejected
+                }
+            } else if i + 1 < dated.len() {
+                SplitState::Replaced
+            } else if !listed && since.is_some_and(|at| utc_day(at) < entry.split.date) {
+                SplitState::Withdrawn
+            } else if entry.split.date > today {
+                SplitState::Announced
+            } else if listed {
+                SplitState::Waiting
+            } else {
+                SplitState::Unlisted
+            };
+            judged.push((state, Some(i) == used));
+        }
+    }
+    for i in 0..entries.len() {
+        // The listing of a date is on its latest revision.
+        let gone = entries
+            .iter()
+            .rfind(|e| e.split.date == entries[i].split.date)
+            .and_then(|e| e.listing);
+        let Some((false, since)) = gone else { continue };
+        let moved = entries.iter().zip(&judged).any(|(other, (state, _))| {
+            *state == SplitState::Confirmed
+                && other.split.date != entries[i].split.date
+                && other.split.same_ratio(&entries[i].split)
+                && other.first_seen_at >= since
+        });
+        if judged[i].0 == SplitState::Unlisted && moved {
+            judged[i] = (SplitState::Replaced, false);
+        }
+    }
+    judged
+}
+
+/// A security with its entries, judged.
+struct Feed {
     security: Uuid,
+    symbol: String,
+    study: Option<Uuid>,
+    entries: Vec<Entry>,
+    judged: Vec<(SplitState, bool)>,
+}
+
+impl Feed {
+    fn open(&self) -> impl Iterator<Item = OpenSplit> {
+        let open = |(e, (state, in_use)): (&Entry, &(SplitState, bool))| {
+            use SplitState::{Announced, Unlisted, Waiting};
+            matches!(state, Announced | Waiting | Unlisted).then(|| OpenSplit {
+                id: e.id,
+                symbol: self.symbol.clone(),
+                split: e.split.clone(),
+                study: self.study,
+                state: *state,
+                in_use: *in_use,
+            })
+        };
+        self.entries.iter().zip(&self.judged).filter_map(open)
+    }
+}
+
+/// The entries of one security, or of all of them, by symbol.
+async fn feeds(
+    db: &mut PgConnection,
+    security: Option<Uuid>,
     now: Timestamp,
-) -> Result<Timestamp, sqlx::Error> {
-    let first: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
-        "SELECT least( \
-           (SELECT min(seen_at) FROM security_profiles WHERE security_id = $1), \
-           (SELECT min(first_seen_at) FROM facts WHERE security_id = $1 AND provider <> $2), \
-           (SELECT min(first_seen_at) FROM splits WHERE security_id = $1), \
-           (SELECT min(recorded_at) FROM run_results WHERE security_id = $1 \
-             AND phase = 'splits' AND cause IS NULL))",
+) -> Result<Vec<Feed>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT e.id, e.security_id, e.split_date, e.new_shares, e.old_shares, e.revision, \
+         e.history, e.first_seen_at, s.symbol, t.id AS study, g.listed, g.seen_at, \
+         d.kind, d.listed AS decided_listed, d.member_id, d.decided_at \
+         FROM splits e JOIN securities s ON s.id = e.security_id \
+         LEFT JOIN studies t ON t.security_id = s.id \
+         LEFT JOIN LATERAL (SELECT listed, seen_at FROM split_listings x \
+           WHERE x.split_id = e.id ORDER BY seen_at DESC, id DESC LIMIT 1) g ON true \
+         LEFT JOIN LATERAL (SELECT kind, listed, member_id, decided_at FROM split_decisions x \
+           WHERE x.split_id = e.id ORDER BY decided_at DESC, id DESC LIMIT 1) d ON true \
+         WHERE $1::uuid IS NULL OR e.security_id = $1 \
+         ORDER BY s.symbol, e.split_date, e.revision",
     )
     .bind(security)
-    .bind(TYPED)
-    .fetch_one(db)
+    .fetch_all(db)
     .await?;
-    Ok(first.map_or(now, |t| t.to_jiff()))
+    let mut feeds: Vec<Feed> = Vec::new();
+    for r in &rows {
+        let id: Uuid = r.try_get("security_id")?;
+        let date: jiff_sqlx::Date = r.try_get("split_date")?;
+        let seen: jiff_sqlx::Timestamp = r.try_get("first_seen_at")?;
+        let listing: Option<jiff_sqlx::Timestamp> = r.try_get("seen_at")?;
+        let decided: Option<jiff_sqlx::Timestamp> = r.try_get("decided_at")?;
+        let entry = Entry {
+            id: r.try_get("id")?,
+            split: FeedSplit {
+                date: date.to_jiff(),
+                new_shares: r.try_get("new_shares")?,
+                old_shares: r.try_get("old_shares")?,
+            },
+            revision: r.try_get("revision")?,
+            history: r.try_get("history")?,
+            first_seen_at: seen.to_jiff(),
+            listing: match listing {
+                Some(at) => Some((r.try_get("listed")?, at.to_jiff())),
+                None => None,
+            },
+            decision: match decided {
+                Some(at) => Some(Decision {
+                    kind: match r.try_get("kind")? {
+                        "confirmed" => Kind::Confirmed,
+                        _ => Kind::Rejected,
+                    },
+                    listed: r.try_get("decided_listed")?,
+                    member: r.try_get("member_id")?,
+                    at: at.to_jiff(),
+                }),
+                None => None,
+            },
+        };
+        match feeds.last_mut().filter(|f| f.security == id) {
+            Some(feed) => feed.entries.push(entry),
+            None => feeds.push(Feed {
+                security: id,
+                symbol: r.try_get("symbol")?,
+                study: r.try_get("study")?,
+                entries: vec![entry],
+                judged: Vec::new(),
+            }),
+        }
+    }
+    let today = utc_day(now);
+    for feed in &mut feeds {
+        feed.judged = judge(&feed.entries, today);
+    }
+    Ok(feeds)
 }
 
-/// Record the entries of a feed that are new. Under the lock of the security, and before the facts
-/// of the same fetch. An entry that left the feed stays as it is.
+/// The moment of the first figure held for a security: its first fact, typed or fetched, or its
+/// study, whose judgments may be on the shares of that day.
+async fn first_figure(
+    db: &mut PgConnection,
+    security: Uuid,
+) -> Result<Option<Timestamp>, sqlx::Error> {
+    let first: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
+        "SELECT least((SELECT min(first_seen_at) FROM facts WHERE security_id = $1), \
+           (SELECT created_at FROM studies WHERE security_id = $1))",
+    )
+    .bind(security)
+    .fetch_one(db)
+    .await?;
+    Ok(first.map(|t| t.to_jiff()))
+}
+
+/// Record a feed that was read to its end, an empty one too. Under the lock of the security, and
+/// before the facts of the same fetch. What it lists and nobody knew is a new entry; what it no
+/// longer lists, or lists again, gets a record.
+///
+/// History is only what the FIRST feed lists and what is dated before the first figure: every
+/// figure held is later than such a split. Any other entry waits, whatever its date: the figures
+/// here may be older than it, or than its place in the feed (lead, 2026-12-20).
 pub(crate) async fn add_splits(
     db: &mut PgConnection,
     security: Uuid,
@@ -123,31 +334,45 @@ pub(crate) async fn add_splits(
     origin: Origin,
     now: Timestamp,
 ) -> Result<(), sqlx::Error> {
-    if feed.is_empty() {
-        return Ok(());
-    }
-    let first = first_fetch(db, security, now).await?;
-    // The provider dates its entries; the day of the first fetch is that of universal time.
-    let first_day = jiff::tz::TimeZone::UTC.to_datetime(first).date();
+    let first_feed = sqlx::query(
+        "INSERT INTO split_feeds (security_id, read_at) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(security)
+    .bind(now.to_sqlx())
+    .execute(&mut *db)
+    .await?
+    .rows_affected()
+        == 1;
+    let history_before = if first_feed {
+        // The provider dates its entries; the day of a figure is that of universal time.
+        Some(utc_day(first_figure(db, security).await?.unwrap_or(now)))
+    } else {
+        None
+    };
+    let known = feeds(db, Some(security), now).await?.pop();
+    let known = known.map(|f| f.entries).unwrap_or_default();
+    let latest = |date: Date| known.iter().rfind(|e| e.split.date == date);
     let (member, run) = match origin {
         Origin::Member(member) => (member, None),
         Origin::Run(run) => (None, Some(run)),
     };
     for split in feed {
+        let before = latest(split.date);
+        if before.is_some_and(|e| e.split.same_ratio(split)) {
+            continue;
+        }
         sqlx::query(
             "INSERT INTO splits (id, security_id, split_date, new_shares, old_shares, revision, \
              history, provider, first_seen_at, member_id, run_id) \
-             SELECT $1, $2, $3, $4, $5, coalesce(max(revision), 0) + 1, $6, $7, $8, $9, $10 \
-             FROM splits WHERE security_id = $2 AND split_date = $3 \
-             HAVING NOT coalesce((array_agg(new_shares * $5 = $4 * old_shares \
-               ORDER BY revision DESC))[1], false)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(Uuid::now_v7())
         .bind(security)
         .bind(split.date.to_sqlx())
         .bind(split.new_shares)
         .bind(split.old_shares)
-        .bind(split.date < first_day)
+        .bind(before.map_or(1, |e| e.revision + 1))
+        .bind(history_before.is_some_and(|day| split.date < day))
         .bind(provider)
         .bind(now.to_sqlx())
         .bind(member)
@@ -155,28 +380,49 @@ pub(crate) async fn add_splits(
         .execute(&mut *db)
         .await?;
     }
+    let listed: HashSet<Date> = feed.iter().map(|s| s.date).collect();
+    for dated in known.chunk_by(|a, b| a.split.date == b.split.date) {
+        let last = &dated[dated.len() - 1];
+        let is = listed.contains(&last.split.date);
+        let was = last.listing.is_none_or(|(listed, _)| listed);
+        // A new revision is listed by itself.
+        let corrected = feed
+            .iter()
+            .any(|s| s.date == last.split.date && !s.same_ratio(&last.split));
+        if is == was || corrected {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO split_listings (id, split_id, listed, seen_at) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(last.id)
+        .bind(is)
+        .bind(now.to_sqlx())
+        .execute(&mut *db)
+        .await?;
+    }
     Ok(())
 }
 
-/// The splits that rebase prices (E04-REQ-26), oldest first: for each date the latest revision
-/// that is history or confirmed. A confirmed ratio stays in use while its correction waits.
+/// The splits that rebase prices (E04-REQ-26), oldest first, one for each date at most.
 pub(crate) async fn accepted_splits(
     db: &mut PgConnection,
     security: Uuid,
+    now: Timestamp,
 ) -> Result<Vec<FeedSplit>, sqlx::Error> {
-    let rows = sqlx::query(entries!(
-        "DISTINCT ON (e.split_date) e.split_date, e.new_shares, e.old_shares",
-        "WHERE e.security_id = $1 AND (e.history OR d.kind = 'confirmed') \
-         ORDER BY e.split_date, e.revision DESC"
-    ))
-    .bind(security)
-    .fetch_all(db)
-    .await?;
-    rows.iter().map(feed_split).collect()
+    let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
+        return Ok(Vec::new());
+    };
+    let used = feed.entries.into_iter().zip(feed.judged);
+    Ok(used
+        .filter(|(_, (_, in_use))| *in_use)
+        .map(|(e, _)| e.split)
+        .collect())
 }
 
 impl JobStore {
-    /// Record the new entries of the feed that a run read. `false` when the security is unknown.
+    /// Record the feed that a run read. `false` when the security is unknown.
     pub async fn record_splits(
         &self,
         run: Uuid,
@@ -185,103 +431,118 @@ impl JobStore {
         provider: &str,
         now: Timestamp,
     ) -> Result<bool, StoreError> {
-        let mut tx = self.pool.begin().await?;
-        lock(&mut tx, symbol).await?;
-        let Some(id) = security(&mut tx, symbol).await? else {
-            return Ok(false);
-        };
-        add_splits(&mut tx, id, feed, provider, Origin::Run(run), now).await?;
-        tx.commit().await?;
-        Ok(true)
+        record(&self.pool, symbol, feed, provider, Origin::Run(run), now).await
     }
 
-    /// The securities with a waiting split: their statements are held (E04-REQ-27).
-    pub async fn securities_held(&self) -> Result<Vec<Uuid>, StoreError> {
-        Ok(sqlx::query_scalar(entries!(
-            "DISTINCT e.security_id",
-            "WHERE l.latest AND NOT e.history AND d.kind IS NULL"
-        ))
-        .fetch_all(&self.pool)
-        .await?)
+    /// The securities that a split suspends: their statements are held (E04-REQ-27).
+    pub async fn securities_held(&self, now: Timestamp) -> Result<HashSet<Uuid>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let feeds = feeds(&mut db, None, now).await?;
+        let held = feeds.iter().filter(|f| f.open().any(|o| o.suspends()));
+        Ok(held.map(|f| f.security).collect())
     }
 }
 
+async fn record(
+    pool: &sqlx::PgPool,
+    symbol: &str,
+    feed: &[FeedSplit],
+    provider: &str,
+    origin: Origin,
+    now: Timestamp,
+) -> Result<bool, StoreError> {
+    let mut tx = pool.begin().await?;
+    lock(&mut tx, symbol).await?;
+    let Some(id) = security(&mut tx, symbol).await? else {
+        return Ok(false);
+    };
+    add_splits(&mut tx, id, feed, provider, origin, now).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 impl Store {
-    /// The waiting splits of one security, or of every followed or studied one, by symbol and date
-    /// (E04-REQ-28, 29).
-    pub async fn waiting_splits(
+    /// Record the feed that a member's request read. `false` when the security is unknown.
+    pub async fn record_splits(
+        &self,
+        symbol: &str,
+        feed: &[FeedSplit],
+        provider: &str,
+        member: Uuid,
+        now: Timestamp,
+    ) -> Result<bool, StoreError> {
+        let origin = Origin::Member(Some(member));
+        record(&self.pool, symbol, feed, provider, origin, now).await
+    }
+
+    /// The splits to decide of one security, or of every followed or studied one, by symbol and
+    /// date (E04-REQ-28, 29).
+    pub async fn open_splits(
         &self,
         symbol: Option<&str>,
-    ) -> Result<Vec<WaitingSplit>, StoreError> {
-        let rows = sqlx::query(entries!(
-            "e.id, e.split_date, e.new_shares, e.old_shares, s.symbol, t.id AS study",
-            "JOIN securities s ON s.id = e.security_id \
-             LEFT JOIN studies t ON t.security_id = s.id \
+        now: Timestamp,
+    ) -> Result<Vec<OpenSplit>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        if let Some(symbol) = symbol {
+            let Some(id) = security(&mut db, symbol).await? else {
+                return Ok(Vec::new());
+            };
+            let feeds = feeds(&mut db, Some(id), now).await?;
+            return Ok(feeds.iter().flat_map(Feed::open).collect());
+        }
+        let followed: HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT s.id FROM securities s \
              LEFT JOIN LATERAL (SELECT kind FROM watchlist_events v WHERE v.security_id = s.id \
                ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
-             WHERE l.latest AND NOT e.history AND d.kind IS NULL \
-             AND (s.symbol = $1 OR ($1 IS NULL AND (t.id IS NOT NULL OR w.kind = 'follow'))) \
-             ORDER BY s.symbol, e.split_date"
-        ))
-        .bind(symbol)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.iter()
-            .map(|r| {
-                Ok(WaitingSplit {
-                    id: r.try_get("id")?,
-                    symbol: r.try_get("symbol")?,
-                    split: feed_split(r)?,
-                    study: r.try_get("study")?,
-                })
-            })
-            .collect::<Result<_, sqlx::Error>>()
-            .map_err(Into::into)
+             WHERE w.kind = 'follow' OR EXISTS (SELECT FROM studies t WHERE t.security_id = s.id)",
+        )
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .collect();
+        let feeds = feeds(&mut db, None, now).await?;
+        let shown = feeds.iter().filter(|f| followed.contains(&f.security));
+        Ok(shown.flat_map(Feed::open).collect())
     }
 
     /// Every stored entry of a security, by date and revision.
-    pub async fn splits(&self, symbol: &str) -> Result<Vec<StoredSplit>, StoreError> {
-        let rows = sqlx::query(entries!(
-            "e.id, e.split_date, e.new_shares, e.old_shares, e.revision, e.first_seen_at, \
-             e.history, l.latest, d.kind, d.decided_at, m.name",
-            "JOIN securities s ON s.id = e.security_id LEFT JOIN members m ON m.id = d.member_id \
-             WHERE s.symbol = $1 ORDER BY e.split_date, e.revision"
-        ))
-        .bind(symbol)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.iter()
-            .map(|r| {
-                let seen: jiff_sqlx::Timestamp = r.try_get("first_seen_at")?;
-                let kind: Option<String> = r.try_get("kind")?;
-                let decided = match kind {
-                    Some(_) => {
-                        let at: jiff_sqlx::Timestamp = r.try_get("decided_at")?;
-                        Some((r.try_get("name")?, at.to_jiff()))
-                    }
-                    None => None,
-                };
-                let state = match kind.as_deref() {
-                    _ if r.try_get("history")? => SplitState::History,
-                    Some("confirmed") => SplitState::Confirmed,
-                    Some(_) => SplitState::Rejected,
-                    None if r.try_get("latest")? => SplitState::Waiting,
-                    None => SplitState::Replaced,
-                };
-                Ok(StoredSplit {
-                    id: r.try_get("id")?,
-                    split: feed_split(r)?,
-                    revision: r.try_get("revision")?,
-                    first_seen_at: seen.to_jiff(),
-                    state,
-                    decided,
-                })
+    pub async fn splits(
+        &self,
+        symbol: &str,
+        now: Timestamp,
+    ) -> Result<Vec<StoredSplit>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let Some(id) = security(&mut db, symbol).await? else {
+            return Ok(Vec::new());
+        };
+        let Some(feed) = feeds(&mut db, Some(id), now).await?.pop() else {
+            return Ok(Vec::new());
+        };
+        // Apart: the job reads the entries too, and no account.
+        let names: HashMap<Uuid, String> = sqlx::query_as("SELECT id, name FROM members")
+            .fetch_all(&mut *db)
+            .await?
+            .into_iter()
+            .collect();
+        Ok(feed
+            .entries
+            .into_iter()
+            .zip(feed.judged)
+            .map(|(e, (state, in_use))| StoredSplit {
+                id: e.id,
+                split: e.split,
+                revision: e.revision,
+                first_seen_at: e.first_seen_at,
+                state,
+                in_use,
+                decided: e
+                    .decision
+                    .and_then(|d| Some((names.get(&d.member)?.clone(), d.at))),
             })
-            .collect::<Result<_, sqlx::Error>>()
-            .map_err(Into::into)
+            .collect())
     }
 
-    /// Record that a member rejects a waiting split (E04-REQ-32). Nothing else changes.
+    /// Record that a member rejects a split that waits (E04-REQ-32). Nothing else changes.
     pub async fn reject_split(
         &self,
         split: Uuid,
@@ -289,33 +550,33 @@ impl Store {
         now: Timestamp,
     ) -> Result<Rejection, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let symbol: Option<String> = sqlx::query_scalar(
-            "SELECT s.symbol FROM splits e JOIN securities s ON s.id = e.security_id \
+        let found: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT s.id, s.symbol FROM splits e JOIN securities s ON s.id = e.security_id \
              WHERE e.id = $1",
         )
         .bind(split)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some(symbol) = symbol else {
+        let Some((security, symbol)) = found else {
             return Ok(Rejection::NotWaiting);
         };
         // Neither another decision nor a correction of the feed comes between.
         lock(&mut tx, &symbol).await?;
-        let waits: bool = sqlx::query_scalar(entries!(
-            "l.latest AND NOT e.history AND d.kind IS NULL",
-            "WHERE e.id = $1"
-        ))
-        .bind(split)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !waits {
-            return Ok(Rejection::NotWaiting);
-        }
+        let feeds = feeds(&mut tx, Some(security), now).await?;
+        let open = feeds.iter().flat_map(Feed::open).find(|o| o.id == split);
+        let listed = match open.map(|o| o.state) {
+            Some(SplitState::Waiting) => true,
+            Some(SplitState::Unlisted) => false,
+            Some(SplitState::Announced) => return Ok(Rejection::Announced),
+            _ => return Ok(Rejection::NotWaiting),
+        };
         sqlx::query(
-            "INSERT INTO split_decisions (split_id, kind, member_id, decided_at) \
-             VALUES ($1, 'rejected', $2, $3)",
+            "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \
+             VALUES ($1, $2, 'rejected', $3, $4, $5)",
         )
+        .bind(Uuid::now_v7())
         .bind(split)
+        .bind(listed)
         .bind(member)
         .bind(now.to_sqlx())
         .execute(&mut *tx)

@@ -6,7 +6,7 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use steadyinvest_store::testing::TestDatabase;
 use steadyinvest_store::{
-    FeedSplit, NewFact, NewMember, Profile, Rejection, SplitState, Store, StoreError,
+    FeedSplit, NewFact, NewMember, OpenSplit, Profile, Rejection, SplitState, Store, StoreError,
 };
 use uuid::Uuid;
 
@@ -63,32 +63,43 @@ impl Here {
                 provider: "eodhd".to_string(),
                 listing_subunit: None,
             };
-            Ok::<_, StoreError>((profile, Vec::<NewFact>::new()))
+            let high = NewFact {
+                kind: "high_price".to_string(),
+                period: "2020".to_string(),
+                value: 96.into(),
+                currency: "CHF".to_string(),
+            };
+            Ok::<_, StoreError>((profile, vec![high]))
         };
         let who = Some(self.anna);
         self.store
-            .record_company(NESN, &feed(entries), "eodhd", who, at(now), figures)
+            .record_company(NESN, Some(&feed(entries)), "eodhd", who, at(now), figures)
             .await
             .unwrap();
         used
     }
 
-    async fn states(&self) -> Vec<(String, i32, SplitState)> {
-        let all = self.store.splits(NESN).await.unwrap();
+    async fn states(&self, now: &str) -> Vec<(String, i32, SplitState)> {
+        let all = self.store.splits(NESN, at(now)).await.unwrap();
         all.iter()
             .map(|s| (shown(&s.split), s.revision, s.state))
             .collect()
     }
 
-    async fn waiting(&self) -> Vec<String> {
-        let waiting = self.store.waiting_splits(Some(NESN)).await.unwrap();
-        waiting.iter().map(|w| shown(&w.split)).collect()
+    async fn open(&self, now: &str) -> Vec<(String, SplitState)> {
+        let open = self.store.open_splits(Some(NESN), at(now)).await.unwrap();
+        open.iter().map(|w| (shown(&w.split), w.state)).collect()
+    }
+
+    /// The only open entry.
+    async fn only(&self, now: &str) -> OpenSplit {
+        let mut open = self.store.open_splits(Some(NESN), at(now)).await.unwrap();
+        assert_eq!(open.len(), 1, "{open:?}");
+        open.remove(0)
     }
 
     async fn reject_the_waiting(&self, now: &str) -> Uuid {
-        let waiting = self.store.waiting_splits(Some(NESN)).await.unwrap();
-        assert_eq!(waiting.len(), 1);
-        let id = waiting[0].id;
+        let id = self.only(now).await.id;
         assert_eq!(self.reject(id, now).await, Rejection::Done);
         id
     }
@@ -99,12 +110,29 @@ impl Here {
     }
 
     /// As story 8 will write it.
-    async fn confirm(&self, id: Uuid) {
+    async fn confirm(&self, id: Uuid, listed: bool, now: &str) {
         let anna = self.anna;
         let statement = format!(
-            "INSERT INTO split_decisions VALUES ('{id}', 'confirmed', '{anna}', '2027-03-20T08:00Z')"
+            "INSERT INTO split_decisions VALUES \
+             (gen_random_uuid(), '{id}', 'confirmed', {listed}, '{anna}', '{now}')"
         );
         self.db.run_as_owner(&statement).await;
+    }
+
+    /// An empty study, or a figure typed by a member, at that moment.
+    async fn type_a_figure(&self, now: &str) {
+        self.db
+            .run_as_owner(&format!(
+                "INSERT INTO securities VALUES (gen_random_uuid(), '{NESN}', '{now}')"
+            ))
+            .await;
+        self.db
+            .run_as_owner(&format!(
+                "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+                 provider, first_seen_at) SELECT gen_random_uuid(), id, 'eps', '2026', 1, 4, 'CHF', \
+                 'typed', '{now}' FROM securities"
+            ))
+            .await;
     }
 }
 
@@ -113,68 +141,101 @@ fn shown(s: &FeedSplit) -> String {
     format!("{} {new}:{old}", s.date)
 }
 
-/// E04-REQ-23 to 25 — before the day of the first fetch an entry is history, whenever it is seen;
-/// from that day on it waits, whatever its ratio.
-#[tokio::test]
-async fn an_entry_waits_unless_it_is_older_than_the_first_fetch() {
-    let here = Here::new().await;
-    let old = [
-        ("2001-06-11", "10", "1"),
-        ("2008-06-30", "10", "1"),
-        ("2027-03-13", "3", "2"),
-    ];
-    let used = here.fetch(&old, "2027-03-14T08:00:00Z").await;
-    assert_eq!(
-        used,
-        ["2001-06-11 10:1", "2008-06-30 10:1", "2027-03-13 3:2"]
-    );
-    assert!(here.waiting().await.is_empty());
+use SplitState::*;
 
+const DAY_14: &str = "2027-03-14T08:00:00Z";
+const DAY_15: &str = "2027-03-15T08:00:00Z";
+const DAY_16: &str = "2027-03-16T08:00:00Z";
+const DAY_17: &str = "2027-03-17T08:00:00Z";
+const DAY_18: &str = "2027-03-18T08:00:00Z";
+
+fn open(entries: &[(&str, SplitState)]) -> Vec<(String, SplitState)> {
+    entries.iter().map(|(s, w)| (s.to_string(), *w)).collect()
+}
+
+/// E04-REQ-23 to 25 — history is what the first feed lists and what is dated before the first
+/// figure; any entry that comes later waits, whatever its date and its ratio.
+#[tokio::test]
+async fn only_the_first_feed_brings_history() {
+    let here = Here::new().await;
+    let old = [("2001-06-11", "10", "1"), ("2027-03-13", "3", "2")];
+    let used = here.fetch(&old, DAY_14).await;
+    assert_eq!(used, ["2001-06-11 10:1", "2027-03-13 3:2"]);
+    assert!(here.open(DAY_14).await.is_empty());
+
+    // The eve of the first fetch, listed two days later; 1999, added by the provider; small ratios.
     let mut more = old.to_vec();
     more.extend([
         ("1999-01-04", "2", "1"),
-        ("2027-03-14", "1.036", "1"),
+        ("2027-03-12", "1.036", "1"),
         ("2027-03-15", "1.005000", "1.000000"),
-        ("2031-01-06", "1", "3"),
     ]);
-    let seen = "2027-03-16T09:00:00Z";
-    let used = here.fetch(&more, seen).await;
-    assert_eq!(used.len(), 4, "the one of 1999 is history too: {used:?}");
-    let waiting = ["2027-03-14 1.036:1", "2027-03-15 1.005:1", "2031-01-06 1:3"];
-    assert_eq!(here.waiting().await, waiting);
-    let stored = here.store.splits(NESN).await.unwrap();
-    let last = stored.last().unwrap();
+    let used = here.fetch(&more, DAY_16).await;
+    assert_eq!(used, ["2001-06-11 10:1", "2027-03-13 3:2"]);
+    let waiting = [
+        ("1999-01-04 2:1", Waiting),
+        ("2027-03-12 1.036:1", Waiting),
+        ("2027-03-15 1.005:1", Waiting),
+    ];
+    assert_eq!(here.open(DAY_16).await, open(&waiting));
+    let stored = here.store.splits(NESN, at(DAY_16)).await.unwrap();
+    assert_eq!(stored.last().unwrap().first_seen_at, at(DAY_16));
+    here.db.remove().await;
+}
+
+/// A first feed without an entry is a first feed: what follows waits.
+#[tokio::test]
+async fn an_entry_after_an_empty_first_feed_waits() {
+    let here = Here::new().await;
+    here.fetch(&[], DAY_14).await;
+    let used = here.fetch(&[("2008-06-30", "10", "1")], DAY_15).await;
+    assert!(used.is_empty(), "{used:?}");
     assert_eq!(
-        (last.first_seen_at, last.state),
-        (at(seen), SplitState::Waiting)
+        here.open(DAY_15).await,
+        open(&[("2008-06-30 10:1", Waiting)])
     );
     here.db.remove().await;
 }
 
-/// The same entry again records nothing, also as 4:2, also once rejected; one that leaves the feed
-/// goes on waiting.
+/// The figures of a typed study are older than its first feed: a split dated since the first of
+/// them waits, one dated before is history.
+#[tokio::test]
+async fn a_split_dated_after_the_first_typed_figure_waits() {
+    let here = Here::new().await;
+    here.type_a_figure("2027-03-01T08:00:00Z").await;
+    let feed = [("2027-02-28", "3", "1"), ("2027-03-01", "2", "1")];
+    let used = here.fetch(&feed, DAY_14).await;
+    assert_eq!(used, ["2027-02-28 3:1"]);
+    assert_eq!(
+        here.open(DAY_14).await,
+        open(&[("2027-03-01 2:1", Waiting)])
+    );
+    here.db.remove().await;
+}
+
+/// The same entry again records nothing, also as 4:2, also once rejected.
 #[tokio::test]
 async fn the_same_entry_is_recorded_and_decided_once() {
     let here = Here::new().await;
-    let now = "2027-03-14T08:00:00Z";
-    let later = "2027-03-16T08:00:00Z";
-    here.fetch(&[], now).await;
-    here.fetch(&[("2027-03-15", "2", "1")], later).await;
-    here.fetch(&[("2027-03-15", "4", "2.0")], later).await;
-    here.fetch(&[], later).await;
-    assert_eq!(here.waiting().await, ["2027-03-15 2:1"]);
-    let id = here.reject_the_waiting(later).await;
-    assert_eq!(here.reject(id, later).await, Rejection::NotWaiting);
-    assert_eq!(
-        here.reject(Uuid::new_v4(), later).await,
-        Rejection::NotWaiting
-    );
-    let used = here.fetch(&[("2027-03-15", "4", "2")], later).await;
+    here.fetch(&[], DAY_14).await;
+    here.fetch(&[("2027-03-15", "2", "1")], DAY_16).await;
+    here.fetch(&[("2027-03-15", "4", "2.0")], DAY_16).await;
+    let id = here.reject_the_waiting(DAY_16).await;
+    assert_eq!(here.reject(id, DAY_16).await, Rejection::NotWaiting);
+    let unknown = here.reject(Uuid::new_v4(), DAY_16).await;
+    assert_eq!(unknown, Rejection::NotWaiting);
+    let used = here.fetch(&[("2027-03-15", "4", "2")], DAY_17).await;
     assert!(used.is_empty(), "a rejected split rebases nothing");
-    let only = ("2027-03-15 2:1".to_string(), 1, SplitState::Rejected);
-    assert_eq!(here.states().await, [only]);
-    let decided = here.store.splits(NESN).await.unwrap()[0].decided.clone();
-    assert_eq!(decided, Some(("Anna".to_string(), at(later))));
+    let only = ("2027-03-15 2:1".to_string(), 1, Rejected);
+    assert_eq!(here.states(DAY_17).await, [only]);
+    let stored = here.store.splits(NESN, at(DAY_17)).await.unwrap();
+    let anna = Some(("Anna".to_string(), at(DAY_16)));
+    assert_eq!(stored[0].decided, anna);
+
+    // Gone and back, the decision holds: it was given on a listed entry.
+    here.fetch(&[], DAY_17).await;
+    here.fetch(&[("2027-03-15", "2", "1")], DAY_18).await;
+    assert!(here.open(DAY_18).await.is_empty());
     here.db.remove().await;
 }
 
@@ -183,30 +244,177 @@ async fn the_same_entry_is_recorded_and_decided_once() {
 #[tokio::test]
 async fn a_corrected_ratio_waits_in_place_of_the_earlier_one() {
     let here = Here::new().await;
-    let now = "2027-03-16T08:00:00Z";
-    here.fetch(&[], "2027-03-14T08:00:00Z").await;
+    let now = DAY_16;
+    here.fetch(&[], DAY_14).await;
     here.fetch(&[("2027-03-15", "2", "1")], now).await;
-    let replaced = here.store.waiting_splits(Some(NESN)).await.unwrap()[0].id;
+    let replaced = here.only(now).await.id;
     here.fetch(&[("2027-03-15", "20", "1")], now).await;
-    assert_eq!(here.waiting().await, ["2027-03-15 20:1"]);
+    assert_eq!(here.open(now).await, open(&[("2027-03-15 20:1", Waiting)]));
     assert_eq!(here.reject(replaced, now).await, Rejection::NotWaiting);
     here.reject_the_waiting(now).await;
     here.fetch(&[("2027-03-15", "2", "1")], now).await;
-    assert_eq!(here.waiting().await, ["2027-03-15 2:1"], "nobody decided");
-    let confirmed = here.store.waiting_splits(Some(NESN)).await.unwrap()[0].id;
-    here.confirm(confirmed).await;
+    let back = here.only(now).await;
+    assert_eq!(shown(&back.split), "2027-03-15 2:1", "nobody decided");
+    here.confirm(back.id, true, now).await;
     let used = here.fetch(&[("2027-03-15", "20", "1")], now).await;
-    assert!(here.waiting().await.is_empty(), "20:1 is rejected already");
+    assert!(here.open(now).await.is_empty(), "20:1 is rejected already");
     assert_eq!(used, ["2027-03-15 2:1"]);
 
     // A confirmed ratio stays in use while its correction waits.
     let used = here.fetch(&[("2027-03-15", "3", "1")], now).await;
     assert_eq!(used, ["2027-03-15 2:1"]);
-    assert_eq!(here.waiting().await, ["2027-03-15 3:1"]);
-    let last = here.store.waiting_splits(Some(NESN)).await.unwrap()[0].id;
-    here.confirm(last).await;
+    let last = here.only(now).await;
+    assert_eq!(shown(&last.split), "2027-03-15 3:1");
+    here.confirm(last.id, true, now).await;
     let used = here.fetch(&[("2027-03-15", "3", "1")], now).await;
     assert_eq!(used, ["2027-03-15 3:1"]);
+    here.db.remove().await;
+}
+
+/// The corrected ratio of a history entry is no history: it waits, and the earlier ratio stays in
+/// use. Once the earlier ratio is back, nothing waits.
+#[tokio::test]
+async fn a_corrected_history_entry_waits() {
+    let here = Here::new().await;
+    here.fetch(&[("2024-06-01", "2", "1")], DAY_14).await;
+    let used = here.fetch(&[("2024-06-01", "20", "1")], DAY_15).await;
+    assert_eq!(used, ["2024-06-01 2:1"]);
+    let waits = here.only(DAY_15).await;
+    assert_eq!((waits.state, waits.in_use), (Waiting, false));
+    assert_eq!(shown(&waits.split), "2024-06-01 20:1");
+    let used = here.fetch(&[("2024-06-01", "2", "1")], DAY_16).await;
+    assert_eq!(used, ["2024-06-01 2:1"]);
+    assert!(here.open(DAY_16).await.is_empty());
+    here.db.remove().await;
+}
+
+/// A history entry that leaves the feed waits as no longer listed and stays in use; it is history
+/// again once listed again. A rejection ends its use, and does not hold once the provider lists the
+/// entry again: the reason of the rejection is gone.
+#[tokio::test]
+async fn a_withdrawn_history_entry_waits_and_stays_in_use_until_a_member_decides() {
+    let here = Here::new().await;
+    let split = [("2024-06-01", "2", "1")];
+    here.fetch(&split, DAY_14).await;
+    let used = here.fetch(&[], DAY_15).await;
+    assert_eq!(used, ["2024-06-01 2:1"], "until a member decides");
+    let waits = here.only(DAY_15).await;
+    assert_eq!((waits.state, waits.in_use), (Unlisted, true));
+    assert!(waits.suspends());
+    here.fetch(&split, DAY_16).await;
+    assert!(here.open(DAY_16).await.is_empty());
+    assert_eq!(here.states(DAY_16).await[0].2, History);
+
+    here.fetch(&[], DAY_17).await;
+    here.reject_the_waiting(DAY_17).await;
+    let used = here.fetch(&[], DAY_17).await;
+    assert!(used.is_empty(), "{used:?}");
+    let used = here.fetch(&split, DAY_18).await;
+    assert!(used.is_empty(), "{used:?}");
+    let back = here.only(DAY_18).await;
+    assert_eq!((back.state, back.in_use), (Waiting, false));
+    here.reject_the_waiting(DAY_18).await;
+    here.fetch(&split, DAY_18).await;
+    assert!(here.open(DAY_18).await.is_empty(), "now for good");
+    here.db.remove().await;
+}
+
+/// A split that moves to another date gives a pair: the old entry, no longer listed, and the new
+/// one. One of them alone rebases, before and after the confirmation of the new one.
+#[tokio::test]
+async fn a_split_that_moves_to_another_date_never_rebases_twice() {
+    let here = Here::new().await;
+    here.fetch(&[("2024-06-01", "2", "1")], DAY_14).await;
+    let moved = [("2024-06-10", "4", "2")];
+    let used = here.fetch(&moved, DAY_15).await;
+    assert_eq!(used, ["2024-06-01 2:1"]);
+    let pair = [("2024-06-01 2:1", Unlisted), ("2024-06-10 2:1", Waiting)];
+    let shown_pair = here.open(DAY_15).await;
+    assert_eq!(shown_pair[0], open(&pair)[0]);
+    assert_eq!(shown_pair[1].1, Waiting);
+    let new = here
+        .store
+        .open_splits(Some(NESN), at(DAY_15))
+        .await
+        .unwrap();
+    here.confirm(new[1].id, true, DAY_16).await;
+    let used = here.fetch(&moved, DAY_16).await;
+    assert_eq!(used.len(), 1, "{used:?}");
+    assert!(used[0].starts_with("2024-06-10"));
+    assert!(here.open(DAY_16).await.is_empty());
+    let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
+    assert_eq!(states, [Replaced, Confirmed]);
+    here.db.remove().await;
+}
+
+/// A confirmed entry that leaves the feed waits too, unless a member confirms it as it is: no
+/// longer listed, and still in use.
+#[tokio::test]
+async fn a_withdrawn_confirmed_entry_waits_again() {
+    let here = Here::new().await;
+    here.fetch(&[], DAY_14).await;
+    here.fetch(&[("2027-03-15", "2", "1")], DAY_15).await;
+    let id = here.only(DAY_15).await.id;
+    here.confirm(id, true, DAY_15).await;
+    let used = here.fetch(&[], DAY_16).await;
+    assert_eq!(used, ["2027-03-15 2:1"]);
+    let waits = here.only(DAY_16).await;
+    assert_eq!((waits.state, waits.in_use), (Unlisted, true));
+    here.confirm(id, false, DAY_17).await;
+    let used = here.fetch(&[], DAY_17).await;
+    assert_eq!(used, ["2027-03-15 2:1"]);
+    assert!(here.open(DAY_17).await.is_empty());
+    here.db.remove().await;
+}
+
+/// An entry dated in the future is announced: it waits from its day (UTC) on, and is not rejected
+/// before. One withdrawn before its day never applied; one that left the feed since goes on
+/// waiting.
+#[tokio::test]
+async fn an_announced_entry_waits_from_its_day_on() {
+    let here = Here::new().await;
+    here.fetch(&[], DAY_14).await;
+    let feed = [("2027-03-16", "2", "1"), ("2027-03-17", "3", "1")];
+    here.fetch(&feed, DAY_14).await;
+    let announced = here
+        .store
+        .open_splits(Some(NESN), at(DAY_14))
+        .await
+        .unwrap();
+    assert!(
+        announced
+            .iter()
+            .all(|a| a.state == Announced && !a.suspends())
+    );
+    let first = announced[0].id;
+    assert_eq!(here.reject(first, DAY_14).await, Rejection::Announced);
+    assert!(
+        here.store
+            .job()
+            .securities_held(at(DAY_14))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // The eve, one second before midnight; then the day itself, without a new feed.
+    let eve = here.open("2027-03-15T23:59:59Z").await;
+    assert_eq!(eve[0].1, Announced);
+    let day = here.open("2027-03-16T00:00:00Z").await;
+    assert_eq!((day[0].1, day[1].1), (Waiting, Announced));
+    assert_eq!(
+        here.store
+            .job()
+            .securities_held(at(DAY_16))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    here.fetch(&[], DAY_16).await;
+    let left = here.open(DAY_18).await;
+    assert_eq!(left, open(&[("2027-03-16 2:1", Unlisted)]));
+    assert_eq!(here.states(DAY_18).await[1].2, Withdrawn);
     here.db.remove().await;
 }
 
@@ -218,7 +426,7 @@ async fn a_refused_fetch_leaves_no_entry() {
         .store
         .record_company(
             NESN,
-            &feed(&[("2027-03-15", "2", "1")]),
+            Some(&feed(&[("2027-03-15", "2", "1")])),
             "eodhd",
             None,
             at("2027-03-14T08:00:00Z"),
@@ -226,7 +434,7 @@ async fn a_refused_fetch_leaves_no_entry() {
         )
         .await;
     assert!(refused.is_err());
-    assert!(here.states().await.is_empty());
+    assert!(here.states(DAY_14).await.is_empty());
     assert!(here.store.profile(NESN).await.unwrap().is_none());
     here.db.remove().await;
 }

@@ -1,31 +1,44 @@
-// Anna follows SPLT.SW, whose constructed split feed holds a 2:1 split that no member decided yet
-// (`docker/eodhd-stand-in/splits/SPLT.SW`, dated in 2099 to come after any first fetch). The watchlist, the study and the "Data provider" page
-// name it in both languages, the verdict is hatched with it as reason, and Anna rejects it
-// (E04-REQ-29, 30 and 32).
+// The split feeds of the stand-in change between two runs (`EODHD_ANSWERS`, a copy of
+// `docker/eodhd-stand-in`): a constructed 2:1 split of SPLT.SW, dated in 2025 and listed after the
+// first feed, and one of HAND.SW dated today, after its typed figures. The watchlist, the studies
+// and the "Data provider" page name them in both languages, an open study learns of them, the
+// verdict of a validated study is hatched, and a member rejects them (E04-REQ-29, 30 and 32).
+import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
-const french =
-	'Split 2:1 du 04.01.2099 en attente de confirmation. Alertes de cours suspendues.';
-const english = 'Split 2:1 of 04.01.2099 awaiting confirmation. Price alerts suspended.';
+/** The split feed that the next request of the server reads. */
+const serve = (symbol: string, entries: { date: string; split: string }[]) =>
+	writeFileSync(`${process.env.EODHD_ANSWERS}/splits/${symbol}`, JSON.stringify(entries));
 
-/** The splits that the page shows: a list holds one form for phones and one for wider screens. */
-const splits = (page: Page) => page.locator('[data-waiting-split]').filter({ visible: true });
+const french = 'Split 2:1 du 02.06.2025 en attente de confirmation. Alertes de cours suspendues.';
+const english = 'Split 2:1 of 02.06.2025 awaiting confirmation. Price alerts suspended.';
 
-test('a waiting split is named on three pages until a member rejects it', async ({ page, browser }) => {
-	test.setTimeout(90_000); // two fetches of four requests, one a second
+/** The waiting splits that the page shows: a list holds one form for phones and one for wider
+ * screens. */
+const splits = (page: Page) => page.locator('[data-split="waiting"]').filter({ visible: true });
+/** What the page says of the last decision. */
+const said = (page: Page) => page.locator('[data-split="said"]').filter({ visible: true });
+
+test('a waiting split suspends its security until a member rejects it', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(150_000); // two fetches of four requests and a run of six, one a second
 	failOnErrors(page);
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
 	const menu = page.getByRole('navigation');
 
+	// The first feed is empty: nothing waits.
 	await menu.getByRole('link', { name: 'Liste de suivi' }).click();
 	await page.getByLabel('Symbole avec le suffixe de sa bourse').fill('SPLT.SW');
 	await page.getByRole('button', { name: 'Chercher la société' }).click();
-	await page.getByRole('button', { name: 'Ajouter à la liste de suivi' }).click({ timeout: 30_000 });
-	await expect(splits(page)).toContainText(french);
-	await expectSoundPage(page);
-
+	await page
+		.getByRole('button', { name: 'Ajouter à la liste de suivi' })
+		.click({ timeout: 30_000 });
+	await expect(page.getByRole('rowheader', { name: /SPLT\.SW/ })).toBeVisible();
+	await expect(splits(page)).toHaveCount(0);
 	await menu.getByRole('link', { name: 'Études' }).click();
 	await page.getByRole('link', { name: 'Nouvelle étude' }).click();
 	const fromFetch = page.getByRole('region', { name: "À partir des données d'EODHD" });
@@ -33,38 +46,88 @@ test('a waiting split is named on three pages until a member rejects it', async 
 	await fromFetch.getByRole('button', { name: 'Chercher la société' }).click();
 	await fromFetch.getByRole('button', { name: "Créer l'étude" }).click({ timeout: 30_000 });
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Parts SA');
-	await expect(splits(page)).toContainText(french);
-	const verdict = page.getByRole('region', { name: 'Verdict' });
-	await expect(verdict).toContainText('un split attend une confirmation');
-	await expect(verdict.locator('[data-integrity]')).toHaveClass(/hatched/);
-	await expect(verdict.locator('[data-integrity]')).toHaveAttribute('data-integrity', 'provisional');
-	await expectSoundPage(page);
+	await expect(splits(page)).toHaveCount(0);
 	const study = page.url();
 
+	// The study of HAND.SW, which `notes.test.ts` left validated: the full colour of its zone.
+	await menu.getByRole('link', { name: 'Études' }).click();
+	await page.getByRole('link', { name: 'Example Hand AG' }).click();
+	const verdict = page.getByRole('region', { name: "Verdict de l'étude" });
+	const zone = verdict.locator('[data-position]');
+	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+	await expect(page.getByText("Déjà validée, rien n'a changé depuis")).toBeVisible();
+	await expect(zone).not.toHaveClass(/hatched/);
+
+	// A run finds both splits; the study that stays open learns of its own, and is hatched.
+	const today = new Date().toISOString().slice(0, 10);
+	serve('SPLT.SW', [{ date: '2025-06-02', split: '2.000000/1.000000' }]);
+	serve('HAND.SW', [{ date: today, split: '3.000000/1.000000' }]);
+	const other = await page.context().newPage();
+	failOnErrors(other);
+	await other.goto('/provider');
+	await other.getByRole('button', { name: 'Mettre à jour maintenant' }).click();
+	await expect(other.getByText(/^La mise à jour est terminée/)).toBeVisible({ timeout: 30_000 });
+	await expect(splits(other)).toHaveCount(2);
+	await expect(splits(page)).toContainText('Split 3:1', { timeout: 15_000 });
+	await expect(zone).toHaveClass(/hatched/);
+	await expect(verdict).toContainText('un split attend une décision');
+	const before = page.getByRole('list', { name: /^Avant de valider/ }).getByRole('listitem');
+	await expect(before.first()).toHaveText(
+		/^Split 3:1 du \d\d\.\d\d\.\d{4} en attente de décision\s*$/
+	);
+	await expectSoundPage(page);
+
+	// Another page rejects it while this one asks: the refusal is shown, then said, and nothing waits.
+	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
+	await page.getByRole('button', { name: /^Rejeter le split 3:1/ }).click();
+	const question = page.getByRole('dialog');
+	await expect(question).toContainText("n'est pas un split de ces actions");
+	await other.goto('/watchlist');
+	await other.getByRole('button', { name: /^Rejeter le split 3:1/ }).click();
+	// The other split has its own question: the answer to this one leaves it alone.
+	await other.getByRole('dialog').getByRole('button', { name: 'Rejeter' }).click();
+	await expect(said(other)).toContainText('HAND.SW');
+	await expect(said(other)).toBeFocused();
+	await expect(splits(other)).toContainText(french);
+	await question.getByRole('button', { name: 'Rejeter' }).click();
+	const gone = "Ce split n'attend plus de décision.";
+	await expect(question).toContainText(gone);
+	await expect(splits(page)).toHaveCount(0);
+	await question.getByRole('button', { name: 'Annuler' }).click();
+	await expect(said(page)).toHaveText(gone);
+	await expect(said(page)).toBeFocused();
+	await expect(said(page)).toBeInViewport();
+	await expect(zone).not.toHaveClass(/hatched/);
+	await page.getByRole('button', { name: 'Terminer la modification' }).click();
+	await other.close();
+
+	// The other one, in French, then in English from the "Data provider" page to the study.
+	await menu.getByRole('link', { name: 'Liste de suivi' }).click();
+	await expect(splits(page)).toContainText(french);
+	await expect(page.getByRole('rowheader', { name: /SPLT\.SW/ })).not.toContainText('Split');
+	await expectSoundPage(page);
 	await openAdministration(page, 'Fournisseur de données');
 	await expect(splits(page)).toContainText(french);
-
-	// The same in English, and the link of the page leads to the study.
 	await page.getByLabel('Langue').selectOption('en');
 	await expect(splits(page)).toContainText(english);
 	await expectSoundPage(page);
 	await splits(page).getByRole('link', { name: 'SPLT.SW' }).click();
 	await expect(page).toHaveURL(study);
 	await expect(splits(page)).toContainText(english);
-	await expect(page.getByRole('region', { name: 'Verdict' })).toContainText(
-		'a split awaits confirmation'
-	);
-	await menu.getByRole('link', { name: 'Watchlist' }).click();
-	await expect(splits(page)).toContainText(english);
+	const bar = page.getByRole('region', { name: 'Verdict' });
+	await expect(bar).toContainText('a split awaits a decision');
+	await expect(bar.locator('[data-integrity]')).toHaveClass(/hatched/);
 
 	// A phone names the split and decides nothing.
 	await page.setViewportSize({ width: 390, height: 844 });
-	const reject = page.getByRole('button', { name: 'Reject the split 2:1 of 04.01.2099, SPLT.SW' });
+	const reject = page.getByRole('button', { name: 'Reject the split 2:1 of 02.06.2025, SPLT.SW' });
 	for (const address of ['/watchlist', study]) {
 		await page.goto(address);
 		await expect(splits(page)).toContainText(english);
 		await expect(reject).toHaveCount(0);
-		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			390
+		);
 		await expectSoundPage(page);
 	}
 	await page.setViewportSize({ width: 1280, height: 720 });
@@ -91,26 +154,44 @@ test('a waiting split is named on three pages until a member rejects it', async 
 	await reject.click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click();
 	await expect(page.getByText(/^Your session has ended/)).toBeVisible();
-	await expect(page.getByText('rejected, SPLT.SW')).toHaveCount(0);
+	await expect(said(page)).toHaveCount(0);
 	await expect(splits(page)).toHaveCount(1);
 	await page.unroute('**/rejection');
 	await page.goto(study);
 
 	// The question first; "Cancel" leaves the split waiting.
 	await reject.click();
-	const question = page.getByRole('dialog', {
-		name: 'Reject the split 2:1 of 04.01.2099, SPLT.SW?'
+	const asked = page.getByRole('dialog', {
+		name: 'Reject the split 2:1 of 02.06.2025, SPLT.SW?'
 	});
-	await expect(question).toContainText('no price and no judgment changes');
+	await expect(asked).toContainText('A rejection is final');
 	await expectSoundPage(page);
-	await question.getByRole('button', { name: 'Cancel' }).click();
-	await expect(question).toHaveCount(0);
+	await asked.getByRole('button', { name: 'Cancel' }).click();
+	await expect(asked).toHaveCount(0);
 	await expect(splits(page)).toHaveCount(1);
+
+	// Two clicks send one rejection; Escape, even twice, does not hide its answer.
+	let sent = 0;
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route('**/rejection', async (route) => {
+		sent += 1;
+		await held;
+		await route.continue();
+	});
 	await reject.click();
-	await question.getByRole('button', { name: 'Reject' }).click();
-	await expect(page.getByText('Split 2:1 of 04.01.2099 rejected, SPLT.SW.')).toBeVisible();
+	await asked.getByRole('button', { name: 'Reject' }).dblclick();
+	await expect.poll(() => sent).toBe(1);
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expect(asked).toBeVisible();
+	await expect(asked.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+	answer();
+	await expect(said(page)).toHaveText('Split 2:1 of 02.06.2025 rejected, SPLT.SW.');
+	await expect(said(page)).toBeFocused();
+	expect(sent).toBe(1);
 	await expect(splits(page)).toHaveCount(0);
-	await expect(page.getByRole('region', { name: 'Verdict' })).not.toContainText('split');
+	await expect(bar).not.toContainText('split awaits');
 
 	await menu.getByRole('link', { name: 'Watchlist' }).click();
 	await expect(page.getByRole('rowheader', { name: /SPLT\.SW/ })).toBeVisible();

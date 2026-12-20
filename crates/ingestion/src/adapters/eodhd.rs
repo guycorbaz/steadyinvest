@@ -137,14 +137,17 @@ impl EodhdProvider {
         eod_closes(&prices)
     }
 
-    /// The whole split feed of a security, oldest first, from ONE request (E04-REQ-22).
+    /// The whole split feed of a security, oldest first, from ONE request (E04-REQ-22). It leaves
+    /// only when the daily budget holds the request for a price after it too, if `with_price`.
     pub async fn fetch_splits(
         &self,
         ticker: &str,
         api_key: Option<&str>,
+        with_price: bool,
     ) -> Result<Vec<SplitEntry>, ProviderError> {
         let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
-        let body = self.split_feed(ticker, token, 0).await?;
+        let then = if with_price { OTHER_CALLS } else { 0 };
+        let body = self.split_feed(ticker, token, then).await?;
         split_entries(&body)
     }
 
@@ -650,7 +653,7 @@ fn map_financials(
 }
 
 /// Any failure of the split history — the request's or the body's — under its own name (G1 H).
-fn split_history_failure(cause: ProviderError) -> ProviderError {
+pub(crate) fn split_history_failure(cause: ProviderError) -> ProviderError {
     ProviderError::SplitHistory {
         cause: Box::new(cause),
     }

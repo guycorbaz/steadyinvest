@@ -22,7 +22,7 @@ Each run reads the split feed; a new entry waits for a member, suspends the pric
 
 - **E04-REQ-22 — Split feed:** During a run, the server shall fetch the split feed of each security.
 - **E04-REQ-23 — New split:** WHEN the split feed holds a new entry, the server shall record it as awaiting confirmation, with its date, ratio and date first seen.
-- **E04-REQ-24 — Earlier splits:** The server shall record the splits dated before a security's first fetch as history, not awaiting confirmation.
+- **E04-REQ-24 — Earlier splits:** The server shall record as history, not awaiting confirmation, only the splits that the first split feed read for a security lists and that are dated before the first figure held for it.
 - **E04-REQ-25 — Every entry:** The server shall ask confirmation for every new entry of the split feed, whatever its ratio.
 - **E04-REQ-26 — Confirmed splits only:** The server shall rebase prices only with splits stored as history or confirmed, never with a waiting or rejected split.
 - **E04-REQ-27 — Statements held:** WHILE a split of a security awaits confirmation, the statements phase shall skip that security.
@@ -46,6 +46,14 @@ Each run reads the split feed; a new entry waits for a member, suspends the pric
 | --- | --- | --- | --- |
 | E04-REQ-22, E04-REQ-23 | Stand-in split feed gains a 2:1 entry | Recorded awaiting confirmation with date, ratio and date first seen | Automated test |
 | E04-REQ-24 | First fetch of a security with three old splits | Three history entries, none waiting | Automated test |
+| E04-REQ-24 | A split between the first typed figure and the first feed; an entry that a later feed adds, dated yesterday or in 1999; a corrected ratio of a history entry | Each waits, verdict hatched | Automated test |
+| E04-REQ-24 | Installation with fetched facts and no recorded feed, its facts stored through the server's own mapping | Splits before its first figure are history and the next fetch changes no fact; a later one waits | Automated test |
+| E04-REQ-26 | A history or confirmed entry withdrawn, or moved to another date | It waits as no longer listed, stored figures unchanged; the split rebases once, never twice | Automated test |
+| E04-REQ-23, E04-REQ-32 | Entry dated in two days | Announced: no hatch, no block, rejection refused; from its day on, waiting | Automated test |
+| E04-REQ-22 | Split feed answers 401, 402, 429, 403 three times, 500 or an unreadable body | No price request for that security; the first four stop the run; the cause names the split feed | Automated test counting requests |
+| E04-REQ-22 | "Refresh price" with a budget of one call, then a failing split feed | Nothing sent; then no price request, no price stored | Automated test |
+| E04-REQ-29, E04-REQ-30 | A run finds a split while a validated study is open | The open page shows it and hatches the verdict without a reload | Browser test |
+| E04-REQ-32 | Rejected elsewhere meanwhile; two clicks; Escape while sending | The refusal stays visible; one request; the focus goes to the message | Browser test |
 | E04-REQ-25 | Entries 1.036 and 1.005 (ABB, TSMC) | Both wait | Automated test |
 | E04-REQ-26 | Member's fetch of yearly highs and lows with one waiting and one rejected split | Neither split rebases the prices; history splits do | Automated test on recorded answers |
 | E04-REQ-27 | Run with a split waiting | No statements request for that security; others fetched | Automated test counting requests |
@@ -75,3 +83,4 @@ Verify: With the stand-in giving a 2:1 split, the owner sees "Split 2:1 … awai
 - Decision: the suspension is a state that `services` answers for a security; no alert exists yet.
 - Assumption: one split request per security in each run (AD-12 cost line: about 2 calls a security).
 - Assumption: the reject action lives on the study and the watchlist; the "Data provider" page lists waiting splits with a link.
+- Decision: 2026-12-20, lead, owner to confirm: what is history, withdrawn and announced entries, and no price without its split feed; the four rules are in the epic Notes.

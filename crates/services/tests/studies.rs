@@ -270,9 +270,10 @@ async fn a_cell_lists_its_earlier_revisions() {
     here.db.remove().await;
 }
 
-/// E03-REQ-27 — "Refresh price" sends one paced request and the study shows the new price.
+/// E03-REQ-27 — "Refresh price" asks for the split feed, then for the price, in the paced line, and
+/// the study shows the new price.
 #[tokio::test]
-async fn refreshing_the_price_sends_one_request() {
+async fn refreshing_the_price_asks_for_the_splits_then_the_price() {
     let here = here().await.with_key().await;
     let reader = here.member("Rita", AccessLevel::ReadOnly).await;
     here.services.look_up(&here.anna, "NESN.SW").await.unwrap();
@@ -302,10 +303,10 @@ async fn refreshing_the_price_sends_one_request() {
         .await
         .unwrap();
     let requests = &here.eodhd.seen()[seen..];
-    assert_eq!(requests.len(), 1, "{requests:?}");
-    assert_eq!(requests[0].path, "eod/NESN.SW");
+    let paths: Vec<_> = requests.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(paths, ["splits/NESN.SW", "eod/NESN.SW"]);
     assert!(
-        here.pace.at() >= paused_at + std::time::Duration::from_secs(1),
+        here.pace.at() >= paused_at + std::time::Duration::from_secs(2),
         "paced"
     );
     let study = read(&here.services, &reader, opened.id).await;

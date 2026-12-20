@@ -1154,7 +1154,7 @@ mod tests {
             ..plain
         };
         let shown = |input| text_of(&render_study_pdf(&input, &Catalogue::new("en"))).join("\n");
-        let reason = "a split awaits confirmation";
+        let reason = "a split awaits a decision";
         assert!(!shown(plain).contains(reason));
         let shown = shown(waiting);
         assert!(

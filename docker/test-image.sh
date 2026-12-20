@@ -18,6 +18,8 @@ https=https://localhost:$https_port
 export STEADYINVEST_PUBLIC_ADDRESS=$http
 export STEADYINVEST_BACKUPS=$files/backups
 export DOWNLOADS=$files/downloads
+# A copy, so that a browser test changes a split feed between two requests.
+export EODHD_ANSWERS=$files/eodhd-stand-in
 unset STEADYINVEST_DATABASE_PASSWORD
 export SMTP_PASSWORD=smtp-only-for-this-test-5b2c
 # Never a real key, and never the real EODHD: the server asks a stand-in that serves the answers
@@ -31,6 +33,7 @@ services:
   server:
     environment: { STEADYINVEST_EODHD_ADDRESS: "http://eodhd" }
 END
+cp -r eodhd-stand-in "$EODHD_ANSWERS"
 chmod 755 "$files" && chmod 644 "$files/eodhd.yaml"
 # Read whole logs into a variable before searching: `logs | grep -q` can miss what it looks for.
 logs() { compose logs --no-color --no-log-prefix "$@" 2>&1; }
@@ -117,7 +120,7 @@ browse "$http" provider
 
 echo "A member creates a study from a fetch and an empty one, and reads them"
 docker run -d --name "$eodhd" --network "${project}_default" --network-alias eodhd \
-  -v "$PWD/eodhd-stand-in:/srv:ro" -v "$PWD/eodhd-stand-in.Caddyfile:/etc/caddy/Caddyfile:ro" \
+  -v "$EODHD_ANSWERS:/srv:ro" -v "$PWD/eodhd-stand-in.Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2 >/dev/null
 browse "$http" studies
 

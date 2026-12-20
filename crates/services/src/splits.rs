@@ -1,38 +1,48 @@
-//! The splits that await a member, and what waits with them: the price alerts of the security, the
-//! full verdict, the validation and the statements (E04-REQ-22 to 32, INV-6).
+//! The splits that a member has to decide, and what waits with them: the price alerts of the
+//! security, the full verdict, the validation and the statements (E04-REQ-22 to 32, INV-6). A split
+//! that is only announced suspends nothing before its date.
 
 use crate::provider::checked_ticker;
 use crate::{Caller, Permission, Refusal, Services};
 use serde_json::{Value, json};
 use steadyinvest_ingestion::SplitEntry;
-use steadyinvest_store::{FeedSplit, Rejection, StoredSplit, WaitingSplit};
+use steadyinvest_store::{FeedSplit, OpenSplit, Rejection, SplitState, StoredSplit};
 use uuid::Uuid;
 
 /// Whether the price alerts of a security may speak (E04-REQ-28). The alerts ask here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PriceAlerts {
     Active,
-    /// These splits await confirmation; there is at least one.
-    Suspended(Vec<WaitingSplit>),
+    /// These splits await a member; there is at least one.
+    Suspended(Vec<OpenSplit>),
 }
 
-/// A ratio as members read it, new shares first: `2:1`, `1.036:1`.
-pub fn split_ratio(split: &FeedSplit) -> String {
-    let (new, old) = (split.new_shares.normalize(), split.old_shares.normalize());
-    format!("{new}:{old}")
+/// The shares of a ratio as exact decimals in text, new shares first (AD-10): the page writes them
+/// in the number format of the member.
+pub(crate) fn shares(split: &FeedSplit) -> (String, String) {
+    let text = |d: rust_decimal::Decimal| d.normalize().to_string();
+    (text(split.new_shares), text(split.old_shares))
 }
 
-/// Waiting splits as the pages show them.
-pub fn waiting_splits_json<'a>(splits: impl IntoIterator<Item = &'a WaitingSplit>) -> Value {
+/// Splits to decide, as the pages show them.
+pub fn open_splits_json<'a>(splits: impl IntoIterator<Item = &'a OpenSplit>) -> Value {
     splits
         .into_iter()
         .map(|w| {
+            let (new, old) = shares(&w.split);
             json!({
                 "id": w.id,
                 "symbol": w.symbol,
                 "study": w.study,
                 "date": w.split.date.to_string(),
-                "ratio": split_ratio(&w.split),
+                "new_shares": new,
+                "old_shares": old,
+                "state": match w.state {
+                    SplitState::Announced => "announced",
+                    SplitState::Unlisted => "unlisted",
+                    _ => "waiting",
+                },
+                "in_use": w.in_use,
             })
         })
         .collect()
@@ -64,7 +74,9 @@ impl Services {
     ) -> Result<PriceAlerts, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
         let symbol = checked_ticker(ticker)?;
-        let waiting = self.store.waiting_splits(Some(&symbol)).await?;
+        let now = self.clock.now();
+        let mut waiting = self.store.open_splits(Some(&symbol), now).await?;
+        waiting.retain(OpenSplit::suspends);
         Ok(if waiting.is_empty() {
             PriceAlerts::Active
         } else {
@@ -72,16 +84,18 @@ impl Services {
         })
     }
 
-    /// The waiting splits of every followed or studied security, by symbol and date (E04-REQ-29).
-    pub async fn waiting_splits(&self, caller: &Caller) -> Result<Vec<WaitingSplit>, Refusal> {
+    /// The splits to decide of every followed or studied security, by symbol and date, announced
+    /// ones too (E04-REQ-29).
+    pub async fn open_splits(&self, caller: &Caller) -> Result<Vec<OpenSplit>, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
-        Ok(self.store.waiting_splits(None).await?)
+        Ok(self.store.open_splits(None, self.clock.now()).await?)
     }
 
     /// Every stored entry of the split feed of a security, with its state (E04-REQ-23, 24).
     pub async fn splits(&self, caller: &Caller, ticker: &str) -> Result<Vec<StoredSplit>, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
-        Ok(self.store.splits(&checked_ticker(ticker)?).await?)
+        let now = self.clock.now();
+        Ok(self.store.splits(&checked_ticker(ticker)?, now).await?)
     }
 
     /// Reject a waiting split, with the member's name and the date (E04-REQ-32). No price and no
@@ -95,6 +109,7 @@ impl Services {
                 Ok(())
             }
             Rejection::NotWaiting => Err(Refusal::NoWaitingSplit),
+            Rejection::Announced => Err(Refusal::AnnouncedSplit),
         }
     }
 }

@@ -67,7 +67,7 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 
 - **E04-REQ-22 — Split feed:** During a run, the server shall fetch the split feed of each security.
 - **E04-REQ-23 — New split:** WHEN the split feed holds a new entry, the server shall record it as awaiting confirmation, with its date, ratio and date first seen.
-- **E04-REQ-24 — Earlier splits:** The server shall record the splits dated before a security's first fetch as history, not awaiting confirmation.
+- **E04-REQ-24 — Earlier splits:** The server shall record as history, not awaiting confirmation, only the splits that the first split feed read for a security lists and that are dated before the first figure held for it.
 - **E04-REQ-25 — Every entry:** The server shall ask confirmation for every new entry of the split feed, whatever its ratio.
 - **E04-REQ-26 — Confirmed splits only:** The server shall rebase prices only with splits stored as history or confirmed, never with a waiting or rejected split.
 - **E04-REQ-27 — Statements held:** WHILE a split of a security awaits confirmation, the statements phase shall skip that security.
@@ -242,3 +242,7 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - Step for a person: the owner confirms a real split once EODHD shows one for a followed security.
 - Decision: 2026-12-18, the lead session approved the requirements and the eight stories on the owner's mandate, after the independent review and its corrections.
 - Decision: 2026-12-20, lead, owner to confirm after the first real run: an EODHD answer 403 fails its security with the cause "not in the subscription", and the run goes on; after three in a row, the run stops as "key refused". An answer 401 stops the run at once.
+- Decision: 2026-12-20, lead, owner to confirm: a split is history only when the first split feed recorded for its security lists it and it is dated before the first figure held for the security (earliest fact, typed or fetched, or its study). Every other entry waits, whatever its date, a corrected ratio of a history entry too. An installation that held figures before it read split feeds follows the same rule at its first feed.
+- Decision: 2026-12-20, lead, owner to confirm: a history or confirmed entry that a later feed no longer lists waits again, "no longer listed by the provider", with the verdict hatched. The stored figures stay, and prices are still rebased with it until a member decides. A split moved to another date is never applied twice.
+- Decision: 2026-12-20, lead, owner to confirm: an entry dated in the future is shown as announced. It suspends, hatches and blocks from its date (UTC) on, and cannot be rejected before.
+- Decision: 2026-12-20, lead, owner to confirm: a security's price is stored only after its split feed was read in the same run. When the feed fails, the price request is not sent, the last values stay and the cause names the split feed; three answers 403 in a row on split feeds stop the run as "key refused". "Refresh price" reads the split feed first, on the same line and budget.

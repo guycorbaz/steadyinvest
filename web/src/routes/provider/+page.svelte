@@ -15,7 +15,8 @@
 	import Form from '#lib/Form.svelte';
 	import { failedCount, failures } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
+	import { splitText } from '#lib/verdict.ts';
+	import { amount, shortMoment, t } from '#lib/text.svelte.ts';
 
 	let refusal = $state<Refusal | null>(null);
 	let keySaved = $state(false);
@@ -166,18 +167,18 @@
 		</Form>
 	</section>
 
-	{#if found.waiting_splits.length > 0}
+	{#if found.open_splits.length > 0}
 		<!-- E04-REQ-29 — a member decides on the study or the watchlist, where the link leads. -->
 		<section class="mt-10" aria-labelledby="splits">
 			<h2 id="splits" class="text-lg font-semibold">{t('splits-title')}</h2>
 			<ul class="mt-2 space-y-1">
-				{#each found.waiting_splits as split (split.id)}
-					<li data-waiting-split>
+				{#each found.open_splits as split (split.id)}
+					<li data-split={split.state}>
 						<a
 							class="font-medium text-primary underline-offset-4 hover:underline"
 							href={split.study ? `/studies/${split.study}` : '/watchlist'}>{split.symbol}</a
 						>
-						{t('split-waiting', { ratio: split.ratio, date: shortDay(split.date) })}
+						{splitText(split)}
 					</li>
 				{/each}
 			</ul>

@@ -27,6 +27,8 @@ export type Host = {
 	refuse: (refusal: server.Refusal) => void;
 	/** The lock is gone: no line moves any more. */
 	dropPreview: () => void;
+	/** Read the study again because its splits changed. */
+	readSplits: () => Promise<void>;
 };
 
 export class Editing {
@@ -250,6 +252,24 @@ export class Editing {
 				: null;
 		// The values shown stay; a band offers the newer version (E03-REQ-66).
 		this.newer = !this.editing && state.version > study.version ? state.saved_by : null;
+		this.#followSplits(study, state);
+	}
+
+	/** A split that starts or stops waiting makes no version of the study. On the version shown, the
+	 * study is read again after the changes under way, with the verdict as it now is; what is typed
+	 * stays in its field. While the page offers a newer version, no value moves: the splits alone
+	 * are shown, and that version brings its verdict. */
+	#followSplits(study: server.Study, state: server.LockState) {
+		if (JSON.stringify(study.open_splits) === JSON.stringify(state.open_splits)) return;
+		if (state.version !== study.version) {
+			if (this.newer) study.open_splits = state.open_splits;
+			return;
+		}
+		const id = this.#host.id();
+		const read = async () => {
+			if (id === this.#host.id()) await this.attempt(this.#host.readSplits);
+		};
+		this.#queue = this.#queue.then(read, read);
 	}
 
 	/** E03-REQ-54 — input in this tab, at most once every 30 seconds unless the member asks. */

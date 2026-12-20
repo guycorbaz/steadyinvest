@@ -17,8 +17,8 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	failOnErrors(second);
 	await second.goto('/provider');
 
-	// EXMPL.SW and HAND.SW take four requests with a pause of a second: the run lasts longer than
-	// the two clicks.
+	// EXMPL.SW takes two requests and HAND.SW one, whose split feed is unknown: with a pause of a
+	// second, the run lasts longer than the two clicks.
 	const windows = [first, second];
 	const button = (page: (typeof windows)[0]) =>
 		page.getByRole('button', { name: 'Mettre à jour maintenant' });
@@ -38,10 +38,10 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	const rows = first.getByRole('row');
 	await expect(rows).toHaveCount(3);
 	const moment = /^\s*\d\d\.\d\d\.\d{4} \d\d:\d\d\s*$/;
-	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'à la main', '1', /^1/, '4']);
+	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'à la main', '1', /^1/, '3']);
 	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'à la main', '0', '0', '0']);
 	await rows.nth(1).locator('summary').click();
-	await expect(first.getByText('symbole inconnu : HAND.SW')).toBeVisible();
+	await expect(first.getByText('Liste des splits, symbole inconnu : HAND.SW')).toBeVisible();
 
 	const used = first.getByText(/^\d+ appels utilisés aujourd'hui sur 10\D000\./);
 	await expect(used).toBeVisible();

@@ -311,12 +311,12 @@ pub(crate) async fn facts_of_study(
     rows.iter().map(fact).collect()
 }
 
-/// Lock a security, created on its first fetch, record its split feed, and give the splits that
-/// rebase its prices.
+/// Lock a security, created on its first fetch, record its split feed when one was read, and give
+/// the splits that rebase its prices.
 async fn add_feed(
     db: &mut PgConnection,
     symbol: &str,
-    feed: &[FeedSplit],
+    feed: Option<&[FeedSplit]>,
     provider: &str,
     origin: Origin,
     now: Timestamp,
@@ -326,8 +326,10 @@ async fn add_feed(
         Some(id) => id,
         None => insert_security(db, symbol, now).await?,
     };
-    add_splits(db, id, feed, provider, origin, now).await?;
-    Ok((id, accepted_splits(db, id).await?))
+    if let Some(feed) = feed {
+        add_splits(db, id, feed, provider, origin, now).await?;
+    }
+    Ok((id, accepted_splits(db, id, now).await?))
 }
 
 /// Add the profile when it differs from the latest one.
@@ -372,7 +374,7 @@ impl Store {
         now: Timestamp,
     ) -> Result<Uuid, StoreError> {
         let facts = |_: &[FeedSplit]| Ok::<_, StoreError>((profile.clone(), facts.to_vec()));
-        self.record_company(symbol, &[], &profile.provider, member, now, facts)
+        self.record_company(symbol, None, &profile.provider, member, now, facts)
             .await
             .map(|(id, _)| id)
     }
@@ -383,7 +385,7 @@ impl Store {
     pub async fn record_company<E: From<StoreError>>(
         &self,
         symbol: &str,
-        feed: &[FeedSplit],
+        feed: Option<&[FeedSplit]>,
         provider: &str,
         member: Option<Uuid>,
         now: Timestamp,

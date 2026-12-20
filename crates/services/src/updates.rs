@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use steadyinvest_ingestion::{IngestionError, Provider, ProviderError, fetch_closes, fetch_splits};
 use steadyinvest_store::{
-    JobStore, NewFact, RunLine, RunSecurity, StartedRun, StoreError, WaitingSplit,
+    JobStore, NewFact, OpenSplit, RunLine, RunSecurity, StartedRun, StoreError,
 };
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -174,7 +174,7 @@ pub struct UpdateState {
     /// The latest first.
     pub runs: Vec<RunLine>,
     /// Of every followed or studied security (E04-REQ-29).
-    pub waiting_splits: Vec<WaitingSplit>,
+    pub open_splits: Vec<OpenSplit>,
 }
 
 /// What a run does in each phase: the real work, or a stub in a test.
@@ -249,19 +249,27 @@ impl Work {
         }
     }
 
-    /// The securities of a phase. The statements phase leaves out those with a waiting split: their
-    /// statements may be on the new scale already (E04-REQ-27).
+    /// The securities of a phase. A price or a statement may be on the shares of a new split: it is
+    /// asked only once this run has read the split feed of its security, and the cause of that feed
+    /// speaks for those left out. The statements phase leaves out the suspended ones too
+    /// (E04-REQ-27).
     async fn securities_of(&self, phase: Phase) -> Result<Vec<RunSecurity>, StoreError> {
         let mut securities = self.job.securities_to_update().await?;
+        if matches!(phase, Phase::Prices | Phase::Statements) {
+            let read = Phase::Splits.code();
+            let read = self.job.securities_done(self.run, read).await?;
+            securities.retain(|s| read.contains(&s.id));
+        }
         if phase == Phase::Statements {
-            let held = self.job.securities_held().await?;
+            let now = self.services.clock.now();
+            let held = self.job.securities_held(now).await?;
             securities.retain(|s| !held.contains(&s.id));
         }
         Ok(securities)
     }
 
-    /// The run stops before this phase: every security bears the cause, so that none passes for
-    /// updated. A server that stops or fails leaves them without a result.
+    /// The run stops before this phase: each security that it would have served bears the cause, so
+    /// that none passes for updated. A server that stops or fails leaves them without a result.
     async fn leave(&self, phase: Phase, cause: Cause) {
         if matches!(cause, Cause::Server | Cause::ServerStopped) {
             return;
@@ -284,9 +292,6 @@ impl Work {
     /// Do the phase for each security, and record its result before the next one. Once a cause stops
     /// the run, the securities left get that cause. A server that stops, or a database that fails, leaves
     /// them without a result: the cause is then that of the run alone.
-    ///
-    /// Three answers 403 in a row on the split feed end that phase, not the run: the subscription may
-    /// cover the prices without the splits, and the prices phase tells about the key.
     async fn each_security(&self, phase: Phase) -> Result<(), Cause> {
         let failure = own_failure(self.run);
         let securities = self.securities_of(phase).await.map_err(&failure)?;
@@ -319,19 +324,10 @@ impl Work {
             if let Some(cause) = cause.filter(|c| c.stops_the_run()) {
                 done = Err(cause);
             } else if refused == REFUSED_IN_A_ROW {
-                done = Err(match phase {
-                    Phase::Splits => Cause::NotInPlan,
-                    _ => Cause::KeyRefused,
-                });
+                done = Err(Cause::KeyRefused);
             }
         }
-        done.or_else(|cause| {
-            if cause.stops_the_run() {
-                Err(cause)
-            } else {
-                Ok(())
-            }
-        })
+        done
     }
 
     /// Read the split feed of one security with one request, and record its new entries
@@ -453,7 +449,7 @@ impl Services {
             limit_reached: calls.stopped,
             running,
             runs,
-            waiting_splits: self.store.waiting_splits(None).await?,
+            open_splits: self.store.open_splits(None, self.clock.now()).await?,
         })
     }
 
@@ -686,7 +682,7 @@ mod tests {
              now(), false, NULL)",
         )
         .await;
-        for symbol in ["FREE.SW", "HELD.SW"] {
+        for symbol in ["FREE.SW", "HELD.SW", "LEFT.SW"] {
             let fetched = store.record_fetch(symbol, &profile, &[], None, now);
             let id = fetched.await.unwrap();
             db.run_as_owner(&format!(
@@ -698,7 +694,7 @@ mod tests {
         let started = store.job().start_run("manual", None, now).await.unwrap();
         let started = started.unwrap();
         let feed = [FeedSplit {
-            date: jiff::civil::date(9999, 1, 1),
+            date: provider_day(now),
             new_shares: 2.into(),
             old_shares: 1.into(),
         }];
@@ -710,6 +706,15 @@ mod tests {
             key: Ok("key".to_string()),
             ..services.work_of(started.id)
         };
+        for security in store.job().securities_to_update().await.unwrap() {
+            // The feed of LEFT.SW was not read: nothing else is asked for it.
+            let cause = (security.symbol == "LEFT.SW").then_some("network");
+            store
+                .job()
+                .record_result(started.id, "splits", security.id, cause, now)
+                .await
+                .unwrap();
+        }
         let symbols = async |phase| {
             let found = work.securities_of(phase).await.unwrap();
             found.into_iter().map(|s| s.symbol).collect::<Vec<_>>()

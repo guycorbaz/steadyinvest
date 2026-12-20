@@ -93,19 +93,36 @@ Quick review, 2026-12-20, one reviewer.
 | The manuals promise that no figure is rescaled, a member's fetch may bring restated per-share figures | medium | patch (text) | True; outside E04-REQ-27, which names the statements phase. Manuals and design note corrected |
 | A member's fetch rebases the latest close by a split dated after the last bar | low | defer | Present before this change (`latest_eod_close_rebased`, a decision of the desktop version) |
 
+Second pass, 2026-12-20: two independent reviews of the pull request at `bda7cac`, with the rules of the lead.
+
+| Finding | Verdict | Route | Evidence |
+|---|---|---|---|
+| A split dated before the first fetch is history although the typed figures, or the first feed, came before it | high | patch | R1: `split_feeds`, `first_figure`, cases in `store/tests/splits.rs` and `services/tests/splits.rs` |
+| An entry that leaves the feed stays in silent use; moved to another date, it could rebase twice | high | patch | R2: `split_listings`, `judge`; withdrawn and moved, in both test files |
+| A split dated in the future suspends at once | medium | patch | R3: `Announced`, refusal `announced_split` |
+| A price is stored although the split feed failed | medium | patch | R4: `securities_done`; 401, 402, 429, 403, 500 on the feed; « Refresh price » reads the feed first |
+| The migration test repeated the computation of the code | medium | patch | The earlier facts now come from `ingestion`'s own mapping |
+| The dialog invites to reject a genuine split | medium | patch (text) | Dialog and user manual, both languages |
+| The ratio ignores the number format | low | patch | `splitNames`, unit test with the format « space » |
+| A closed dialog hides a refusal; one answer closes another question | medium | patch | `WaitingSplits.svelte`, browser test |
+| The focus is lost after a rejection; the message may be out of view | medium | patch | The message takes the focus, in the sticky block of the study |
+| The warning is part of the row header of the watchlist | low | patch | A row of its own |
+| An open study does not learn of a split | medium | patch | `open_splits` in the lock state, `#followSplits` |
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.
 
 - **What an entry is.** A security, a date and a ratio compared by value (4:2 is 2:1). The same entry again records nothing. Another ratio for the same date is a new revision that takes the place of the earlier one, and waits. A decision belongs to the date and the ratio: a rejected entry that stays in the feed, or comes back after a correction was withdrawn, does not wait again.
-- **History is a matter of dates.** An entry dated before the day (UTC) of the first fetch is history, whenever it is seen and whatever its ratio: every fetched price stored here is later. Figures typed before such a split may be on the old shares: named in the user manual, as E04-REQ-24 leaves no other reading. The first fetch is the earliest trace of an answer of the provider: a profile, a fact, or a split feed read by a run.
-- **Existing installations** need no data migration: their first split feed is compared with that same date. An entry dated between the first fetch and the update waits, although a later fetch may have used it.
-- **The stored splits rebase, not the feed:** an entry that disappears for a day changes no yearly price. One that disappears while it waits goes on waiting until a member decides.
+- **History** is what the first feed recorded for a security lists, dated before the first figure held for it: the earliest fact, typed or fetched, or its study (second review, R1). Every other entry waits.
+- **Existing installations** need no data migration: the same rule holds at their first recorded feed. A split dated after their first figure waits, although a later fetch of the earlier version may have used it: the next fetch then gives those highs and lows back as EODHD serves them, under a hatched verdict.
+- **The stored splits rebase, not the feed:** an entry that leaves the feed waits as no longer listed, and is used until a member decides (R2). Listed again, it needs no decision any more. A rejection given while it was not listed ends when it is listed again. Announced and withdrawn before its day, it never applied and is not shown.
 - **A confirmed ratio stays in use** until a member confirms its correction (read here, written by story 8).
-- **A split dated in the future** waits like any other; it no longer refuses a member's fetch, since nothing rebases with it. A confirmed one applies from its date.
+- **A split dated in the future** is announced and suspends from its date on (R3); a member's fetch is no longer refused because of it.
 - **New and old shares are stored apart,** not their quotient: 1:3 has no exact decimal.
-- **An old split that appears late in the feed** (dated before the first fetch) is history at once and may rebase the years of the next member's fetch. The story names a split « dated before the first fetch » history, without a reserve.
-- **Three refusals 403 in a row in the splits phase end that phase only:** the splits of the securities that follow are named « not in the subscription »; the prices phase judges the key as before. A run that the splits phase stops names every security as not updated.
+- **An old split that appears late in the feed** waits (R1).
+- **No price without its split feed (R4):** the prices phase asks only for the securities whose feed this run read. Three answers 403 in a row stop the run in either phase; the securities that a stopped phase leaves out bear its cause.
+- **« Refresh price »** sends two requests, admitted together by the budget, within the 25 s a member waits: 10 s of the first pause and 1 s between them at worst, plus the answers. The feed is recorded even when the price then fails.
 - **« Updated » asks for a result of the prices** and no failure in any phase.
 - **The PDF** says the verdict provisional with the same reason: it would else contradict the page.
 - **The statements phase** has its choice of securities and its test; its requests come with story 6.

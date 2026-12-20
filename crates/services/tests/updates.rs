@@ -335,12 +335,13 @@ async fn a_failed_request_is_not_sent_again_in_the_run() {
         let bars = closes(&[("2027-03-12", "50")]);
         here.eodhd.serve_prices(ticker, bars);
     }
-    here.empty_study("ZERO.SW").await; // the stand-in does not know it
+    // The stand-in does not know it: its price is not asked.
+    here.empty_study("ZERO.SW").await;
     here.eodhd.fail("B.SW", Some(500));
     here.eodhd
         .serve_prices("C.SW", serde_json::json!("no list"));
     let run = here.update().await;
-    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (2, 10, None));
+    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (2, 9, None));
     assert_eq!(
         failed(&run),
         [
@@ -349,7 +350,7 @@ async fn a_failed_request_is_not_sent_again_in_the_run() {
             ("ZERO.SW", "unknown_ticker")
         ]
     );
-    assert_eq!(here.eodhd.seen().len(), 10);
+    assert_eq!(here.eodhd.seen().len(), 9);
     here.db.remove().await;
 }
 

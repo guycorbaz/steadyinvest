@@ -183,6 +183,8 @@ pub struct SessionEnd {
 /// The lock and the version of a study, as open pages ask for them (E03-REQ-64).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockState {
+    /// The security of the study, whose splits the page follows too.
+    pub symbol: String,
     pub version: i32,
     /// The author of the latest revision (E03-REQ-66).
     pub saved_by: String,
@@ -622,14 +624,15 @@ impl Store {
         session: Option<Uuid>,
     ) -> Result<Option<LockState>, StoreError> {
         let mut db = self.pool.acquire().await?;
-        let latest: Option<(i32, String)> = sqlx::query_as(
-            "SELECT r.number, m.name FROM study_revisions r JOIN members m ON m.id = r.author_id \
-             WHERE r.study_id = $1 ORDER BY r.number DESC LIMIT 1",
+        let latest: Option<(i32, String, String)> = sqlx::query_as(
+            "SELECT r.number, m.name, s.symbol FROM study_revisions r \
+             JOIN members m ON m.id = r.author_id JOIN studies t ON t.id = r.study_id \
+             JOIN securities s ON s.id = t.security_id WHERE r.study_id = $1 ORDER BY r.number DESC LIMIT 1",
         )
         .bind(study)
         .fetch_optional(&mut *db)
         .await?;
-        let Some((version, saved_by)) = latest else {
+        let Some((version, saved_by, symbol)) = latest else {
             return Ok(None);
         };
         let editor = editor(&mut db, study).await?;
@@ -659,6 +662,7 @@ impl Store {
             }
         };
         Ok(Some(LockState {
+            symbol,
             version,
             saved_by,
             editor,

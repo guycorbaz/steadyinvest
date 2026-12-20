@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
 use sqlx::postgres::PgPool;
 use sqlx::{Connection, PgConnection, Row};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// One run at a time in the whole database (AD-12). Two keys, like the lock of a security.
@@ -190,6 +190,23 @@ impl JobStore {
         add_facts(&mut tx, id, facts, provider, Origin::Run(run), now).await?;
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// The securities that a phase of a run served without a failure.
+    pub async fn securities_done(
+        &self,
+        run: Uuid,
+        phase: &str,
+    ) -> Result<HashSet<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT security_id FROM run_results WHERE run_id = $1 AND phase = $2 AND cause IS NULL",
+        )
+        .bind(run)
+        .bind(phase)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect())
     }
 
     /// What a phase did for a security: updated, or the cause why not.

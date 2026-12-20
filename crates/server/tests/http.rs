@@ -670,7 +670,7 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     assert_eq!(
         state,
         json!({ "budget": 10000, "calls_today": 0, "limit_reached": false, "running": false,
-            "runs": [], "waiting_splits": [] })
+            "runs": [], "open_splits": [] })
     );
     let budget = async |calls: Value| {
         let sent = json!({ "daily_calls": calls });

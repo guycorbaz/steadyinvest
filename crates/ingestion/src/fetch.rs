@@ -263,7 +263,28 @@ pub async fn fetch_splits(
     api_key: Option<&str>,
 ) -> Result<Vec<SplitEntry>, IngestionError> {
     let eodhd = eodhd(provider, "the split feed")?;
-    Ok(eodhd.fetch_splits(ticker, api_key).await?)
+    Ok(eodhd.fetch_splits(ticker, api_key, false).await?)
+}
+
+/// The split feed of `ticker`, and what its last close gave.
+pub type FeedAndClose = (Vec<SplitEntry>, Result<Option<DatedClose>, IngestionError>);
+
+/// The split feed, then [`fetch_close`] with a second request: a price is never read before the
+/// splits that may have moved it. Without the feed, the second request does not leave.
+pub async fn fetch_splits_and_close(
+    provider: &Provider,
+    ticker: &str,
+    api_key: Option<&str>,
+    listing_subunit: Option<&str>,
+    from: &str,
+) -> Result<FeedAndClose, IngestionError> {
+    let splits = eodhd(provider, "the split feed")?
+        .fetch_splits(ticker, api_key, true)
+        .await
+        // Named: a feed that is not found says nothing of the ticker.
+        .map_err(crate::adapters::eodhd::split_history_failure)?;
+    let close = fetch_close(provider, ticker, api_key, listing_subunit, from).await;
+    Ok((splits, close))
 }
 
 fn eodhd<'a>(

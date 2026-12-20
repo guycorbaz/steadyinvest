@@ -94,7 +94,7 @@ impl Services {
             state: &state,
             concerns: &concerns,
             setters: &setters,
-            waiting_split: !view.waiting_splits.is_empty(),
+            waiting_split: view.suspended(),
             revision: u64::try_from(view.stored.revision.number).unwrap_or(0),
             printed_on: utc_day(self.clock.now()),
         };
