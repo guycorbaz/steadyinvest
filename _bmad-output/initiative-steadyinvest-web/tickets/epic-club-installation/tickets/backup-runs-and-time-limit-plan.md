@@ -11,7 +11,7 @@ risk: medium
 review: quick
 review_source: pinned
 lenses_ran: [quick-self]
-review_loop_iteration: 1
+review_loop_iteration: 2
 context:
   - _bmad-output/initiative-steadyinvest-web/tickets/epic-club-installation/epic-club-installation-retrospective.md
   - _bmad-output/initiative-steadyinvest-web/tickets/epic-club-installation/tickets/story-an-administrator-restores-a-backup.md
@@ -113,6 +113,19 @@ Pass 2 (independent review relayed by the lead, 2026-12-18): high 0 / medium 2 /
 | M5 | http test compared a value with itself | low | patch | Asserts the file's second equals the start's second, and `stopped` false. |
 | M6 | Manual sentence too general | low | patch | Limited to a restore on a new machine; stop behaviour added to §Backups. |
 | M7 | One network error stopped the polling for good | low | patch | Three tries, then one more read through `session.attempt`; its failure shows in the alert with the last state read. |
+
+Pass 3 (second independent review, 2026-12-20): medium 1 / low 8. Seven patched, two left.
+
+| # | Finding | Verdict | Route | Evidence / action |
+|---|---------|---------|-------|-------------------|
+| S1 | Requests then a backup could use all of Docker's ten seconds, and the stopped run was not recorded | medium | patch | `BACKUP_WAIT` of 3 s after the 5 s of `STOP_WAIT`: two seconds are left for the record. |
+| S2 | A stop during the record of a good backup could call it stopped | low | patch | `current_run` is cleared as soon as the file is written. |
+| S3 | A nightly backup cut by the stop waited an hour | low | patch | `STOPPED` does not count as a failure. Test `a_nightly_backup_cut_by_the_stop_is_written_at_the_next_start`. |
+| S4 | The manual promised a nightly backup after every restore | low | patch | The exception is named. |
+| S5, S6 | Following ended after four failed reads, and its alert stayed | low | patch | The page goes on asking, every 5 s, and a good read clears the alert. |
+| S7 | A failed read after the start lost the run, or hid the refusal | low | patch | Following starts from the answer itself; a refusal is kept whatever the read gives. |
+| S8 | "Try again in a moment" stays in the form after the followed backup ended | low | left | Cosmetic; the next click clears it. |
+| S9 | An older poll may answer after the start | low | left | Needs two answers out of order within a second; the page then says that the result is not known. |
 
 ## Design Notes
 

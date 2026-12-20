@@ -20,33 +20,36 @@
 	let following: Promise<void> | null = null;
 
 	const FOLLOW_MS = 1000;
-	/** Failed reads in a row before the page reads once more and, failing, says why. */
+	/** Failed reads in a row before the page says why and asks less often. */
 	const TRIES = 3;
-	const pause = () => new Promise((done) => setTimeout(done, FOLLOW_MS));
+	const SLOW_MS = 5000;
 
-	async function read() {
+	async function take() {
 		found = await readBackups();
-		if (found.running && !following) following = follow().finally(() => (following = null));
+		refusal = null;
 	}
 
-	/** A backup may take longer than a request may wait: the page asks until it ends. */
+	async function read() {
+		await take();
+		startFollowing();
+	}
+
+	function startFollowing() {
+		if (found?.running && !following) following = follow().finally(() => (following = null));
+	}
+
+	/**
+	 * A backup may take longer than a request may wait: the page asks until it ends, also over a
+	 * restart of the server.
+	 */
 	async function follow() {
 		let failures = 0;
 		while (open && found?.running) {
-			await pause();
+			await new Promise((done) => setTimeout(done, failures < TRIES ? FOLLOW_MS : SLOW_MS));
 			if (!open) return;
-			try {
-				found = await readBackups();
-				failures = 0;
-			} catch {
-				if (++failures < TRIES) continue;
-				failures = 0;
-				// One more read, whose failure the page shows with the last state it read.
-				refusal = await session.attempt(async () => {
-					found = await readBackups();
-				});
-				if (refusal) return;
-			}
+			const failed = await session.attempt(take);
+			failures = failed ? failures + 1 : 0;
+			if (failures >= TRIES) refusal = failed;
 		}
 	}
 
@@ -58,11 +61,15 @@
 		let started: string;
 		try {
 			started = (await requestBackup()).at;
-		} finally {
-			await read(); // a refusal may come from a backup under way: the page follows that one
+		} catch (e) {
+			// It may come from a backup under way: the page follows that one, and keeps this refusal.
+			await session.attempt(read);
+			throw e;
 		}
+		if (found) found.running = true;
+		startFollowing();
 		await following;
-		if (found?.running) return; // the page could not follow it: the alert above says why
+		if (!open) return;
 		// The discriminator rule: the result is this run's only if it bears the moment of its start.
 		const last = found?.last;
 		if (last?.at !== started) {

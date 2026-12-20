@@ -64,6 +64,8 @@ impl Services {
             result: Err(STOPPED.to_string()),
         });
         let written = backups.write(kind, latest_structure(), at).await;
+        // Its result is known: a stop from here on does not call it stopped.
+        *self.current_run() = None;
         let result = match &written {
             Ok(file) => Ok(file.name.clone()),
             Err(e) => Err(e.to_string()),
@@ -74,7 +76,6 @@ impl Services {
             result,
         };
         self.record_run(&run).await;
-        *self.current_run() = None;
         Ok(written?)
     }
 
@@ -170,6 +171,8 @@ impl Services {
             let done = last_due(now).is_none_or(|due| run.at >= due);
             match run.result {
                 Ok(_) => done,
+                // It did not fail: the next server writes it at once.
+                Err(reason) if reason == STOPPED => false,
                 Err(_) => now.duration_since(run.at) < TRY_AGAIN,
             }
         });

@@ -17,6 +17,8 @@ use tracing_subscriber::EnvFilter;
 
 /// What requests under way get to finish when the server stops; Docker kills it after ten seconds.
 const STOP_WAIT: Duration = Duration::from_secs(5);
+/// What a backup under way gets after them. Two seconds are left to record one that did not end.
+const BACKUP_WAIT: Duration = Duration::from_secs(3);
 /// PostgreSQL starts at the same time and needs a few seconds, more on its first start.
 const DATABASE_WAIT: Duration = Duration::from_secs(90);
 
@@ -165,7 +167,7 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     // A backup answers its request at once and goes on: the stop waits for it too.
     // So does a run, which ends at once and records why.
     tokio::join!(
-        services.end_backups(STOP_WAIT),
+        services.end_backups(BACKUP_WAIT),
         services.end_updates(STOP_WAIT)
     );
     tracing::info!("the server has stopped");
