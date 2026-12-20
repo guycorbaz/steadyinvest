@@ -317,3 +317,34 @@ async fn the_stop_waits_for_a_backup_or_records_it_as_stopped() {
     work.abort();
     db.remove().await;
 }
+
+/// A night that the server's stop cut short is not a failure: the next server does not wait an hour.
+#[tokio::test]
+async fn a_nightly_backup_cut_by_the_stop_is_written_at_the_next_start() {
+    let (db, services, clock) = installation().await;
+    let (backups, go) = waiting(db.backups());
+    let services = services.with_backups(backups.clone());
+    let anna = caller(&services, &set_up(&services).await).await;
+
+    let night = services.clone();
+    let work = tokio::spawn(async move { night.nightly_backup().await });
+    while !services.backup_state(&anna).await.unwrap().running {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!services.end_backups(Duration::from_millis(200)).await);
+    let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+    assert_eq!(last.result, Err(STOPPED.to_string()));
+    work.abort();
+
+    std::fs::write(&go, "").unwrap();
+    clock.advance(SignedDuration::from_mins(1));
+    let services = Services::new(
+        db.shared_store().await,
+        clock.clone(),
+        db.private_folder.clone(),
+    )
+    .unwrap()
+    .with_backups(backups);
+    assert!(services.nightly_backup().await.unwrap().is_some());
+    db.remove().await;
+}

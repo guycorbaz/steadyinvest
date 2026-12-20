@@ -379,7 +379,7 @@ docker compose up -d
 
 Do not create a first administrator: the accounts of the backup come back. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page, and the EODHD key on the \textbf{Data provider} page: no backup contains them.
 
-After a restore on a new machine, the \textbf{Backups} page lists only the files of the new folder: the backup does not bring the list of those of the old machine. The server then writes a nightly backup within a minute of its start.
+After a restore on a new machine, the \textbf{Backups} page lists only the files of the new folder: the backup does not bring the list of those of the old machine. The server then writes a nightly backup within a minute of its start, unless the file you copied is itself the latest nightly backup due.
 
 \subsection{When a restore is refused}
 
