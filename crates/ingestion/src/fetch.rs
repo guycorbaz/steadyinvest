@@ -12,7 +12,7 @@ use steadyinvest_core::normalize::{CanonicalFinancials, RawFinancials, normalize
 
 use crate::error::{IngestionError, ProviderError};
 use crate::interim::{InterimPeriod, NoTrailingEps, TrailingEps};
-use crate::provider::{DatedClose, MarketDataProvider, RawFetch};
+use crate::provider::{DatedClose, MarketDataProvider, RawFetch, SessionClose};
 
 /// The normalized result of a fetch plus the **dependency digest** (#21): a SHA-256 over the
 /// provider + ticker + the value-normalized canonical decimals. The app stamps this into each
@@ -306,6 +306,31 @@ pub async fn fetch_close(
         other => other.fetch_latest_price(ticker, api_key).await?,
     };
     Ok(price_in_major_unit(dated, listing_subunit))
+}
+
+/// Every close of `ticker` since `from`, that day included, oldest first, with one request to
+/// EODHD, as traded and in the major unit like [`fetch_close`] (E04-REQ-04, E04-REQ-06).
+pub async fn fetch_closes(
+    provider: &Provider,
+    ticker: &str,
+    api_key: Option<&str>,
+    listing_subunit: Option<&str>,
+    from: jiff::civil::Date,
+) -> Result<Vec<SessionClose>, IngestionError> {
+    let Provider::Eodhd(eodhd) = provider else {
+        let detail = "the closes of several sessions".to_string();
+        return Err(ProviderError::Unsupported { detail }.into());
+    };
+    let closes = eodhd.fetch_closes(ticker, api_key, from).await?;
+    if !listing_subunit.is_some_and(crate::subunit::is_subunit_listing) {
+        return Ok(closes);
+    }
+    Ok(closes
+        .into_iter()
+        .filter_map(|c| {
+            crate::subunit::from_hundredths(c.close).map(|close| SessionClose { close, ..c })
+        })
+        .collect())
 }
 
 /// PURE: [`fetch_price`]'s conversion — a close quoted in a known hundredths code becomes the

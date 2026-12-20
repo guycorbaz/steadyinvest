@@ -95,12 +95,27 @@ impl Pacer {
 
     /// Run `request` when its turn comes.
     pub async fn paced<T>(&self, request: impl Future<Output = T>) -> T {
+        let admitted = async { Ok::<_, std::convert::Infallible>(()) };
+        match self.paced_when(admitted, async { Ok(request.await) }).await {
+            Ok(done) => done,
+        }
+    }
+
+    /// Ask `admitted` when the turn comes, and run `request` only if it agrees. A request that is
+    /// not admitted never leaves: it asks no pause of the next one. The question is asked inside
+    /// the turn, so that what the previous request learned counts (E04-REQ-12, E04-REQ-14).
+    pub async fn paced_when<T, E>(
+        &self,
+        admitted: impl Future<Output = Result<(), E>>,
+        request: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
         let _turn = self.turn.lock().await;
         let last = *self.last.lock().unwrap_or_else(|e| e.into_inner());
         let wait = wait_before(last, self.clock.now(), self.pause);
         if !wait.is_zero() {
             self.clock.sleep(wait).await;
         }
+        admitted.await?;
         let _ended = Ended {
             clock: self.clock.as_ref(),
             last: &self.last,
@@ -212,6 +227,23 @@ mod tests {
         assert!(!mine.load(Ordering::SeqCst));
         watch_departures(mine.clone(), pacer.paced(async {})).await;
         assert!(mine.load(Ordering::SeqCst));
+    }
+
+    /// A request that is not admitted does not leave, and the next one need not wait for it.
+    #[tokio::test]
+    async fn a_request_that_is_not_admitted_never_leaves() {
+        let clock = SetClock::new();
+        let pacer = Pacer::new(EODHD_PAUSE, clock.clone());
+        let departed = Arc::new(AtomicBool::new(false));
+        let refused: Result<(), &str> = watch_departures(
+            departed.clone(),
+            pacer.paced_when(async { Err("no") }, async { unreachable!() }),
+        )
+        .await;
+        assert_eq!(refused, Err("no"));
+        assert!(!departed.load(Ordering::SeqCst));
+        pacer.paced(async {}).await;
+        assert_eq!(clock.at(), Duration::ZERO);
     }
 
     /// A request dropped half-way still counts: the provider may have seen it.

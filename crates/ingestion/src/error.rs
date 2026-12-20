@@ -35,6 +35,19 @@ pub enum ProviderError {
     #[error("the provider returned no data for ticker {ticker}")]
     TickerNotFound { ticker: String },
 
+    /// The provider answered with a failure of its own: a status without a meaning here, such as
+    /// 500.
+    #[error("the provider answered with HTTP status {status}")]
+    Status { status: u16 },
+
+    /// Not sent: the request would pass the daily call budget of the installation (E04-REQ-12).
+    #[error("the daily call budget of the installation is reached; the request was not sent")]
+    Budget,
+
+    /// Not sent: a request that cannot be counted does not leave (E04-REQ-10).
+    #[error("the request could not be counted and was not sent: {detail}")]
+    NotCounted { detail: String },
+
     /// The response body was not the expected shape.
     #[error("the provider response did not parse as the expected shape: {detail}")]
     Parse { detail: String },
@@ -136,6 +149,11 @@ mod tests {
                 detail: "example".into(),
             },
             ProviderError::Unsupported {
+                detail: "example".into(),
+            },
+            ProviderError::Status { status: 500 },
+            ProviderError::Budget,
+            ProviderError::NotCounted {
                 detail: "example".into(),
             },
             ProviderError::SplitHistory {

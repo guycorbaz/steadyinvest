@@ -25,6 +25,13 @@ pub struct DatedClose {
     pub session_date: Option<String>,
 }
 
+/// The close of one trading session, as traded (AD-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionClose {
+    pub session: jiff::civil::Date,
+    pub close: Decimal,
+}
+
 /// What an adapter returns (Story 4.4): the `core` [`RawFinancials`] **plus** the present market
 /// price — the **latest `/eod` close**, if the provider supplies one. The latest price is a present
 /// market fact for the §4 zone marker (FR40), **not** an SSG calc input, so it rides this

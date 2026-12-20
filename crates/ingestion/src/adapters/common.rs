@@ -103,12 +103,11 @@ fn classify_status(status: u16, ticker: &str) -> ProviderError {
         404 => ProviderError::TickerNotFound {
             ticker: ticker.to_string(),
         },
-        429 => ProviderError::Quota {
+        // EODHD answers 402 once the account's daily calls are used, and 429 to too many a minute.
+        402 | 429 => ProviderError::Quota {
             retry_after_secs: None,
         },
-        s => ProviderError::Network {
-            detail: format!("provider responded with HTTP status {s}"),
-        },
+        status => ProviderError::Status { status },
     }
 }
 
