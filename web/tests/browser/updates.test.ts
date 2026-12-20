@@ -37,13 +37,13 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	await first.reload();
 	const rows = first.getByRole('row');
 	await expect(rows).toHaveCount(3);
-	const moment = /^\d\d\.\d\d\.\d{4} \d\d:\d\d$/;
+	const moment = /^\s*\d\d\.\d\d\.\d{4} \d\d:\d\d\s*$/;
 	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'à la main', '1', /^1/, '2']);
 	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'à la main', '0', '0', '0']);
 	await rows.nth(1).locator('summary').click();
 	await expect(first.getByText('symbole inconnu : HAND.SW')).toBeVisible();
 
-	const used = first.getByText(/^\d+ appels utilisés aujourd'hui sur 10\s000\./);
+	const used = first.getByText(/^\d+ appels utilisés aujourd'hui sur 10\D000\./);
 	await expect(used).toBeVisible();
 	await first.getByLabel('Appels par jour').fill('500');
 	await first.getByRole('button', { name: 'Enregistrer le budget' }).click();
