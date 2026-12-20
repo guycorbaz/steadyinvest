@@ -50,7 +50,7 @@ pub struct RunLine {
     pub ended_at: Option<Timestamp>,
     /// The code of what stopped it before its end.
     pub stop: Option<String>,
-    /// Securities of which every phase succeeded.
+    /// Securities whose prices were updated and no phase failed.
     pub updated: i64,
     pub failed: Vec<FailedSecurity>,
     pub calls: i64,
@@ -229,7 +229,8 @@ impl Store {
              (SELECT coalesce(sum(c.calls), 0) FROM provider_calls c WHERE c.run_id = r.id) \
                AS calls, \
              (SELECT count(*) FROM (SELECT FROM run_results x WHERE x.run_id = r.id \
-               GROUP BY x.security_id HAVING count(x.cause) = 0) y) AS updated \
+               GROUP BY x.security_id HAVING count(x.cause) = 0 AND bool_or(x.phase = 'prices')) y) \
+               AS updated \
              FROM runs r LEFT JOIN run_ends e ON e.run_id = r.id \
              ORDER BY r.started_at DESC, r.id DESC LIMIT $1",
         )

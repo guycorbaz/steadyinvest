@@ -9,13 +9,13 @@
 		saveDailyBudget,
 		saveProviderKey,
 		startRun,
-		type Run,
 		type RunState
 	} from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
+	import { failedCount, failures } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { amount, shortMoment, t } from '#lib/text.svelte.ts';
+	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
 
 	let refusal = $state<Refusal | null>(null);
 	let keySaved = $state(false);
@@ -105,14 +105,7 @@
 		if (!run) return;
 		made = run.stop
 			? t('runs-stopped', { cause: cause(run.stop) })
-			: t('runs-done', { updated: run.updated, failed: run.failed.length });
-	}
-
-	/** The failed securities of a run, gathered under their cause. */
-	function causes(run: Run): [string, string][] {
-		const gathered: Record<string, string[]> = {};
-		for (const { symbol, cause } of run.failed) (gathered[cause] ??= []).push(symbol);
-		return Object.entries(gathered).map(([cause, symbols]) => [cause, symbols.join(', ')]);
+			: t('runs-done', { updated: run.updated, failed: failedCount(run) });
 	}
 
 	const cause = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
@@ -173,6 +166,24 @@
 		</Form>
 	</section>
 
+	{#if found.waiting_splits.length > 0}
+		<!-- E04-REQ-29 — a member decides on the study or the watchlist, where the link leads. -->
+		<section class="mt-10" aria-labelledby="splits">
+			<h2 id="splits" class="text-lg font-semibold">{t('splits-title')}</h2>
+			<ul class="mt-2 space-y-1">
+				{#each found.waiting_splits as split (split.id)}
+					<li data-waiting-split>
+						<a
+							class="font-medium text-primary underline-offset-4 hover:underline"
+							href={split.study ? `/studies/${split.study}` : '/watchlist'}>{split.symbol}</a
+						>
+						{t('split-waiting', { ratio: split.ratio, date: shortDay(split.date) })}
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<section class="mt-10" aria-labelledby="runs">
 		<h2 id="runs" class="text-lg font-semibold">{t('runs-title')}</h2>
 		<p class="mt-2 max-w-2xl">{t('runs-explanation')}</p>
@@ -221,11 +232,14 @@
 										{count(0)}
 									{:else}
 										<details>
-											<summary class="cursor-pointer">{count(run.failed.length)}</summary>
+											<summary class="cursor-pointer">{count(failedCount(run))}</summary>
 											<ul class="mt-1 space-y-1">
-												{#each causes(run) as [code, symbols] (code)}
+												{#each failures(run) as one (`${one.splits}:${one.cause}`)}
 													<li class="wrap-anywhere">
-														{t('runs-failed-with', { cause: cause(code), symbols })}
+														{t(one.splits ? 'runs-failed-splits' : 'runs-failed-with', {
+															cause: cause(one.cause),
+															symbols: one.symbols.join(', ')
+														})}
 													</li>
 												{/each}
 											</ul>

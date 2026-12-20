@@ -42,6 +42,7 @@
 	import Notes from './Notes.svelte';
 	import PeChart from './PeChart.svelte';
 	import VerdictBar from './VerdictBar.svelte';
+	import WaitingSplits from '#lib/WaitingSplits.svelte';
 
 	type Kind = server.YearlyKind;
 	const id = $derived(page.params.id ?? '');
@@ -610,6 +611,14 @@
 		refreshing = false;
 	}
 
+	/** E04-REQ-32 — the verdict and the blockers change with the suspension. */
+	async function splitRejected(said: string | null) {
+		const before = study ? verdictSummary(study) : '';
+		refusal = await edit.attempt(read);
+		announce(before);
+		done = said;
+	}
+
 	/** The fold state is kept for this member and this study (E03-REQ-22). */
 	async function toggle(section: number) {
 		const before = folded;
@@ -1006,6 +1015,16 @@
 		data-sticky
 	>
 		<VerdictBar study={shown ?? study} />
+		{#if study.waiting_splits.length > 0}
+			<!-- E04-REQ-29 — beside the verdict that it hatches, on a phone too. -->
+			<div class="rounded-lg border-2 border-ink bg-white px-4 py-2">
+				<WaitingSplits
+					splits={study.waiting_splits}
+					onrejected={splitRejected}
+					attempt={(work) => edit.attempt(work)}
+				/>
+			</div>
+		{/if}
 		{#if concerns.length > 0}
 			<!-- E03-REQ-109, 112 — each concern stands beside the verdict until it is withdrawn; it
 			     never blocks the validation. -->
@@ -1100,8 +1119,9 @@
 						<ul class="mt-1 flex flex-col gap-1" aria-labelledby="validation-blockers-title">
 							{#each blockers as item (item.key)}
 								<li class="flex items-center gap-1">
-									{#if item.place.kind === 'already_validated' || item.place.kind === 'not_full'}
-										<!-- No place to go: the state, said in text. -->
+									{#if ['already_validated', 'not_full', 'waiting_split'].includes(item.place.kind)}
+										<!-- No place to go: the state, said in text; a waiting split is rejected in
+										     the band just above. -->
 										<span>{item.text}</span>
 									{:else}
 										<button

@@ -5,7 +5,7 @@
 //! the earlier one, and a withdrawal is a record of its own (INV-4). Who may do what is decided
 //! here; the store only adds the records.
 
-use crate::studies::StudyView;
+use crate::studies::{Reading, StudyView};
 use crate::{Caller, Member, Permission, Refusal, Services};
 use jiff::Timestamp;
 use steadyinvest_contract::Judgment;
@@ -260,8 +260,15 @@ impl Services {
         let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
         let at = stored.revision.at;
-        self.view_at(member, stored, judgment, typed_currency, at, false)
-            .await
+        self.view_at(
+            member,
+            stored,
+            judgment,
+            typed_currency,
+            at,
+            Reading::Earlier,
+        )
+        .await
     }
 }
 

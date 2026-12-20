@@ -170,7 +170,21 @@ export type RunState = {
 	running: boolean;
 	/** The last 30, the latest first. */
 	runs: Run[];
+	/** Of every followed or studied security (E04-REQ-29). */
+	waiting_splits: WaitingSplit[];
 };
+/** A split that awaits a member; the price alerts of its security are suspended. */
+export type WaitingSplit = {
+	id: string;
+	symbol: string;
+	study: string | null;
+	date: string;
+	/** New shares first: `2:1`. */
+	ratio: string;
+};
+/** E04-REQ-32 */
+export const rejectSplit = (id: string) =>
+	ask<void>('POST', `splits/${encodeURIComponent(id)}/rejection`);
 export const readRuns = () => ask<RunState>('GET', 'provider/runs');
 /** Starts a run and answers at once with its identifier. */
 export const startRun = () => ask<{ id: string }>('POST', 'provider/runs');
@@ -194,6 +208,7 @@ export type WatchedSecurity = {
 	followed_by: string;
 	followed_at: string;
 	study: string | null;
+	waiting_splits: WaitingSplit[];
 };
 /** `study`: the study the security already has. */
 export const lookUp = (ticker: string) =>
@@ -290,11 +305,12 @@ export type Verdict = {
 	ratio: Ratio;
 	return: Figure;
 	integrity: 'full' | 'provisional';
-	reasons: ('missing' | 'to_review' | 'proposed' | 'stale' | 'low_confidence')[];
+	reasons: ('waiting_split' | 'missing' | 'to_review' | 'proposed' | 'stale' | 'low_confidence')[];
 	criteria: Criteria | null;
 };
 /** What blocks a validation, with its place (E03-REQ-91). */
 export type Blocker =
+	| { kind: 'waiting_split'; date: string; ratio: string }
 	| { kind: 'unchecked' | 'to_review' | 'missing'; figure: YearlyKind; year: number }
 	| { kind: 'currency'; figure: YearlyKind; year: number; currency: string }
 	| { kind: 'proposed' | 'empty_judgment'; field: DecimalJudgment }
@@ -493,6 +509,7 @@ export type Study = {
 	state: 'draft' | 'validated' | 'changed';
 	validation: Validation | null;
 	blockers: Blocker[];
+	waiting_splits: WaitingSplit[];
 	price: {
 		value: string;
 		currency: string;

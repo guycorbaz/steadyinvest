@@ -102,6 +102,8 @@ impl ValidationView {
 /// One thing that blocks a validation (E03-REQ-91, 93 to 96), with the place it leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Blocker {
+    /// A split of the security awaits a member (E04-REQ-31).
+    WaitingSplit { date: String, ratio: String },
     /// A figure that the verdict uses, not checked yet.
     Unchecked { figure: &'static str, year: i32 },
     /// A figure that the verdict uses, "to review".
@@ -139,6 +141,9 @@ impl Blocker {
     /// A code and the values of its place; the page writes the sentence (AD-16).
     pub fn json(&self) -> Value {
         match self {
+            Blocker::WaitingSplit { date, ratio } => {
+                json!({ "kind": "waiting_split", "date": date, "ratio": ratio })
+            }
             Blocker::Unchecked { figure, year } => {
                 json!({ "kind": "unchecked", "figure": figure, "year": year })
             }
@@ -170,16 +175,25 @@ impl Blocker {
     }
 }
 
-/// What blocks the validation of a study as it stands (E03-REQ-91), in the order of the form:
-/// the figures, the judgments, the rationale, the price. Empty when it can be validated.
+/// What blocks the validation of a study as it stands (E03-REQ-91), in the order of the form: a
+/// waiting split, whatever else there is to say, the figures, the judgments, the rationale, the price. Empty when it can be validated.
 pub fn blockers(view: &StudyView) -> Vec<Blocker> {
+    let mut out: Vec<Blocker> = view
+        .waiting_splits
+        .iter()
+        .map(|w| Blocker::WaitingSplit {
+            date: w.split.date.to_string(),
+            ratio: crate::splits::split_ratio(&w.split),
+        })
+        .collect();
     // Unchanged since its latest validation: nothing new to validate.
     if view.state() == StudyState::Validated {
-        return vec![Blocker::AlreadyValidated];
+        out.push(Blocker::AlreadyValidated);
+        return out;
     }
-    let mut out: Vec<Blocker> = Vec::new();
     let Some(integrity) = &view.integrity else {
-        return vec![Blocker::NoFigures];
+        out.push(Blocker::NoFigures);
+        return out;
     };
     let cell = |year: i32, figure: &str| {
         view.years

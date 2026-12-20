@@ -14,7 +14,7 @@ use steadyinvest_core::normalize::CanonicalYear;
 use steadyinvest_core::verdict::{OpenGate, Verdict};
 use steadyinvest_ingestion::fetch_close;
 use steadyinvest_store::{
-    Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
+    Creation, Fact, NewFact, NewStudy, StoredStudy, StudyLine, TYPED, WaitingSplit, YEARLY_KINDS,
 };
 use uuid::Uuid;
 
@@ -116,6 +116,9 @@ pub struct StudyView {
     /// The notes, oldest first, with what this member may do with each (E03-REQ-106 to 110).
     /// Empty for an earlier revision.
     pub notes: Vec<crate::notes::NoteView>,
+    /// The splits of the security that await a member (E04-REQ-29 to 31). Empty for an earlier
+    /// revision.
+    pub waiting_splits: Vec<WaitingSplit>,
 }
 
 impl StudyView {
@@ -132,7 +135,7 @@ pub struct Integrity {
     /// `Verdict::Full`: every input ✓ and fresh, nothing proposed, enough years.
     pub full: bool,
     /// Why it is not full, each once, in this order: `missing`, `to_review`, `proposed`,
-    /// `stale`, `low_confidence`.
+    /// `stale`, `low_confidence`. Before them, `waiting_split` (E04-REQ-30).
     pub reasons: Vec<&'static str>,
 }
 
@@ -140,6 +143,16 @@ impl Integrity {
     fn of(verdict: &Verdict) -> Self {
         let (full, reasons) = steadyinvest_report::form::integrity(verdict);
         Integrity { full, reasons }
+    }
+
+    /// While a split waits, the price and the yearly prices may be on two scales: the verdict is
+    /// provisional, whatever its inputs (E04-REQ-30).
+    fn with_waiting(mut self, waiting: bool) -> Self {
+        if waiting {
+            self.full = false;
+            self.reasons.insert(0, "waiting_split");
+        }
+        self
     }
 }
 
@@ -154,6 +167,17 @@ pub(crate) fn price_is_stale(price: &Fact, now: jiff::Timestamp) -> bool {
             .is_none_or(|span| i64::from(span.get_days()) > PRICE_STALE_DAYS),
         Err(_) => true,
     }
+}
+
+/// For whom a study is read, which says what is read beside its figures.
+#[derive(Clone, Copy)]
+pub(crate) enum Reading {
+    /// With its notes and its waiting splits.
+    Present,
+    /// While a line moves: the waiting splits hatch that verdict too; the page keeps the notes.
+    Preview,
+    /// As it was: neither, they belong to the present.
+    Earlier,
 }
 
 fn empty_judgment() -> Judgment {
@@ -529,12 +553,19 @@ impl Services {
         typed_currency: Option<String>,
     ) -> Result<StudyView, Refusal> {
         let now = self.clock.now();
-        self.view_at(member, stored, judgment, typed_currency, now, true)
-            .await
+        self.view_at(
+            member,
+            stored,
+            judgment,
+            typed_currency,
+            now,
+            Reading::Present,
+        )
+        .await
     }
 
     /// The study read at the moment `now`: the present one, or the time of an earlier revision
-    /// (E03-REQ-114), against which its price is fresh or stale. `with_notes` reads its notes.
+    /// (E03-REQ-114), against which its price is fresh or stale.
     pub(crate) async fn view_at(
         &self,
         member: &Member,
@@ -542,7 +573,7 @@ impl Services {
         judgment: Judgment,
         typed_currency: Option<String>,
         now: jiff::Timestamp,
-        with_notes: bool,
+        reading: Reading,
     ) -> Result<StudyView, Refusal> {
         let years = years(&stored);
         let price = latest(&stored.facts, "price");
@@ -582,11 +613,17 @@ impl Services {
             .as_ref()
             .is_some_and(|e| e.member == member.id);
         let bases = crate::entry::bases(&stored.revision.basis)?;
-        let notes = if with_notes {
-            self.notes_of(member, stored.id).await?
-        } else {
-            Vec::new()
+        let notes = match reading {
+            Reading::Present => self.notes_of(member, stored.id).await?,
+            Reading::Preview | Reading::Earlier => Vec::new(),
         };
+        let waiting_splits = match reading {
+            Reading::Present | Reading::Preview => {
+                self.store.waiting_splits(Some(&stored.symbol)).await?
+            }
+            Reading::Earlier => Vec::new(),
+        };
+        let integrity = integrity.map(|i| i.with_waiting(!waiting_splits.is_empty()));
         Ok(StudyView {
             stored,
             judgment,
@@ -605,6 +642,7 @@ impl Services {
             record,
             validation,
             notes,
+            waiting_splits,
         })
     }
 

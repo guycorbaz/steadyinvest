@@ -156,6 +156,20 @@ runs-under-way = under way
 runs-unknown = —
 runs-stopped = Stopped: { $cause }
 runs-failed-with = { $cause }: { $symbols }
+runs-failed-splits = Split feed, { $cause }: { $symbols }
+
+## Splits that await a member
+
+splits-title = Splits awaiting confirmation
+split-waiting = Split { $ratio } of { $date } awaiting confirmation. Price alerts suspended.
+split-reject = Reject
+split-reject-of = Reject the split { $ratio } of { $date }, { $symbol }
+split-reject-title = Reject the split { $ratio } of { $date }, { $symbol }?
+split-reject-explanation = The split is not applied: no price and no judgment changes. The suspension of the price alerts ends, and this split does not wait again. Nothing takes a rejection back.
+split-rejected = Split { $ratio } of { $date } rejected, { $symbol }.
+
+## Causes
+
 cause-no-key = no key
 cause-key-refused = key refused
 cause-not-in-plan = not in the EODHD subscription
@@ -377,6 +391,7 @@ error-provider-refused = { $reason ->
 error-budget-reached = The daily call budget is reached. The server sends no request to EODHD before 00:00 UTC. An administrator can change the budget on the Data provider page.
 error-invalid-budget = Type a whole number of calls between 1 and { $max }.
 error-run-going = A run is going.
+error-no-waiting-split = This split no longer awaits a decision.
 error-provider-unreachable = EODHD does not answer. Try again in a moment.
 error-provider-busy = Other fetches from EODHD are under way. Try again in a moment.
 error-provider-answer = The answer of EODHD cannot be read. The log of the server gives the reason.
@@ -499,6 +514,7 @@ verdict-reason-to-review = figures not checked
 verdict-reason-proposed = a proposed value
 verdict-reason-stale = price older than 7 days
 verdict-reason-low-confidence = fewer than 5 complete years
+verdict-reason-waiting-split = a split awaits confirmation
 verdict-reason-draft = not validated
 verdict-unavailable = No verdict: the figures of this study cannot be calculated together.
 error-no-proposal = There is no line, so nothing is proposed. Type a value.
@@ -542,6 +558,7 @@ validation-blocker-few-years = Fewer than 5 complete years
 validation-blocker-no-figures = The figures do not calculate together
 validation-blocker-not-full = Verdict not complete yet: the study is read again
 validation-blocker-already-validated = Already validated, nothing changed since
+validation-blocker-waiting-split = Split { $ratio } of { $date } awaiting confirmation
 validation-draft = Draft, never validated
 validation-validated-by = Validated by { $name } on { $date }
 validation-changed-by = Validated by { $name } on { $date }, latest revision by { $changer } on { $changed }

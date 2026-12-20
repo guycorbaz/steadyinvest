@@ -12,7 +12,7 @@ use steadyinvest_core::normalize::{CanonicalFinancials, RawFinancials, normalize
 
 use crate::error::{IngestionError, ProviderError};
 use crate::interim::{InterimPeriod, NoTrailingEps, TrailingEps};
-use crate::provider::{DatedClose, MarketDataProvider, RawFetch, SessionClose};
+use crate::provider::{DatedClose, MarketDataProvider, RawFetch, SessionClose, SplitEntry};
 
 /// The normalized result of a fetch plus the **dependency digest** (#21): a SHA-256 over the
 /// provider + ticker + the value-normalized canonical decimals. The app stamps this into each
@@ -206,6 +206,84 @@ pub async fn fetch_canonical(
     ticker: &str,
     api_key: Option<&str>,
 ) -> Result<FetchedFinancials, IngestionError> {
+    let raw = provider.fetch_fundamentals(ticker, api_key).await?;
+    canonical(provider.tag(), ticker, raw)
+}
+
+/// The answers of one fetch of a company, before anyone said which splits rebase its prices.
+pub struct FetchedCompany {
+    provider: &'static str,
+    ticker: String,
+    raw: crate::adapters::eodhd::RawCompany,
+}
+
+impl FetchedCompany {
+    pub fn provider(&self) -> &'static str {
+        self.provider
+    }
+
+    /// Every entry of the split feed, oldest first.
+    pub fn splits(&self) -> &[SplitEntry] {
+        &self.raw.splits
+    }
+
+    /// PURE: [`fetch_canonical`]'s result, the prices rebased by `accepted` alone (E04-REQ-26).
+    /// A split dated after `fetch_day`, in the calendar of the server, does not apply yet.
+    pub fn canonical(
+        &self,
+        accepted: &[SplitEntry],
+        fetch_day: jiff::civil::Date,
+    ) -> Result<FetchedFinancials, IngestionError> {
+        let raw = self.raw.map(accepted, fetch_day, &self.ticker)?;
+        canonical(self.provider, &self.ticker, raw)
+    }
+}
+
+/// Fetch a company with the requests of [`fetch_canonical`], and give its split feed before its
+/// figures: the caller knows which splits are accepted.
+pub async fn fetch_company(
+    provider: &Provider,
+    ticker: &str,
+    api_key: Option<&str>,
+) -> Result<FetchedCompany, IngestionError> {
+    let raw = eodhd(provider, "a company with its split feed")?
+        .fetch_company(ticker, api_key)
+        .await?;
+    Ok(FetchedCompany {
+        provider: provider.tag(),
+        ticker: ticker.to_string(),
+        raw,
+    })
+}
+
+/// The split feed of `ticker`, oldest first, with one request to EODHD (E04-REQ-22).
+pub async fn fetch_splits(
+    provider: &Provider,
+    ticker: &str,
+    api_key: Option<&str>,
+) -> Result<Vec<SplitEntry>, IngestionError> {
+    let eodhd = eodhd(provider, "the split feed")?;
+    Ok(eodhd.fetch_splits(ticker, api_key).await?)
+}
+
+fn eodhd<'a>(
+    provider: &'a Provider,
+    what: &str,
+) -> Result<&'a crate::adapters::eodhd::EodhdProvider, ProviderError> {
+    match provider {
+        Provider::Eodhd(eodhd) => Ok(eodhd),
+        _ => Err(ProviderError::Unsupported {
+            detail: what.to_string(),
+        }),
+    }
+}
+
+/// PURE: one conversion of the hundredths, one normalization, one digest, whatever the fetch.
+fn canonical(
+    tag: &'static str,
+    ticker: &str,
+    raw: RawFetch,
+) -> Result<FetchedFinancials, IngestionError> {
     let RawFetch {
         mut financials,
         mut latest_price,
@@ -214,7 +292,7 @@ pub async fn fetch_canonical(
         interim,
         sector,
         company,
-    } = provider.fetch_fundamentals(ticker, api_key).await?;
+    } = raw;
     // Owner decision 2026-10-01: a listing in hundredths (GBX…) has its PRICES converted to the
     // major unit here — the one place — before `normalize`, the digest or the app read them.
     let listing_subunit = crate::subunit::convert_prices(&mut financials, &mut latest_price);
@@ -222,10 +300,10 @@ pub async fn fetch_canonical(
     let reported_currencies = reported_currencies(&financials);
     let statement_currency = statement_currency(&financials);
     let canonical = normalize(financials)?;
-    let digest = dependency_digest(provider.tag(), ticker, &canonical);
+    let digest = dependency_digest(tag, ticker, &canonical);
     Ok(FetchedFinancials {
         canonical,
-        provider: provider.tag(),
+        provider: tag,
         native_currency,
         listing_subunit,
         reported_currencies,
@@ -317,10 +395,7 @@ pub async fn fetch_closes(
     listing_subunit: Option<&str>,
     from: jiff::civil::Date,
 ) -> Result<Vec<SessionClose>, IngestionError> {
-    let Provider::Eodhd(eodhd) = provider else {
-        let detail = "the closes of several sessions".to_string();
-        return Err(ProviderError::Unsupported { detail }.into());
-    };
+    let eodhd = eodhd(provider, "the closes of several sessions")?;
     let closes = eodhd.fetch_closes(ticker, api_key, from).await?;
     if !listing_subunit.is_some_and(crate::subunit::is_subunit_listing) {
         return Ok(closes);

@@ -6,7 +6,7 @@
 //! adds one whole revision with its author (AD-9). Judgments are written only here, by a signed-in
 //! member's command (INV-1).
 
-use crate::studies::StudyView;
+use crate::studies::{Reading, StudyView};
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::{SignedDuration, Timestamp};
 use rust_decimal::Decimal;
@@ -516,10 +516,16 @@ impl Services {
             None => serde_json::from_str(&stored.revision.judgment)
                 .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?,
         };
-        // The notes are not read again for each move: the page keeps those of the study.
         let now = self.clock.now();
-        self.view_at(member, stored, judgment, typed_currency, now, false)
-            .await
+        self.view_at(
+            member,
+            stored,
+            judgment,
+            typed_currency,
+            now,
+            Reading::Preview,
+        )
+        .await
     }
 
     /// Restore the state before the caller's latest entry of this editing session that is not

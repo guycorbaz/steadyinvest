@@ -17,7 +17,7 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	failOnErrors(second);
 	await second.goto('/provider');
 
-	// EXMPL.SW and HAND.SW take two requests with a pause of a second: the run lasts longer than
+	// EXMPL.SW and HAND.SW take four requests with a pause of a second: the run lasts longer than
 	// the two clicks.
 	const windows = [first, second];
 	const button = (page: (typeof windows)[0]) =>
@@ -38,7 +38,7 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	const rows = first.getByRole('row');
 	await expect(rows).toHaveCount(3);
 	const moment = /^\s*\d\d\.\d\d\.\d{4} \d\d:\d\d\s*$/;
-	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'à la main', '1', /^1/, '2']);
+	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'à la main', '1', /^1/, '4']);
 	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'à la main', '0', '0', '0']);
 	await rows.nth(1).locator('summary').click();
 	await expect(first.getByText('symbole inconnu : HAND.SW')).toBeVisible();

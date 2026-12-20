@@ -4,6 +4,7 @@
 	import * as server from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
+	import WaitingSplits from '#lib/WaitingSplits.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
 	import { positionText } from '#lib/verdict.ts';
@@ -44,6 +45,11 @@
 			done = t('watchlist-removed', { symbol });
 		});
 		refusal ??= await session.attempt(read);
+	}
+
+	async function rejected(said: string | null) {
+		done = said;
+		refusal = await session.attempt(read);
 	}
 
 	onMount(async () => {
@@ -126,6 +132,7 @@
 						<dt class="text-muted">{t('watchlist-zone')}</dt>
 						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
 					</dl>
+					<WaitingSplits splits={line.waiting_splits} onrejected={rejected} />
 				</li>
 			{/each}
 		</ul>
@@ -156,6 +163,7 @@
 									<span class="font-medium">{line.symbol}</span>
 								{/if}
 								{#if line.company?.name}<span class="block text-muted">{line.company.name}</span>{/if}
+								<WaitingSplits splits={line.waiting_splits} onrejected={rejected} />
 							</th>
 							<td class="px-3 py-2 whitespace-nowrap">
 								{line.price ? `${amount(line.price.value)} ${line.price.currency}` : t('watchlist-unknown')}

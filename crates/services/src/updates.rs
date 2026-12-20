@@ -9,8 +9,10 @@ use jiff::{Timestamp, ToSpan};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
-use steadyinvest_ingestion::{IngestionError, Provider, ProviderError, fetch_closes};
-use steadyinvest_store::{JobStore, NewFact, RunLine, RunSecurity, StartedRun, StoreError};
+use steadyinvest_ingestion::{IngestionError, Provider, ProviderError, fetch_closes, fetch_splits};
+use steadyinvest_store::{
+    JobStore, NewFact, RunLine, RunSecurity, StartedRun, StoreError, WaitingSplit,
+};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -171,6 +173,8 @@ pub struct UpdateState {
     pub running: bool,
     /// The latest first.
     pub runs: Vec<RunLine>,
+    /// Of every followed or studied security (E04-REQ-29).
+    pub waiting_splits: Vec<WaitingSplit>,
 }
 
 /// What a run does in each phase: the real work, or a stub in a test.
@@ -221,9 +225,16 @@ struct Work {
 impl Phases for Work {
     async fn work(&self, phase: Phase) -> Result<(), Cause> {
         match phase {
+            Phase::Splits => {
+                let done = self.each_security(phase).await;
+                if let Err(cause) = done {
+                    self.leave(Phase::Prices, cause).await;
+                }
+                done
+            }
             Phase::Prices => self.each_security(phase).await,
-            // The places of the next stories: splits (2), rates (5), statements (6).
-            Phase::Splits | Phase::Rates | Phase::Statements => Ok(()),
+            // The places of the next stories: rates (5), statements (6).
+            Phase::Rates | Phase::Statements => Ok(()),
         }
     }
 }
@@ -232,17 +243,53 @@ impl Work {
     /// What a phase does for one security.
     async fn update(&self, phase: Phase, security: &RunSecurity) -> Result<(), Cause> {
         match phase {
+            Phase::Splits => self.store_splits(security).await,
             Phase::Prices => self.store_closes(security).await,
-            Phase::Splits | Phase::Rates | Phase::Statements => Ok(()),
+            Phase::Rates | Phase::Statements => Ok(()),
+        }
+    }
+
+    /// The securities of a phase. The statements phase leaves out those with a waiting split: their
+    /// statements may be on the new scale already (E04-REQ-27).
+    async fn securities_of(&self, phase: Phase) -> Result<Vec<RunSecurity>, StoreError> {
+        let mut securities = self.job.securities_to_update().await?;
+        if phase == Phase::Statements {
+            let held = self.job.securities_held().await?;
+            securities.retain(|s| !held.contains(&s.id));
+        }
+        Ok(securities)
+    }
+
+    /// The run stops before this phase: every security bears the cause, so that none passes for
+    /// updated. A server that stops or fails leaves them without a result.
+    async fn leave(&self, phase: Phase, cause: Cause) {
+        if matches!(cause, Cause::Server | Cause::ServerStopped) {
+            return;
+        }
+        let left = async {
+            let now = self.services.clock.now();
+            for security in self.securities_of(phase).await? {
+                let (code, why) = (phase.code(), Some(cause.code()));
+                self.job
+                    .record_result(self.run, code, security.id, why, now)
+                    .await?;
+            }
+            Ok::<_, StoreError>(())
+        };
+        if let Err(e) = left.await {
+            own_failure(self.run)(e);
         }
     }
 
     /// Do the phase for each security, and record its result before the next one. Once a cause stops
     /// the run, the securities left get that cause. A server that stops, or a database that fails, leaves
     /// them without a result: the cause is then that of the run alone.
+    ///
+    /// Three answers 403 in a row on the split feed end that phase, not the run: the subscription may
+    /// cover the prices without the splits, and the prices phase tells about the key.
     async fn each_security(&self, phase: Phase) -> Result<(), Cause> {
         let failure = own_failure(self.run);
-        let securities = self.job.securities_to_update().await.map_err(&failure)?;
+        let securities = self.securities_of(phase).await.map_err(&failure)?;
         let mut refused = 0;
         // Without a key, no security is worth a start, and a run of none says so too.
         let mut done = self.key.as_ref().map(|_| ()).map_err(|cause| *cause);
@@ -272,10 +319,49 @@ impl Work {
             if let Some(cause) = cause.filter(|c| c.stops_the_run()) {
                 done = Err(cause);
             } else if refused == REFUSED_IN_A_ROW {
-                done = Err(Cause::KeyRefused);
+                done = Err(match phase {
+                    Phase::Splits => Cause::NotInPlan,
+                    _ => Cause::KeyRefused,
+                });
             }
         }
-        done
+        done.or_else(|cause| {
+            if cause.stops_the_run() {
+                Err(cause)
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    /// Read the split feed of one security with one request, and record its new entries
+    /// (E04-REQ-22 to 25).
+    async fn store_splits(&self, security: &RunSecurity) -> Result<(), Cause> {
+        let key = self.key.as_ref().map_err(|cause| *cause)?;
+        let symbol = &security.symbol;
+        let feed = fetch_splits(&self.provider, symbol, Some(key))
+            .await
+            .map_err(|e| self.not_updated(symbol, key, &e))?;
+        let feed = crate::splits::to_store(&feed);
+        let now = self.services.clock.now();
+        self.job
+            .record_splits(self.run, symbol, &feed, self.provider.tag(), now)
+            .await
+            .map_err(own_failure(self.run))?;
+        Ok(())
+    }
+
+    /// The cause of a failed request, after its details went to the log without the key.
+    fn not_updated(&self, symbol: &str, key: &str, error: &IngestionError) -> Cause {
+        let cause = Cause::of(error);
+        tracing::warn!(
+            run = %self.run,
+            ticker = symbol,
+            cause = cause.code(),
+            error = without_key(&error.to_string(), key),
+            "a security is not updated"
+        );
+        cause
     }
 
     /// Fetch the closes of one security with one request, never sent again in this run
@@ -293,17 +379,7 @@ impl Work {
         let from = since.unwrap_or_else(|| today.saturating_sub(FIRST_YEARS.years()));
         let closes = fetch_closes(&self.provider, symbol, Some(key), subunit, from)
             .await
-            .map_err(|e| {
-                let cause = Cause::of(&e);
-                tracing::warn!(
-                    run = %self.run,
-                    ticker = symbol,
-                    cause = cause.code(),
-                    error = without_key(&e.to_string(), key),
-                    "a security is not updated"
-                );
-                cause
-            })?;
+            .map_err(|e| self.not_updated(symbol, key, &e))?;
         if closes.is_empty() {
             return Err(Cause::NoClose);
         }
@@ -377,6 +453,7 @@ impl Services {
             limit_reached: calls.stopped,
             running,
             runs,
+            waiting_splits: self.store.waiting_splits(None).await?,
         })
     }
 
@@ -516,7 +593,7 @@ mod tests {
     use super::*;
     use crate::{Clock, SystemClock};
     use steadyinvest_store::testing::TestDatabase;
-    use steadyinvest_store::{Profile, Store};
+    use steadyinvest_store::{FeedSplit, Profile, Store};
 
     /// Each phase records one result through the job, after it found those of the phases before it
     /// from another connection.
@@ -580,6 +657,70 @@ mod tests {
             assert_eq!(run.failed.len(), phases);
             store.job().end_run(started, None, now).await.unwrap();
         }
+        db.remove().await;
+    }
+
+    /// E04-REQ-27 — the statements phase works on the securities without a waiting split alone. The
+    /// phase itself, with its request, comes with story 6.
+    #[tokio::test]
+    async fn a_waiting_split_holds_the_statements_of_its_security_alone() {
+        let db = TestDatabase::create().await;
+        let store = db.store().await;
+        let services = Services::new(
+            store.clone(),
+            Arc::new(SystemClock),
+            db.private_folder.clone(),
+        )
+        .unwrap();
+        let now = SystemClock.now();
+        let profile = Profile {
+            name: None,
+            exchange: None,
+            quote_currency: "CHF".to_string(),
+            statement_currency: None,
+            provider: "eodhd".to_string(),
+            listing_subunit: None,
+        };
+        db.run_as_owner(
+            "INSERT INTO members VALUES (gen_random_uuid(), 'Anna', 'anna', 'x', 'studies', 'en', \
+             now(), false, NULL)",
+        )
+        .await;
+        for symbol in ["FREE.SW", "HELD.SW"] {
+            let fetched = store.record_fetch(symbol, &profile, &[], None, now);
+            let id = fetched.await.unwrap();
+            db.run_as_owner(&format!(
+                "INSERT INTO watchlist_events SELECT gen_random_uuid(), '{id}', id, 'follow', \
+                 now() FROM members"
+            ))
+            .await;
+        }
+        let started = store.job().start_run("manual", None, now).await.unwrap();
+        let started = started.unwrap();
+        let feed = [FeedSplit {
+            date: jiff::civil::date(9999, 1, 1),
+            new_shares: 2.into(),
+            old_shares: 1.into(),
+        }];
+        let recorded = store
+            .job()
+            .record_splits(started.id, "HELD.SW", &feed, "eodhd", now);
+        assert!(recorded.await.unwrap());
+        let work = Work {
+            key: Ok("key".to_string()),
+            ..services.work_of(started.id)
+        };
+        let symbols = async |phase| {
+            let found = work.securities_of(phase).await.unwrap();
+            found.into_iter().map(|s| s.symbol).collect::<Vec<_>>()
+        };
+        assert_eq!(symbols(Phase::Prices).await, ["FREE.SW", "HELD.SW"]);
+        assert_eq!(symbols(Phase::Statements).await, ["FREE.SW"]);
+        work.each_security(Phase::Statements).await.unwrap();
+        let done = store
+            .run_as_application("SELECT FROM run_results WHERE phase = 'statements'")
+            .await;
+        assert_eq!(done.unwrap(), 1, "the held one got no request");
         db.remove().await;
     }
 

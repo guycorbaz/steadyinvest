@@ -32,6 +32,15 @@ pub struct SessionClose {
     pub close: Decimal,
 }
 
+/// One entry of a split feed, as the provider states it: `new_shares` for `old_shares`, both
+/// positive. Spin-offs and small share dividends come in the same feed (ABB 1.036, TSMC 1.005).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitEntry {
+    pub date: jiff::civil::Date,
+    pub new_shares: Decimal,
+    pub old_shares: Decimal,
+}
+
 /// What an adapter returns (Story 4.4): the `core` [`RawFinancials`] **plus** the present market
 /// price — the **latest `/eod` close**, if the provider supplies one. The latest price is a present
 /// market fact for the §4 zone marker (FR40), **not** an SSG calc input, so it rides this

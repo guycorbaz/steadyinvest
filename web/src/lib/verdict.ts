@@ -44,6 +44,7 @@ export function ratioText(ratio: Ratio): string {
 export function reasonsText(reasons: Verdict['reasons']): string {
 	return reasons
 		.map((reason) => {
+			if (reason === 'waiting_split') return t('verdict-reason-waiting-split');
 			if (reason === 'missing') return t('verdict-reason-missing');
 			if (reason === 'to_review') return t('verdict-reason-to-review');
 			if (reason === 'proposed') return t('verdict-reason-proposed');
@@ -242,6 +243,12 @@ export function blockerItems(
 				counted.set(b.kind, entry);
 				items.push({ key: b.kind, text: '', place: b });
 			}
+			continue;
+		}
+		if (b.kind === 'waiting_split') {
+			const names = { ratio: b.ratio, date: shortDay(b.date) };
+			const text = t('validation-blocker-waiting-split', names);
+			items.push({ key: `${b.kind}:${b.date}`, text, place: b });
 			continue;
 		}
 		const key = 'field' in b ? `${b.kind}:${b.field}` : b.kind;

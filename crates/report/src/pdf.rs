@@ -2371,6 +2371,7 @@ pub(crate) mod tests {
     /// The study PDF of a draft study in English, without concerns.
     pub(crate) fn render(study: &Study, facts: &MarketFacts, numbers: NumberStyle) -> Vec<u8> {
         let input = crate::study::StudyPdf {
+            waiting_split: false,
             study,
             facts,
             numbers,
@@ -3510,6 +3511,7 @@ pub(crate) mod tests {
         let facts = demo_facts();
         let frame = crate::form::build_frame(&study, &facts).unwrap();
         let input = crate::study::StudyPdf {
+            waiting_split: false,
             study: &study,
             facts: &facts,
             numbers: NumberStyle::Comma,

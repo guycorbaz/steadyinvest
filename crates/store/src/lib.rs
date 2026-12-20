@@ -12,6 +12,7 @@ mod notes;
 mod rights;
 mod runs;
 mod securities;
+mod splits;
 mod studies;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -25,6 +26,7 @@ pub use members::Change;
 pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
 pub use runs::BackupRun;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
+pub use splits::{FeedSplit, Rejection, SplitState, StoredSplit, WaitingSplit};
 pub use studies::{
     AdminEnd, Creation, EditSession, Editor, LockState, LockTaking, LockTime, NewEntry, NewStudy,
     Pinned, Revision, RevisionState, SessionEnd, SessionRevision, Signal, StoredStudy, StudyLine,

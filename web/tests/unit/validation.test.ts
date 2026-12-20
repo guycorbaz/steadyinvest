@@ -9,6 +9,7 @@ import {
 	blockerItems,
 	criterionName,
 	criterionText,
+	reasonsText,
 	rowName,
 	rowValue,
 	stateText
@@ -110,4 +111,20 @@ test('the panel counts the figures of each kind and names each judgment, each wi
 	expect(blockerItems([{ kind: 'already_validated' }], String)[0]?.text).toBe(
 		'Already validated, nothing changed since'
 	);
+});
+
+test('a waiting split is a blocker of its own and a reason of the verdict', () => {
+	const split: Blocker = { kind: 'waiting_split', date: '2027-03-14', ratio: '1.036:1' };
+	useLanguage('en');
+	const text = 'Split 1.036:1 of 14.03.2027 awaiting confirmation';
+	expect(blockerItems([split, { kind: 'already_validated' }], String).map((i) => i.text)).toEqual([
+		text,
+		'Already validated, nothing changed since'
+	]);
+	expect(reasonsText(['waiting_split'])).toBe('a split awaits confirmation');
+	useLanguage('fr');
+	expect(blockerItems([split], String)[0]?.text).toBe(
+		'Split 1.036:1 du 14.03.2027 en attente de confirmation'
+	);
+	expect(reasonsText(['waiting_split'])).toBe('un split attend une confirmation');
 });

@@ -25,8 +25,8 @@ pub const KEY: &str = "TestKey.0123456789abcdef";
 pub struct SetPaceClock {
     start: Instant,
     offset: Mutex<Duration>,
-    /// Once set, a wait in line never ends.
-    stuck: std::sync::atomic::AtomicBool,
+    /// So many waits in line are left that end.
+    waits_left: std::sync::atomic::AtomicUsize,
 }
 
 impl SetPaceClock {
@@ -34,13 +34,19 @@ impl SetPaceClock {
         Arc::new(Self {
             start: Instant::now(),
             offset: Mutex::default(),
-            stuck: Default::default(),
+            waits_left: usize::MAX.into(),
         })
     }
 
     /// Every later wait in line never ends.
     pub fn stick(&self) {
-        self.stuck.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.stick_after(0);
+    }
+
+    /// Every wait in line after the next `waits` never ends.
+    pub fn stick_after(&self, waits: usize) {
+        self.waits_left
+            .store(waits, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn at(&self) -> Duration {
@@ -54,7 +60,10 @@ impl PaceClock for SetPaceClock {
     }
 
     fn sleep(&self, wait: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        if self.stuck.load(std::sync::atomic::Ordering::SeqCst) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let left = self.waits_left.load(SeqCst);
+        self.waits_left.store(left.saturating_sub(1), SeqCst);
+        if left == 0 {
             return Box::pin(std::future::pending());
         }
         *self.offset.lock().unwrap() += wait;
@@ -108,6 +117,9 @@ impl IntoResponse for Failure {
 struct Inner {
     fundamentals: HashMap<String, Value>,
     eod: HashMap<String, Value>,
+    splits: HashMap<String, Value>,
+    /// Answers to `/splits` that take the place of the feed.
+    failing_splits: HashMap<String, Failure>,
     /// Answers to `/eod` that take the place of the prices.
     failing: HashMap<String, Failure>,
     /// Requests for this symbol get no answer.
@@ -222,9 +234,15 @@ async fn answer(
     {
         return failure.clone().into_response();
     }
+    if what == "splits"
+        && let Some(failure) = inner.failing_splits.get(&symbol)
+    {
+        return failure.clone().into_response();
+    }
     let found = match what.as_str() {
         "fundamentals" => inner.fundamentals.get(&symbol).cloned(),
         "eod" => inner.eod.get(&symbol).cloned(),
+        "splits" if inner.splits.contains_key(&symbol) => inner.splits.get(&symbol).cloned(),
         "splits" if inner.eod.contains_key(&symbol) => Some(json!([])),
         _ => None,
     };
@@ -260,6 +278,24 @@ impl Eodhd {
     pub fn serve_prices(&self, symbol: &str, bars: Value) {
         let mut inner = self.inner.lock().unwrap();
         inner.eod.insert(symbol.to_string(), bars);
+    }
+
+    /// The split feed of `symbol`, from now on: its dates and its ratios as EODHD writes them.
+    pub fn serve_splits(&self, symbol: &str, entries: &[(&str, &str)]) {
+        let entry = |(date, split): &(&str, &str)| json!({ "date": date, "split": split });
+        let feed = Value::Array(entries.iter().map(entry).collect());
+        self.inner
+            .lock()
+            .unwrap()
+            .splits
+            .insert(symbol.to_string(), feed);
+    }
+
+    /// Answer the next requests for the split feed of `symbol` with this failure.
+    pub fn fail_splits(&self, symbol: &str, status: u16) {
+        let failure = Failure::constructed(status);
+        let mut inner = self.inner.lock().unwrap();
+        inner.failing_splits.insert(symbol.to_string(), failure);
     }
 
     /// Give no answer to the requests for `symbol`.

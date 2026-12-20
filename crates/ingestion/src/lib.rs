@@ -20,13 +20,14 @@ pub mod ticker;
 
 pub use error::{IngestionError, ProviderError};
 pub use fetch::{
-    FakeProvider, FetchedFinancials, FieldKind, Provider, dependency_digest, fetch_canonical,
-    fetch_close, fetch_closes, fetch_fx_rate, fetch_price, min_request_interval, supports,
+    FakeProvider, FetchedCompany, FetchedFinancials, FieldKind, Provider, dependency_digest,
+    fetch_canonical, fetch_close, fetch_closes, fetch_company, fetch_fx_rate, fetch_price,
+    fetch_splits, min_request_interval, supports,
 };
 pub use interim::{InterimPeriod, NoTrailingEps, PeriodCheck, ToCheck, TrailingEps};
 pub use meter::{CallMeter, FUNDAMENTALS_CALLS, OTHER_CALLS};
 pub use pace::{CUT_PAUSE, EODHD_PAUSE, PaceClock, Pacer, TokioClock, watch_departures};
-pub use provider::{DatedClose, MarketDataProvider, SessionClose};
+pub use provider::{DatedClose, MarketDataProvider, SessionClose, SplitEntry};
 pub use subunit::{is_subunit_listing, subunit_major};
 
 // Re-export the canonical types callers need to stamp cells, so they need not also reach into

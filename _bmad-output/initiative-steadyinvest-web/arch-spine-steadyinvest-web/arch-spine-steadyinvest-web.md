@@ -123,7 +123,7 @@ flowchart TD
 - **Rule:** The job connects with its own PostgreSQL role. That role has no write permission on studies, group records or proposals.
 - **Rule:** At each start, the server creates or updates this role with a new random password that it keeps in memory only. A new table is protected history until `store` lists it as changeable.
 - **Rule:** The application role has no UPDATE or DELETE permission on history tables (INV-4). A test checks both roles at every build.
-- **Built (epic 4, story 1):** `store::JobStore` is the only way to the job's role, and holds only what a run may do. The job adds to facts, splits, exchange rates, runs, their results and ends, the calls and the stops; it changes and deletes nothing, and reads neither members nor sessions.
+- **Built (epic 4, story 1):** `store::JobStore` is the only way to the job's role, and holds only what a run may do. The job adds to facts, splits, exchange rates, runs, their results and ends, the calls and the stops; it changes and deletes nothing, and reads neither members nor sessions. It records the entries of the split feed, never a decision about one.
 
 ### AD-8 — Lock and version on every study write
 - **Binds:** shared studies, automatic data, local AI agents
@@ -149,6 +149,7 @@ flowchart TD
 - **Rule:** `store` keeps prices as traded. Every per-share value, quantity and stop states the date of its share basis.
 - **Rule:** A new entry in the split feed suspends that security's price alerts. A member confirms or rejects it; only confirmation rescales, by adding records.
 - **Why:** the feed also lists spin-offs and small share dividends, as for ABB and TSMC.
+- **Built (epic 4, story 2, 2026-12-20):** an entry of the feed is a security, a date and a ratio compared by value. Dated before the day (UTC) of the first fetch of its security, it is history; from that day on it waits, whatever its ratio. Another ratio for the same date is a new revision that waits in place of the earlier one. A decision (`split_decisions`, written by the application role only) holds for its date and ratio, so a rejected entry that stays in the feed, or comes back, does not wait again. Prices are rebased with the stored splits that are history or confirmed, never with the feed. `services::price_alerts` says whether the alerts of a security are suspended and by which splits. The phase of the statements leaves out a security with a waiting split.
 
 ### AD-12 — One nightly run with fixed phases
 - **Binds:** automatic data, shared portfolio, warnings and reviews

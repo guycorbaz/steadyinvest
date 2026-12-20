@@ -155,6 +155,20 @@ runs-under-way = en cours
 runs-unknown = —
 runs-stopped = Arrêtée : { $cause }
 runs-failed-with = { $cause } : { $symbols }
+runs-failed-splits = Liste des splits, { $cause } : { $symbols }
+
+## Splits that await a member
+
+splits-title = Splits en attente de confirmation
+split-waiting = Split { $ratio } du { $date } en attente de confirmation. Alertes de cours suspendues.
+split-reject = Rejeter
+split-reject-of = Rejeter le split { $ratio } du { $date }, { $symbol }
+split-reject-title = Rejeter le split { $ratio } du { $date }, { $symbol } ?
+split-reject-explanation = Le split n'est pas appliqué : aucun cours et aucun jugement ne change. La suspension des alertes de cours prend fin, et ce split n'attend plus de décision. Rien n'annule un rejet.
+split-rejected = Split { $ratio } du { $date } rejeté, { $symbol }.
+
+## Causes
+
 cause-no-key = aucune clé
 cause-key-refused = clé refusée
 cause-not-in-plan = hors de l'abonnement EODHD
@@ -376,6 +390,7 @@ error-provider-refused = { $reason ->
 error-budget-reached = Le budget d'appels du jour est atteint. Le serveur n'envoie aucune demande à EODHD avant 00:00 UTC. Un administrateur peut changer le budget sur la page Fournisseur de données.
 error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
 error-run-going = Une mise à jour est en cours.
+error-no-waiting-split = Ce split n'attend plus de décision.
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.
 error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.
@@ -498,6 +513,7 @@ verdict-reason-to-review = chiffres non vérifiés
 verdict-reason-proposed = une valeur proposée
 verdict-reason-stale = cours de plus de 7 jours
 verdict-reason-low-confidence = moins de 5 années complètes
+verdict-reason-waiting-split = un split attend une confirmation
 verdict-reason-draft = non validée
 verdict-unavailable = Pas de verdict : les chiffres de cette étude ne se calculent pas ensemble.
 error-no-proposal = Il n'y a pas de droite, donc rien n'est proposé. Saisissez une valeur.
@@ -541,6 +557,7 @@ validation-blocker-few-years = Moins de 5 années complètes
 validation-blocker-no-figures = Les chiffres ne se calculent pas ensemble
 validation-blocker-not-full = Verdict pas encore complet : l'étude est relue
 validation-blocker-already-validated = Déjà validée, rien n'a changé depuis
+validation-blocker-waiting-split = Split { $ratio } du { $date } en attente de confirmation
 validation-draft = Brouillon, jamais validée
 validation-validated-by = Validée par { $name } le { $date }
 validation-changed-by = Validée par { $name } le { $date }, dernière révision par { $changer } le { $changed }

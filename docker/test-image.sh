@@ -21,7 +21,7 @@ export DOWNLOADS=$files/downloads
 unset STEADYINVEST_DATABASE_PASSWORD
 export SMTP_PASSWORD=smtp-only-for-this-test-5b2c
 # Never a real key, and never the real EODHD: the server asks a stand-in that serves the answers
-# of eodhd-stand-in/, written for this test for a company that does not exist.
+# of eodhd-stand-in/, constructed for this test for companies that do not exist.
 export PROVIDER_KEY=TestKey.only-for-this-test-9c4e
 
 compose() { docker compose --env-file /dev/null -p "$project" "${compose_files[@]}" "$@"; }
@@ -141,6 +141,9 @@ browse "$http" notes
 
 echo "An administrator updates the prices by hand, one run at a time"
 browse "$http" updates
+
+echo "A split suspends its security on three pages until a member rejects it"
+browse "$http" splits
 
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"

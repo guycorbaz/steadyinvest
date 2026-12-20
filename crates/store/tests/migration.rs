@@ -1,7 +1,9 @@
 //! An update of the server keeps what the members wrote: a filled database goes through the
 //! migrations of epic 4, and each earlier column keeps its values.
 
+use rust_decimal::Decimal;
 use steadyinvest_store::testing::TestDatabase;
+use steadyinvest_store::{FeedSplit, NewFact, Profile, SplitState, StoreError};
 
 /// Accounts, as the version with structure 3 wrote them.
 const ACCOUNTS: [&str; 6] = [
@@ -92,7 +94,7 @@ async fn a_filled_database_keeps_every_value_through_the_migrations() {
     for (table, digest) in &before {
         assert!(!digest.starts_with("0:"), "{table} holds something");
     }
-    // The start of the server: the backup before the migration, then structure 10.
+    // The start of the server: the backup before the migration, then the structures of epic 4.
     let store = db.store().await;
     let tables: Vec<String> = before.iter().map(|(t, _)| t.clone()).collect();
     assert_eq!(digests(&tables).await, before);
@@ -103,5 +105,66 @@ async fn a_filled_database_keeps_every_value_through_the_migrations() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].since.as_deref(), Some("2026-12-09"));
     assert!(found[0].fetched);
+    db.remove().await;
+}
+
+/// A server before story 2 rebased the yearly highs and lows with the whole split feed. After the
+/// update, the splits dated before its first fetch are history: the next fetch changes no figure.
+/// One dated since then waits.
+#[tokio::test]
+async fn the_splits_before_the_first_fetch_of_an_existing_security_are_history() {
+    let db = TestDatabase::create().await;
+    db.migrate_up_to(9).await;
+    for statement in ACCOUNTS.iter().chain(&STUDIES) {
+        db.run_as_owner(statement).await;
+    }
+    // The high of 2023 as that server stored it: 96, through the split 2:1 of 2024.
+    db.run_as_owner(
+        "INSERT INTO facts VALUES (gen_random_uuid(), '00000000-0000-7000-8000-000000000011', \
+         'high_price', '2023', 1, 48, 'CHF', 'eodhd', '2026-12-10T08:00Z', NULL)",
+    )
+    .await;
+    let store = db.store().await;
+    let split = |date: &str, new: i64| FeedSplit {
+        date: date.parse().unwrap(),
+        new_shares: new.into(),
+        old_shares: Decimal::ONE,
+    };
+    let feed = [
+        split("2008-06-30", 10),
+        split("2024-06-01", 2),
+        split("2026-12-09", 5),
+        split("2026-12-12", 3),
+    ];
+    let before = db.digest("facts").await;
+    let figures = |accepted: &[FeedSplit]| {
+        assert_eq!(accepted, &feed[..3]);
+        let high = NewFact {
+            kind: "high_price".to_string(),
+            period: "2023".to_string(),
+            value: Decimal::from(96) / accepted[1].new_shares,
+            currency: "CHF".to_string(),
+        };
+        let profile = Profile {
+            name: Some("Example Foods SA".to_string()),
+            exchange: Some("SW".to_string()),
+            quote_currency: "CHF".to_string(),
+            statement_currency: Some("CHF".to_string()),
+            provider: "eodhd".to_string(),
+            listing_subunit: None,
+        };
+        Ok::<_, StoreError>((profile, vec![high]))
+    };
+    let now = "2026-12-20T08:00:00Z".parse().unwrap();
+    store
+        .record_company("NESN.SW", &feed, "eodhd", None, now, figures)
+        .await
+        .unwrap();
+    assert_eq!(db.digest("facts").await, before, "no new revision");
+    let stored = store.splits("NESN.SW").await.unwrap();
+    let states: Vec<_> = stored.iter().map(|s| s.state).collect();
+    use SplitState::{History, Waiting};
+    assert_eq!(states, [History, History, History, Waiting]);
+    assert_eq!(store.waiting_splits(None).await.unwrap().len(), 1);
     db.remove().await;
 }
