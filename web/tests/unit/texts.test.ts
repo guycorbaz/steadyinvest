@@ -31,6 +31,16 @@ test('the names put together at run time exist', () => {
 	const kinds = [...read('../crates/store/src/backup.rs').matchAll(/=> "([a-z-]+)",/g)];
 	expect(kinds).toHaveLength(4);
 	levels.push(...kinds.map((m) => `backups-kind-${m[1]}`));
+	const updates = read('../crates/services/src/updates.rs');
+	const codes = (name: string) => {
+		const [, body] = updates.split(new RegExp(`impl ${name} \\{`));
+		const matched = body!.slice(0, body!.indexOf('\n}')).matchAll(/Self::\w+ => "(\w+)"/g);
+		return [...matched].map((m) => m[1]!.replaceAll('_', '-'));
+	};
+	expect(codes('Cause')).toHaveLength(12);
+	expect(codes('RunKind')).toContain('manual');
+	levels.push(...codes('Cause').map((code) => `cause-${code}`));
+	levels.push(...codes('RunKind').map((code) => `runs-kind-${code}`));
 	const languages = globSync('*', { cwd: '../locales' }).map((code) => `language-${code}`);
 	expect(languages).toHaveLength(2);
 	expect([...levels, ...languages].filter((id) => !texts.has(id))).toEqual([]);

@@ -33,4 +33,14 @@ test('an administrator saves the provider key and never sees it again', async ({
 	await page.reload();
 	await expect(page.getByText(/^Une clé est enregistrée\./)).toBeVisible();
 	expect(await page.content()).not.toContain(key);
+
+	// The first update, before any security: it ends at once. `updates.test.ts` reads it again.
+	await expect(page.getByText("Il n'y a encore aucune mise à jour.")).toBeVisible();
+	await page.getByRole('button', { name: 'Mettre à jour maintenant' }).click();
+	await expect(
+		page.getByText(
+			'La mise à jour est terminée. Titres mis à jour : 0 ; non mis à jour : 0.'
+		)
+	).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByRole('row')).toHaveCount(2);
 });

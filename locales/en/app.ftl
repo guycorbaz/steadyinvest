@@ -130,6 +130,45 @@ provider-key-none = No key is saved yet.
 provider-save = Save the key
 provider-saved = The key is saved.
 
+budget-title = Daily call budget
+budget-used = { $used } of { $budget } calls used today. The day of EODHD ends at 00:00 UTC.
+budget-limit-reached = EODHD says that the limit of the account is reached. The server sends no request before 00:00 UTC.
+budget-label = Calls a day
+budget-hint = EODHD counts 10 calls for the statements of a company and 1 for any other request. Past the budget, the server sends no request, for updates and members alike.
+budget-save = Save the budget
+budget-saved = The budget is saved.
+
+runs-title = Updates
+runs-explanation = An update reads the new closing prices of every followed or studied security. It changes no judgment.
+runs-start = Update now
+runs-going = An update is under way. This page shows its result when it ends.
+runs-done = The update has ended: { $updated } updated, { $failed } not updated.
+runs-log = Last 30 updates
+runs-none = There is no update yet.
+runs-start-time = Start
+runs-end-time = End
+runs-kind = Kind
+runs-kind-manual = by hand
+runs-updated = Updated
+runs-failed = Not updated
+runs-calls = Calls
+runs-under-way = under way
+runs-unknown = —
+runs-stopped = Stopped: { $cause }
+runs-failed-with = { $cause }: { $symbols }
+cause-no-key = no key
+cause-key-refused = key refused
+cause-unknown-ticker = unknown ticker
+cause-limit-reached = limit of the EODHD account reached
+cause-budget-reached = daily budget reached
+cause-network = EODHD does not answer
+cause-provider-error = error at EODHD
+cause-unreadable-answer = unreadable answer
+cause-no-close = no closing price in the answer
+cause-no-unit = unit of the price unknown, fetch the company first
+cause-server = error of the server, see its log
+cause-server-stopped = stopped with the server
+
 watchlist-title = Watchlist
 watchlist-ticker = Ticker with its exchange suffix
 watchlist-ticker-hint = For example NESN.SW or AAPL.US.
@@ -332,8 +371,11 @@ error-unknown-ticker = EODHD does not know this ticker. Check the exchange suffi
 error-provider-refused = { $reason ->
         [key] EODHD refuses the saved key. An administrator checks it on the Data provider page.
         [plan] EODHD refuses this request: the plan of the EODHD account does not include it.
-       *[limit] The EODHD account has reached its usage limit. Try again later.
+       *[limit] The EODHD account has reached its usage limit. The server sends no request before 00:00 UTC.
     }
+error-budget-reached = The daily call budget is reached. The server sends no request to EODHD before 00:00 UTC. An administrator can change the budget on the Data provider page.
+error-invalid-budget = Type a whole number of calls between 1 and { $max }.
+error-run-going = A run is going.
 error-provider-unreachable = EODHD does not answer. Try again in a moment.
 error-provider-busy = Other fetches from EODHD are under way. Try again in a moment.
 error-provider-answer = The answer of EODHD cannot be read. The log of the server gives the reason.
