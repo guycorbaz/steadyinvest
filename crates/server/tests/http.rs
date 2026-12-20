@@ -325,6 +325,14 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
         ),
         ("GET", app("provider"), json!({}), admin),
         ("PUT", app("provider"), json!({ "key": "Key123" }), admin),
+        ("GET", app("provider/runs"), json!({}), admin),
+        ("POST", app("provider/runs"), json!({}), admin),
+        (
+            "PUT",
+            app("provider/budget"),
+            json!({ "daily_calls": 5 }),
+            admin,
+        ),
         ("POST", app("securities/fetch"), ticker.clone(), studies),
         ("GET", app("watchlist"), json!({}), Some("read_only")),
         ("POST", app("watchlist"), ticker.clone(), studies),
@@ -644,6 +652,54 @@ async fn an_administrator_makes_and_downloads_a_backup() {
         let got = here.get(&format!("/app/backups/{other}"), &admin).await;
         assert!(got.status.is_client_error(), "{other}");
     }
+    here.db.remove().await;
+}
+
+/// E04-REQ-01, 11, 19 and 20 — the budget, "Update now" and the log over HTTP.
+#[tokio::test]
+async fn an_administrator_updates_by_hand_and_reads_the_log() {
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let state = here.get("/app/provider/runs", &admin).await.body;
+    assert_eq!(
+        state,
+        json!({ "budget": 10000, "calls_today": 0, "limit_reached": false, "running": false,
+            "runs": [] })
+    );
+    let budget = async |calls: Value| {
+        let sent = json!({ "daily_calls": calls });
+        here.send("PUT", "/app/provider/budget", &admin, sent).await
+    };
+    assert_eq!(budget(json!(500)).await.status, StatusCode::NO_CONTENT);
+    let refused = budget(json!(0)).await;
+    assert_eq!(
+        refused.body,
+        json!({ "code": "invalid_budget", "params": { "max": 1_000_000 } })
+    );
+    assert_eq!(budget(json!("x")).await.body["code"], "invalid_request");
+
+    let started = here
+        .send("POST", "/app/provider/runs", &admin, json!({}))
+        .await;
+    assert_eq!(started.status, StatusCode::ACCEPTED);
+    let mut state = Value::Null;
+    for _ in 0..500 {
+        state = here.get("/app/provider/runs", &admin).await.body;
+        if state["running"] == false {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(state["budget"], 500);
+    assert_eq!(state["running"], false);
+    let run = &state["runs"][0];
+    assert_eq!(run["id"], started.body["id"]);
+    assert_eq!(run["kind"], "manual");
+    assert!(run["ended_at"].is_string());
+    assert_eq!(
+        (&run["updated"], &run["failed"], &run["calls"], &run["stop"]),
+        (&json!(0), &json!([]), &json!(0), &Value::Null)
+    );
     here.db.remove().await;
 }
 

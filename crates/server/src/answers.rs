@@ -73,6 +73,9 @@ impl From<Refusal> for Answer {
             Refusal::ProviderRefused(reason) => {
                 bad("provider_refused").with(json!({ "reason": reason.code() }))
             }
+            Refusal::BudgetReached => Self::new(StatusCode::CONFLICT, "budget_reached"),
+            Refusal::InvalidBudget { max } => bad("invalid_budget").with(json!({ "max": max })),
+            Refusal::RunGoing => Self::new(StatusCode::CONFLICT, "run_going"),
             Refusal::ProviderUnreachable => {
                 Self::new(StatusCode::BAD_GATEWAY, "provider_unreachable")
             }

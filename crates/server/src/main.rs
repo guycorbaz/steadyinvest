@@ -163,7 +163,11 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
         } => tracing::warn!("a request did not finish in time"),
     }
     // A backup answers its request at once and goes on: the stop waits for it too.
-    services.end_backups(STOP_WAIT).await;
+    // So does a run, which ends at once and records why.
+    tokio::join!(
+        services.end_backups(STOP_WAIT),
+        services.end_updates(STOP_WAIT)
+    );
     tracing::info!("the server has stopped");
     Ok(())
 }

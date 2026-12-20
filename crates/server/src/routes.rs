@@ -68,6 +68,8 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/backups", get(backups).post(request_backup))
         .route("/backups/{name}", get(download_backup))
         .route("/provider", get(provider).put(save_provider_key))
+        .route("/provider/runs", get(runs).post(start_run))
+        .route("/provider/budget", put(save_budget))
         .route("/securities/fetch", post(look_up))
         .route("/watchlist", get(watchlist).post(follow))
         .route("/watchlist/remove", post(stop_following))
@@ -630,6 +632,69 @@ async fn save_provider_key(
     shared
         .services
         .save_provider_key(&caller, &sent.key)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let state = shared.services.update_state(&caller).await?;
+    let runs: Vec<Value> = state
+        .runs
+        .into_iter()
+        .map(|run| {
+            let failed: Vec<Value> = run
+                .failed
+                .into_iter()
+                .map(|f| json!({ "symbol": f.symbol, "phase": f.phase, "cause": f.cause }))
+                .collect();
+            json!({
+                "id": run.id,
+                "kind": run.kind,
+                "started_at": run.started_at.to_string(),
+                "ended_at": run.ended_at.map(|at| at.to_string()),
+                "stop": run.stop,
+                "updated": run.updated,
+                "failed": failed,
+                "calls": run.calls,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "budget": state.budget,
+        "calls_today": state.calls_today,
+        "limit_reached": state.limit_reached,
+        "running": state.running,
+        "runs": runs,
+    })))
+}
+
+/// "Update now": answers once the run has started. The page follows it under the identifier given
+/// here.
+async fn start_run(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+) -> Reply<(StatusCode, Json<Value>)> {
+    let caller = caller(&shared, &headers).await?;
+    let (id, _) = shared.services.start_update(&caller).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "id": id }))))
+}
+
+#[derive(Deserialize)]
+struct SaveBudget {
+    daily_calls: i64,
+}
+
+async fn save_budget(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SaveBudget>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .save_daily_budget(&caller, sent.daily_calls)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
