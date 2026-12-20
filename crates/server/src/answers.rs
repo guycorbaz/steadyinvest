@@ -75,9 +75,19 @@ impl From<Refusal> for Answer {
             }
             Refusal::BudgetReached => Self::new(StatusCode::CONFLICT, "budget_reached"),
             Refusal::InvalidBudget { max } => bad("invalid_budget").with(json!({ "max": max })),
+            Refusal::InvalidRunPause { min, max } => {
+                bad("invalid_run_pause").with(json!({ "min": min, "max": max }))
+            }
             Refusal::RunGoing => Self::new(StatusCode::CONFLICT, "run_going"),
             Refusal::NoWaitingSplit => Self::new(StatusCode::CONFLICT, "no_waiting_split"),
             Refusal::AnnouncedSplit => Self::new(StatusCode::CONFLICT, "announced_split"),
+            Refusal::SplitInUse => Self::new(StatusCode::CONFLICT, "split_in_use"),
+            Refusal::SplitBesideAnother { date, ratio } => {
+                Self::new(StatusCode::CONFLICT, "split_beside_another")
+                    .with(json!({ "date": date, "ratio": ratio }))
+            }
+            Refusal::InvalidTime => bad("invalid_time"),
+            Refusal::InvalidTimeZone => bad("invalid_time_zone"),
             Refusal::ProviderUnreachable => {
                 Self::new(StatusCode::BAD_GATEWAY, "provider_unreachable")
             }

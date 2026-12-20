@@ -29,16 +29,11 @@ pub struct BackupState {
 /// A requested backup on its way: the file, or why there is none.
 pub type StartedBackup = JoinHandle<Result<BackupFile, Refusal>>;
 
-/// The latest moment at which a nightly backup was due.
+/// The latest moment at which a nightly backup was due. Its own schedule, in universal time, on
+/// the helper of the scheduled run; story 4 moves it to the installation's zone (E04-REQ-39).
 fn last_due(now: Timestamp) -> Option<Timestamp> {
-    let today = TimeZone::UTC.to_datetime(now).date();
-    let due = today.at(NIGHTLY_HOUR, 0, 0, 0);
-    let due = TimeZone::UTC.to_timestamp(due).ok()?;
-    Some(if due <= now {
-        due
-    } else {
-        due - SignedDuration::from_hours(24)
-    })
+    let at = jiff::civil::time(NIGHTLY_HOUR, 0, 0, 0);
+    crate::days::last_arrival(at, &TimeZone::UTC, now).map(|(_, due)| due)
 }
 
 impl Services {

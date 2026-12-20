@@ -22,8 +22,9 @@
 		names: Record<Growth, string>;
 		onmove: (field: LineJudgment, value: string) => void;
 		onsettle: (field: LineJudgment, value: string) => void;
+		onabandon?: () => void;
 	};
-	let { chart, frame, values, editing, names, onmove, onsettle }: Props = $props();
+	let { chart, frame, values, editing, names, onmove, onsettle, onabandon }: Props = $props();
 
 	const W = 640;
 	const H = 340;
@@ -212,6 +213,7 @@
 								snap(growthAt(p.from, p.years, clamp(scale.invert(domain!, py, bottom, top))))}
 							onmove={(value) => onmove(p.field, value)}
 							onsettle={(value) => onsettle(p.field, value)}
+							{onabandon}
 						/>
 				{/each}
 			</g>

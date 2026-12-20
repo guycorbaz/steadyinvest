@@ -131,12 +131,37 @@ impl Pacer {
         request: impl Future<Output = Result<T, E>>,
         cut: impl Fn(&E) -> bool,
     ) -> Result<T, E> {
-        let _turn = self.turn.lock().await;
-        let last = *self.last.lock().unwrap_or_else(|e| e.into_inner());
-        let wait = wait_before(last.at, self.clock.now(), last.pause);
-        if !wait.is_zero() {
+        self.paced_after(None, admitted, request, cut).await
+    }
+
+    /// The same, for a request that asks a pause of its own, such as one of a run (E04-REQ-100):
+    /// it leaves at least `own` after the end of the previous request, whoever sent it, and never
+    /// sooner than the line asks. It waits out of the turn, so that a request with the pause of the
+    /// line, such as a member's fetch, goes between two of them; it then waits its whole pause
+    /// again after that one.
+    pub async fn paced_after<T, E>(
+        &self,
+        own: Option<Duration>,
+        admitted: impl Future<Output = Result<(), E>>,
+        request: impl Future<Output = Result<T, E>>,
+        cut: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
+        let _turn = loop {
+            let turn = self.turn.lock().await;
+            let last = *self.last.lock().unwrap_or_else(|e| e.into_inner());
+            let pause = own.map_or(last.pause, |own| own.max(last.pause));
+            let wait = wait_before(last.at, self.clock.now(), pause);
+            if wait.is_zero() {
+                break turn;
+            }
+            if own.is_some() {
+                drop(turn);
+                self.clock.sleep(wait).await;
+                continue;
+            }
             self.clock.sleep(wait).await;
-        }
+            break turn;
+        };
         admitted.await?;
         let mut ended = Ended {
             clock: self.clock.as_ref(),
@@ -304,5 +329,174 @@ mod tests {
         let before = clock.at();
         pacer.paced(async {}).await;
         assert_eq!(clock.at() - before, CUT_PAUSE);
+    }
+
+    /// E04-REQ-100 — a run asks 5 s between its requests; a member who asks meanwhile goes between
+    /// two of them with the pause of the line, and the run then waits its whole pause again. One
+    /// thread, and the member queued on the turn while the run's first request is in flight: the
+    /// order never depends on scheduling.
+    #[tokio::test]
+    async fn a_run_keeps_its_own_pause_and_lets_a_member_through_between_two_requests() {
+        let run_pause = Duration::from_secs(5);
+        let clock = SetClock::new();
+        clock.advance(CUT_PAUSE);
+        let pacer = Arc::new(Pacer::new(EODHD_PAUSE, clock.clone()));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        // The run's first request says it is in flight, then waits for the gate.
+        let (in_flight, flying) = tokio::sync::oneshot::channel::<()>();
+        let in_flight = Arc::new(Mutex::new(Some(in_flight)));
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let request = {
+            let (clock, seen, in_flight, gate) =
+                (clock.clone(), seen.clone(), in_flight.clone(), gate.clone());
+            move |who: &'static str| {
+                let (clock, seen, in_flight, gate) =
+                    (clock.clone(), seen.clone(), in_flight.clone(), gate.clone());
+                async move {
+                    let start = clock.at();
+                    let first = in_flight.lock().unwrap().take();
+                    if let Some(said) = first.filter(|_| who == "run") {
+                        said.send(()).unwrap();
+                        gate.notified().await;
+                    }
+                    clock.advance(Duration::from_millis(200));
+                    seen.lock().unwrap().push((who, start, clock.at()));
+                    Ok::<_, ()>(())
+                }
+            }
+        };
+        let run = {
+            let (pacer, request) = (pacer.clone(), request.clone());
+            tokio::spawn(async move {
+                for _ in 0..3 {
+                    let admitted = async { Ok(()) };
+                    let own = Some(run_pause);
+                    pacer
+                        .paced_after(own, admitted, request("run"), |_| false)
+                        .await
+                        .unwrap();
+                }
+            })
+        };
+        flying.await.unwrap();
+        // The member asks while the run's first request holds the turn: one thread, so once it
+        // says it asks, it waits on the turn.
+        let (asking, asked) = tokio::sync::oneshot::channel::<()>();
+        let member = {
+            let pacer = pacer.clone();
+            tokio::spawn(async move {
+                asking.send(()).unwrap();
+                pacer
+                    .paced_when(async { Ok(()) }, request("member"), |_| false)
+                    .await
+                    .unwrap();
+            })
+        };
+        asked.await.unwrap();
+        gate.notify_one();
+        member.await.unwrap();
+        run.await.unwrap();
+        let seen = seen.lock().unwrap();
+        let order: Vec<_> = seen.iter().map(|s| s.0).collect();
+        assert_eq!(order, ["run", "member", "run", "run"], "{seen:?}");
+        for pair in seen.windows(2) {
+            let ((_, _, ended), (who, started, _)) = (pair[0], pair[1]);
+            let pause = if who == "run" { run_pause } else { EODHD_PAUSE };
+            assert!(started >= ended + pause, "{seen:?}");
+        }
+        // The member did not wait for the run: it went after its first request, within its pause.
+        assert!(seen[1].1 <= seen[0].2 + run_pause, "{seen:?}");
+    }
+
+    /// A set clock whose first sleep, once armed, waits until the test lets it go: a run caught in
+    /// its pause.
+    struct HeldClock {
+        clock: Arc<SetClock>,
+        armed: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+        gate: tokio::sync::Notify,
+    }
+
+    impl PaceClock for HeldClock {
+        fn now(&self) -> Instant {
+            self.clock.now()
+        }
+
+        fn sleep(&self, wait: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+            let held = self.armed.lock().unwrap().take();
+            Box::pin(async move {
+                if let Some(said) = held {
+                    said.send(()).unwrap();
+                    self.gate.notified().await;
+                }
+                self.clock.advance(wait);
+                tokio::task::yield_now().await;
+            })
+        }
+    }
+
+    /// E04-REQ-100 — a member who asks once the run's first request has ended, while the run waits
+    /// its pause, goes at once: the run waits out of the turn. A run that held the turn during
+    /// its pause fails here.
+    #[tokio::test]
+    async fn a_member_who_asks_during_the_pause_of_a_run_goes_before_its_next_request() {
+        let run_pause = Duration::from_secs(5);
+        let set = SetClock::new();
+        set.advance(CUT_PAUSE);
+        let (pausing, paused) = tokio::sync::oneshot::channel::<()>();
+        let clock = Arc::new(HeldClock {
+            clock: set.clone(),
+            armed: Mutex::new(None),
+            gate: tokio::sync::Notify::new(),
+        });
+        let pacer = Arc::new(Pacer::new(EODHD_PAUSE, clock.clone()));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let request = {
+            let (set, seen, clock) = (set.clone(), seen.clone(), clock.clone());
+            let pausing = Arc::new(Mutex::new(Some(pausing)));
+            move |who: &'static str| {
+                let (set, seen, clock, pausing) =
+                    (set.clone(), seen.clone(), clock.clone(), pausing.clone());
+                async move {
+                    let start = set.at();
+                    set.advance(Duration::from_millis(200));
+                    seen.lock().unwrap().push((who, start, set.at()));
+                    // The run's first request has ended: its next sleep is its pause.
+                    if who == "run"
+                        && let Some(said) = pausing.lock().unwrap().take()
+                    {
+                        *clock.armed.lock().unwrap() = Some(said);
+                    }
+                    Ok::<_, ()>(())
+                }
+            }
+        };
+        let run = {
+            let (pacer, request) = (pacer.clone(), request.clone());
+            tokio::spawn(async move {
+                for _ in 0..2 {
+                    let own = Some(run_pause);
+                    pacer
+                        .paced_after(own, async { Ok(()) }, request("run"), |_| false)
+                        .await
+                        .unwrap();
+                }
+            })
+        };
+        paused.await.unwrap();
+        assert!(
+            pacer.turn.try_lock().is_ok(),
+            "the run waits out of the turn"
+        );
+        pacer
+            .paced_when(async { Ok(()) }, request("member"), |_| false)
+            .await
+            .unwrap();
+        clock.gate.notify_one();
+        run.await.unwrap();
+        let seen = seen.lock().unwrap();
+        let order: Vec<_> = seen.iter().map(|s| s.0).collect();
+        assert_eq!(order, ["run", "member", "run"], "{seen:?}");
+        assert!(seen[1].1 >= seen[0].2 + EODHD_PAUSE, "{seen:?}");
+        assert!(seen[2].1 >= seen[1].2 + run_pause, "{seen:?}");
     }
 }

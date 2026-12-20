@@ -139,7 +139,7 @@ test('a split is named in the number format of the member, with what it suspends
 		'Split 1,036:1 du 14.03.2027 en attente de décision'
 	);
 	expect(splitText({ ...open, state: 'waiting' })).toBe(
-		'Split 1,036:1 du 14.03.2027 en attente de confirmation. Alertes de cours suspendues.'
+		'Split 1,036:1 du 14.03.2027 en attente de décision. Alertes de cours suspendues.'
 	);
 	expect(splitText({ ...open, state: 'unlisted' })).toBe(
 		'Split 1,036:1 du 14.03.2027 retiré de la liste du fournisseur, en attente de décision. Alertes de cours suspendues.'

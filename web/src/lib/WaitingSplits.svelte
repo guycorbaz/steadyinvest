@@ -15,8 +15,10 @@
 		read: () => Promise<void>;
 		/** Run a command of the page; a refusal comes back. */
 		attempt?: (work: () => Promise<void>) => Promise<server.Refusal | null>;
+		/** What the splits belong to, such as the study: a message never outlives it. */
+		owner?: string;
 	};
-	let { splits, read, attempt = (work) => session.attempt(work) }: Props = $props();
+	let { splits, read, attempt = (work) => session.attempt(work), owner = '' }: Props = $props();
 
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
 	let asking = $state<server.OpenSplit | null>(null);
@@ -32,24 +34,58 @@
 		if (asking && dialog && !dialog.open) dialog.showModal();
 	});
 
+	/** What is shown, by identity: its owner, and the id and state of each split. */
+	const shown = $derived(
+		[owner, ...splits.map((s) => `${s.id}:${s.state}:${s.in_use}`)].join(' ')
+	);
+	/** What the message was said for, once the page has read what the decision changed. */
+	let saidFor = '';
+	let settling = false;
+	// The message speaks of the splits it was said for: it never stays under another study, nor
+	// once they change again (the discriminator rule: keyed by identity, not by place).
+	$effect.pre(() => {
+		const now = shown;
+		if (said !== null && !settling && now !== saidFor) said = null;
+	});
+
 	function ask(split: server.OpenSplit) {
 		refusal = null;
 		said = null;
 		asking = split;
 	}
 
+	/** Refusals that mean the split shown is no longer the one asked about: read again, no Reject. */
+	const changed = (code: string | undefined) => code === 'no_waiting_split' || code === 'split_in_use';
+
 	/** The button that had the focus may be gone: the focus goes to what happened. */
 	async function say(text: string) {
 		said = text;
+		saidFor = shown;
 		await tick();
 		message?.focus();
+	}
+
+	/** Say what happened, then read what it changed: that read keeps the message. */
+	async function sayAndRead(text: string) {
+		const from = owner;
+		settling = true;
+		try {
+			await say(text);
+			await attempt(read);
+			await tick();
+		} finally {
+			// The page may have moved to another study meanwhile.
+			if (owner === from) saidFor = shown;
+			else said = null;
+			settling = false;
+		}
 	}
 
 	function closed() {
 		// A browser closes a dialog on a second Escape, whatever the page says: until the answer is
 		// there, the question stays.
 		if (sending) return void dialog?.showModal();
-		const gone = refusal?.code === 'no_waiting_split' ? refusal : null;
+		const gone = changed(refusal?.code) ? refusal : null;
 		asking = null;
 		if (gone) void say(gone.text());
 	}
@@ -68,14 +104,14 @@
 		refusal = refused;
 		sending = false;
 		if (refused) {
-			// Another member decided meanwhile, or the feed changed: the page shows what is.
-			if (refused.code === 'no_waiting_split') await attempt(read);
+			// Another member decided meanwhile, or the feed changed (the split is now in use): the
+			// page shows what is.
+			if (changed(refused.code)) await attempt(read);
 			return;
 		}
 		dialog?.close();
 		if (!rejected) return;
-		await say(t('split-rejected', splitNames(split)));
-		await attempt(read);
+		await sayAndRead(t('split-rejected', splitNames(split)));
 	}
 
 	const button =
@@ -88,7 +124,12 @@
 			>{#if split.state !== 'announced'}<span aria-hidden="true">⚠</span>{/if}
 			{splitText(split)}</span
 		>
-		{#if changes && split.state !== 'announced'}
+		{#if split.in_use}
+			<!-- No longer listed, and the stored figures rest on it: rejecting it would bring back
+			     highs and lows on the old shares beside restated earnings. It waits until a member
+			     can keep it (story 8; lead, 2026-12-20). The server refuses a rejection too. -->
+			<span>{t('split-in-use')}</span>
+		{:else if changes && split.state !== 'announced'}
 			<!-- A phone reads: it decides nothing (E03-REQ-116). -->
 			<button
 				type="button"
@@ -115,7 +156,6 @@
 		<p id="{id}-title" class="font-semibold">{t('split-reject-title', splitNames(asking))}</p>
 		<div id="{id}-text" class="mt-2 space-y-2">
 			<p>{t('split-reject-explanation')}</p>
-			{#if asking.in_use}<p>{t('split-reject-in-use')}</p>{/if}
 			<p>{t('split-reject-final')}</p>
 		</div>
 		<div role="alert">
@@ -130,7 +170,7 @@
 			<button
 				type="button"
 				class={button}
-				disabled={sending || refusal?.code === 'no_waiting_split'}
+				disabled={sending || changed(refusal?.code)}
 				onclick={reject}>{t('split-reject')}</button
 			>
 		</div>

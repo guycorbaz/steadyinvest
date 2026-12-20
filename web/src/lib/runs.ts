@@ -18,3 +18,9 @@ export function failures(run: Run): Failures[] {
 	}
 	return gathered;
 }
+
+/** E04-REQ-101 — the length of a run: two requests a security (its split feed, its prices), each
+ * after the pause of a run; the answers themselves are left out. In seconds. */
+export function runLength(securities: number, pause: number): number {
+	return securities * 2 * pause;
+}

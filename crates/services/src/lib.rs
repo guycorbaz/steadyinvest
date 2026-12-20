@@ -5,6 +5,7 @@ mod accounts;
 mod backups;
 mod calls;
 mod clock;
+mod days;
 mod entry;
 mod form;
 mod mail;
@@ -12,6 +13,7 @@ mod members;
 mod notes;
 mod pdf;
 mod provider;
+mod schedule;
 mod secret;
 mod secrets;
 mod splits;
@@ -25,6 +27,7 @@ pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupC
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};
+pub use days::{DEFAULT_ZONE, arrival, day_of, last_arrival, next_arrival};
 pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
     SIGNAL_GAP, lock_json,
@@ -35,6 +38,7 @@ pub use members::{ListedMember, NewAccount};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState};
+pub use schedule::{SUGGESTED_TIME, ScheduleView};
 pub use splits::{PriceAlerts, open_splits_json};
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
@@ -47,12 +51,15 @@ pub use studies::{
     CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
     YearView, figures,
 };
-pub use updates::{Cause, DAILY_BUDGET_MAX, RUNS_SHOWN, RunKind, UpdateState};
+pub use updates::{
+    Cause, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RunKind,
+    UpdateState,
+};
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use steadyinvest_ingestion::Pacer;
 use steadyinvest_ingestion::adapters::eodhd::EodhdProvider;
 use tokio::sync::{Semaphore, watch};
@@ -119,14 +126,31 @@ pub enum Refusal {
     BudgetReached,
     #[error("not a daily call budget")]
     InvalidBudget { max: i32 },
+    #[error("not a pause of a run")]
+    InvalidRunPause { min: i32, max: i32 },
     #[error("a run is going")]
     RunGoing,
+    /// Not hours and minutes of a day, such as 06:00.
+    #[error("not a time of day")]
+    InvalidTime,
+    /// Not a name of the time zone database, such as Europe/Zurich.
+    #[error("not a time zone")]
+    InvalidTimeZone,
     /// Decided already, replaced by a correction of the feed, or never waiting (E04-REQ-32).
     #[error("no waiting split")]
     NoWaitingSplit,
     /// The split applies from a later day: there is nothing to decide before it.
     #[error("the split is only announced")]
     AnnouncedSplit,
+    /// No longer listed, and the stored figures rest on it: it waits until a member can keep it
+    /// (story 8; lead, 2026-12-20).
+    #[error("the split is in use")]
+    SplitInUse,
+    /// Another entry of the same ratio, near enough to be the same split, is kept or confirmed and
+    /// in use: both would rescale the same figures (lead, 2026-12-20). Its date, and its ratio as
+    /// `new:old`.
+    #[error("another split of the same ratio is in use")]
+    SplitBesideAnother { date: String, ratio: String },
     #[error("the data provider does not answer")]
     ProviderUnreachable,
     /// The fetches of other members came first, and the limit of a request passed in line.
@@ -226,6 +250,11 @@ pub struct Services {
     run_place: Arc<tokio::sync::Mutex<updates::RunPlace>>,
     /// True once the server stops: a run under way then ends.
     stopping: Arc<watch::Sender<bool>>,
+    /// When the scheduler of this server began to watch: a time that arrived before is not its own
+    /// to serve (story 5 catches up).
+    watching_since: Arc<OnceLock<jiff::Timestamp>>,
+    /// The saved zone last found unknown to this server, said once in the log.
+    unknown_zone: Arc<Mutex<Option<String>>>,
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
     last_run: Arc<Mutex<Option<BackupRun>>>,
@@ -260,6 +289,8 @@ impl Services {
             one_run: Arc::new(Semaphore::new(1)),
             run_place: Arc::default(),
             stopping: Arc::new(watch::Sender::new(false)),
+            watching_since: Arc::default(),
+            unknown_zone: Arc::default(),
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),
             last_run: Arc::default(),

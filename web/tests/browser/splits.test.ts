@@ -11,8 +11,24 @@ import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } f
 const serve = (symbol: string, entries: { date: string; split: string }[]) =>
 	writeFileSync(`${process.env.EODHD_ANSWERS}/splits/${symbol}`, JSON.stringify(entries));
 
-const french = 'Split 2:1 du 02.06.2025 en attente de confirmation. Alertes de cours suspendues.';
-const english = 'Split 2:1 of 02.06.2025 awaiting confirmation. Price alerts suspended.';
+test.skip(
+	!process.env.EODHD_ANSWERS,
+	'EODHD_ANSWERS names the copy of docker/eodhd-stand-in that this test changes: run it with docker/test-image.sh'
+);
+
+/** Today in universal time, the day by which the server dates and announces a split. Within a
+ * minute of midnight the test waits for the new day first, so that the feed written, the run and
+ * every later read share one day whatever the time of the test. */
+async function utcToday(): Promise<string> {
+	const now = new Date();
+	const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+	const left = midnight - now.getTime();
+	if (left < 60_000) await new Promise((done) => setTimeout(done, left + 1_000));
+	return new Date().toISOString().slice(0, 10);
+}
+
+const french = 'Split 2:1 du 02.06.2025 en attente de décision. Alertes de cours suspendues.';
+const english = 'Split 2:1 of 02.06.2025 awaiting a decision. Price alerts suspended.';
 
 /** The waiting splits that the page shows: a list holds one form for phones and one for wider
  * screens. */
@@ -24,7 +40,8 @@ test('a waiting split suspends its security until a member rejects it', async ({
 	page,
 	browser
 }) => {
-	test.setTimeout(150_000); // two fetches of four requests and a run of six, one a second
+	// Two fetches of four requests and a run of six, one a second; a minute more around midnight.
+	test.setTimeout(210_000);
 	failOnErrors(page);
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
@@ -59,7 +76,7 @@ test('a waiting split suspends its security until a member rejects it', async ({
 	await expect(zone).not.toHaveClass(/hatched/);
 
 	// A run finds both splits; the study that stays open learns of its own, and is hatched.
-	const today = new Date().toISOString().slice(0, 10);
+	const today = await utcToday();
 	serve('SPLT.SW', [{ date: '2025-06-02', split: '2.000000/1.000000' }]);
 	serve('HAND.SW', [{ date: today, split: '3.000000/1.000000' }]);
 	const other = await page.context().newPage();

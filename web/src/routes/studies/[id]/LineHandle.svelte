@@ -23,6 +23,8 @@
 		at: (y: number) => string;
 		onmove: (value: string) => void;
 		onsettle: (value: string) => void;
+		/** The line went away while held or moved by keys, before its release: nothing is stored. */
+		onabandon?: () => void;
 		/** How the line looks: judged lines are solid or dashed, a proposed one dotted. */
 		dash?: string;
 		width?: number;
@@ -41,6 +43,7 @@
 		at,
 		onmove,
 		onsettle,
+		onabandon = () => {},
 		dash,
 		width = 2.5
 	}: Props = $props();
@@ -58,10 +61,20 @@
 		return () => query.removeEventListener('change', changed);
 	});
 	let timer: ReturnType<typeof setTimeout> | null = null;
-	// A line that goes away (the editing ended) stores nothing later.
-	$effect(() => () => {
+	/** A line that goes away (the editing ended, a narrow window) stores nothing later, and lets
+	 * the page know that it is no longer held. */
+	function abandon() {
 		if (timer) clearTimeout(timer);
+		timer = null;
+		const held = pending !== null || dragging;
+		pending = null;
+		dragging = false;
+		if (held) onabandon();
+	}
+	$effect(() => {
+		if (!(editing && wide)) abandon();
 	});
+	$effect(() => () => abandon());
 
 	function move(next: string) {
 		// The value it already shows is no move: a click with a little jitter on a proposed or

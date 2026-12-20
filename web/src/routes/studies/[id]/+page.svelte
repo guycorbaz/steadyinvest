@@ -78,7 +78,8 @@
 		},
 		refuse: (refused) => (refusal = refused),
 		dropPreview: () => dropPreview(),
-		readSplits
+		readSplits,
+		dragging: () => dragging
 	});
 	const editing = $derived(edit.editing);
 	const fieldsShown = $derived(edit.fieldsShown);
@@ -222,11 +223,17 @@
 	let flight: Promise<void> | null = null;
 	let nextMove: { field: server.LineJudgment; value: string } | null = null;
 	let generation = 0;
+	/** A line is held, from its first move to its release: a split change waits for the release. */
+	let dragging = false;
 
 	function dropPreview(keepMoved = false) {
 		generation += 1;
 		nextMove = null;
-		if (!keepMoved) moving = null;
+		if (!keepMoved) {
+			moving = null;
+			dragging = false;
+			edit.released();
+		}
 		preview = null;
 	}
 
@@ -239,6 +246,7 @@
 	 * previews it, one request at a time, the last value last. A drag is input (E03-REQ-54). */
 	function moveLine(field: server.LineJudgment, value: string) {
 		if (!editing) return;
+		dragging = true;
 		moving = { field, value };
 		void edit.signal();
 		nextMove = { field, value };
@@ -269,12 +277,22 @@
 	 * preview in flight, and the verdict is said once. */
 	async function settleLine(field: server.LineJudgment, value: string) {
 		nextMove = null;
+		dragging = false;
 		if (flight) await flight;
 		generation += 1;
 		// Not saved: the line and its fields keep the value, and Retry saves it (E03-REQ-37).
-		await save({ kind: 'judgment', field, value });
+		const saving = save({ kind: 'judgment', field, value });
+		// In the queue after the entry of the release.
+		edit.released();
+		await saving;
 		// Another line moved meanwhile keeps its own preview.
 		if (!moving || moving.field === field) preview = null;
+	}
+
+	/** The held line went away before its release: nothing is stored, so the line and its fields
+	 * show the stored value again, and a split change put off for it is read now. */
+	function abandonLine() {
+		dropPreview();
 	}
 
 	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */
@@ -1019,6 +1037,7 @@
 		<div class="splits rounded-lg border-2 border-ink bg-white px-4 py-2">
 			<WaitingSplits
 				splits={study.open_splits}
+				owner={study.id}
 				read={readSplits}
 				attempt={(work) => edit.attempt(work)}
 			/>
@@ -1453,6 +1472,7 @@
 								}}
 								onmove={moveLine}
 								onsettle={settleLine}
+								onabandon={abandonLine}
 							/>
 							{@render lineFields(['projected_sales_growth_pct', 'projected_eps_growth_pct'])}
 						{/if}
@@ -1742,6 +1762,7 @@
 								}}
 								onmove={moveLine}
 								onsettle={settleLine}
+								onabandon={abandonLine}
 							/>
 							{@render lineFields(['judged_avg_high_pe', 'judged_avg_low_pe'])}
 						{/if}

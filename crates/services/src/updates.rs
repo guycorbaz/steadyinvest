@@ -18,12 +18,19 @@ use uuid::Uuid;
 
 /// The largest daily budget: far above what an account of EODHD allows.
 pub const DAILY_BUDGET_MAX: i32 = 1_000_000;
+/// The pause of a run between two EODHD requests while no administrator saved one, in seconds: a
+/// run never sends a long train of requests at the pace of a member's fetch (E04-REQ-100; lead at
+/// the owner's request, 2026-12-20, owner to confirm the default).
+pub const DEFAULT_RUN_PAUSE: i32 = 5;
+/// The bounds of the run pause that an administrator may save, in seconds.
+pub const RUN_PAUSE_MIN: i32 = 1;
+pub const RUN_PAUSE_MAX: i32 = 60;
 /// The runs that the page shows (E04-REQ-20). The log keeps all of them.
 pub const RUNS_SHOWN: i64 = 30;
 /// A security without a stored close gets those of this many years (E04-REQ-06).
 const FIRST_YEARS: i64 = 10;
-/// So many answers 403 in a row say that the key, not a security, is refused (epic Notes,
-/// 2026-12-20).
+/// So many answers 403 in a row say that the key, not a security, is refused, or on the split feeds
+/// that the subscription leaves them out (epic Notes, 2026-12-20).
 const REFUSED_IN_A_ROW: u32 = 3;
 
 /// What started a run.
@@ -31,12 +38,15 @@ const REFUSED_IN_A_ROW: u32 = 3;
 pub enum RunKind {
     /// An administrator chose "Update now".
     Manual,
+    /// The update time of a day arrived (E04-REQ-36).
+    Scheduled,
 }
 
 impl RunKind {
     pub fn code(self) -> &'static str {
         match self {
             Self::Manual => "manual",
+            Self::Scheduled => "scheduled",
         }
     }
 }
@@ -72,6 +82,9 @@ pub enum Cause {
     KeyRefused,
     /// The key is good, and the subscription does not cover this security (an answer 403).
     NotInPlan,
+    /// Three split feeds in a row refused with an answer 403: the subscription covers no split
+    /// feed, whatever the key (lead, 2026-12-20). An answer 401 stays `KeyRefused`.
+    SplitsNotInPlan,
     UnknownTicker,
     LimitReached,
     BudgetReached,
@@ -89,10 +102,11 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::NoKey,
         Self::KeyRefused,
         Self::NotInPlan,
+        Self::SplitsNotInPlan,
         Self::UnknownTicker,
         Self::LimitReached,
         Self::BudgetReached,
@@ -110,6 +124,7 @@ impl Cause {
             Self::NoKey => "no_key",
             Self::KeyRefused => "key_refused",
             Self::NotInPlan => "not_in_plan",
+            Self::SplitsNotInPlan => "splits_not_in_plan",
             Self::UnknownTicker => "unknown_ticker",
             Self::LimitReached => "limit_reached",
             Self::BudgetReached => "budget_reached",
@@ -128,6 +143,7 @@ impl Cause {
         match self {
             Self::NoKey
             | Self::KeyRefused
+            | Self::SplitsNotInPlan
             | Self::LimitReached
             | Self::BudgetReached
             | Self::Server
@@ -166,6 +182,10 @@ impl Cause {
 #[derive(Debug, Clone)]
 pub struct UpdateState {
     pub budget: i32,
+    /// The pause of a run between two requests, in seconds (E04-REQ-100).
+    pub run_pause: i32,
+    /// The securities of the next run: with the pause, the length of a run (E04-REQ-101).
+    pub securities: usize,
     /// The calls of this provider day, of runs and members together.
     pub calls_today: i64,
     /// The provider said today that the limit of the account is reached.
@@ -324,7 +344,12 @@ impl Work {
             if let Some(cause) = cause.filter(|c| c.stops_the_run()) {
                 done = Err(cause);
             } else if refused == REFUSED_IN_A_ROW {
-                done = Err(Cause::KeyRefused);
+                // On the split feeds, the subscription leaves them out; on prices, the key is
+                // refused (lead, 2026-12-20).
+                done = Err(match phase {
+                    Phase::Splits => Cause::SplitsNotInPlan,
+                    _ => Cause::KeyRefused,
+                });
             }
         }
         done
@@ -409,12 +434,13 @@ impl Services {
     }
 
     /// The same line, counting for a run under the role of the job.
-    fn provider_for_run(&self, run: Uuid) -> Provider {
+    fn provider_for_run(&self, run: Uuid, pause: Duration) -> Provider {
         let meter = Meter::of_run(
             self.store.job().clone(),
             run,
             self.clock.clone(),
             self.stopped_day.clone(),
+            pause,
         );
         Provider::Eodhd(self.eodhd.clone().with_meter(Arc::new(meter)))
     }
@@ -450,10 +476,30 @@ impl Services {
             running,
             runs,
             open_splits: self.store.open_splits(None, self.clock.now()).await?,
+            run_pause: self.run_pause().await?,
+            securities: self.store.job().securities_to_update().await?.len(),
         })
     }
 
     /// The budget applies from the next request on (E04-REQ-11).
+    /// The pause of a run, in seconds: the saved one, else the default.
+    async fn run_pause(&self) -> Result<i32, Refusal> {
+        Ok(self.store.run_pause().await?.unwrap_or(DEFAULT_RUN_PAUSE))
+    }
+
+    /// The pause applies from the next run on (E04-REQ-100); a member's fetch keeps the pause of
+    /// the line.
+    pub async fn save_run_pause(&self, caller: &Caller, seconds: i64) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::ManageProvider)?.id;
+        let (min, max) = (RUN_PAUSE_MIN, RUN_PAUSE_MAX);
+        let seconds = i32::try_from(seconds)
+            .ok()
+            .filter(|s| (min..=max).contains(s))
+            .ok_or(Refusal::InvalidRunPause { min, max })?;
+        let now = self.clock.now();
+        Ok(self.store.save_run_pause(seconds, member, now).await?)
+    }
+
     pub async fn save_daily_budget(&self, caller: &Caller, calls: i64) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
         let max = DAILY_BUDGET_MAX;
@@ -469,35 +515,45 @@ impl Services {
     /// the administrator closes the page, and `update_state` shows it under that identifier.
     pub async fn start_update(&self, caller: &Caller) -> Result<(Uuid, JoinHandle<()>), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
-        self.start_run(RunKind::Manual, Some(member)).await
+        self.start_run(RunKind::Manual, Some(member), None).await
     }
 
-    async fn start_run(
+    /// Start a run of this kind; a scheduled one names the day of the installation's zone that it
+    /// serves. The same run, line, budget and limits for both (E04-REQ-36).
+    pub(crate) async fn start_run(
         &self,
         kind: RunKind,
         member: Option<Uuid>,
+        day: Option<Date>,
     ) -> Result<(Uuid, JoinHandle<()>), Refusal> {
         let one = Arc::clone(&self.one_run)
             .try_acquire_owned()
             .map_err(|_| Refusal::RunGoing)?;
+        // Read once: a pause saved during the run applies to the next one.
+        let pause = self.run_pause().await?;
+        let pause = Duration::from_secs(u64::try_from(pause).unwrap_or(5));
         let now = self.clock.now();
         let mut place = self.run_place.lock().await;
         self.write_ends(&mut place).await;
-        let started = self.store.job().start_run(kind.code(), member, now).await?;
-        let started = started.ok_or(Refusal::RunGoing)?;
+        let started = self
+            .store
+            .job()
+            .start_run_for(kind.code(), member, day, now);
+        // A day served already is no run to start either: the scheduler asked before.
+        let started = started.await?.ok_or(Refusal::RunGoing)?;
         let id = started.id;
         place.going = Some(id);
         drop(place);
         let services = self.clone();
         let task = tokio::spawn(async move {
-            let work = services.work_of(id);
+            let work = services.work_of(id, pause);
             services.run(started, work).await;
             drop(one);
         });
         Ok((id, task))
     }
 
-    fn work_of(&self, run: Uuid) -> Work {
+    fn work_of(&self, run: Uuid, pause: Duration) -> Work {
         let key = self.provider_key().map_err(|e| match e {
             Refusal::NoProviderKey => Cause::NoKey,
             e => {
@@ -508,7 +564,7 @@ impl Services {
         Work {
             run,
             job: self.store.job().clone(),
-            provider: self.provider_for_run(run),
+            provider: self.provider_for_run(run, pause),
             key,
             services: self.clone(),
         }
@@ -704,7 +760,7 @@ mod tests {
         assert!(recorded.await.unwrap());
         let work = Work {
             key: Ok("key".to_string()),
-            ..services.work_of(started.id)
+            ..services.work_of(started.id, Duration::from_secs(5))
         };
         for security in store.job().securities_to_update().await.unwrap() {
             // The feed of LEFT.SW was not read: nothing else is asked for it.

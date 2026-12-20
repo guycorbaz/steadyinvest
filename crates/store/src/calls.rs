@@ -130,6 +130,39 @@ impl Store {
     }
 }
 
+impl Store {
+    /// The pause of a run between two requests, in seconds; none before an administrator saved
+    /// one (E04-REQ-100).
+    pub async fn run_pause(&self) -> Result<Option<i32>, StoreError> {
+        let seconds = sqlx::query_scalar(
+            "SELECT seconds FROM provider_run_pauses ORDER BY saved_at DESC, id DESC LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(seconds)
+    }
+
+    /// It applies from the next run on.
+    pub async fn save_run_pause(
+        &self,
+        seconds: i32,
+        author: Uuid,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO provider_run_pauses (id, seconds, author_id, saved_at) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(seconds)
+        .bind(author)
+        .bind(now.to_sqlx())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
 impl JobStore {
     /// Count a request of a run, or say why it does not leave.
     pub async fn admit_call(&self, call: &Call) -> Result<Admission, StoreError> {

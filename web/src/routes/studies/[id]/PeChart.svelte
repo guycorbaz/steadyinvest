@@ -20,8 +20,9 @@
 		names: Record<Pe, string>;
 		onmove: (field: LineJudgment, value: string) => void;
 		onsettle: (field: LineJudgment, value: string) => void;
+		onabandon?: () => void;
 	};
-	let { s3, frame, values, editing, names, onmove, onsettle }: Props = $props();
+	let { s3, frame, values, editing, names, onmove, onsettle, onabandon }: Props = $props();
 
 	const W = 640;
 	const H = 260;
@@ -141,6 +142,7 @@
 						snap(Math.min(domain!.hi, Math.max(STEP, scale.invert(domain!, py, bottom, top))))}
 					onmove={(value) => onmove(line.field, value)}
 					onsettle={(value) => onsettle(line.field, value)}
+					{onabandon}
 				/>
 			{/each}
 			<g aria-hidden="true" class="labels">

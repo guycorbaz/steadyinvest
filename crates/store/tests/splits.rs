@@ -6,7 +6,8 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use steadyinvest_store::testing::TestDatabase;
 use steadyinvest_store::{
-    FeedSplit, NewFact, NewMember, OpenSplit, Profile, Rejection, SplitState, Store, StoreError,
+    Confirmation, FeedSplit, NewFact, NewMember, OpenSplit, Profile, Rejection, SplitState, Store,
+    StoreError,
 };
 use uuid::Uuid;
 
@@ -289,8 +290,9 @@ async fn a_corrected_history_entry_waits() {
 }
 
 /// A history entry that leaves the feed waits as no longer listed and stays in use; it is history
-/// again once listed again. A rejection ends its use, and does not hold once the provider lists the
-/// entry again: the reason of the rejection is gone.
+/// again once listed again. It cannot be rejected: that would bring back highs and lows on the old
+/// shares beside restated earnings (lead, 2026-12-20). An entry that only waited, and left the feed,
+/// is rejected; listed again, it waits again: the reason of the rejection is gone.
 #[tokio::test]
 async fn a_withdrawn_history_entry_waits_and_stays_in_use_until_a_member_decides() {
     let here = Here::new().await;
@@ -301,21 +303,179 @@ async fn a_withdrawn_history_entry_waits_and_stays_in_use_until_a_member_decides
     let waits = here.only(DAY_15).await;
     assert_eq!((waits.state, waits.in_use), (Unlisted, true));
     assert!(waits.suspends());
+    assert_eq!(here.reject(waits.id, DAY_15).await, Rejection::InUse);
+    let used = here.fetch(&[], DAY_15).await;
+    assert_eq!(used, ["2024-06-01 2:1"], "the refusal changed nothing");
+    assert_eq!(here.only(DAY_15).await.state, Unlisted);
     here.fetch(&split, DAY_16).await;
     assert!(here.open(DAY_16).await.is_empty());
     assert_eq!(here.states(DAY_16).await[0].2, History);
 
-    here.fetch(&[], DAY_17).await;
+    let later = [("2024-06-01", "2", "1"), ("2027-03-16", "3", "1")];
+    here.fetch(&later, DAY_16).await;
+    here.fetch(&split, DAY_17).await;
+    let gone = here.only(DAY_17).await;
+    assert_eq!((gone.state, gone.in_use), (Unlisted, false));
     here.reject_the_waiting(DAY_17).await;
-    let used = here.fetch(&[], DAY_17).await;
-    assert!(used.is_empty(), "{used:?}");
-    let used = here.fetch(&split, DAY_18).await;
-    assert!(used.is_empty(), "{used:?}");
+    let used = here.fetch(&later, DAY_18).await;
+    assert_eq!(used, ["2024-06-01 2:1"], "{used:?}");
     let back = here.only(DAY_18).await;
     assert_eq!((back.state, back.in_use), (Waiting, false));
     here.reject_the_waiting(DAY_18).await;
-    here.fetch(&split, DAY_18).await;
+    here.fetch(&later, DAY_18).await;
     assert!(here.open(DAY_18).await.is_empty(), "now for good");
+    here.db.remove().await;
+}
+
+/// The provider lists the same ratio on two dates at once, then drops the first: once the second
+/// is confirmed, the most recent decision wins and the first is replaced. Kept by a member once no
+/// longer listed, the first stays, and confirming the second beside it is refused, naming the
+/// first: never both in use (lead, 2026-12-21).
+#[tokio::test]
+async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
+    for kept in [false, true] {
+        let here = Here::new().await;
+        here.fetch(&[], DAY_14).await;
+        let both = [("2027-03-10", "2", "1"), ("2027-03-12", "2", "1")];
+        here.fetch(&both, DAY_14).await;
+        let open = here
+            .store
+            .open_splits(Some(NESN), at(DAY_14))
+            .await
+            .unwrap();
+        let (first, second) = (open[0].id, open[1].id);
+        let confirm = async |id, now| {
+            let done = here.store.confirm_split(id, here.anna, at(now)).await;
+            done.unwrap()
+        };
+        assert_eq!(confirm(first, DAY_14).await, Confirmation::Done);
+        assert!(
+            matches!(
+                confirm(second, DAY_14).await,
+                Confirmation::BesideAnother(_)
+            ),
+            "both listed, the first confirmed"
+        );
+        let used = here.fetch(&both[1..], DAY_15).await;
+        assert_eq!(used, ["2027-03-10 2:1"], "until a member decides");
+        if kept {
+            assert_eq!(confirm(first, DAY_15).await, Confirmation::Done);
+        }
+        let second_confirmed = confirm(second, DAY_16).await;
+        let used = here.fetch(&both[1..], DAY_16).await;
+        let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
+        if kept {
+            let other = feed(&both[..1]).remove(0);
+            assert_eq!(second_confirmed, Confirmation::BesideAnother(other));
+            assert_eq!(used, ["2027-03-10 2:1"]);
+            assert_eq!(states, [Confirmed, Waiting]);
+        } else {
+            assert_eq!(second_confirmed, Confirmation::Done);
+            assert_eq!(used, ["2027-03-12 2:1"]);
+            assert_eq!(states, [Replaced, Confirmed]);
+            assert!(here.open(DAY_16).await.is_empty());
+        }
+        here.db.remove().await;
+    }
+}
+
+/// Confirmed while listed, then no longer listed, then listed again after the other date was
+/// confirmed: the most recent decision wins, and only it is in use (lead, 2026-12-21).
+#[tokio::test]
+async fn a_split_listed_again_after_its_other_date_was_confirmed_never_rebases_twice() {
+    let here = Here::new().await;
+    here.fetch(&[], DAY_14).await;
+    let both = [("2027-03-10", "2", "1"), ("2027-03-12", "2", "1")];
+    here.fetch(&both, DAY_14).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_14))
+        .await
+        .unwrap();
+    let (first, second) = (open[0].id, open[1].id);
+    let confirm = async |id, now| {
+        let done = here.store.confirm_split(id, here.anna, at(now)).await;
+        done.unwrap()
+    };
+    assert_eq!(confirm(first, DAY_14).await, Confirmation::Done);
+    here.fetch(&both[1..], DAY_15).await;
+    assert_eq!(confirm(second, DAY_15).await, Confirmation::Done);
+    let used = here.fetch(&both, DAY_16).await;
+    assert_eq!(used, ["2027-03-12 2:1"]);
+    let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
+    assert_eq!(states, [Replaced, Confirmed]);
+    here.db.remove().await;
+}
+
+/// A history entry still listed, and the same ratio two days later waiting: a member may confirm
+/// the later one, which replaces the history entry (lead, 2026-12-21).
+#[tokio::test]
+async fn confirming_beside_a_history_entry_replaces_it() {
+    let here = Here::new().await;
+    here.fetch(&[("2027-03-10", "2", "1")], DAY_14).await;
+    let both = [("2027-03-10", "2", "1"), ("2027-03-12", "2", "1")];
+    here.fetch(&both, DAY_15).await;
+    let later = here.only(DAY_15).await;
+    let done = here
+        .store
+        .confirm_split(later.id, here.anna, at(DAY_15))
+        .await;
+    assert_eq!(done.unwrap(), Confirmation::Done);
+    let used = here.fetch(&both, DAY_16).await;
+    assert_eq!(used, ["2027-03-12 2:1"]);
+    let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
+    assert_eq!(states, [Replaced, Confirmed]);
+    here.db.remove().await;
+}
+
+/// Three entries of one ratio, each within 31 days of the next but the ends 54 days apart: one
+/// split, so one entry in use (lead, 2026-12-21).
+#[tokio::test]
+async fn a_chain_of_near_dates_is_one_split() {
+    let here = Here::new().await;
+    here.fetch(&[("2027-01-20", "2", "1")], DAY_14).await;
+    let later = [("2027-02-15", "2", "1"), ("2027-03-15", "2", "1")];
+    here.fetch(&later, DAY_15).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_15))
+        .await
+        .unwrap();
+    let last = open
+        .iter()
+        .find(|o| o.split.date.to_string() == "2027-03-15");
+    let done = here
+        .store
+        .confirm_split(last.unwrap().id, here.anna, at(DAY_15))
+        .await;
+    assert_eq!(done.unwrap(), Confirmation::Done);
+    let used = here.fetch(&later, DAY_16).await;
+    assert_eq!(used, ["2027-03-15 2:1"]);
+    let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
+    assert_eq!(states, [Replaced, Waiting, Confirmed]);
+    here.db.remove().await;
+}
+
+/// Two genuine splits of the same ratio, years apart: when the provider drops the old one and a
+/// member confirms the new one, the old one is not taken for a moved split. It stays in use and
+/// waits for a member (lead, 2026-12-20, second review).
+#[tokio::test]
+async fn a_split_of_the_same_ratio_years_later_never_replaces_the_old_one() {
+    let here = Here::new().await;
+    here.fetch(&[("2024-06-01", "2", "1")], DAY_14).await;
+    let later = [("2027-03-16", "2", "1")];
+    here.fetch(&later, DAY_15).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_15))
+        .await
+        .unwrap();
+    assert_eq!(open.len(), 2, "{open:?}");
+    here.confirm(open[1].id, true, DAY_16).await;
+    let used = here.fetch(&later, DAY_16).await;
+    assert_eq!(used, ["2024-06-01 2:1", "2027-03-16 2:1"]);
+    let old = here.only(DAY_16).await;
+    assert_eq!((old.state, old.in_use), (Unlisted, true));
     here.db.remove().await;
 }
 

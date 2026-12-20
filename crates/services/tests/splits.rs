@@ -240,8 +240,8 @@ async fn a_moved_or_withdrawn_history_split_is_never_used_in_silence_nor_twice()
     here.eodhd.serve_splits(NESN, &[("2024-06-03", "2/1")]);
     here.services.look_up(&here.anna, NESN).await.unwrap();
     assert_eq!(facts(&here, "high_price").await, highs, "once, not twice");
-    let pair = [is("2024-06-01", "2:1"), is("2024-06-03", "2:1")];
-    assert_eq!(waiting(&here, NESN).await, pair);
+    let dates = [is("2024-06-01", "2:1"), is("2024-06-03", "2:1")];
+    assert_eq!(waiting(&here, NESN).await, dates);
     let open = here.services.open_splits(&here.anna).await.unwrap();
     assert!(open.is_empty(), "neither followed nor studied");
     here.services.follow(&here.anna, NESN).await.unwrap();
@@ -250,21 +250,26 @@ async fn a_moved_or_withdrawn_history_split_is_never_used_in_silence_nor_twice()
     let pair = [(SplitState::Unlisted, true), (SplitState::Waiting, false)];
     assert_eq!(states, pair);
 
-    // The member rejects the old date: the stored prices stay, the next fetch no longer uses it.
-    here.services
-        .reject_split(&here.anna, open[0].id)
-        .await
-        .unwrap();
-    assert_eq!(facts(&here, "high_price").await, highs);
-    here.eodhd.serve_splits(NESN, &[]);
+    // The old date cannot be rejected: the stored highs and lows rest on it, and the next fetch
+    // goes on using it, once (lead, 2026-12-20).
+    let refused = here.services.reject_split(&here.anna, open[0].id).await;
+    assert!(matches!(refused, Err(Refusal::SplitInUse)), "{refused:?}");
     here.clock.advance(SignedDuration::from_hours(24));
     here.services.look_up(&here.anna, NESN).await.unwrap();
-    let last = facts(&here, "high_price").await;
-    assert!(last.contains(&("2023".to_string(), 2, "96".to_string())));
-    assert_eq!(
-        waiting(&here, NESN).await,
-        [is("2024-06-03", "2:1")],
-        "the new date waits still"
+    assert_eq!(facts(&here, "high_price").await, highs, "once, not twice");
+    assert_eq!(waiting(&here, NESN).await, dates, "both wait still");
+
+    // Kept as it is, the old date stays in use: the new one cannot be confirmed beside it, and the
+    // refusal names it (lead, 2026-12-20).
+    here.services
+        .confirm_split(&here.anna, open[0].id)
+        .await
+        .unwrap();
+    let refused = here.services.confirm_split(&here.anna, open[1].id).await;
+    assert!(
+        matches!(&refused, Err(Refusal::SplitBesideAnother { date, ratio })
+            if date == "2024-06-01" && ratio == "2:1"),
+        "{refused:?}"
     );
     here.db.remove().await;
 }
@@ -302,14 +307,15 @@ async fn a_failed_split_feed_leaves_its_price_out() {
 }
 
 /// A refused key, a reached limit and three refusals in a row stop the run in the split feeds: no
-/// price request leaves after them, and each security has its cause.
+/// price request leaves after them, and each security has its cause. Three answers 403 there say
+/// that the subscription leaves the split feeds out, not that the key is refused.
 #[tokio::test]
 async fn a_refusal_on_the_split_feeds_stops_the_run_before_any_price() {
     let cases = [
         (401, "key_refused"),
         (402, "limit_reached"),
         (429, "limit_reached"),
-        (403, "key_refused"),
+        (403, "splits_not_in_plan"),
     ];
     for (status, stop) in cases {
         let here = here().await.with_key().await;

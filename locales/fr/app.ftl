@@ -137,6 +137,28 @@ budget-hint = EODHD compte 10 appels pour les comptes d'une société et 1 pour 
 budget-save = Enregistrer le budget
 budget-saved = Le budget est enregistré.
 
+pause-title = Pause entre les requêtes d'une mise à jour
+pause-label = Secondes entre deux requêtes
+pause-hint = De 1 à 60. Une mise à jour attend ce temps après chaque requête, afin qu'EODHD ne reçoive jamais une longue suite de requêtes. La recherche d'un membre attend une seconde seulement et passe entre deux requêtes d'une mise à jour.
+pause-save = Enregistrer la pause
+pause-saved = La pause est enregistrée. Elle s'applique dès la prochaine mise à jour.
+pause-length-seconds = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $seconds } secondes.
+pause-length-minutes = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $minutes } minutes.
+
+schedule-title = Mise à jour planifiée
+schedule-off = Désactivée. Les mises à jour ne partent que lorsque vous choisissez « Mettre à jour maintenant ». Fuseau horaire de l'installation : { $zone }.
+schedule-zone-unknown = Le fuseau horaire enregistré { $zone } est inconnu de ce serveur : aucune mise à jour planifiée ne part tant qu'un fuseau horaire qu'il connaît n'est pas enregistré.
+schedule-on = Chaque jour à { $time }, fuseau horaire { $zone }.
+schedule-next = Prochaine mise à jour : le { $date } à { $time }.
+schedule-turn-on = Activer
+schedule-time = Heure de mise à jour
+schedule-time-hint = Dans le fuseau horaire ci-dessous. Une heure enregistrée compte dès son enregistrement : si elle est déjà passée aujourd'hui, la première mise à jour a lieu demain.
+schedule-zone = Fuseau horaire
+schedule-zone-hint = Un nom comme Europe/Zurich. Le serveur compte les jours dans ce fuseau.
+schedule-save = Enregistrer la planification
+schedule-saved = La planification est enregistrée.
+schedule-turn-off = Désactiver
+
 runs-title = Mises à jour
 runs-explanation = Une mise à jour lit les nouveaux cours de clôture de chaque titre suivi ou étudié. Elle ne change aucun jugement.
 runs-start = Mettre à jour maintenant
@@ -148,6 +170,7 @@ runs-start-time = Début
 runs-end-time = Fin
 runs-kind = Genre
 runs-kind-manual = à la main
+runs-kind-scheduled = planifiée
 runs-updated = Mis à jour
 runs-failed = Non mis à jour
 runs-calls = Appels
@@ -159,15 +182,15 @@ runs-failed-splits = Liste des splits, { $cause } : { $symbols }
 
 ## Splits that await a member
 
-splits-title = Splits à décider
-split-waiting = Split { $ratio } du { $date } en attente de confirmation. Alertes de cours suspendues.
+splits-title = Splits annoncés ou en attente de décision
+split-waiting = Split { $ratio } du { $date } en attente de décision. Alertes de cours suspendues.
 split-unlisted = Split { $ratio } du { $date } retiré de la liste du fournisseur, en attente de décision. Alertes de cours suspendues.
 split-announced = Split { $ratio } du { $date } annoncé. Rien n'est suspendu avant ce jour.
 split-reject = Rejeter
 split-reject-of = Rejeter le split { $ratio } du { $date }, { $symbol }
 split-reject-title = Rejeter le split { $ratio } du { $date }, { $symbol } ?
 split-reject-explanation = Ne rejetez qu'une entrée qui n'est pas un split de ces actions, par exemple une scission. Laissez en attente un véritable split : il n'est pas encore possible de le confirmer.
-split-reject-in-use = Les cours hauts et bas annuels sont calculés avec ce split. Ceux qui sont enregistrés restent ; la prochaine recherche de la société ne l'utilise plus. Si le fournisseur le liste de nouveau, il attend de nouveau.
+split-in-use = Il ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui. Il reste utilisé et attend la décision d'un membre.
 split-reject-final = Aucun cours et aucun jugement ne change. Un rejet est définitif : rien ne l'annule.
 split-rejected = Split { $ratio } du { $date } rejeté, { $symbol }.
 
@@ -176,6 +199,7 @@ split-rejected = Split { $ratio } du { $date } rejeté, { $symbol }.
 cause-no-key = aucune clé
 cause-key-refused = clé refusée
 cause-not-in-plan = hors de l'abonnement EODHD
+cause-splits-not-in-plan = listes de splits hors de l'abonnement EODHD
 cause-unknown-ticker = symbole inconnu
 cause-limit-reached = limite du compte EODHD atteinte
 cause-budget-reached = budget du jour atteint
@@ -396,6 +420,11 @@ error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
 error-run-going = Une mise à jour est en cours.
 error-no-waiting-split = Ce split n'attend plus de décision.
 error-announced-split = Ce split s'applique à partir d'un jour ultérieur. Il peut être décidé dès ce jour.
+error-invalid-run-pause = Tapez un nombre entier de secondes entre { $min } et { $max }.
+error-invalid-time = Tapez une heure du jour, par exemple 06:00.
+error-invalid-time-zone = Ce fuseau horaire est inconnu. Tapez un nom comme Europe/Zurich.
+error-split-beside-another = Un autre split du même rapport, { $ratio } du { $date }, est déjà utilisé : les deux recalculeraient les mêmes chiffres.
+error-split-in-use = Ce split ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui.
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.
 error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.

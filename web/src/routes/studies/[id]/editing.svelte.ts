@@ -29,6 +29,8 @@ export type Host = {
 	dropPreview: () => void;
 	/** Read the study again because its splits changed. */
 	readSplits: () => Promise<void>;
+	/** A line is held under the pointer. */
+	dragging: () => boolean;
 };
 
 export class Editing {
@@ -265,11 +267,32 @@ export class Editing {
 			if (this.newer) study.open_splits = state.open_splits;
 			return;
 		}
+		this.#readSplits();
+	}
+
+	/** A read that a split change put off while a line was held. */
+	#splitsLate = false;
+
+	/** Read the study for its splits, after the changes under way. While a line is held, its values
+	 * would jump under the pointer: the read waits for the release ({@link released}). */
+	#readSplits() {
 		const id = this.#host.id();
 		const read = async () => {
-			if (id === this.#host.id()) await this.attempt(this.#host.readSplits);
+			if (id !== this.#host.id()) return;
+			if (this.#host.dragging()) {
+				this.#splitsLate = true;
+				return;
+			}
+			this.#splitsLate = false;
+			await this.attempt(this.#host.readSplits);
 		};
 		this.#queue = this.#queue.then(read, read);
+	}
+
+	/** The held line is released, or dropped: the read put off for a split is done now, after the
+	 * entry of the release. */
+	released() {
+		if (this.#splitsLate) this.#readSplits();
 	}
 
 	/** E03-REQ-54 — input in this tab, at most once every 30 seconds unless the member asks. */

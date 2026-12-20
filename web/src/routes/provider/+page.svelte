@@ -1,28 +1,46 @@
 <!-- E03-REQ-01, E03-REQ-02 — the key is typed here and never shown again. E04-REQ-01, 02, 11, 19
-     and 20 — "Update now", the daily call budget and the log of the runs. -->
+     and 20 — "Update now", the daily call budget and the log of the runs. E04-REQ-33 to 38 — the
+     update time, the installation's time zone and the next scheduled run. -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		readProvider,
 		readRuns,
+		readSchedule,
 		Refusal,
 		saveDailyBudget,
 		saveProviderKey,
+		saveRunPause,
+		saveSchedule,
 		startRun,
-		type RunState
+		type RunState,
+		type Schedule
 	} from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
-	import { failedCount, failures } from '#lib/runs.ts';
+	import { failedCount, failures, runLength } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { splitText } from '#lib/verdict.ts';
-	import { amount, shortMoment, t } from '#lib/text.svelte.ts';
+	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
 
 	let refusal = $state<Refusal | null>(null);
 	let keySaved = $state(false);
+	/** Whether the first load read the key, the budget and the pause; a refresh fills them else. */
+	let loaded = false;
 	let key = $state('');
 	let found = $state<RunState | null>(null);
 	let budget = $state('');
+	let pause = $state('');
+	let schedule = $state<Schedule | null>(null);
+	/** The fields of the schedule: shown while on, or once "Turn on" is chosen. */
+	let scheduling = $state(false);
+	let updateTime = $state('');
+	let zone = $state('');
+	/** The section of the schedule and its status: the focus goes there once it changes. */
+	let scheduleSection = $state<HTMLElement | null>(null);
+	let scheduleStatus = $state<HTMLElement | null>(null);
+	/** The names of the zones that the browser knows, offered while typing. */
+	const zones: string[] = Intl.supportedValuesOf?.('timeZone') ?? [];
 	/** How the run that this page started has ended. */
 	let made = $state('');
 	let open = true;
@@ -32,6 +50,8 @@
 	let expected: string | null = null;
 
 	const FOLLOW_MS = 1000;
+	/** A page left open shows a scheduled run that started, and the next one, within a minute. */
+	const REFRESH_MS = 60_000;
 	/** Failed reads in a row before the page says why and asks less often. */
 	const TRIES = 3;
 	const SLOW_MS = 5000;
@@ -75,12 +95,81 @@
 		keySaved = true;
 	}
 
+	async function savePause() {
+		const saved = Number(pause);
+		await saveRunPause(saved);
+		if (found) found.run_pause = saved;
+		await session.attempt(read);
+	}
+
+	/** E04-REQ-101 — about how long a run lasts, in minutes from one minute on, rounded up as in
+	 * the administrator manual. */
+	function lengthText(state: RunState): string {
+		const seconds = runLength(state.securities, state.run_pause);
+		const securities = count(state.securities);
+		return seconds < 60
+			? t('pause-length-seconds', { securities, seconds: count(seconds) })
+			: t('pause-length-minutes', { securities, minutes: count(Math.ceil(seconds / 60)) });
+	}
+
 	async function saveBudget() {
 		const saved = Number(budget);
 		await saveDailyBudget(saved);
 		// Saved: a read that fails now changes nothing to that, and the next one shows the calls.
 		if (found) found.budget = saved;
 		await session.attempt(read);
+	}
+
+	/** Show the schedule as saved; the fields take its values, or the suggestion (E04-REQ-34). */
+	function showSchedule(read: Schedule) {
+		schedule = read;
+		scheduling = read.time !== null;
+		updateTime = read.time ?? read.suggested_time;
+		zone = read.time !== null ? read.zone : read.suggested_zone;
+	}
+
+	/** The fields open on the suggested time and the zone in force; the focus goes to the first. */
+	async function turnOn() {
+		if (!schedule) return;
+		scheduling = true;
+		updateTime = schedule.suggested_time;
+		zone = schedule.zone;
+		await tick();
+		scheduleSection?.querySelector('input')?.focus();
+	}
+
+	async function saveTheSchedule() {
+		await saveSchedule(updateTime, zone);
+		// Saved: a read that fails now changes nothing to that.
+		await session.attempt(async () => showSchedule(await readSchedule()));
+	}
+
+	/** The fields go away with the button: the focus goes to the status, which says "Off". */
+	async function turnOff() {
+		if (!schedule) return;
+		await saveSchedule(null, schedule.zone);
+		await session.attempt(async () => showSchedule(await readSchedule()));
+		await tick();
+		scheduleStatus?.focus();
+	}
+
+	/** The key, the budget and the pause, once: their fields are then the administrator's. */
+	async function loadFields() {
+		keySaved = (await readProvider()).key_saved;
+		budget = String(found?.budget ?? '');
+		pause = String(found?.run_pause ?? '');
+		loaded = true;
+	}
+
+	/** Every minute, what may have changed with nobody on the page: a scheduled run that started or
+	 * ended, and the next one. The fields being typed stay as they are. */
+	async function refresh() {
+		if (following) return;
+		await read();
+		if (!loaded) await loadFields();
+		const fresh = await readSchedule();
+		if (scheduling) schedule = fresh;
+		else showSchedule(fresh);
 	}
 
 	async function update() {
@@ -114,12 +203,16 @@
 	onMount(() => {
 		void (async () => {
 			refusal = await session.attempt(async () => {
-				keySaved = (await readProvider()).key_saved;
 				await read();
-				budget = String(found?.budget ?? '');
+				await loadFields();
+				showSchedule(await readSchedule());
 			});
 		})();
-		return () => (open = false);
+		const every = setInterval(() => void session.attempt(refresh), REFRESH_MS);
+		return () => {
+			open = false;
+			clearInterval(every);
+		};
 	});
 </script>
 
@@ -166,6 +259,97 @@
 			/>
 		</Form>
 	</section>
+
+	<!-- E04-REQ-100, 101 — a run waits this long between two requests; a member's fetch keeps the
+	     pause of the line and goes between two of them. -->
+	<section class="mt-10 max-w-md space-y-5" aria-labelledby="pause">
+		<h2 id="pause" class="text-lg font-semibold">{t('pause-title')}</h2>
+		<p data-length>{lengthText(found)}</p>
+		<Form action={t('pause-save')} done={t('pause-saved')} send={savePause}>
+			<Field
+				label={t('pause-label')}
+				hint={t('pause-hint')}
+				bind:value={pause}
+				type="number"
+				min="1"
+				max="60"
+				step="1"
+			/>
+		</Form>
+	</section>
+
+	{#if schedule}
+		<!-- E04-REQ-33 to 38 — off until an administrator saves a time; the next run is a day and a
+		     time of the installation's zone, as the server counts them. -->
+		<section
+			bind:this={scheduleSection}
+			class="mt-10 max-w-md space-y-5"
+			aria-labelledby="schedule"
+		>
+			<h2 id="schedule" class="text-lg font-semibold">{t('schedule-title')}</h2>
+			<div
+				bind:this={scheduleStatus}
+				role="status"
+				tabindex="-1"
+				class="space-y-1"
+				data-schedule
+			>
+				{#if !schedule.zone_known}
+					<p class="text-error" data-zone-unknown>
+						{t('schedule-zone-unknown', { zone: schedule.zone })}
+					</p>
+				{/if}
+				{#if schedule.time === null}
+					<p class="font-medium">{t('schedule-off', { zone: schedule.zone })}</p>
+				{:else}
+					<p class="font-medium">
+						{t('schedule-on', { time: schedule.time, zone: schedule.zone })}
+					</p>
+					{#if schedule.next}
+						<p>
+							{t('schedule-next', {
+								date: shortDay(schedule.next.day),
+								time: schedule.next.time
+							})}
+							{lengthText(found)}
+						</p>
+					{/if}
+				{/if}
+			</div>
+			{#if scheduling}
+				<Form action={t('schedule-save')} done={t('schedule-saved')} send={saveTheSchedule}>
+					<Field
+						label={t('schedule-time')}
+						hint={t('schedule-time-hint')}
+						bind:value={updateTime}
+						type="time"
+						step="60"
+					/>
+					<Field
+						label={t('schedule-zone')}
+						hint={t('schedule-zone-hint')}
+						bind:value={zone}
+						list="zones"
+						autocomplete="off"
+						autocapitalize="none"
+						spellcheck="false"
+					/>
+					<datalist id="zones">
+						{#each zones as name (name)}<option value={name}></option>{/each}
+					</datalist>
+				</Form>
+				{#if schedule.time !== null}
+					<Form action={t('schedule-turn-off')} send={turnOff} />
+				{/if}
+			{:else}
+				<button
+					type="button"
+					class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					onclick={turnOn}>{t('schedule-turn-on')}</button
+				>
+			{/if}
+		</section>
+	{/if}
 
 	{#if found.open_splits.length > 0}
 		<!-- E04-REQ-29 — a member decides on the study or the watchlist, where the link leads. -->

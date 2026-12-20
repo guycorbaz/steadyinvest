@@ -20,8 +20,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, Entry, Language, MailSettings, Member, NumberFormat, Profile, Refusal,
-    STOPPED, Services, Session, StudyRequest, open_splits_json, verdict_position, verdict_ratio,
+    AccessLevel, Caller, DEFAULT_ZONE, Entry, Language, MailSettings, Member, NumberFormat,
+    Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session, StudyRequest, open_splits_json,
+    verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -70,6 +71,8 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/provider", get(provider).put(save_provider_key))
         .route("/provider/runs", get(runs).post(start_run))
         .route("/provider/budget", put(save_budget))
+        .route("/provider/pause", put(save_run_pause))
+        .route("/provider/schedule", get(schedule).put(save_schedule))
         .route("/securities/fetch", post(look_up))
         .route("/watchlist", get(watchlist).post(follow))
         .route("/watchlist/remove", post(stop_following))
@@ -663,6 +666,8 @@ async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Va
         .collect();
     Ok(Json(json!({
         "budget": state.budget,
+        "run_pause": state.run_pause,
+        "securities": state.securities,
         "calls_today": state.calls_today,
         "limit_reached": state.limit_reached,
         "running": state.running,
@@ -683,6 +688,26 @@ async fn start_run(
 }
 
 #[derive(Deserialize)]
+struct SaveRunPause {
+    seconds: i64,
+}
+
+/// E04-REQ-100 — the pause of a run between two requests.
+async fn save_run_pause(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SaveRunPause>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .save_run_pause(&caller, sent.seconds)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
 struct SaveBudget {
     daily_calls: i64,
 }
@@ -697,6 +722,43 @@ async fn save_budget(
     shared
         .services
         .save_daily_budget(&caller, sent.daily_calls)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// E04-REQ-38 — the update time, the zone and the next run, in that zone; `time` null while off.
+async fn schedule(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let view = shared.services.schedule(&caller).await?;
+    let hours = |t: jiff::civil::Time| format!("{:02}:{:02}", t.hour(), t.minute());
+    Ok(Json(json!({
+        "time": view.time.map(hours),
+        "zone": view.zone,
+        "zone_known": view.zone_known,
+        "next": view.next.map(|(day, time)| json!({ "day": day.to_string(), "time": hours(time) })),
+        "suggested_time": hours(SUGGESTED_TIME),
+        "suggested_zone": DEFAULT_ZONE,
+    })))
+}
+
+#[derive(Deserialize)]
+struct SaveSchedule {
+    /// `06:00`; null turns scheduling off.
+    time: Option<String>,
+    zone: String,
+}
+
+/// E04-REQ-35, 37 — save the update time and the zone, or turn scheduling off.
+async fn save_schedule(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SaveSchedule>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .save_schedule(&caller, sent.time.as_deref(), &sent.zone)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

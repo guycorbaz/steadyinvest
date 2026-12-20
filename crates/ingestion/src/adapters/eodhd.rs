@@ -97,7 +97,8 @@ impl EodhdProvider {
             answer
         };
         let cut = |e: &ProviderError| matches!(e, ProviderError::TimedOut);
-        self.pacer.paced_when(admitted, request, cut).await
+        let own = self.meter.as_ref().and_then(|meter| meter.pause());
+        self.pacer.paced_after(own, admitted, request, cut).await
     }
 }
 

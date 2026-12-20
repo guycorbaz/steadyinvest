@@ -6,7 +6,7 @@ use crate::provider::checked_ticker;
 use crate::{Caller, Permission, Refusal, Services};
 use serde_json::{Value, json};
 use steadyinvest_ingestion::SplitEntry;
-use steadyinvest_store::{FeedSplit, OpenSplit, Rejection, SplitState, StoredSplit};
+use steadyinvest_store::{Confirmation, FeedSplit, OpenSplit, Rejection, SplitState, StoredSplit};
 use uuid::Uuid;
 
 /// Whether the price alerts of a security may speak (E04-REQ-28). The alerts ask here.
@@ -99,7 +99,9 @@ impl Services {
     }
 
     /// Reject a waiting split, with the member's name and the date (E04-REQ-32). No price and no
-    /// judgment changes; no lock of a study is needed.
+    /// judgment changes; no lock of a study is needed. A split no longer listed whose figures are
+    /// in use is refused: rejecting it would bring back highs and lows on the old shares beside
+    /// restated earnings per share.
     pub async fn reject_split(&self, caller: &Caller, split: Uuid) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
         let now = self.clock.now();
@@ -110,6 +112,30 @@ impl Services {
             }
             Rejection::NotWaiting => Err(Refusal::NoWaitingSplit),
             Rejection::Announced => Err(Refusal::AnnouncedSplit),
+            Rejection::InUse => Err(Refusal::SplitInUse),
+        }
+    }
+
+    /// A member confirms a split that waits, or keeps one no longer listed (story 8 adds the page
+    /// and the rescaling). Refused beside another entry of the same ratio that is kept or
+    /// confirmed and in use, which the refusal names.
+    pub async fn confirm_split(&self, caller: &Caller, split: Uuid) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::EditStudies)?.id;
+        let now = self.clock.now();
+        match self.store.confirm_split(split, member, now).await? {
+            Confirmation::Done => {
+                tracing::info!(%split, "a split is confirmed");
+                Ok(())
+            }
+            Confirmation::NotWaiting => Err(Refusal::NoWaitingSplit),
+            Confirmation::Announced => Err(Refusal::AnnouncedSplit),
+            Confirmation::BesideAnother(other) => {
+                let (new, old) = shares(&other);
+                Err(Refusal::SplitBesideAnother {
+                    date: other.date.to_string(),
+                    ratio: format!("{new}:{old}"),
+                })
+            }
         }
     }
 }
