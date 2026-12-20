@@ -79,7 +79,7 @@ pub(crate) fn checked_ticker(ticker: &str) -> Result<String, Refusal> {
 }
 
 /// The text of a failure, without the key: EODHD puts it in the request address (AD-17).
-fn without_key(text: &str, key: &str) -> String {
+pub(crate) fn without_key(text: &str, key: &str) -> String {
     text.replace(key, "[key]")
 }
 
@@ -88,7 +88,7 @@ fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
     let detail = without_key(&error.to_string(), key);
     tracing::warn!(
         ticker,
-        error = detail,
+        error = %detail,
         "a fetch from the data provider failed"
     );
     match error {
@@ -103,7 +103,11 @@ fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
             ProviderError::InvalidOrAbsentKey => Refusal::ProviderRefused(ProviderRefusal::Key),
             ProviderError::Forbidden { .. } => Refusal::ProviderRefused(ProviderRefusal::Plan),
             ProviderError::Quota { .. } => Refusal::ProviderRefused(ProviderRefusal::Limit),
-            ProviderError::Network { .. } => Refusal::ProviderUnreachable,
+            ProviderError::Budget => Refusal::BudgetReached,
+            ProviderError::NotCounted { .. } => Refusal::Internal(detail),
+            ProviderError::Network { .. }
+            | ProviderError::TimedOut
+            | ProviderError::Status { .. } => Refusal::ProviderUnreachable,
             _ => Refusal::ProviderAnswer,
         },
     }
@@ -225,7 +229,8 @@ impl Services {
         let member = caller.allowed(Permission::FollowSecurities)?.id;
         let symbol = checked_ticker(ticker)?;
         let key = self.provider_key()?;
-        let fetching = fetch_canonical(&self.eodhd, &symbol, Some(&key));
+        let provider = self.provider_for_members();
+        let fetching = fetch_canonical(&provider, &symbol, Some(&key));
         let fetched = self.within_wait(&symbol, &key, fetching).await?;
         let profile = Profile {
             name: fetched.company.name.clone(),

@@ -7,7 +7,9 @@ use common::caller;
 use common::eodhd::{KEY, SetPaceClock, bars, fundamentals, here};
 use jiff::SignedDuration;
 use std::os::unix::fs::PermissionsExt;
-use steadyinvest_services::{AccessLevel, Clock, EODHD_PAUSE, ProviderRefusal, Refusal, Services};
+use steadyinvest_services::{
+    AccessLevel, CUT_PAUSE, Clock, EODHD_PAUSE, ProviderRefusal, Refusal, Services,
+};
 
 /// E03-REQ-01, E03-REQ-02 — kept in a file that only the server reads, shown as "saved".
 #[tokio::test]
@@ -332,5 +334,27 @@ async fn a_fetch_that_waits_in_line_past_the_limit_is_told_apart() {
     tokio::time::resume();
     assert!(matches!(refused, Err(Refusal::ProviderBusy)), "{refused:?}");
     assert_eq!(here.eodhd.seen().len(), requests, "no request left");
+    here.db.remove().await;
+}
+
+/// A member's fetch past its limit asks the long pause of the next one, which still gets its answer
+/// within its own.
+#[tokio::test]
+async fn a_fetch_behind_one_that_was_cut_waits_the_long_pause() {
+    let here = here().await.with_key().await;
+    here.eodhd.hold("SLOW.SW");
+    let services = here.services.clone();
+    let anna = here.anna.clone();
+    let slow = tokio::spawn(async move { services.look_up(&anna, "SLOW.SW").await });
+    while here.eodhd.seen().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::pause(); // the limit of the fetch passes at once
+    let cut = slow.await.unwrap();
+    tokio::time::resume();
+    assert!(matches!(cut, Err(Refusal::ProviderUnreachable)), "{cut:?}");
+    here.services.look_up(&here.anna, "NESN.SW").await.unwrap();
+    let seen = here.eodhd.seen();
+    assert!(seen[1].started >= seen[0].ended + CUT_PAUSE, "{seen:?}");
     here.db.remove().await;
 }

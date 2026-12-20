@@ -54,6 +54,8 @@ Built (review of 2026-12-18): the administrator's pages (Accounts, E-mail, Backu
 
 The AI keys and Proposals screens come in 1.1 (section 7).
 
+Built (epic 4, story 1, 2026-12-20): « Data provider » also holds the daily call budget with the calls used today (the day of EODHD, in universal time), « Update now » and the last 30 runs: start, end, kind, securities updated, securities not updated with their causes, calls. « Update now » stays enabled during a run, so that another window reads the refusal « A run is going ».
+
 Members with read-only access see the same screens without action buttons. A button that a level never has is hidden. A button blocked only for now (a study locked by someone else) is shown disabled, with the reason beside it (r1-ux §5).
 
 **Phone (narrow screen):** Home, the lists as cards, a study's summary (verdict bar, judgments, notes) and « Add a note ». No grid entry, no line dragging, no trade entry.

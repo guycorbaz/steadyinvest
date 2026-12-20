@@ -16,6 +16,10 @@ pub enum ProviderError {
     #[error("the provider request did not complete: {detail}")]
     Network { detail: String },
 
+    /// No answer within the time limit of this side: the provider may still be at work on it.
+    #[error("the provider did not answer within the time limit")]
+    TimedOut,
+
     /// Rate limit or plan quota reached; `retry_after` seconds when the provider states it.
     #[error("the provider reported a usage limit; retry is possible later")]
     Quota { retry_after_secs: Option<u64> },
@@ -34,6 +38,19 @@ pub enum ProviderError {
     /// The provider has no data for this ticker (404 or empty payload).
     #[error("the provider returned no data for ticker {ticker}")]
     TickerNotFound { ticker: String },
+
+    /// The provider answered with a failure of its own: a status without a meaning here, such as
+    /// 500.
+    #[error("the provider answered with HTTP status {status}")]
+    Status { status: u16 },
+
+    /// Not sent: the request would pass the daily call budget of the installation (E04-REQ-12).
+    #[error("the daily call budget of the installation is reached; the request was not sent")]
+    Budget,
+
+    /// Not sent: a request that cannot be counted does not leave (E04-REQ-10).
+    #[error("the request could not be counted and was not sent: {detail}")]
+    NotCounted { detail: String },
 
     /// The response body was not the expected shape.
     #[error("the provider response did not parse as the expected shape: {detail}")]
@@ -122,6 +139,7 @@ mod tests {
             ProviderError::Network {
                 detail: "example".into(),
             },
+            ProviderError::TimedOut,
             ProviderError::Quota {
                 retry_after_secs: Some(60),
             },
@@ -136,6 +154,11 @@ mod tests {
                 detail: "example".into(),
             },
             ProviderError::Unsupported {
+                detail: "example".into(),
+            },
+            ProviderError::Status { status: 500 },
+            ProviderError::Budget,
+            ProviderError::NotCounted {
                 detail: "example".into(),
             },
             ProviderError::SplitHistory {

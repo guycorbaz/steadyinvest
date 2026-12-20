@@ -25,8 +25,14 @@ use crate::error::ProviderError;
 /// static (timeouts only), so `.expect` can only trip on a TLS-backend init failure — the same
 /// panic surface as `Client::new()` — and panicking at provider construction is the right call
 /// there (no client, no adapter).
+///
+/// A redirect is an answer, not a second request: followed, it would leave the paced line without a
+/// pause and without being counted, and carry the address of the first one, key included, in its
+/// `Referer` header (AD-17).
 pub(crate) fn build_client() -> Client {
     Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .build()
@@ -46,21 +52,25 @@ pub(crate) async fn get_json(
     url: &str,
     ticker: &str,
 ) -> Result<Value, ProviderError> {
-    let resp = http
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| ProviderError::Network {
+    let resp = http.get(url).send().await.map_err(|e| {
+        // A connection that never opened carried no request.
+        if e.is_timeout() && !e.is_connect() {
+            return ProviderError::TimedOut;
+        }
+        ProviderError::Network {
             detail: e.without_url().to_string(),
-        })?;
+        }
+    })?;
     let status = resp.status();
     if status.is_success() {
-        return resp
-            .json::<Value>()
-            .await
-            .map_err(|e| ProviderError::Parse {
+        return resp.json::<Value>().await.map_err(|e| {
+            if e.is_timeout() {
+                return ProviderError::TimedOut;
+            }
+            ProviderError::Parse {
                 detail: e.without_url().to_string(),
-            });
+            }
+        });
     }
     // A 403 means the key is valid but the account/plan is not authorized for this resource
     // (e.g. EODHD's free tier excludes /fundamentals). Surface the provider's own reason — far
@@ -103,12 +113,11 @@ fn classify_status(status: u16, ticker: &str) -> ProviderError {
         404 => ProviderError::TickerNotFound {
             ticker: ticker.to_string(),
         },
-        429 => ProviderError::Quota {
+        // EODHD answers 402 once the account's daily calls are used, and 429 to too many a minute.
+        402 | 429 => ProviderError::Quota {
             retry_after_secs: None,
         },
-        s => ProviderError::Network {
-            detail: format!("provider responded with HTTP status {s}"),
-        },
+        status => ProviderError::Status { status },
     }
 }
 

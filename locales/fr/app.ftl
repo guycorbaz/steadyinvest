@@ -129,6 +129,46 @@ provider-key-none = Aucune clé n'est encore enregistrée.
 provider-save = Enregistrer la clé
 provider-saved = La clé est enregistrée.
 
+budget-title = Budget d'appels par jour
+budget-used = { $used } appels utilisés aujourd'hui sur { $budget }. La journée d'EODHD se termine à 00:00 UTC.
+budget-limit-reached = EODHD indique que la limite du compte est atteinte. Le serveur n'envoie aucune demande avant 00:00 UTC.
+budget-label = Appels par jour
+budget-hint = EODHD compte 10 appels pour les comptes d'une société et 1 pour toute autre demande. Au-delà du budget, le serveur n'envoie aucune demande, ni pour les mises à jour ni pour les membres.
+budget-save = Enregistrer le budget
+budget-saved = Le budget est enregistré.
+
+runs-title = Mises à jour
+runs-explanation = Une mise à jour lit les nouveaux cours de clôture de chaque titre suivi ou étudié. Elle ne change aucun jugement.
+runs-start = Mettre à jour maintenant
+runs-going = Une mise à jour est en cours. Cette page montre son résultat à la fin.
+runs-done = La mise à jour est terminée. Titres mis à jour : { $updated } ; non mis à jour : { $failed }.
+runs-log = Les 30 dernières mises à jour
+runs-none = Il n'y a encore aucune mise à jour.
+runs-start-time = Début
+runs-end-time = Fin
+runs-kind = Genre
+runs-kind-manual = à la main
+runs-updated = Mis à jour
+runs-failed = Non mis à jour
+runs-calls = Appels
+runs-under-way = en cours
+runs-unknown = —
+runs-stopped = Arrêtée : { $cause }
+runs-failed-with = { $cause } : { $symbols }
+cause-no-key = aucune clé
+cause-key-refused = clé refusée
+cause-not-in-plan = hors de l'abonnement EODHD
+cause-unknown-ticker = symbole inconnu
+cause-limit-reached = limite du compte EODHD atteinte
+cause-budget-reached = budget du jour atteint
+cause-network = EODHD ne répond pas
+cause-provider-error = erreur chez EODHD
+cause-unreadable-answer = réponse illisible
+cause-no-close = aucun cours de clôture dans la réponse
+cause-no-unit = unité du cours inconnue, cherchez d'abord la société
+cause-server = erreur du serveur, voir son journal
+cause-server-stopped = le serveur a été éteint ou redémarré
+
 watchlist-title = Liste de suivi
 watchlist-ticker = Symbole avec le suffixe de sa bourse
 watchlist-ticker-hint = Par exemple NESN.SW ou AAPL.US.
@@ -331,8 +371,11 @@ error-unknown-ticker = EODHD ne connaît pas ce symbole. Vérifiez le suffixe de
 error-provider-refused = { $reason ->
         [key] EODHD refuse la clé enregistrée. Un administrateur la vérifie sur la page Fournisseur de données.
         [plan] EODHD refuse cette demande : l'abonnement du compte EODHD ne la comprend pas.
-       *[limit] Le compte EODHD a atteint sa limite d'utilisation. Réessayez plus tard.
+       *[limit] Le compte EODHD a atteint sa limite d'utilisation. Le serveur n'envoie aucune demande avant 00:00 UTC.
     }
+error-budget-reached = Le budget d'appels du jour est atteint. Le serveur n'envoie aucune demande à EODHD avant 00:00 UTC. Un administrateur peut changer le budget sur la page Fournisseur de données.
+error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
+error-run-going = Une mise à jour est en cours.
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.
 error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.

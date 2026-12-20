@@ -241,3 +241,4 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - Step for a person: the owner chooses "Update now" for the first real run on a few securities and compares the calls used on the "Data provider" page with the EODHD dashboard. Builders use recorded answers and the stand-in only; no provider call with the real key without the owner's say-so.
 - Step for a person: the owner confirms a real split once EODHD shows one for a followed security.
 - Decision: 2026-12-18, the lead session approved the requirements and the eight stories on the owner's mandate, after the independent review and its corrections.
+- Decision: 2026-12-20, lead, owner to confirm after the first real run: an EODHD answer 403 fails its security with the cause "not in the subscription", and the run goes on; after three in a row, the run stops as "key refused". An answer 401 stops the run at once.

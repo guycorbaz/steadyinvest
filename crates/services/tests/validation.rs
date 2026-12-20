@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::eodhd::{Here, here};
+use common::eodhd::{Here, closes, here};
 use jiff::SignedDuration;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -751,5 +751,76 @@ async fn every_golden_case_that_nothing_blocks_is_validated_and_stays_validated(
     }
     // g08 and g09 are degraded on purpose (too few years, a missing input): they stay drafts.
     assert_eq!(done.len(), files.len() - 2, "{done:?}");
+    here.db.remove().await;
+}
+
+/// E04-REQ-18, INV-1 — a run brings a price and leaves the study, its revisions, its judgments,
+/// the facts it accepts and its validation as they were.
+#[tokio::test]
+async fn an_update_leaves_a_validated_study_as_it_was() {
+    const OF_MEMBERS: [&str; 12] = [
+        "studies",
+        "study_revisions",
+        "study_revision_facts",
+        "study_validations",
+        "study_edit_sessions",
+        "study_edit_session_ends",
+        "study_edit_activity",
+        "study_folds",
+        "study_notes",
+        "study_concern_withdrawals",
+        "watchlist_events",
+        "members",
+    ];
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let mut editing = complete(&here, &bob, "DIGEST.SW", true).await;
+    editing.enter(price("75")).await;
+    editing.enter(rationale("Steady.")).await;
+    editing.validate().await.unwrap();
+    here.services
+        .stop_following(&bob, "DIGEST.SW")
+        .await
+        .unwrap();
+    let lock = editing.lock.token;
+    here.clock.advance(SignedDuration::from_secs(20));
+    here.services.signal(&bob, editing.id, lock).await.unwrap();
+    here.services
+        .end_lock(&bob, editing.id, lock)
+        .await
+        .unwrap();
+    here.services.fold(&bob, editing.id, 1, true).await.unwrap();
+    let note = here
+        .services
+        .add_note(&bob, editing.id, "A concern.", true, None);
+    let note = note.await.unwrap()[0].note.id;
+    let withdrawn = here.services.withdraw_concern(&bob, editing.id, note);
+    withdrawn.await.unwrap();
+    let state = async || {
+        let view = here.services.study(&bob, editing.id).await.unwrap();
+        view.state()
+    };
+    assert_eq!(state().await, StudyState::Validated);
+    let digests = async || {
+        let mut all = Vec::new();
+        for table in OF_MEMBERS {
+            all.push((table, here.db.digest(table).await));
+        }
+        all
+    };
+    let before = digests().await;
+    here.eodhd
+        .serve_prices("DIGEST.SW", closes(&[("2027-03-15", "76")]));
+    assert_eq!(here.update().await.updated, 1);
+    assert_eq!(digests().await, before);
+    for (table, digest) in &before {
+        assert!(
+            !digest.starts_with("0:"),
+            "{table} holds something to compare"
+        );
+    }
+    assert_eq!(state().await, StudyState::Validated);
+    let view = here.services.study(&bob, editing.id).await.unwrap();
+    assert_eq!(view.price.unwrap().value.to_string(), "76");
     here.db.remove().await;
 }

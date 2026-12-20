@@ -1,0 +1,277 @@
+//! The runs that update the facts from the provider, and their log. A run works through
+//! [`JobStore`], whose PostgreSQL role writes facts, splits, rates, runs and the call count only
+//! (AD-7); the pages read the log through [`Store`].
+
+use crate::securities::{Origin, add_facts, lock, security};
+use crate::{NewFact, Store, StoreError, TYPED};
+use jiff::Timestamp;
+use jiff_sqlx::ToSqlx;
+use sqlx::postgres::PgPool;
+use sqlx::{Connection, PgConnection, Row};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+/// One run at a time in the whole database (AD-12). Two keys, like the lock of a security.
+pub(crate) const LOCK_RUN: (i32, i32) = (7_305_816, 0);
+
+/// The database as the role of the job sees it. It holds only what a run may do: a command of a
+/// member is not here, and PostgreSQL would refuse it.
+#[derive(Clone)]
+pub struct JobStore {
+    pub(crate) pool: PgPool,
+}
+
+/// A run that has started. The lock lasts as long as this connection.
+pub struct StartedRun {
+    pub id: Uuid,
+    lock: PgConnection,
+}
+
+/// A followed or studied security, with what its request and its closes need.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunSecurity {
+    pub id: Uuid,
+    pub symbol: String,
+    pub quote_currency: String,
+    /// Whether a fetch described it: without one, the unit of its quotes is unknown.
+    pub fetched: bool,
+    /// The provider's code when it quotes in hundredths.
+    pub listing_subunit: Option<String>,
+    /// The session to fetch from; `None` without a stored close.
+    pub since: Option<String>,
+}
+
+/// A run as the log shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunLine {
+    pub id: Uuid,
+    pub kind: String,
+    pub started_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+    /// The code of what stopped it before its end.
+    pub stop: Option<String>,
+    /// Securities of which every phase succeeded.
+    pub updated: i64,
+    pub failed: Vec<FailedSecurity>,
+    pub calls: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedSecurity {
+    pub symbol: String,
+    pub phase: String,
+    /// A code.
+    pub cause: String,
+}
+
+impl JobStore {
+    /// Start a run. `None` while another one is going.
+    pub async fn start_run(
+        &self,
+        kind: &str,
+        member: Option<Uuid>,
+        now: Timestamp,
+    ) -> Result<Option<StartedRun>, StoreError> {
+        // On its own, outside the pool: whatever ends this run ends the connection and the lock.
+        let mut db = self.pool.acquire().await?.detach();
+        let free: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, $2)")
+            .bind(LOCK_RUN.0)
+            .bind(LOCK_RUN.1)
+            .fetch_one(&mut db)
+            .await?;
+        if !free {
+            return Ok(None);
+        }
+        let id = Uuid::now_v7();
+        sqlx::query("INSERT INTO runs (id, kind, member_id, started_at) VALUES ($1, $2, $3, $4)")
+            .bind(id)
+            .bind(kind)
+            .bind(member)
+            .bind(now.to_sqlx())
+            .execute(&mut db)
+            .await?;
+        Ok(Some(StartedRun { id, lock: db }))
+    }
+
+    /// Record the end of a run, then let another one start: who finds no run going finds the end.
+    pub async fn end_run(
+        &self,
+        mut run: StartedRun,
+        stop: Option<&str>,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        self.record_end(run.id, stop, now).await?;
+        sqlx::query("SELECT pg_advisory_unlock($1, $2)")
+            .bind(LOCK_RUN.0)
+            .bind(LOCK_RUN.1)
+            .execute(&mut run.lock)
+            .await?;
+        run.lock.close().await?;
+        Ok(())
+    }
+
+    /// Only the record: for an end that could not be written when the run ended. The first record
+    /// of an end stays.
+    pub async fn record_end(
+        &self,
+        run: Uuid,
+        stop: Option<&str>,
+        at: Timestamp,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO run_ends (run_id, ended_at, stop) VALUES ($1, $2, $3) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(run)
+        .bind(at.to_sqlx())
+        .bind(stop)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Every followed or studied security, by symbol (E04-REQ-01): a study keeps its security in
+    /// the runs even when the watchlist hides it.
+    ///
+    /// `since` is the latest session that a run stored or, before the first run, the first one
+    /// that a fetch stored. A member's fetch stores one session alone, whatever lies before it:
+    /// starting at the latest of those would leave a hole for good. A typed price is no close.
+    pub async fn securities_to_update(&self) -> Result<Vec<RunSecurity>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT s.id, s.symbol, p.listing_subunit, p.quote_currency IS NOT NULL AS fetched, \
+             coalesce(p.quote_currency, t.quote_currency) AS quote_currency, \
+             coalesce(f.by_run, f.first) AS since \
+             FROM securities s \
+             LEFT JOIN studies t ON t.security_id = s.id \
+             LEFT JOIN LATERAL (SELECT kind FROM watchlist_events e WHERE e.security_id = s.id \
+               ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
+             LEFT JOIN LATERAL (SELECT quote_currency, listing_subunit FROM security_profiles x \
+               WHERE x.security_id = s.id ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
+             CROSS JOIN LATERAL (SELECT min(period) AS first, \
+               max(period) FILTER (WHERE run_id IS NOT NULL) AS by_run FROM facts y \
+               WHERE y.security_id = s.id AND y.kind = 'price' AND y.provider <> $1) f \
+             WHERE (w.kind = 'follow' OR t.id IS NOT NULL) \
+             AND coalesce(p.quote_currency, t.quote_currency) IS NOT NULL \
+             ORDER BY s.symbol",
+        )
+        .bind(TYPED)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(RunSecurity {
+                    id: r.try_get("id")?,
+                    symbol: r.try_get("symbol")?,
+                    quote_currency: r.try_get("quote_currency")?,
+                    fetched: r.try_get("fetched")?,
+                    listing_subunit: r.try_get("listing_subunit")?,
+                    since: r.try_get("since")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
+    }
+
+    /// Store the facts that a run brought for a security: a new revision of each one whose value
+    /// changed, nothing for the others (E04-REQ-05). `false` when the security is unknown.
+    pub async fn record_facts(
+        &self,
+        run: Uuid,
+        symbol: &str,
+        facts: &[NewFact],
+        provider: &str,
+        now: Timestamp,
+    ) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, symbol).await?;
+        let Some(id) = security(&mut tx, symbol).await? else {
+            return Ok(false);
+        };
+        add_facts(&mut tx, id, facts, provider, Origin::Run(run), now).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// What a phase did for a security: updated, or the cause why not.
+    pub async fn record_result(
+        &self,
+        run: Uuid,
+        phase: &str,
+        security: Uuid,
+        cause: Option<&str>,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO run_results (run_id, phase, security_id, cause, recorded_at) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(run)
+        .bind(phase)
+        .bind(security)
+        .bind(cause)
+        .bind(now.to_sqlx())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+impl Store {
+    /// The database under the role of the job.
+    pub fn job(&self) -> &JobStore {
+        &self.job
+    }
+
+    /// The last runs, the latest first (E04-REQ-20).
+    pub async fn last_runs(&self, count: i64) -> Result<Vec<RunLine>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT r.id, r.kind, r.started_at, e.ended_at, e.stop, \
+             (SELECT coalesce(sum(c.calls), 0) FROM provider_calls c WHERE c.run_id = r.id) \
+               AS calls, \
+             (SELECT count(*) FROM (SELECT FROM run_results x WHERE x.run_id = r.id \
+               GROUP BY x.security_id HAVING count(x.cause) = 0) y) AS updated \
+             FROM runs r LEFT JOIN run_ends e ON e.run_id = r.id \
+             ORDER BY r.started_at DESC, r.id DESC LIMIT $1",
+        )
+        .bind(count)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut runs = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let started: jiff_sqlx::Timestamp = r.try_get("started_at")?;
+            let ended: Option<jiff_sqlx::Timestamp> = r.try_get("ended_at")?;
+            runs.push(RunLine {
+                id: r.try_get("id")?,
+                kind: r.try_get("kind")?,
+                started_at: started.to_jiff(),
+                ended_at: ended.map(|t| t.to_jiff()),
+                stop: r.try_get("stop")?,
+                updated: r.try_get("updated")?,
+                failed: Vec::new(),
+                calls: r.try_get("calls")?,
+            });
+        }
+        let ids: Vec<Uuid> = runs.iter().map(|r| r.id).collect();
+        let failures = sqlx::query(
+            "SELECT x.run_id, x.phase, x.cause, s.symbol FROM run_results x \
+             JOIN securities s ON s.id = x.security_id \
+             WHERE x.run_id = ANY($1) AND x.cause IS NOT NULL ORDER BY s.symbol, x.recorded_at",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut failed: HashMap<Uuid, Vec<FailedSecurity>> = HashMap::new();
+        for r in &failures {
+            let one = FailedSecurity {
+                symbol: r.try_get("symbol")?,
+                phase: r.try_get("phase")?,
+                cause: r.try_get("cause")?,
+            };
+            failed.entry(r.try_get("run_id")?).or_default().push(one);
+        }
+        for run in &mut runs {
+            run.failed = failed.remove(&run.id).unwrap_or_default();
+        }
+        Ok(runs)
+    }
+}

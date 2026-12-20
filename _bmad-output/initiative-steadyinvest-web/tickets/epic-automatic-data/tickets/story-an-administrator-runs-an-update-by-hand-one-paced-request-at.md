@@ -62,7 +62,8 @@ risk: high
 | E04-REQ-07, E04-REQ-08 | A run of 5 securities while a member fetches a ticker | Never two requests in flight; each starts at least 1 s after the previous ended | Automated test, set clock, stand-in recording times |
 | E04-REQ-09 | Stand-in fails one request | Sent once in the run | Automated test counting requests |
 | E04-REQ-10, E04-REQ-11, E04-REQ-12 | Budget 12; a fundamentals request (10), one failed price request, 2 more price requests | Count 10 + 1 + 1; the last request not sent; a member's fetch refused with "daily budget reached" | Automated test |
-| E04-REQ-13 | Recorded EODHD answers 401 and 403 | Run stops; "key refused" recorded; no further request | Automated test on fixtures |
+| E04-REQ-13 | EODHD answer 401 | Run stops; "key refused" recorded; no further request | Automated test on a constructed fixture |
+| E04-REQ-13 | EODHD answer 403 for one security; then for three in a row | That security fails with "not in the subscription" and the run goes on; after the third in a row the run stops as "key refused"; each failed request is counted | Automated test on a constructed fixture |
 | E04-REQ-14 | Recorded 429 with Retry-After, and 402 | No request until the next provider day, from the run or a member | Automated test on fixtures, set clock |
 | E04-REQ-15 | Restart the server after a 429 and after 37 calls | Still stopped; count still 37 | Automated test |
 | E04-REQ-16, E04-REQ-17 | Job role writes each table | Allowed on facts, splits, rates, runs, call count; refused on studies, study revisions, study revision facts, validations, locks, notes, concerns, watchlist, members | Rights test at every build |
@@ -89,4 +90,5 @@ Verify: The owner chooses "Update now" with a few securities, finds the new pric
 - Assumption: budget 10,000 weighted calls a day, provider day = UTC day, pause 1 s (epic Notes).
 - Assumption: the job's role is denied by default; a table is writable only when `store` lists it for the job (AD-7).
 - Assumption: EODHD's `close` is the price as traded; checked on a recorded answer around a known split.
+- Decision (lead, 2026-12-20, owner to confirm after the first real run): an answer 403 fails its security only, because EODHD also answers 403 for what a subscription does not cover; three in a row stop the run as "key refused". This replaces the first table, where 403 stopped the run at once.
 - Assumption: the run log keeps every run; the page shows the last 30.

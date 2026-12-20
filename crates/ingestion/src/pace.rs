@@ -14,6 +14,10 @@ use std::time::{Duration, Instant};
 /// The pause between two EODHD requests: at least one second (epic Notes, owner 2026-12-17).
 pub const EODHD_PAUSE: Duration = Duration::from_secs(1);
 
+/// The pause after a request that this side gave up: the provider may still be at work on it, and
+/// nothing says when it ends.
+pub const CUT_PAUSE: Duration = Duration::from_secs(10);
+
 tokio::task_local! {
     /// Set once a request of the work under [`watch_departures`] has left the line.
     static DEPARTED: Arc<AtomicBool>;
@@ -46,10 +50,15 @@ impl PaceClock for TokioClock {
 }
 
 /// PURE: how long the next request waits, when the previous one ended at `last`.
-pub fn wait_before(last: Option<Instant>, now: Instant, pause: Duration) -> Duration {
-    last.map_or(Duration::ZERO, |last| {
-        (last + pause).saturating_duration_since(now)
-    })
+pub fn wait_before(last: Instant, now: Instant, pause: Duration) -> Duration {
+    (last + pause).saturating_duration_since(now)
+}
+
+/// The end of a request, and the pause that it asks of the next one.
+#[derive(Clone, Copy)]
+struct End {
+    at: Instant,
+    pause: Duration,
 }
 
 /// The line of requests to one provider.
@@ -58,33 +67,40 @@ pub struct Pacer {
     clock: Arc<dyn PaceClock>,
     /// Held for the whole request: the next one waits for it to end.
     turn: tokio::sync::Mutex<()>,
-    /// When the last request ended.
-    last: Arc<Mutex<Option<Instant>>>,
+    /// The end of the last request. A new line starts as if one had just ended: the server before
+    /// this one may have sent it.
+    last: Mutex<End>,
 }
 
 /// Records the end of a request, even one dropped half-way (a client gone, a time limit): the
 /// provider may have seen it.
 struct Ended<'a> {
     clock: &'a dyn PaceClock,
-    last: &'a Mutex<Option<Instant>>,
+    last: &'a Mutex<End>,
+    pause: Duration,
 }
 
 impl Drop for Ended<'_> {
     fn drop(&mut self) {
         let now = self.clock.now();
-        if let Ok(mut last) = self.last.lock() {
-            *last = Some(now);
-        }
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = End {
+            at: now,
+            pause: self.pause,
+        };
     }
 }
 
 impl Pacer {
     pub fn new(pause: Duration, clock: Arc<dyn PaceClock>) -> Self {
+        let last = End {
+            at: clock.now(),
+            pause,
+        };
         Self {
             pause,
             clock,
             turn: tokio::sync::Mutex::new(()),
-            last: Arc::default(),
+            last: Mutex::new(last),
         }
     }
 
@@ -95,18 +111,44 @@ impl Pacer {
 
     /// Run `request` when its turn comes.
     pub async fn paced<T>(&self, request: impl Future<Output = T>) -> T {
+        let admitted = async { Ok::<_, std::convert::Infallible>(()) };
+        match self
+            .paced_when(admitted, async { Ok(request.await) }, |_| false)
+            .await
+        {
+            Ok(done) => done,
+        }
+    }
+
+    /// Ask `admitted` when the turn comes, and run `request` only if it agrees. A request that is
+    /// not admitted never leaves: it asks no pause of the next one. The question is asked inside
+    /// the turn, so that what the previous request learned counts (E04-REQ-12, E04-REQ-14).
+    /// `cut` tells a failure of this side's own time limit: the next request then waits
+    /// [`CUT_PAUSE`], as it does after a request dropped half-way.
+    pub async fn paced_when<T, E>(
+        &self,
+        admitted: impl Future<Output = Result<(), E>>,
+        request: impl Future<Output = Result<T, E>>,
+        cut: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
         let _turn = self.turn.lock().await;
         let last = *self.last.lock().unwrap_or_else(|e| e.into_inner());
-        let wait = wait_before(last, self.clock.now(), self.pause);
+        let wait = wait_before(last.at, self.clock.now(), last.pause);
         if !wait.is_zero() {
             self.clock.sleep(wait).await;
         }
-        let _ended = Ended {
+        admitted.await?;
+        let mut ended = Ended {
             clock: self.clock.as_ref(),
             last: &self.last,
+            pause: CUT_PAUSE, // until it ends by itself
         };
         let _ = DEPARTED.try_with(|d| d.store(true, Ordering::SeqCst));
-        request.await
+        let answer = request.await;
+        if !answer.as_ref().is_err_and(cut) {
+            ended.pause = self.pause;
+        }
+        answer
     }
 }
 
@@ -149,20 +191,13 @@ mod tests {
     }
 
     #[test]
-    fn the_first_request_goes_at_once_and_the_next_waits_for_the_rest_of_the_pause() {
+    fn a_request_waits_for_the_rest_of_the_pause() {
         let now = Instant::now();
         let second = Duration::from_secs(1);
-        assert_eq!(wait_before(None, now, second), Duration::ZERO);
-        assert_eq!(wait_before(Some(now), now, second), second);
+        assert_eq!(wait_before(now, now, second), second);
         let later = now + Duration::from_millis(300);
-        assert_eq!(
-            wait_before(Some(now), later, second),
-            Duration::from_millis(700)
-        );
-        assert_eq!(
-            wait_before(Some(now), now + second * 2, second),
-            Duration::ZERO
-        );
+        assert_eq!(wait_before(now, later, second), Duration::from_millis(700));
+        assert_eq!(wait_before(now, now + second * 2, second), Duration::ZERO);
     }
 
     /// E03-REQ-08 — two members ask at the same moment, each for three requests.
@@ -214,11 +249,53 @@ mod tests {
         assert!(mine.load(Ordering::SeqCst));
     }
 
-    /// A request dropped half-way still counts: the provider may have seen it.
+    /// A request that is not admitted does not leave, and the next one need not wait for it.
+    #[tokio::test]
+    async fn a_request_that_is_not_admitted_never_leaves() {
+        let clock = SetClock::new();
+        let pacer = Pacer::new(EODHD_PAUSE, clock.clone());
+        let departed = Arc::new(AtomicBool::new(false));
+        let refused: Result<(), &str> = watch_departures(
+            departed.clone(),
+            pacer.paced_when(async { Err("no") }, async { unreachable!() }, |_| false),
+        )
+        .await;
+        assert_eq!(refused, Err("no"));
+        assert!(!departed.load(Ordering::SeqCst));
+        pacer.paced(async {}).await;
+        assert_eq!(clock.at(), EODHD_PAUSE, "the pause of a new line, once");
+    }
+
+    /// The server before this one may have sent a request just before it stopped.
+    #[tokio::test]
+    async fn the_first_request_of_a_line_waits_one_pause() {
+        let clock = SetClock::new();
+        Pacer::new(EODHD_PAUSE, clock.clone()).paced(async {}).await;
+        assert_eq!(clock.at(), EODHD_PAUSE);
+    }
+
+    /// A failure of this side's time limit is a cut; any other one is an end.
+    #[tokio::test]
+    async fn a_request_past_its_time_limit_asks_the_long_pause() {
+        let clock = SetClock::new();
+        let pacer = Pacer::new(EODHD_PAUSE, clock.clone());
+        for (failure, pause) in [("late", CUT_PAUSE), ("refused", EODHD_PAUSE)] {
+            let failed: Result<(), &str> = pacer
+                .paced_when(async { Ok(()) }, async { Err(failure) }, |e| *e == "late")
+                .await;
+            assert_eq!(failed, Err(failure));
+            let before = clock.at();
+            pacer.paced(async {}).await;
+            assert_eq!(clock.at() - before, pause, "{failure}");
+        }
+    }
+
+    /// A request dropped half-way still counts: the provider may be at work on it.
     #[tokio::test]
     async fn a_dropped_request_still_counts_for_the_pause() {
         let clock = SetClock::new();
         let pacer = Pacer::new(EODHD_PAUSE, clock.clone());
+        clock.advance(EODHD_PAUSE); // the pause of a new line is over
         tokio::select! {
             biased;
             () = pacer.paced(std::future::pending::<()>()) => unreachable!(),
@@ -226,6 +303,6 @@ mod tests {
         }
         let before = clock.at();
         pacer.paced(async {}).await;
-        assert_eq!(clock.at() - before, EODHD_PAUSE);
+        assert_eq!(clock.at() - before, CUT_PAUSE);
     }
 }

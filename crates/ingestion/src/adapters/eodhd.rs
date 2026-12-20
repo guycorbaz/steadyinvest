@@ -26,18 +26,22 @@ use crate::adapters::common::{
 };
 use crate::error::ProviderError;
 use crate::interim::{ReportedPeriod, measure_periods, trailing_eps};
+use crate::meter::{CallMeter, FUNDAMENTALS_CALLS, OTHER_CALLS};
 use crate::pace::Pacer;
-use crate::provider::{Company, DatedClose, MarketDataProvider, RawFetch};
+use crate::provider::{Company, DatedClose, MarketDataProvider, RawFetch, SessionClose};
 use std::sync::Arc;
 
 const DEFAULT_BASE_URL: &str = "https://eodhd.com/api";
 
 /// The EODHD HTTP adapter. `base_url` is injectable so tests / a mock can point elsewhere.
-/// Every request waits for its turn at the [`Pacer`] (E03-REQ-08).
+/// Every request waits for its turn at the [`Pacer`] (E03-REQ-08) and is counted there by the
+/// [`CallMeter`] (E04-REQ-10). A clone stays in the same line.
+#[derive(Clone)]
 pub struct EodhdProvider {
     http: Client,
     base_url: String,
     pacer: Arc<Pacer>,
+    meter: Option<Arc<dyn CallMeter>>,
 }
 
 impl EodhdProvider {
@@ -52,6 +56,7 @@ impl EodhdProvider {
             http: build_client(),
             base_url: base_url.into(),
             pacer: Arc::new(Pacer::eodhd()),
+            meter: None,
         }
     }
 
@@ -60,9 +65,37 @@ impl EodhdProvider {
         Self { pacer, ..self }
     }
 
-    /// One request, in its turn.
-    async fn get(&self, url: &str, ticker: &str) -> Result<Value, ProviderError> {
-        self.pacer.paced(get_json(&self.http, url, ticker)).await
+    /// The same provider in the same line, whose requests `meter` counts.
+    pub fn with_meter(self, meter: Arc<dyn CallMeter>) -> Self {
+        let meter = Some(meter);
+        Self { meter, ..self }
+    }
+
+    /// One request of this many calls, in its turn. It leaves only when the calls that complete the
+    /// same work, `then`, fit in the budget as well. What the provider says of its limit is
+    /// recorded before the next request asks whether it may leave.
+    async fn get(
+        &self,
+        url: &str,
+        ticker: &str,
+        calls: u32,
+        then: u32,
+    ) -> Result<Value, ProviderError> {
+        let admitted = async {
+            match &self.meter {
+                Some(meter) => meter.admit(calls, then).await,
+                None => Ok(()),
+            }
+        };
+        let request = async {
+            let answer = get_json(&self.http, url, ticker).await;
+            if let (Err(ProviderError::Quota { .. }), Some(meter)) = (&answer, &self.meter) {
+                meter.limit_reached().await;
+            }
+            answer
+        };
+        let cut = |e: &ProviderError| matches!(e, ProviderError::TimedOut);
+        self.pacer.paced_when(admitted, request, cut).await
     }
 }
 
@@ -81,8 +114,25 @@ impl EodhdProvider {
             "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a&from={from}",
             self.base_url
         );
-        let prices = self.get(&eod_url, ticker).await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, 0).await?;
         Ok(latest_eod_close(&prices))
+    }
+
+    /// The closes as traded (AD-11) of every session since `from`, that day included, oldest
+    /// first, from ONE request (E04-REQ-04).
+    pub async fn fetch_closes(
+        &self,
+        ticker: &str,
+        api_key: Option<&str>,
+        from: Date,
+    ) -> Result<Vec<SessionClose>, ProviderError> {
+        let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
+        let eod_url = format!(
+            "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a&from={from}",
+            self.base_url
+        );
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, 0).await?;
+        eod_closes(&prices)
     }
 }
 
@@ -115,15 +165,22 @@ impl MarketDataProvider for EodhdProvider {
             "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
             self.base_url
         );
-        let fundamentals = self.get(&fundamentals_url, ticker).await?;
-        let prices = self.get(&eod_url, ticker).await?;
+        let fundamentals = self
+            .get(
+                &fundamentals_url,
+                ticker,
+                FUNDAMENTALS_CALLS,
+                2 * OTHER_CALLS,
+            )
+            .await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, OTHER_CALLS).await?;
         // G1 H (#237, owner decision 10): a failed split request stays a HARD failure — the prices
         // cannot be put at today's share scale without it — but it is NAMED as the split history's
         // (a 403 plan without `/splits`, a 429, a network cut), never passed off as a fundamentals
         // or prices failure. The three requests share this job's single pacing slot (the worker's
         // `pace` + one quota retry, both keyed off `ProviderError::root_cause`).
         let splits = self
-            .get(&splits_url, ticker)
+            .get(&splits_url, ticker, OTHER_CALLS, 0)
             .await
             .map_err(split_history_failure)?;
         // G1 H review: the fetch day bounds the split history (a split dated after it is refused).
@@ -150,7 +207,7 @@ impl MarketDataProvider for EodhdProvider {
             "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a",
             self.base_url
         );
-        let prices = self.get(&eod_url, ticker).await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, OTHER_CALLS).await?;
         // G1 final review (G3 #3): the holdings refresh writes the same `current_price` the study
         // fetch writes — in TODAY's shares. The raw last close is pre-split when a split falls
         // after the last bar (today's split, a lagging series), and would overwrite the rebased
@@ -161,7 +218,7 @@ impl MarketDataProvider for EodhdProvider {
             self.base_url
         );
         let splits = self
-            .get(&splits_url, ticker)
+            .get(&splits_url, ticker, OTHER_CALLS, 0)
             .await
             .map_err(split_history_failure)?;
         latest_close_in_todays_shares(&prices, &splits, &ZonedDateTime::now())
@@ -188,7 +245,7 @@ impl MarketDataProvider for EodhdProvider {
             "{}/eod/{symbol}?api_token={token}&period=d&fmt=json&order=a",
             self.base_url
         );
-        let prices = self.get(&eod_url, &symbol).await?;
+        let prices = self.get(&eod_url, &symbol, OTHER_CALLS, 0).await?;
         Ok(latest_eod_close(&prices))
     }
 }
@@ -207,6 +264,33 @@ pub fn latest_eod_close(prices: &Value) -> Option<DatedClose> {
         close,
         session_date,
     })
+}
+
+/// PURE: each bar's `close` with its session, oldest first. The field is the price as traded;
+/// `adjusted_close` beside it is rescaled by later splits and dividends and is never read (AD-11).
+/// A bar without a positive close or a readable date states no close: it is absent, not zero. A
+/// body that is no list, or whose bars all fail so, is unreadable.
+pub fn eod_closes(prices: &Value) -> Result<Vec<SessionClose>, ProviderError> {
+    let bars = prices.as_array().ok_or_else(|| ProviderError::Parse {
+        detail: "the daily prices are not a list".to_string(),
+    })?;
+    let closes: BTreeMap<Date, Decimal> = bars
+        .iter()
+        .filter_map(|bar| {
+            let session = Date::strptime("%Y-%m-%d", bar.get("date")?.as_str()?).ok()?;
+            let close = dec(bar.get("close")).filter(|c| *c > Decimal::ZERO)?;
+            Some((session, close))
+        })
+        .collect();
+    if closes.is_empty() && !bars.is_empty() {
+        return Err(ProviderError::Parse {
+            detail: "no daily price has a date and a close".to_string(),
+        });
+    }
+    let closes = closes.into_iter();
+    Ok(closes
+        .map(|(session, close)| SessionClose { session, close })
+        .collect())
 }
 
 /// PURE: [`latest_eod_close`] brought into TODAY's shares by the splits dated after its bar (G1

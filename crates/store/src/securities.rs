@@ -148,15 +148,27 @@ pub(crate) async fn insert_security(
     Ok(id)
 }
 
+/// Who brought a fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// A member's fetch; `None` in tests that name nobody.
+    Member(Option<Uuid>),
+    Run(Uuid),
+}
+
 /// Add a new revision of each fact whose value or currency changed; an unchanged fact adds nothing.
-async fn add_facts(
+pub(crate) async fn add_facts(
     db: &mut PgConnection,
     security: Uuid,
     facts: &[NewFact],
     provider: &str,
-    member: Option<Uuid>,
+    origin: Origin,
     now: Timestamp,
 ) -> Result<(), sqlx::Error> {
+    let (member, run) = match origin {
+        Origin::Member(member) => (member, None),
+        Origin::Run(run) => (None, Some(run)),
+    };
     let rows = sqlx::query(
         "SELECT DISTINCT ON (kind, period) kind, period, revision, value, currency \
          FROM facts WHERE security_id = $1 ORDER BY kind, period, revision DESC",
@@ -186,7 +198,8 @@ async fn add_facts(
         };
         sqlx::query(
             "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
-             provider, first_seen_at, member_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             provider, first_seen_at, member_id, run_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(Uuid::now_v7())
         .bind(security)
@@ -198,6 +211,7 @@ async fn add_facts(
         .bind(provider)
         .bind(now.to_sqlx())
         .bind(member)
+        .bind(run)
         .execute(&mut *db)
         .await?;
         latest.insert(key, (revision, fact.value, fact.currency.clone()));
@@ -273,6 +287,29 @@ pub(crate) async fn facts_of(
     rows.iter().map(fact).collect()
 }
 
+/// The facts that a study is read with, known at `at` (now with `None`): every revision of its
+/// figures, and of the daily closes only the latest, in order. Years of closes would otherwise be
+/// read at each opening.
+pub(crate) async fn facts_of_study(
+    db: &mut PgConnection,
+    security: Uuid,
+    at: Option<Timestamp>,
+) -> Result<Vec<Fact>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT f.*, m.name AS author FROM facts f LEFT JOIN members m ON m.id = f.member_id \
+         WHERE f.security_id = $1 AND ($2::timestamptz IS NULL OR f.first_seen_at <= $2) \
+         AND (f.kind <> 'price' OR f.id = (SELECT p.id FROM facts p WHERE p.security_id = $1 \
+           AND p.kind = 'price' AND ($2::timestamptz IS NULL OR p.first_seen_at <= $2) \
+           ORDER BY p.period DESC, p.revision DESC LIMIT 1)) \
+         ORDER BY f.kind, f.period, f.revision",
+    )
+    .bind(security)
+    .bind(at.map(|t| t.to_sqlx()))
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(fact).collect()
+}
+
 impl Store {
     /// Store a fetch: the security on its first fetch, the profile when it changed, and a new
     /// revision of each fact whose value or currency changed (E03-REQ-09, E03-REQ-10). `member` is
@@ -309,7 +346,15 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
-        add_facts(&mut tx, id, facts, &profile.provider, member, now).await?;
+        add_facts(
+            &mut tx,
+            id,
+            facts,
+            &profile.provider,
+            Origin::Member(member),
+            now,
+        )
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -329,7 +374,7 @@ impl Store {
         let Some(id) = security(&mut tx, symbol).await? else {
             return Ok(false);
         };
-        add_facts(&mut tx, id, facts, provider, member, now).await?;
+        add_facts(&mut tx, id, facts, provider, Origin::Member(member), now).await?;
         tx.commit().await?;
         Ok(true)
     }

@@ -150,6 +150,33 @@ export const backupAddress = (name: string) => `/app/backups/${encodeURIComponen
 export const readProvider = () => ask<{ key_saved: boolean }>('GET', 'provider');
 export const saveProviderKey = (key: string) => ask<void>('PUT', 'provider', { key });
 
+/** An update of the prices from the provider, as the log keeps it. `stop` and `cause` are codes. */
+export type Run = {
+	id: string;
+	kind: string;
+	started_at: string;
+	/** `null` while it is going, and for one that was cut with its server (`stop` says so). */
+	ended_at: string | null;
+	stop: string | null;
+	updated: number;
+	failed: { symbol: string; phase: string; cause: string }[];
+	calls: number;
+};
+export type RunState = {
+	budget: number;
+	/** The calls of the provider's day, in universal time: runs and members together. */
+	calls_today: number;
+	limit_reached: boolean;
+	running: boolean;
+	/** The last 30, the latest first. */
+	runs: Run[];
+};
+export const readRuns = () => ask<RunState>('GET', 'provider/runs');
+/** Starts a run and answers at once with its identifier. */
+export const startRun = () => ask<{ id: string }>('POST', 'provider/runs');
+export const saveDailyBudget = (daily_calls: number) =>
+	ask<void>('PUT', 'provider/budget', { daily_calls });
+
 /** A company as the provider names it; `null` for what it does not say. */
 export type Company = {
 	name: string | null;

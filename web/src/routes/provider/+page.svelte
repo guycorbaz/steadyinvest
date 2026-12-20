@@ -1,20 +1,70 @@
-<!-- E03-REQ-01, E03-REQ-02 — the key is typed here and never shown again. -->
+<!-- E03-REQ-01, E03-REQ-02 — the key is typed here and never shown again. E04-REQ-01, 02, 11, 19
+     and 20 — "Update now", the daily call budget and the log of the runs. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { readProvider, Refusal, saveProviderKey } from '#lib/commands.ts';
+	import {
+		readProvider,
+		readRuns,
+		Refusal,
+		saveDailyBudget,
+		saveProviderKey,
+		startRun,
+		type Run,
+		type RunState
+	} from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
 	import { session } from '#lib/session.svelte.ts';
-	import { t } from '#lib/text.svelte.ts';
+	import { amount, shortMoment, t } from '#lib/text.svelte.ts';
 
-	let ready = $state(false);
 	let refusal = $state<Refusal | null>(null);
 	let keySaved = $state(false);
 	let key = $state('');
+	let found = $state<RunState | null>(null);
+	let budget = $state('');
+	/** How the run that this page started has ended. */
+	let made = $state('');
+	let open = true;
+	/** The page follows a run under way, whoever started it. */
+	let following: Promise<void> | null = null;
+	/** The run that this page started, until a read lists it. */
+	let expected: string | null = null;
+
+	const FOLLOW_MS = 1000;
+	/** Failed reads in a row before the page says why and asks less often. */
+	const TRIES = 3;
+	const SLOW_MS = 5000;
+	const count = (n: number) => amount(String(n));
+
+	async function take() {
+		found = await readRuns();
+		refusal = null;
+	}
 
 	async function read() {
-		keySaved = (await readProvider()).key_saved;
-		ready = true;
+		await take();
+		startFollowing();
+	}
+
+	/** A read that left before the start of the expected run says nothing of it. */
+	const underWay = () =>
+		found !== null &&
+		(found.running || (expected !== null && !found.runs.some((r) => r.id === expected)));
+
+	function startFollowing() {
+		if (underWay() && !following) following = follow().finally(() => (following = null));
+	}
+
+	/** The page asks until the run ends, also over a restart of the server. */
+	async function follow() {
+		let failures = 0;
+		while (open && underWay()) {
+			await new Promise((done) => setTimeout(done, failures < TRIES ? FOLLOW_MS : SLOW_MS));
+			if (!open) return;
+			const failed = await session.attempt(take);
+			failures = failed ? failures + 1 : 0;
+			if (failures >= TRIES) refusal = failed;
+		}
 	}
 
 	async function save() {
@@ -23,8 +73,58 @@
 		keySaved = true;
 	}
 
-	onMount(async () => {
-		refusal = await session.attempt(read);
+	async function saveBudget() {
+		const saved = Number(budget);
+		await saveDailyBudget(saved);
+		// Saved: a read that fails now changes nothing to that, and the next one shows the calls.
+		if (found) found.budget = saved;
+		await session.attempt(read);
+	}
+
+	async function update() {
+		made = '';
+		expected = null;
+		let started: string;
+		try {
+			started = (await startRun()).id;
+		} catch (e) {
+			// It may come from a run under way: the page follows that one, and keeps this refusal.
+			await session.attempt(read);
+			throw e;
+		}
+		expected = started;
+		if (found) found.running = true;
+		while (open && underWay()) {
+			startFollowing();
+			await following;
+		}
+		if (!open) return;
+		// The discriminator rule: the result is this run's only if it bears its identifier.
+		const run = found?.runs.find((r) => r.id === started);
+		if (!run) return;
+		made = run.stop
+			? t('runs-stopped', { cause: cause(run.stop) })
+			: t('runs-done', { updated: run.updated, failed: run.failed.length });
+	}
+
+	/** The failed securities of a run, gathered under their cause. */
+	function causes(run: Run): [string, string][] {
+		const gathered: Record<string, string[]> = {};
+		for (const { symbol, cause } of run.failed) (gathered[cause] ??= []).push(symbol);
+		return Object.entries(gathered).map(([cause, symbols]) => [cause, symbols.join(', ')]);
+	}
+
+	const cause = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
+
+	onMount(() => {
+		void (async () => {
+			refusal = await session.attempt(async () => {
+				keySaved = (await readProvider()).key_saved;
+				await read();
+				budget = String(found?.budget ?? '');
+			});
+		})();
+		return () => (open = false);
 	});
 </script>
 
@@ -37,7 +137,7 @@
 	{/if}
 </div>
 
-{#if ready}
+{#if found}
 	<section class="mt-4 max-w-md space-y-5">
 		<p>{t('provider-explanation')}</p>
 		<p class="font-medium">{keySaved ? t('provider-key-saved') : t('provider-key-none')}</p>
@@ -52,5 +152,91 @@
 				spellcheck="false"
 			/>
 		</Form>
+	</section>
+
+	<section class="mt-10 max-w-md space-y-5" aria-labelledby="budget">
+		<h2 id="budget" class="text-lg font-semibold">{t('budget-title')}</h2>
+		<p class="font-medium">
+			{t('budget-used', { used: count(found.calls_today), budget: count(found.budget) })}
+		</p>
+		{#if found.limit_reached}<p class="text-error">{t('budget-limit-reached')}</p>{/if}
+		<Form action={t('budget-save')} done={t('budget-saved')} send={saveBudget}>
+			<Field
+				label={t('budget-label')}
+				hint={t('budget-hint')}
+				bind:value={budget}
+				type="number"
+				min="1"
+				step="1"
+			/>
+		</Form>
+	</section>
+
+	<section class="mt-10" aria-labelledby="runs">
+		<h2 id="runs" class="text-lg font-semibold">{t('runs-title')}</h2>
+		<p class="mt-2 max-w-2xl">{t('runs-explanation')}</p>
+		<!-- Always there: a screen reader announces a change in a place that it knows already. -->
+		<p class="mt-2 empty:hidden" role="status">{found.running ? t('runs-going') : ''}</p>
+		<div class="mt-4"><Form action={t('runs-start')} done={made} send={update} /></div>
+		{#if found.runs.length === 0}
+			<p class="mt-6">{t('runs-none')}</p>
+		{:else}
+			<!-- It scrolls sideways on a narrow screen, with the keys too. -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="mt-6 overflow-x-auto" role="region" aria-label={t('runs-log')} tabindex="0">
+				<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
+					<thead class="border-b border-line">
+						<tr>
+							<th scope="col" class="px-3 py-2">{t('runs-start-time')}</th>
+							<th scope="col" class="px-3 py-2">{t('runs-end-time')}</th>
+							<th scope="col" class="px-3 py-2">{t('runs-kind')}</th>
+							<th scope="col" class="px-3 py-2 text-right">{t('runs-updated')}</th>
+							<th scope="col" class="px-3 py-2">{t('runs-failed')}</th>
+							<th scope="col" class="px-3 py-2 text-right">{t('runs-calls')}</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line align-top">
+						{#each found.runs as run (run.id)}
+							<tr>
+								<td class="px-3 py-2 whitespace-nowrap">{shortMoment(run.started_at)}</td>
+								<td class="px-3 py-2">
+									{#if run.ended_at}
+										<span class="whitespace-nowrap">{shortMoment(run.ended_at)}</span>
+									{:else if !run.stop}
+										{t('runs-under-way')}
+									{:else}
+										{t('runs-unknown')}
+									{/if}
+									{#if run.stop}
+										<span class="block text-error">
+											{t('runs-stopped', { cause: cause(run.stop) })}
+										</span>
+									{/if}
+								</td>
+								<td class="px-3 py-2">{t(`runs-kind-${run.kind}`)}</td>
+								<td class="px-3 py-2 text-right">{count(run.updated)}</td>
+								<td class="px-3 py-2">
+									{#if run.failed.length === 0}
+										{count(0)}
+									{:else}
+										<details>
+											<summary class="cursor-pointer">{count(run.failed.length)}</summary>
+											<ul class="mt-1 space-y-1">
+												{#each causes(run) as [code, symbols] (code)}
+													<li class="wrap-anywhere">
+														{t('runs-failed-with', { cause: cause(code), symbols })}
+													</li>
+												{/each}
+											</ul>
+										</details>
+									{/if}
+								</td>
+								<td class="px-3 py-2 text-right">{count(run.calls)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
 	</section>
 {/if}

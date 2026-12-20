@@ -139,6 +139,9 @@ browse "$http" validation
 echo "Members add notes and concerns and read the history"
 browse "$http" notes
 
+echo "An administrator updates the prices by hand, one run at a time"
+browse "$http" updates
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do
@@ -271,6 +274,8 @@ echo "No password is in the logs"
 [[ $all != *"$good"* ]] || fail "database password in the log"
 [[ $all != *"$SMTP_PASSWORD"* ]] || fail "SMTP password in the log"
 [[ $all != *"$PROVIDER_KEY"* ]] || fail "EODHD key in the log"
+[[ $all == *"a security is not updated"* ]] || fail "this check sees no failed update"
+[[ $all != *"api_token"* ]] || fail "request address in the log"
 [[ $all == *"the key of the data provider is saved"* ]] || fail "this check sees no saved key"
 [[ $all != *"$TEMPORARY_PASSWORD"* ]] || fail "temporary password in the log"
 [[ $all != *@example.org* ]] || fail "e-mail address in the log"

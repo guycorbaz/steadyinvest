@@ -1,6 +1,8 @@
-//! The application role and its rights.
+//! The two roles of the server and their rights: the application, and the job that updates the
+//! facts.
 
 use crate::StoreError;
+use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
 
 /// What the application may do beyond reading and adding records. A table that is not listed is
@@ -13,61 +15,104 @@ const CHANGEABLE: [(&str, &str); 4] = [
     ("study_folds", "UPDATE"),
 ];
 
-/// Create the application role if needed, give it its rights and a new password.
-///
-/// The password lives in the memory of this server only, so the administrator has one database
-/// password to look after and not two. Every start replaces it.
-pub(crate) async fn prepare(
-    owner: &mut PgConnection,
-    database: &str,
-) -> Result<(String, String), StoreError> {
-    let role = format!("{database}_app");
+/// What the job may add to, beyond reading (AD-7, E04-REQ-16): a table that is not listed is
+/// refused, so a new one stays out of its reach until someone lists it here. It changes and deletes
+/// nothing.
+const JOB_WRITES: [&str; 8] = [
+    "facts",
+    "splits",
+    "exchange_rates",
+    "runs",
+    "run_results",
+    "run_ends",
+    // The call count.
+    "provider_calls",
+    "provider_stops",
+];
+
+/// What the job has no reason to read.
+const JOB_BLIND: &str = "members, sessions, sign_in_failures";
+
+/// A role with the password that this start gave it.
+pub(crate) struct Role {
+    name: String,
+    password: String,
+}
+
+impl Role {
+    pub(crate) fn sign_in(&self, options: PgConnectOptions) -> PgConnectOptions {
+        options.username(&self.name).password(&self.password)
+    }
+}
+
+pub(crate) struct Roles {
+    pub(crate) application: Role,
+    pub(crate) job: Role,
+}
+
+/// Create the role if needed and give it a new password.
+async fn role(db: &mut PgConnection, name: String) -> Result<Role, StoreError> {
     let mut random = [0u8; 32];
     getrandom::fill(&mut random).map_err(StoreError::Random)?;
     let password: String = random.iter().map(|b| format!("{b:02x}")).collect();
-
-    let mut tx = owner.begin().await?;
-    // Roles belong to the whole PostgreSQL server: one preparation at a time.
-    sqlx::query("SELECT pg_advisory_xact_lock(7305811)")
-        .execute(&mut *tx)
-        .await?;
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1)")
-            .bind(&role)
-            .fetch_one(&mut *tx)
+            .bind(&name)
+            .fetch_one(&mut *db)
             .await?;
     // A new role has no other right. One that exists keeps what an administrator gave it: only a
     // superuser could take that back.
     // PostgreSQL quotes the names and the password itself: these statements take no parameters.
     let verb = if exists { "ALTER" } else { "CREATE" };
-    let set_password: String = sqlx::query_scalar(
-        "SELECT format('%s ROLE %I LOGIN PASSWORD %L', \
-         $1, $2, $3)",
-    )
-    .bind(verb)
-    .bind(&role)
-    .bind(&password)
-    .fetch_one(&mut *tx)
-    .await?;
-    let (quoted, database): (String, String) =
-        sqlx::query_as("SELECT quote_ident($1), quote_ident($2)")
-            .bind(&role)
+    let set_password: String =
+        sqlx::query_scalar("SELECT format('%s ROLE %I LOGIN PASSWORD %L', $1, $2, $3)")
+            .bind(verb)
+            .bind(&name)
+            .bind(&password)
+            .fetch_one(&mut *db)
+            .await?;
+    sqlx::query(AssertSqlSafe(set_password)).execute(db).await?;
+    Ok(Role { name, password })
+}
+
+/// Create both roles if needed, give them their rights and new passwords.
+///
+/// The passwords live in the memory of this server only, so the administrator has one database
+/// password to look after and not three. Every start replaces them.
+pub(crate) async fn prepare(owner: &mut PgConnection, database: &str) -> Result<Roles, StoreError> {
+    let mut tx = owner.begin().await?;
+    // Roles belong to the whole PostgreSQL server: one preparation at a time.
+    sqlx::query("SELECT pg_advisory_xact_lock(7305811)")
+        .execute(&mut *tx)
+        .await?;
+    let application = role(&mut tx, format!("{database}_app")).await?;
+    let job = role(&mut tx, format!("{database}_job")).await?;
+    let (app, worker, database): (String, String, String) =
+        sqlx::query_as("SELECT quote_ident($1), quote_ident($2), quote_ident($3)")
+            .bind(&application.name)
+            .bind(&job.name)
             .bind(database)
             .fetch_one(&mut *tx)
             .await?;
-    let mut statements = vec![
-        set_password,
-        // Without this, every role of the PostgreSQL server may connect and create temporary tables.
-        format!("REVOKE ALL ON DATABASE {database} FROM PUBLIC"),
-        format!("REVOKE ALL ON DATABASE {database} FROM {quoted}"),
-        format!("GRANT CONNECT ON DATABASE {database} TO {quoted}"),
-        format!("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {quoted}"),
-        format!("GRANT USAGE ON SCHEMA public TO {quoted}"),
-        format!("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA public TO {quoted}"),
-        format!("REVOKE INSERT ON _sqlx_migrations FROM {quoted}"),
-    ];
+    // Without this, every role of the PostgreSQL server may connect and create temporary tables.
+    let mut statements = vec![format!("REVOKE ALL ON DATABASE {database} FROM PUBLIC")];
+    for role in [&app, &worker] {
+        statements.extend([
+            format!("REVOKE ALL ON DATABASE {database} FROM {role}"),
+            format!("GRANT CONNECT ON DATABASE {database} TO {role}"),
+            format!("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {role}"),
+            format!("GRANT USAGE ON SCHEMA public TO {role}"),
+            format!("GRANT SELECT ON ALL TABLES IN SCHEMA public TO {role}"),
+        ]);
+    }
+    statements.extend([
+        format!("GRANT INSERT ON ALL TABLES IN SCHEMA public TO {app}"),
+        format!("REVOKE INSERT ON _sqlx_migrations FROM {app}"),
+        format!("GRANT INSERT ON {} TO {worker}", JOB_WRITES.join(", ")),
+        format!("REVOKE SELECT ON {JOB_BLIND} FROM {worker}"),
+    ]);
     for (table, rights) in CHANGEABLE {
-        statements.push(format!("GRANT {rights} ON {table} TO {quoted}"));
+        statements.push(format!("GRANT {rights} ON {table} TO {app}"));
     }
     for statement in statements {
         sqlx::query(AssertSqlSafe(statement))
@@ -75,5 +120,5 @@ pub(crate) async fn prepare(
             .await?;
     }
     tx.commit().await?;
-    Ok((role, password))
+    Ok(Roles { application, job })
 }

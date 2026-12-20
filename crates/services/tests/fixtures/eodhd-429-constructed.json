@@ -1,0 +1,8 @@
+{
+  "note": "CONSTRUCTED from the documented statuses of EODHD; no such answer was recorded.",
+  "status": 429,
+  "headers": {
+    "retry-after": "60"
+  },
+  "body": "Too Many Requests"
+}
