@@ -1,0 +1,113 @@
+# Stories of epic-automatic-data, in build order. Revised on 2026-12-18 after the lead's independent review; awaiting the lead's approval.
+
+[[entry]]
+id = 1
+type = "story"
+title = "An administrator runs an update by hand, one paced request at a time, within a daily budget"
+description = "\"Update now\" fetches the closes of every followed or studied security under a database role that can write facts only. Requests leave one at a time with a pause, within a daily call budget, and the \"Data provider\" page shows each run."
+verify = "The owner chooses \"Update now\" with a few securities, finds the new prices on the watchlist, the run in the log, and the same call count as on the EODHD dashboard."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08", "E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-14", "E04-REQ-15", "E04-REQ-16", "E04-REQ-17", "E04-REQ-18", "E04-REQ-19", "E04-REQ-20", "E04-REQ-21"]
+invariants = ["INV-1", "INV-4", "INV-5", "INV-8", "INV-9"]
+after = ["epic-shared-studies"]
+hitl = true
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-1, AD-3, AD-7, AD-12, AD-17)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Data provider)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A new split suspends its security until a member decides"
+description = "Each run reads the split feed; a new entry waits for a member, suspends the price alerts of its security and holds its statements. Prices are rebased only with confirmed splits, and a member may reject the entry."
+verify = "With the stand-in giving a 2:1 split, the owner sees \"Split 2:1 … awaiting confirmation. Price alerts suspended.\" on the watchlist, the study and the \"Data provider\" page, then rejects it."
+covers = ["E04-REQ-22", "E04-REQ-23", "E04-REQ-24", "E04-REQ-25", "E04-REQ-26", "E04-REQ-27", "E04-REQ-28", "E04-REQ-29", "E04-REQ-30", "E04-REQ-31", "E04-REQ-32"]
+invariants = ["INV-1", "INV-4", "INV-6", "INV-8"]
+after = [1]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-11, AD-12)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 (Watchlist, Data provider) and 4 (States of a study)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "An administrator turns on the nightly run in the installation's time zone"
+description = "Scheduling stays off until an administrator saves an update time and a time zone. Then the run starts by itself each day, and the \"Data provider\" page shows the next run."
+verify = "The owner turns scheduling on, accepts 06:00 Europe/Zurich, and finds a scheduled run in the log the next morning."
+covers = ["E04-REQ-33", "E04-REQ-34", "E04-REQ-35", "E04-REQ-36", "E04-REQ-37", "E04-REQ-38"]
+invariants = ["INV-1"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-12; Consistency conventions, Dates and Settings)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Data provider)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "A failed update keeps the last dated values and says why"
+description = "A security that fails keeps its last price and date, and the watchlist, the verdict bar and the \"Data provider\" page say why. Days and the stale price follow one rule in the installation's time zone."
+verify = "With the stand-in refusing one ticker, the owner sees that security keep its price and date with \"Last update failed\" and the cause, while the others update."
+covers = ["E04-REQ-39", "E04-REQ-40", "E04-REQ-41", "E04-REQ-42", "E04-REQ-43", "E04-REQ-44", "E04-REQ-45", "E04-REQ-46", "E04-REQ-47", "E04-REQ-48", "E04-REQ-49", "E04-REQ-50", "E04-REQ-51"]
+invariants = ["INV-2", "INV-8", "INV-9"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-12, AD-17; Consistency conventions, Dates)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 (Watchlist, Data provider) and 4 (States of a study)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Exchange rates arrive too, and a stopped server catches up"
+description = "Each run also stores the rate to CHF of each currency in use. A server that missed its update time runs at once on start, and each security and rate resumes from its latest stored session, oldest first."
+verify = "The server is stopped for three days (set clock) and started: one catch-up run brings the closes and rates of the three days, oldest first, and the log names them."
+covers = ["E04-REQ-52", "E04-REQ-53", "E04-REQ-54", "E04-REQ-55", "E04-REQ-56", "E04-REQ-57", "E04-REQ-58", "E04-REQ-59", "E04-REQ-60"]
+invariants = ["INV-1", "INV-4", "INV-5"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-3, AD-12)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Data provider)"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "New results wait beside the confirmed study"
+description = "Statements arrive once a week, or every run if the administrator says so; a new year or a restated figure waits beside the confirmed study, which keeps its verdict. The study, the list and the watchlist show that new data waits."
+verify = "After a run brings 2026 results for a validated study, the owner sees the band and the mark in the list, and the verdict unchanged."
+covers = ["E04-REQ-61", "E04-REQ-62", "E04-REQ-63", "E04-REQ-64", "E04-REQ-65", "E04-REQ-66", "E04-REQ-67", "E04-REQ-68", "E04-REQ-69", "E04-REQ-70", "E04-REQ-71"]
+invariants = ["INV-1", "INV-2", "INV-4", "INV-5", "INV-8"]
+after = [5]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-4, AD-5, AD-12)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (States of a study, Facts and judgments)"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "A member reviews the new data line by line"
+description = "The lock holder applies or declines each new value, then confirms or changes each judgment; until then the verdict stays on the facts accepted before. Every step enters the history."
+verify = "The owner applies the 2026 results of a study, confirms each judgment, sees the verdict switch, and finds each step in the history with their name."
+covers = ["E04-REQ-72", "E04-REQ-73", "E04-REQ-74", "E04-REQ-75", "E04-REQ-76", "E04-REQ-77", "E04-REQ-78", "E04-REQ-79", "E04-REQ-80", "E04-REQ-81", "E04-REQ-82", "E04-REQ-83"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-8"]
+after = [6]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-5, AD-8, AD-9)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (Facts and judgments, Validation, History)"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "A member confirms a split and the study moves to the new share basis"
+description = "A member confirms a waiting split; the server fetches the statements again and adds one revision with the per-share judgments and typed values rescaled, in that member's name. P/E, growth and the ratio stay as they were."
+verify = "The owner confirms a real split of a studied security: the estimated EPS is divided by the ratio, the zone and the upside/downside ratio stay, the study stays validated, and the history names the split."
+covers = ["E04-REQ-84", "E04-REQ-85", "E04-REQ-86", "E04-REQ-87", "E04-REQ-88", "E04-REQ-89", "E04-REQ-90", "E04-REQ-91", "E04-REQ-92", "E04-REQ-93", "E04-REQ-94", "E04-REQ-95", "E04-REQ-96", "E04-REQ-97", "E04-REQ-98", "E04-REQ-99"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-5", "INV-6", "INV-10"]
+after = [7]
+hitl = true
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-5, AD-8, AD-9, AD-11)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (Reading and editing, Validation, History)"]
+refine = true
