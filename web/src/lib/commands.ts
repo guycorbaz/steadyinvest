@@ -195,6 +195,22 @@ export const startRun = () => ask<{ id: string }>('POST', 'provider/runs');
 export const saveDailyBudget = (daily_calls: number) =>
 	ask<void>('PUT', 'provider/budget', { daily_calls });
 
+/** E04-REQ-38 — the update time and the zone of the installation; `time` is null while off. The next
+ * run is a day and a time of that zone. */
+export type Schedule = {
+	time: string | null;
+	zone: string;
+	next: { day: string; time: string } | null;
+	suggested_time: string;
+	suggested_zone: string;
+};
+
+export const readSchedule = () => ask<Schedule>('GET', 'provider/schedule');
+
+/** E04-REQ-35, 37 — `null` turns scheduling off and keeps the zone. */
+export const saveSchedule = (time: string | null, zone: string) =>
+	ask<void>('PUT', 'provider/schedule', { time, zone });
+
 /** A company as the provider names it; `null` for what it does not say. */
 export type Company = {
 	name: string | null;

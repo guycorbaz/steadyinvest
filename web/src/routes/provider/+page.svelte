@@ -1,28 +1,39 @@
 <!-- E03-REQ-01, E03-REQ-02 — the key is typed here and never shown again. E04-REQ-01, 02, 11, 19
-     and 20 — "Update now", the daily call budget and the log of the runs. -->
+     and 20 — "Update now", the daily call budget and the log of the runs. E04-REQ-33 to 38 — the
+     update time, the installation's time zone and the next scheduled run. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import {
 		readProvider,
 		readRuns,
+		readSchedule,
 		Refusal,
 		saveDailyBudget,
 		saveProviderKey,
+		saveSchedule,
 		startRun,
-		type RunState
+		type RunState,
+		type Schedule
 	} from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
 	import { failedCount, failures } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { splitText } from '#lib/verdict.ts';
-	import { amount, shortMoment, t } from '#lib/text.svelte.ts';
+	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
 
 	let refusal = $state<Refusal | null>(null);
 	let keySaved = $state(false);
 	let key = $state('');
 	let found = $state<RunState | null>(null);
 	let budget = $state('');
+	let schedule = $state<Schedule | null>(null);
+	/** The fields of the schedule: shown while on, or once "Turn on" is chosen. */
+	let scheduling = $state(false);
+	let updateTime = $state('');
+	let zone = $state('');
+	/** The names of the zones that the browser knows, offered while typing. */
+	const zones: string[] = Intl.supportedValuesOf?.('timeZone') ?? [];
 	/** How the run that this page started has ended. */
 	let made = $state('');
 	let open = true;
@@ -83,6 +94,33 @@
 		await session.attempt(read);
 	}
 
+	/** Show the schedule as saved; the fields take its values, or the suggestion (E04-REQ-34). */
+	function showSchedule(read: Schedule) {
+		schedule = read;
+		scheduling = read.time !== null;
+		updateTime = read.time ?? read.suggested_time;
+		zone = read.time !== null ? read.zone : read.suggested_zone;
+	}
+
+	function turnOn() {
+		if (!schedule) return;
+		scheduling = true;
+		updateTime = schedule.suggested_time;
+		zone = schedule.suggested_zone;
+	}
+
+	async function saveTheSchedule() {
+		await saveSchedule(updateTime, zone);
+		// Saved: a read that fails now changes nothing to that.
+		await session.attempt(async () => showSchedule(await readSchedule()));
+	}
+
+	async function turnOff() {
+		if (!schedule) return;
+		await saveSchedule(null, schedule.zone);
+		await session.attempt(async () => showSchedule(await readSchedule()));
+	}
+
 	async function update() {
 		made = '';
 		expected = null;
@@ -117,6 +155,7 @@
 				keySaved = (await readProvider()).key_saved;
 				await read();
 				budget = String(found?.budget ?? '');
+				showSchedule(await readSchedule());
 			});
 		})();
 		return () => (open = false);
@@ -166,6 +205,63 @@
 			/>
 		</Form>
 	</section>
+
+	{#if schedule}
+		<!-- E04-REQ-33 to 38 — off until an administrator saves a time; the next run is a day and a
+		     time of the installation's zone, as the server counts them. -->
+		<section class="mt-10 max-w-md space-y-5" aria-labelledby="schedule">
+			<h2 id="schedule" class="text-lg font-semibold">{t('schedule-title')}</h2>
+			<div role="status" class="space-y-1" data-schedule>
+				{#if schedule.time === null}
+					<p class="font-medium">{t('schedule-off')}</p>
+				{:else}
+					<p class="font-medium">
+						{t('schedule-on', { time: schedule.time, zone: schedule.zone })}
+					</p>
+					{#if schedule.next}
+						<p>
+							{t('schedule-next', {
+								date: shortDay(schedule.next.day),
+								time: schedule.next.time
+							})}
+						</p>
+					{/if}
+				{/if}
+			</div>
+			{#if scheduling}
+				<Form action={t('schedule-save')} done={t('schedule-saved')} send={saveTheSchedule}>
+					<Field
+						label={t('schedule-time')}
+						hint={t('schedule-time-hint')}
+						bind:value={updateTime}
+						type="time"
+						step="60"
+					/>
+					<Field
+						label={t('schedule-zone')}
+						hint={t('schedule-zone-hint')}
+						bind:value={zone}
+						list="zones"
+						autocomplete="off"
+						autocapitalize="none"
+						spellcheck="false"
+					/>
+					<datalist id="zones">
+						{#each zones as name (name)}<option value={name}></option>{/each}
+					</datalist>
+				</Form>
+				{#if schedule.time !== null}
+					<Form action={t('schedule-turn-off')} done={t('schedule-turned-off')} send={turnOff} />
+				{/if}
+			{:else}
+				<button
+					type="button"
+					class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					onclick={turnOn}>{t('schedule-turn-on')}</button
+				>
+			{/if}
+		</section>
+	{/if}
 
 	{#if found.open_splits.length > 0}
 		<!-- E04-REQ-29 — a member decides on the study or the watchlist, where the link leads. -->

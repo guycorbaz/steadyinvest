@@ -31,12 +31,15 @@ const REFUSED_IN_A_ROW: u32 = 3;
 pub enum RunKind {
     /// An administrator chose "Update now".
     Manual,
+    /// The update time of a day arrived (E04-REQ-36).
+    Scheduled,
 }
 
 impl RunKind {
     pub fn code(self) -> &'static str {
         match self {
             Self::Manual => "manual",
+            Self::Scheduled => "scheduled",
         }
     }
 }
@@ -480,13 +483,16 @@ impl Services {
     /// the administrator closes the page, and `update_state` shows it under that identifier.
     pub async fn start_update(&self, caller: &Caller) -> Result<(Uuid, JoinHandle<()>), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
-        self.start_run(RunKind::Manual, Some(member)).await
+        self.start_run(RunKind::Manual, Some(member), None).await
     }
 
-    async fn start_run(
+    /// Start a run of this kind; a scheduled one names the day of the installation's zone that it
+    /// serves. The same run, line, budget and limits for both (E04-REQ-36).
+    pub(crate) async fn start_run(
         &self,
         kind: RunKind,
         member: Option<Uuid>,
+        day: Option<Date>,
     ) -> Result<(Uuid, JoinHandle<()>), Refusal> {
         let one = Arc::clone(&self.one_run)
             .try_acquire_owned()
@@ -494,8 +500,12 @@ impl Services {
         let now = self.clock.now();
         let mut place = self.run_place.lock().await;
         self.write_ends(&mut place).await;
-        let started = self.store.job().start_run(kind.code(), member, now).await?;
-        let started = started.ok_or(Refusal::RunGoing)?;
+        let started = self
+            .store
+            .job()
+            .start_run_for(kind.code(), member, day, now);
+        // A day served already is no run to start either: the scheduler asked before.
+        let started = started.await?.ok_or(Refusal::RunGoing)?;
         let id = started.id;
         place.going = Some(id);
         drop(place);

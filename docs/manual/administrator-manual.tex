@@ -292,7 +292,7 @@ The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_pr
 
 \subsection{Update now}
 
-\textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last session that an update stored. The first update of a security starts at the first session that a fetch stored. A security without a closing price gets those of the last ten years; a company that was fetched has one already, so its earlier prices are not read. Each security takes two requests, one for its split feed and one for its prices, so an update of fifty securities lasts about two minutes. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{A run is going}. Updates start only when you choose this button.
+\textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last session that an update stored. The first update of a security starts at the first session that a fetch stored. A security without a closing price gets those of the last ten years; a company that was fetched has one already, so its earlier prices are not read. Each security takes two requests, one for its split feed and one for its prices, so an update of fifty securities lasts about two minutes. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{A run is going}. Unless you turn on the scheduled update (below), updates start only when you choose this button.
 
 Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts but no study, note or account.
 
@@ -304,6 +304,20 @@ The table shows the last 30 updates: start, end, securities updated and not upda
     \item \emph{No key}, \emph{key refused}, \emph{limit of the EODHD account reached} or \emph{daily budget reached}: the update stops, and the securities left bear the same cause.
     \item \emph{Error of the server, see its log}: the server or its database failed, and the update stopped. What was stored before is kept.
     \item \emph{The server was shut down or restarted}: what was stored before the stop is kept. Choose \textbf{Update now} again.
+\end{itemize}
+
+\subsection{Scheduled update}\label{scheduled}
+
+The scheduled update is off until you turn it on: the page then says \emph{Off}. Choose \textbf{Turn on}: the page proposes 06:00 in the time zone Europe/Zurich. Change them if you wish and choose \textbf{Save the schedule}. The page then shows the time, the time zone and the next update, for example \emph{Next update: 21.12.2026 at 06:00.} Every day at that time, the server starts the same update as \textbf{Update now}, with the same pause between requests, the same daily budget and the same stop at the limit of the EODHD account; the table lists it as \emph{scheduled}.
+
+\begin{itemize}
+    \item The time zone is that of the installation: the server counts the days in it, and the update time too. Type a name of the time zone database, such as Europe/Zurich or America/New\_York; the field offers the names that your browser knows.
+    \item There is one scheduled update a day at most. On the night the clocks go forward, a time that does not exist, such as 02:30, arrives as 03:30; on the night an hour repeats, the update starts the first time and not the second.
+    \item A time that you save applies from its next arrival. If it has already passed today, the first scheduled update is tomorrow; if today's update has already run, a later time does not start a second one today.
+    \item If an update is going at the update time, for example one that you started by hand, the scheduled update starts as soon as it ends.
+    \item \textbf{Turn off} stops the next scheduled updates. An update under way goes on to its end.
+    \item If the server is stopped at the update time, that day's scheduled update does not start when the server starts again. Choose \textbf{Update now} if you need the prices at once.
+    \item The nightly backup keeps its own time, 02:00 universal time, see section~\ref{backups}.
 \end{itemize}
 
 \subsection{Splits awaiting confirmation}
@@ -326,7 +340,7 @@ A request that would pass the daily budget is not sent, whether an update or a m
 
 When EODHD answers that the limit of the account is reached, the server sends no request at all before 00:00 universal time. The count and this stop are kept when the server restarts.
 
-\section{Backups}
+\section{Backups}\label{backups}
 
 \subsection{What the server does}
 

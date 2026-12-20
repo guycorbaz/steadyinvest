@@ -1,6 +1,7 @@
 // Anna chooses "Update now" in two windows: one run goes, the other is refused. The page lists both
 // runs of this installation, the cause of the security that the stand-in for EODHD does not know,
-// and the calls of the day (E04-REQ-01, 02, 11, 19 and 20).
+// and the calls of the day (E04-REQ-01, 02, 11, 19 and 20). Then she turns scheduling on with the
+// suggested 06:00 Europe/Zurich and reads the next run, and turns it off (E04-REQ-34, 37, 38).
 import { expect, test } from '@playwright/test';
 import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
@@ -50,6 +51,24 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	await expect(first.getByText('Le budget est enregistré.')).toBeVisible();
 	await expect(first.getByText(/^\d+ appels utilisés aujourd'hui sur 500\./)).toBeVisible();
 	await expectSoundPage(first);
+
+	// Off until a time is saved; "Activer" proposes 06:00 in Europe/Zurich.
+	const status = first.locator('[data-schedule]');
+	await expect(status).toHaveText(/^\s*Désactivée\./);
+	await first.getByRole('button', { name: 'Activer' }).click();
+	await expect(first.getByLabel('Heure de mise à jour')).toHaveValue('06:00');
+	await expect(first.getByLabel('Fuseau horaire')).toHaveValue('Europe/Zurich');
+	await first.getByRole('button', { name: 'Enregistrer la planification' }).click();
+	await expect(first.getByText('La planification est enregistrée.')).toBeVisible();
+	await expect(status).toContainText('Chaque jour à 06:00, fuseau horaire Europe/Zurich.');
+	await expect(status).toContainText(/Prochaine mise à jour : le \d\d\.\d\d\.\d{4} à 06:00\./);
+	await expectSoundPage(first);
+	await first.reload();
+	await expect(status).toContainText('Chaque jour à 06:00');
+	// Off again, so that no run starts during the next tests.
+	await first.getByRole('button', { name: 'Désactiver' }).click();
+	await expect(status).toHaveText(/^\s*Désactivée\./);
+	await expect(first.getByRole('button', { name: 'Activer' })).toBeVisible();
 
 	// On a phone, the table scrolls in its own frame.
 	await first.setViewportSize({ width: 390, height: 844 });

@@ -5,6 +5,7 @@
 use crate::securities::{Origin, add_facts, lock, security};
 use crate::{NewFact, Store, StoreError, TYPED};
 use jiff::Timestamp;
+use jiff::civil::Date;
 use jiff_sqlx::ToSqlx;
 use sqlx::postgres::PgPool;
 use sqlx::{Connection, PgConnection, Row};
@@ -72,6 +73,19 @@ impl JobStore {
         member: Option<Uuid>,
         now: Timestamp,
     ) -> Result<Option<StartedRun>, StoreError> {
+        self.start_run_for(kind, member, None, now).await
+    }
+
+    /// Start a run that serves a day of the installation's zone, or any run with `None`. `None` in
+    /// return when a run is going, or when a run served that day already (E04-REQ-36): the day is
+    /// unique in the table, whatever clock or time the server has.
+    pub async fn start_run_for(
+        &self,
+        kind: &str,
+        member: Option<Uuid>,
+        day: Option<Date>,
+        now: Timestamp,
+    ) -> Result<Option<StartedRun>, StoreError> {
         // On its own, outside the pool: whatever ends this run ends the connection and the lock.
         let mut db = self.pool.acquire().await?.detach();
         let free: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, $2)")
@@ -83,14 +97,33 @@ impl JobStore {
             return Ok(None);
         }
         let id = Uuid::now_v7();
-        sqlx::query("INSERT INTO runs (id, kind, member_id, started_at) VALUES ($1, $2, $3, $4)")
-            .bind(id)
-            .bind(kind)
-            .bind(member)
-            .bind(now.to_sqlx())
-            .execute(&mut db)
-            .await?;
+        let added = sqlx::query(
+            "INSERT INTO runs (id, kind, member_id, started_at, scheduled_for) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (scheduled_for) DO NOTHING",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(member)
+        .bind(now.to_sqlx())
+        .bind(day.map(|d| d.to_sqlx()))
+        .execute(&mut db)
+        .await?
+        .rows_affected();
+        if added == 0 {
+            db.close().await?;
+            return Ok(None);
+        }
         Ok(Some(StartedRun { id, lock: db }))
+    }
+
+    /// Whether a run served this day of the installation's zone.
+    pub async fn day_served(&self, day: Date) -> Result<bool, StoreError> {
+        let served =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM runs WHERE scheduled_for = $1)")
+                .bind(day.to_sqlx())
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(served)
     }
 
     /// Record the end of a run, then let another one start: who finds no run going finds the end.

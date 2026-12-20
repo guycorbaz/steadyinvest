@@ -137,6 +137,7 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
         tracing::error!(error = %e, "the backup folder cannot be used");
     }
     tokio::spawn(nightly_backups(services.clone()));
+    tokio::spawn(scheduled_updates(services.clone()));
     let address = settings.public_address;
     if let Some(code) = services.setup_code().await? {
         // A warning, so that a quieter log still shows it.
@@ -182,6 +183,21 @@ async fn nightly_backups(services: Services) {
             Err(e) => tracing::error!(error = %e, "no nightly backup"),
         }
         sleep(Duration::from_secs(60)).await;
+    }
+}
+
+/// The scheduled run starts within this time of its update time (E04-REQ-36). The decision is
+/// `Services::scheduled_update`; this loop only asks.
+const SCHEDULE_TICK: Duration = Duration::from_secs(15);
+
+async fn scheduled_updates(services: Services) {
+    loop {
+        match services.scheduled_update().await {
+            Ok(None) => {}
+            Ok(Some((run, _))) => tracing::info!(%run, "the scheduled update has started"),
+            Err(e) => tracing::error!(error = %e, "the scheduled update cannot be checked"),
+        }
+        sleep(SCHEDULE_TICK).await;
     }
 }
 

@@ -11,6 +11,7 @@ mod members;
 mod notes;
 mod rights;
 mod runs;
+mod schedule;
 mod securities;
 mod splits;
 mod studies;
@@ -25,6 +26,7 @@ pub use mail::MailSettings;
 pub use members::Change;
 pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
 pub use runs::BackupRun;
+pub use schedule::SavedSchedule;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use splits::{FeedSplit, OpenSplit, Rejection, SplitState, StoredSplit};
 pub use studies::{

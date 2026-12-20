@@ -333,6 +333,13 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "daily_calls": 5 }),
             admin,
         ),
+        ("GET", app("provider/schedule"), json!({}), admin),
+        (
+            "PUT",
+            app("provider/schedule"),
+            json!({ "time": "06:00", "zone": "Europe/Zurich" }),
+            admin,
+        ),
         ("POST", app("securities/fetch"), ticker.clone(), studies),
         ("GET", app("watchlist"), json!({}), Some("read_only")),
         ("POST", app("watchlist"), ticker.clone(), studies),
@@ -683,6 +690,35 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
         json!({ "code": "invalid_budget", "params": { "max": 1_000_000 } })
     );
     assert_eq!(budget(json!("x")).await.body["code"], "invalid_request");
+
+    // E04-REQ-34, 38 — off, with the suggestion; then the time, the zone and the next run.
+    let schedule = here.get("/app/provider/schedule", &admin).await.body;
+    assert_eq!(
+        schedule,
+        json!({ "time": null, "zone": "Europe/Zurich", "next": null,
+            "suggested_time": "06:00", "suggested_zone": "Europe/Zurich" })
+    );
+    let save = async |sent: Value| {
+        here.send("PUT", "/app/provider/schedule", &admin, sent)
+            .await
+    };
+    let saved = save(json!({ "time": "06:00", "zone": "Europe/Zurich" })).await;
+    assert_eq!(saved.status, StatusCode::NO_CONTENT);
+    let schedule = here.get("/app/provider/schedule", &admin).await.body;
+    assert_eq!(schedule["time"], "06:00");
+    assert_eq!(schedule["next"]["time"], "06:00");
+    assert!(schedule["next"]["day"].as_str().is_some());
+    let refused = save(json!({ "time": "25:00", "zone": "Europe/Zurich" })).await;
+    assert_eq!(refused.body["code"], "invalid_time");
+    let refused = save(json!({ "time": "06:00", "zone": "Mars/Olympus" })).await;
+    assert_eq!(refused.body["code"], "invalid_time_zone");
+    let off = save(json!({ "time": null, "zone": "Europe/Zurich" })).await;
+    assert_eq!(off.status, StatusCode::NO_CONTENT);
+    let schedule = here.get("/app/provider/schedule", &admin).await.body;
+    assert_eq!(
+        (&schedule["time"], &schedule["next"]),
+        (&Value::Null, &Value::Null)
+    );
 
     let started = here
         .send("POST", "/app/provider/runs", &admin, json!({}))

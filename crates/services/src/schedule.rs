@@ -1,0 +1,182 @@
+//! The scheduled run (E04-REQ-33 to 38): an administrator saves an update time and the
+//! installation's time zone, and the server starts the run of "Update now" by itself, once for each
+//! day of that zone. The decisions are pure; the loop of the server only asks every few seconds.
+
+use crate::days::{DEFAULT_ZONE, last_arrival, next_arrival, zone_named};
+use crate::updates::RunKind;
+use crate::{Caller, Permission, Refusal, Services};
+use jiff::Timestamp;
+use jiff::civil::{Date, Time, time};
+use jiff::tz::TimeZone;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+/// What the page proposes when an administrator turns scheduling on (E04-REQ-34).
+pub const SUGGESTED_TIME: Time = time(6, 0, 0, 0);
+
+/// What the "Data provider" page shows of the schedule (E04-REQ-38).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduleView {
+    /// None: scheduling is off.
+    pub time: Option<Time>,
+    /// The installation's zone: the saved one, else Europe/Zurich.
+    pub zone: String,
+    /// The day and the time of the next scheduled run, in that zone; none while off.
+    pub next: Option<(Date, Time)>,
+}
+
+/// PURE: the day of the zone whose scheduled run is due at `now`: its time has arrived, and not
+/// before `since`. A time saved after it, or a server that did not watch it arrive, waits for the
+/// next day. Story 5 lets a server that was stopped catch up here (E04-REQ-56).
+pub(crate) fn due_day(
+    time: Time,
+    zone: &TimeZone,
+    now: Timestamp,
+    since: Timestamp,
+) -> Option<Date> {
+    let (day, at) = last_arrival(time, zone, now)?;
+    (at >= since).then_some(day)
+}
+
+/// The update time as the page sends it, `06:00`: hours and minutes.
+fn parse_time(text: &str) -> Option<Time> {
+    let (hours, minutes) = text.trim().split_once(':')?;
+    let two = |part: &str| (part.len() == 2).then(|| part.parse::<i8>().ok()).flatten();
+    let (hours, minutes) = (two(hours)?, two(minutes)?);
+    Time::new(hours, minutes, 0, 0).ok()
+}
+
+impl Services {
+    pub async fn schedule(&self, caller: &Caller) -> Result<ScheduleView, Refusal> {
+        caller.allowed(Permission::ManageProvider)?;
+        let saved = self.store.schedule().await?;
+        let zone_name = saved
+            .as_ref()
+            .map_or_else(|| DEFAULT_ZONE.to_string(), |s| s.zone.clone());
+        let time = saved.and_then(|s| s.time);
+        let next = match (time, zone_named(&zone_name)) {
+            (Some(time), Some(zone)) => self.next_run(time, &zone).await?,
+            _ => None,
+        };
+        Ok(ScheduleView {
+            time,
+            zone: zone_name,
+            next,
+        })
+    }
+
+    /// The next arrival of the time on a day that no run served yet.
+    async fn next_run(&self, time: Time, zone: &TimeZone) -> Result<Option<(Date, Time)>, Refusal> {
+        let mut now = self.clock.now();
+        // Today may be served already when the time moved later: then tomorrow.
+        for _ in 0..2 {
+            let Some((day, at)) = next_arrival(time, zone, now) else {
+                return Ok(None);
+            };
+            if !self.store.job().day_served(day).await? {
+                return Ok(Some((day, zone.to_datetime(at).time())));
+            }
+            now = at;
+        }
+        Ok(None)
+    }
+
+    /// Save the update time and the zone, or turn scheduling off with no time (E04-REQ-35, 37). It
+    /// applies from the next arrival of the time; a run under way goes on to its end.
+    pub async fn save_schedule(
+        &self,
+        caller: &Caller,
+        time: Option<&str>,
+        zone: &str,
+    ) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::ManageProvider)?.id;
+        let time = match time {
+            Some(text) => Some(parse_time(text).ok_or(Refusal::InvalidTime)?),
+            None => None,
+        };
+        let zone = zone.trim();
+        zone_named(zone).ok_or(Refusal::InvalidTimeZone)?;
+        let now = self.clock.now();
+        self.store.save_schedule(time, zone, member, now).await?;
+        tracing::info!(
+            on = time.is_some(),
+            zone,
+            "the schedule of the updates is saved"
+        );
+        Ok(())
+    }
+
+    /// Start the scheduled run if its time has arrived (E04-REQ-36). To be asked every few seconds:
+    /// the first call marks when this server began to watch. A run going makes it wait: the next
+    /// call tries again, until the day's run starts or the next day's time comes.
+    pub async fn scheduled_update(&self) -> Result<Option<(Uuid, JoinHandle<()>)>, Refusal> {
+        let now = self.clock.now();
+        let watching = *self.watching_since.get_or_init(|| now);
+        let Some(saved) = self.store.schedule().await? else {
+            return Ok(None);
+        };
+        let Some(time) = saved.time else {
+            return Ok(None);
+        };
+        let Some(zone) = zone_named(&saved.zone) else {
+            tracing::error!(
+                zone = saved.zone,
+                "the saved time zone is unknown to this server"
+            );
+            return Ok(None);
+        };
+        let Some(day) = due_day(time, &zone, now, watching.max(saved.saved_at)) else {
+            return Ok(None);
+        };
+        if self.store.job().day_served(day).await? {
+            return Ok(None);
+        }
+        match self.start_run(RunKind::Scheduled, None, Some(day)).await {
+            Ok(started) => Ok(Some(started)),
+            Err(Refusal::RunGoing) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_is_hours_and_minutes() {
+        assert_eq!(parse_time("06:00"), Some(time(6, 0, 0, 0)));
+        assert_eq!(parse_time("23:59"), Some(time(23, 59, 0, 0)));
+        for wrong in [
+            "", "6:00", "24:00", "25:00", "06:60", "06:00:00", "-1:00", "ab:cd",
+        ] {
+            assert_eq!(parse_time(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_day_is_due_once_its_time_arrived_after_the_save() {
+        let zone = zone_named("Europe/Zurich").unwrap();
+        let at = |text: &str| text.parse::<Timestamp>().unwrap();
+        let six = time(6, 0, 0, 0);
+        let day = jiff::civil::date(2027, 1, 15);
+        let since = at("2027-01-14T12:00:00Z");
+        assert_eq!(due_day(six, &zone, at("2027-01-15T04:59:59Z"), since), None);
+        assert_eq!(
+            due_day(six, &zone, at("2027-01-15T05:00:00Z"), since),
+            Some(day)
+        );
+        assert_eq!(
+            due_day(six, &zone, at("2027-01-15T22:00:00Z"), since),
+            Some(day)
+        );
+        // Saved after 06:00: tomorrow.
+        let late = at("2027-01-15T06:00:00Z");
+        assert_eq!(due_day(six, &zone, at("2027-01-15T07:00:00Z"), late), None);
+        let tomorrow = jiff::civil::date(2027, 1, 16);
+        assert_eq!(
+            due_day(six, &zone, at("2027-01-16T05:00:00Z"), late),
+            Some(tomorrow)
+        );
+    }
+}
