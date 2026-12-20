@@ -711,7 +711,7 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     let schedule = here.get("/app/provider/schedule", &admin).await.body;
     assert_eq!(
         schedule,
-        json!({ "time": null, "zone": "Europe/Zurich", "next": null,
+        json!({ "time": null, "zone": "Europe/Zurich", "zone_known": true, "next": null,
             "suggested_time": "06:00", "suggested_zone": "Europe/Zurich" })
     );
     let save = async |sent: Value| {

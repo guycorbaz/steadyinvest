@@ -54,6 +54,9 @@
 		asking = split;
 	}
 
+	/** Refusals that mean the split shown is no longer the one asked about: read again, no Reject. */
+	const changed = (code: string | undefined) => code === 'no_waiting_split' || code === 'split_in_use';
+
 	/** The button that had the focus may be gone: the focus goes to what happened. */
 	async function say(text: string) {
 		said = text;
@@ -82,7 +85,7 @@
 		// A browser closes a dialog on a second Escape, whatever the page says: until the answer is
 		// there, the question stays.
 		if (sending) return void dialog?.showModal();
-		const gone = refusal?.code === 'no_waiting_split' ? refusal : null;
+		const gone = changed(refusal?.code) ? refusal : null;
 		asking = null;
 		if (gone) void say(gone.text());
 	}
@@ -101,8 +104,9 @@
 		refusal = refused;
 		sending = false;
 		if (refused) {
-			// Another member decided meanwhile, or the feed changed: the page shows what is.
-			if (refused.code === 'no_waiting_split') await attempt(read);
+			// Another member decided meanwhile, or the feed changed (the split is now in use): the
+			// page shows what is.
+			if (changed(refused.code)) await attempt(read);
 			return;
 		}
 		dialog?.close();
@@ -166,7 +170,7 @@
 			<button
 				type="button"
 				class={button}
-				disabled={sending || refusal?.code === 'no_waiting_split'}
+				disabled={sending || changed(refusal?.code)}
 				onclick={reject}>{t('split-reject')}</button
 			>
 		</div>

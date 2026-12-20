@@ -23,6 +23,8 @@ pub struct ScheduleView {
     pub zone: String,
     /// The day and the time of the next scheduled run, in that zone; none while off.
     pub next: Option<(Date, Time)>,
+    /// False when this server does not know the saved zone: no scheduled run starts.
+    pub zone_known: bool,
 }
 
 /// PURE: the day of the zone whose scheduled run is due at `now`: its time has arrived, and not
@@ -54,14 +56,16 @@ impl Services {
             .as_ref()
             .map_or_else(|| DEFAULT_ZONE.to_string(), |s| s.zone.clone());
         let time = saved.and_then(|s| s.time);
-        let next = match (time, zone_named(&zone_name)) {
-            (Some(time), Some(zone)) => self.next_run(time, &zone).await?,
+        let zone = self.known_zone(&zone_name);
+        let next = match (time, &zone) {
+            (Some(time), Some(zone)) => self.next_run(time, zone).await?,
             _ => None,
         };
         Ok(ScheduleView {
             time,
             zone: zone_name,
             next,
+            zone_known: zone.is_some(),
         })
     }
 
@@ -118,14 +122,11 @@ impl Services {
         let Some(time) = saved.time else {
             return Ok(None);
         };
-        let Some(zone) = zone_named(&saved.zone) else {
-            tracing::error!(
-                zone = saved.zone,
-                "the saved time zone is unknown to this server"
-            );
+        let Some(zone) = self.known_zone(&saved.zone) else {
             return Ok(None);
         };
-        let Some(day) = due_day(time, &zone, now, watching.max(saved.saved_at)) else {
+        // Saved again unchanged, the time does not wait for its next arrival.
+        let Some(day) = due_day(time, &zone, now, watching.max(saved.changed_at)) else {
             return Ok(None);
         };
         if self.store.job().day_served(day).await? {

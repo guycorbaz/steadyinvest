@@ -27,8 +27,8 @@ async function utcToday(): Promise<string> {
 	return new Date().toISOString().slice(0, 10);
 }
 
-const french = 'Split 2:1 du 02.06.2025 en attente de confirmation. Alertes de cours suspendues.';
-const english = 'Split 2:1 of 02.06.2025 awaiting confirmation. Price alerts suspended.';
+const french = 'Split 2:1 du 02.06.2025 en attente de décision. Alertes de cours suspendues.';
+const english = 'Split 2:1 of 02.06.2025 awaiting a decision. Price alerts suspended.';
 
 /** The waiting splits that the page shows: a list holds one form for phones and one for wider
  * screens. */

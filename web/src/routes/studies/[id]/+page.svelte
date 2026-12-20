@@ -289,6 +289,14 @@
 		if (!moving || moving.field === field) preview = null;
 	}
 
+	/** The held line went away before its release: a split change put off for it is read now. The
+	 * moved value stays shown, like a typed one not saved. */
+	function abandonLine() {
+		nextMove = null;
+		dragging = false;
+		edit.released();
+	}
+
 	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */
 	function acceptProposal(field: 'projected_sales_growth_pct' | 'projected_eps_growth_pct') {
 		void save({ kind: 'accept', field });
@@ -1466,6 +1474,7 @@
 								}}
 								onmove={moveLine}
 								onsettle={settleLine}
+								onabandon={abandonLine}
 							/>
 							{@render lineFields(['projected_sales_growth_pct', 'projected_eps_growth_pct'])}
 						{/if}
@@ -1755,6 +1764,7 @@
 								}}
 								onmove={moveLine}
 								onsettle={settleLine}
+								onabandon={abandonLine}
 							/>
 							{@render lineFields(['judged_avg_high_pe', 'judged_avg_low_pe'])}
 						{/if}

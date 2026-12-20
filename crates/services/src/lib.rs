@@ -248,6 +248,8 @@ pub struct Services {
     /// When the scheduler of this server began to watch: a time that arrived before is not its own
     /// to serve (story 5 catches up).
     watching_since: Arc<OnceLock<jiff::Timestamp>>,
+    /// The saved zone last found unknown to this server, said once in the log.
+    unknown_zone: Arc<Mutex<Option<String>>>,
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
     last_run: Arc<Mutex<Option<BackupRun>>>,
@@ -283,6 +285,7 @@ impl Services {
             run_place: Arc::default(),
             stopping: Arc::new(watch::Sender::new(false)),
             watching_since: Arc::default(),
+            unknown_zone: Arc::default(),
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),
             last_run: Arc::default(),

@@ -147,18 +147,18 @@ pause-length-seconds = An update of the { $securities } followed or studied secu
 pause-length-minutes = An update of the { $securities } followed or studied securities takes about { $minutes } minutes.
 
 schedule-title = Scheduled update
-schedule-off = Off. Updates start only when you choose "Update now".
+schedule-off = Off. Updates start only when you choose "Update now". Time zone of the installation: { $zone }.
+schedule-zone-unknown = The saved time zone { $zone } is unknown to this server: no scheduled update starts until a time zone it knows is saved.
 schedule-on = Every day at { $time }, time zone { $zone }.
 schedule-next = Next update: { $date } at { $time }.
 schedule-turn-on = Turn on
 schedule-time = Update time
-schedule-time-hint = In the time zone below. Once saved, it applies from its next arrival: a time already past today starts tomorrow.
+schedule-time-hint = In the time zone below. A saved time counts from the moment it is saved: if it has already passed today, the first update is tomorrow.
 schedule-zone = Time zone
 schedule-zone-hint = A name such as Europe/Zurich. The server counts the days in this zone.
 schedule-save = Save the schedule
 schedule-saved = The schedule is saved.
 schedule-turn-off = Turn off
-schedule-turned-off = Scheduled updates are off.
 
 runs-title = Updates
 runs-explanation = An update reads the new closing prices of every followed or studied security. It changes no judgment.
@@ -184,14 +184,14 @@ runs-failed-splits = Split feed, { $cause }: { $symbols }
 ## Splits that await a member
 
 splits-title = Splits announced or awaiting a decision
-split-waiting = Split { $ratio } of { $date } awaiting confirmation. Price alerts suspended.
+split-waiting = Split { $ratio } of { $date } awaiting a decision. Price alerts suspended.
 split-unlisted = Split { $ratio } of { $date } no longer listed by the provider, awaiting a decision. Price alerts suspended.
 split-announced = Split { $ratio } of { $date } announced. Nothing is suspended before that day.
 split-reject = Reject
 split-reject-of = Reject the split { $ratio } of { $date }, { $symbol }
 split-reject-title = Reject the split { $ratio } of { $date }, { $symbol }?
 split-reject-explanation = Reject only an entry that is not a split of these shares, such as a spin-off. Leave a genuine split waiting: it cannot be confirmed yet.
-split-in-use = It cannot be rejected: the stored yearly highs and lows are calculated with it. It waits until a later version lets a member keep it.
+split-in-use = It cannot be rejected: the stored yearly highs and lows are calculated with it. It stays in use and waits for a member's decision.
 split-reject-final = No price and no judgment changes. A rejection is final: nothing takes it back.
 split-rejected = Split { $ratio } of { $date } rejected, { $symbol }.
 

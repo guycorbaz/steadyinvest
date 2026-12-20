@@ -53,13 +53,33 @@ pub(crate) fn zone_named(name: &str) -> Option<TimeZone> {
 }
 
 impl Services {
-    /// The installation's time zone: the one saved with the schedule, else Europe/Zurich.
+    /// The installation's time zone: the one saved with the schedule, else Europe/Zurich. A saved
+    /// name that this server does not know (a database changed by an update of the image) counts
+    /// as Europe/Zurich for "today", is said once in the log, and the page names it; no scheduled
+    /// run starts until a known zone is saved.
     pub(crate) async fn zone(&self) -> Result<(String, TimeZone), Refusal> {
         let saved = self.store.schedule().await?;
         let name = saved.map_or_else(|| DEFAULT_ZONE.to_string(), |s| s.zone);
-        let zone = zone_named(&name)
-            .ok_or_else(|| Refusal::Internal(format!("unknown time zone {name}")))?;
+        let zone = self.known_zone(&name).unwrap_or_else(default_zone);
         Ok((name, zone))
+    }
+
+    /// The zone of that name, if this server knows it; an unknown one is said once in the log.
+    pub(crate) fn known_zone(&self, name: &str) -> Option<TimeZone> {
+        let zone = zone_named(name);
+        let mut said = self.unknown_zone.lock().unwrap_or_else(|e| e.into_inner());
+        match &zone {
+            Some(_) => *said = None,
+            None if said.as_deref() != Some(name) => {
+                tracing::error!(
+                    zone = name,
+                    "the saved time zone is unknown to this server: no scheduled run starts"
+                );
+                *said = Some(name.to_string());
+            }
+            None => {}
+        }
+        zone
     }
 
     /// Today in the installation's time zone.
@@ -67,6 +87,10 @@ impl Services {
         let (_, zone) = self.zone().await?;
         Ok(day_of(self.clock.now(), &zone))
     }
+}
+
+fn default_zone() -> TimeZone {
+    zone_named(DEFAULT_ZONE).unwrap_or(TimeZone::UTC)
 }
 
 #[cfg(test)]

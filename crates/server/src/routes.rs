@@ -734,6 +734,7 @@ async fn schedule(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Jso
     Ok(Json(json!({
         "time": view.time.map(hours),
         "zone": view.zone,
+        "zone_known": view.zone_known,
         "next": view.next.map(|(day, time)| json!({ "day": day.to_string(), "time": hours(time) })),
         "suggested_time": hours(SUGGESTED_TIME),
         "suggested_zone": DEFAULT_ZONE,

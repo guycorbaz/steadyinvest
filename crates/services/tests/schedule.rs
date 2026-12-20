@@ -364,3 +364,66 @@ async fn only_an_administrator_saves_a_valid_schedule() {
     assert_eq!((view.time, view.zone.as_str()), (None, "Europe/Zurich"));
     here.db.remove().await;
 }
+
+/// Saved again unchanged while a run holds the line at the update time: today's run is not put
+/// off to tomorrow, as a time saved anew would be (review of PR #328).
+#[tokio::test]
+async fn a_schedule_saved_again_unchanged_keeps_the_run_of_the_day() {
+    let here = here().await;
+    set(&here, "2027-01-14T12:00:00Z");
+    tick(&here.services).await;
+    save(&here, Some("06:00"), "Europe/Zurich").await;
+    set(&here, "2027-01-15T04:00:00Z");
+    let job = here.db.shared_store().await.job().clone();
+    let going = job
+        .start_run("manual", None, here.clock.now())
+        .await
+        .unwrap()
+        .unwrap();
+    set(&here, "2027-01-15T05:00:00Z");
+    assert!(!tick(&here.services).await, "the line is held");
+    set(&here, "2027-01-15T05:20:00Z");
+    save(&here, Some("06:00"), "Europe/Zurich").await;
+    job.end_run(going, None, here.clock.now()).await.unwrap();
+    assert!(tick(&here.services).await, "06:00 of today still counts");
+    assert_eq!(scheduled(&here).await.len(), 1);
+    // Changed, it counts from its next arrival.
+    save(&here, Some("06:10"), "Europe/Zurich").await;
+    let view = here.services.schedule(&here.anna).await.unwrap();
+    assert_eq!(view.next.unwrap().0.to_string(), "2027-01-16");
+    here.db.remove().await;
+}
+
+/// A saved zone that this server no longer knows: no scheduled run, the page is told, and the days
+/// are still counted (in Europe/Zurich).
+#[tokio::test]
+async fn an_unknown_saved_zone_starts_nothing_and_is_named() {
+    let here = here().await;
+    set(&here, "2027-01-14T12:00:00Z");
+    tick(&here.services).await;
+    here.db
+        .run_as_owner(
+            "INSERT INTO update_schedules (id, update_time, time_zone, author_id, saved_at) \
+             SELECT gen_random_uuid(), '06:00', 'Mars/Olympus', id, '2027-01-14T12:00:00Z' \
+             FROM members LIMIT 1",
+        )
+        .await;
+    let view = here.services.schedule(&here.anna).await.unwrap();
+    assert_eq!(
+        (view.zone.as_str(), view.zone_known, view.next),
+        ("Mars/Olympus", false, None)
+    );
+    let none = ticks(
+        &here,
+        "2027-01-15T04:00:00Z",
+        "2027-01-15T06:00:00Z",
+        TEN_MINUTES,
+    )
+    .await;
+    assert_eq!(none, []);
+    let today = here.services.today().await.unwrap();
+    assert_eq!(today.to_string(), "2027-01-15");
+    save(&here, Some("06:00"), "Europe/Zurich").await;
+    assert!(here.services.schedule(&here.anna).await.unwrap().zone_known);
+    here.db.remove().await;
+}

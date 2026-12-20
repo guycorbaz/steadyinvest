@@ -332,21 +332,33 @@ mod tests {
     }
 
     /// E04-REQ-100 — a run asks 5 s between its requests; a member who asks meanwhile goes between
-    /// two of them with the pause of the line, and the run then waits its whole pause again.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    /// two of them with the pause of the line, and the run then waits its whole pause again. One
+    /// thread, and the member queued on the turn while the run's first request is in flight: the
+    /// order never depends on scheduling.
+    #[tokio::test]
     async fn a_run_keeps_its_own_pause_and_lets_a_member_through_between_two_requests() {
         let run_pause = Duration::from_secs(5);
         let clock = SetClock::new();
         clock.advance(CUT_PAUSE);
         let pacer = Arc::new(Pacer::new(EODHD_PAUSE, clock.clone()));
         let seen = Arc::new(Mutex::new(Vec::new()));
+        // The run's first request says it is in flight, then waits for the gate.
+        let (in_flight, flying) = tokio::sync::oneshot::channel::<()>();
+        let in_flight = Arc::new(Mutex::new(Some(in_flight)));
+        let gate = Arc::new(tokio::sync::Notify::new());
         let request = {
-            let (clock, seen) = (clock.clone(), seen.clone());
+            let (clock, seen, in_flight, gate) =
+                (clock.clone(), seen.clone(), in_flight.clone(), gate.clone());
             move |who: &'static str| {
-                let (clock, seen) = (clock.clone(), seen.clone());
+                let (clock, seen, in_flight, gate) =
+                    (clock.clone(), seen.clone(), in_flight.clone(), gate.clone());
                 async move {
                     let start = clock.at();
-                    tokio::task::yield_now().await;
+                    let first = in_flight.lock().unwrap().take();
+                    if let Some(said) = first.filter(|_| who == "run") {
+                        said.send(()).unwrap();
+                        gate.notified().await;
+                    }
                     clock.advance(Duration::from_millis(200));
                     seen.lock().unwrap().push((who, start, clock.at()));
                     Ok::<_, ()>(())
@@ -366,14 +378,23 @@ mod tests {
                 }
             })
         };
-        // The member asks once the run has sent its first request.
-        while seen.lock().unwrap().is_empty() {
-            tokio::task::yield_now().await;
-        }
-        pacer
-            .paced_when(async { Ok(()) }, request("member"), |_| false)
-            .await
-            .unwrap();
+        flying.await.unwrap();
+        // The member asks while the run's first request holds the turn: one thread, so once it
+        // says it asks, it waits on the turn.
+        let (asking, asked) = tokio::sync::oneshot::channel::<()>();
+        let member = {
+            let pacer = pacer.clone();
+            tokio::spawn(async move {
+                asking.send(()).unwrap();
+                pacer
+                    .paced_when(async { Ok(()) }, request("member"), |_| false)
+                    .await
+                    .unwrap();
+            })
+        };
+        asked.await.unwrap();
+        gate.notify_one();
+        member.await.unwrap();
         run.await.unwrap();
         let seen = seen.lock().unwrap();
         let order: Vec<_> = seen.iter().map(|s| s.0).collect();

@@ -206,6 +206,8 @@ export const saveRunPause = (seconds: number) => ask<void>('PUT', 'provider/paus
 export type Schedule = {
 	time: string | null;
 	zone: string;
+	/** False when the server does not know the saved zone: no scheduled run starts. */
+	zone_known: boolean;
 	next: { day: string; time: string } | null;
 	suggested_time: string;
 	suggested_zone: string;

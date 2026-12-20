@@ -10,8 +10,8 @@ route_source: auto
 risk: medium
 review: quick
 review_source: auto
-lenses_ran: [self]
-review_loop_iteration: 0
+lenses_ran: [self, independent x2]
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -89,12 +89,31 @@ context:
 
 ## Review Triage Log
 
+Pass 1, 2026-12-20: two independent reviews of PR #328 at ccfacab, items 1-14, each checked against the code before the fix.
+
+1. Fixed (corrects decision A2). `judge` replaced every unlisted entry of the same ratio once another date was confirmed, also a genuine split years older, and also one a member kept: an old split would silently stop rebasing. Now only within 31 days (`MOVED_WITHIN_DAYS`) and only when not kept. Tests: years apart, the re-dated pair, a kept entry beside a confirmed one. Epic Notes, story 8 and the manual amended.
+2. Recorded in story 5: a scheduled run that crashes or is stopped holds its day (`scheduled_for` unique), so that day is lost; the catch-up must key "served" on a finished run or insert its run without a day. Not built here.
+3. Fixed. The due moment counted from the last save, so saving the same schedule again after today's time, while another run held the line, put today off to tomorrow. `SavedSchedule::changed_at` counts from the last change of the time or the zone. Test: saved again unchanged during a manual run, the day's run still starts.
+4. Documented (manual, Design Notes): a large westward change of zone after the day's run can leave a day without a scheduled run, as the new zone's next day is already served.
+5. Fixed. The pace interleaving test ran on two threads and relied on timing; it now runs on one thread, with the member queued on the turn while the run's first request waits on a gate.
+6. Fixed. An unknown saved zone was logged every 15 s and made `today` fail. It is logged once per name, `today` counts in Europe/Zurich, and the page names the zone (`zone_known`). Test added.
+7. Fixed. "Turn on" proposes the zone in force, not the suggestion; "Off" names the zone of the installation.
+8. Fixed. "Turn on" moves the focus to the time field; "Turn off" to the status, which says "Off"; the message inside the removed form is dropped.
+9. Fixed. A rejection refused with `split_in_use` reads the page again and disables "Reject", like `no_waiting_split`.
+10. Fixed. A line handle that goes away while held or moved by keys tells the page (`onabandon`), which ends the hold and reads a split change it had put off.
+11. Fixed. The provider page reads the runs and the schedule again every minute while open; fields being typed stay.
+12. Fixed. One rounding: up to the minute, on the page and in the manual (fifty securities: about nine minutes).
+13. Fixed. Waiting texts say "awaiting a decision" (page, tests, both manuals); `split-in-use` says the same in both languages without "a later version"; the time hint no longer says "next arrival".
+14. Fixed. The image test checks the server's refusals as the page shows them (unknown zone, empty time, a pause of 0, with the browser's own check set aside), the schedule fields open at phone width, the focus moves, and the exact date of the next run.
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.
 
 - **One run for each day of the zone.** A scheduled run records the day of the zone it serves (`runs.scheduled_for`, unique). The run of a day is due at the update time of that day, taken as the first moment at or after it: on the night the clock goes forward, 02:30 is 03:30; on the night the hour repeats, the first 02:30. A clock that jumps back, a second tick, a changed time on a day already served: the day is served, no second run. A clock that jumps forward runs once, for the day it lands on.
 - **A time applies from its next arrival.** The day's due moment must come after the schedule was saved and after the scheduler started watching: a time saved after it waits for the next day, and the page says so with the next run. A server that was stopped at the update time does not run on start; story 5 replaces "since the scheduler started" with "without a finished run" in the same pure decision.
+- **A change of zone westward** across many hours after the day's run may find the new zone's next day already served: that day gets no scheduled run (review pass 1, documented in the manual).
+- **Saved again unchanged**, a schedule keeps counting from its last change (`changed_at`), not from the new save.
 - **A run going** (manual) at the update time: the scheduler tries again at each tick, until the day's run starts or the next day's time comes.
 - **Off** writes a record without a time and keeps the zone. A run under way goes on to its end.
 - **The zone** is saved with the schedule, Europe/Zurich until one is saved. "Turn on" proposes 06:00 Europe/Zurich (E04-REQ-34) and the fields keep a saved schedule's values while it is on. The browser offers the names it knows; the server accepts only names of its bundled database. `days.rs` gives the day of the zone to story 4 (`Services::today`).

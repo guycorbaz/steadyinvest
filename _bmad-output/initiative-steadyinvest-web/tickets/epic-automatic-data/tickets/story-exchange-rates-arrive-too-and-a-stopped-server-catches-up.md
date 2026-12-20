@@ -62,3 +62,4 @@ Verify: The server is stopped for three days (set clock) and started: one catch-
 
 - Decision: 2026-12-18, lead: catch-up works per security from its latest stored session; the day-by-day replay of AD-12 belongs to epics 5 and 6.
 - Assumption: rates are against CHF (epic Notes).
+- For this story (lead, 2026-12-20, review of PR #328): a scheduled run that crashes or is stopped keeps its row, and `runs.scheduled_for` is unique, so story 3 never serves that day again. The catch-up must count a day as served only by a finished run, or insert its own run without a day; `JobStore::day_served` and `start_run_for` in `crates/store/src/updates.rs` are where it changes.

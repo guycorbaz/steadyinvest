@@ -146,18 +146,18 @@ pause-length-seconds = Une mise à jour des { $securities } titres suivis ou ét
 pause-length-minutes = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $minutes } minutes.
 
 schedule-title = Mise à jour planifiée
-schedule-off = Désactivée. Les mises à jour ne partent que lorsque vous choisissez « Mettre à jour maintenant ».
+schedule-off = Désactivée. Les mises à jour ne partent que lorsque vous choisissez « Mettre à jour maintenant ». Fuseau horaire de l'installation : { $zone }.
+schedule-zone-unknown = Le fuseau horaire enregistré { $zone } est inconnu de ce serveur : aucune mise à jour planifiée ne part tant qu'un fuseau horaire qu'il connaît n'est pas enregistré.
 schedule-on = Chaque jour à { $time }, fuseau horaire { $zone }.
 schedule-next = Prochaine mise à jour : le { $date } à { $time }.
 schedule-turn-on = Activer
 schedule-time = Heure de mise à jour
-schedule-time-hint = Dans le fuseau horaire ci-dessous. Une fois enregistrée, elle s'applique dès son prochain passage : une heure déjà passée aujourd'hui part demain.
+schedule-time-hint = Dans le fuseau horaire ci-dessous. Une heure enregistrée compte dès son enregistrement : si elle est déjà passée aujourd'hui, la première mise à jour a lieu demain.
 schedule-zone = Fuseau horaire
 schedule-zone-hint = Un nom comme Europe/Zurich. Le serveur compte les jours dans ce fuseau.
 schedule-save = Enregistrer la planification
 schedule-saved = La planification est enregistrée.
 schedule-turn-off = Désactiver
-schedule-turned-off = Les mises à jour planifiées sont désactivées.
 
 runs-title = Mises à jour
 runs-explanation = Une mise à jour lit les nouveaux cours de clôture de chaque titre suivi ou étudié. Elle ne change aucun jugement.
@@ -183,14 +183,14 @@ runs-failed-splits = Liste des splits, { $cause } : { $symbols }
 ## Splits that await a member
 
 splits-title = Splits annoncés ou en attente de décision
-split-waiting = Split { $ratio } du { $date } en attente de confirmation. Alertes de cours suspendues.
+split-waiting = Split { $ratio } du { $date } en attente de décision. Alertes de cours suspendues.
 split-unlisted = Split { $ratio } du { $date } retiré de la liste du fournisseur, en attente de décision. Alertes de cours suspendues.
 split-announced = Split { $ratio } du { $date } annoncé. Rien n'est suspendu avant ce jour.
 split-reject = Rejeter
 split-reject-of = Rejeter le split { $ratio } du { $date }, { $symbol }
 split-reject-title = Rejeter le split { $ratio } du { $date }, { $symbol } ?
 split-reject-explanation = Ne rejetez qu'une entrée qui n'est pas un split de ces actions, par exemple une scission. Laissez en attente un véritable split : il n'est pas encore possible de le confirmer.
-split-in-use = Il ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui. Il attend qu'une version ultérieure permette à un membre de le confirmer tel qu'il est.
+split-in-use = Il ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui. Il reste utilisé et attend la décision d'un membre.
 split-reject-final = Aucun cours et aucun jugement ne change. Un rejet est définitif : rien ne l'annule.
 split-rejected = Split { $ratio } du { $date } rejeté, { $symbol }.
 
