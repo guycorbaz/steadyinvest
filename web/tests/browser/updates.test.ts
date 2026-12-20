@@ -54,7 +54,7 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 		page.getByRole('button', { name: 'Mettre à jour maintenant' });
 	for (const page of windows) await expect(button(page)).toBeEnabled();
 	await Promise.all(windows.map((page) => button(page).click()));
-	const refused = 'Une mise à jour est en cours.';
+	const refused = 'Une mise à jour de tous les titres est en cours. Réessayez quand elle sera terminée.';
 	const done = 'La mise à jour est terminée. Titres mis à jour : 1 ; non mis à jour : 1.';
 	const seen = async (text: string) => {
 		const counts = windows.map((page) => page.getByText(text, { exact: true }).count());
@@ -210,9 +210,13 @@ test('a member updates one security, and an administrator a selection', async ({
 		'La mise à jour des 2 titres sélectionnés a commencé. La page Fournisseur de données en montre le résultat.';
 	await expect(said(anna, 'status', started)).toBeVisible();
 	await expect(anna.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' })).not.toBeChecked();
-	// While it goes, one security waits as a second run.
-	await anna.getByRole('button', { name: 'Mettre à jour EXMPL.SW' }).click();
-	await expect(said(anna, 'alert', 'Une mise à jour est en cours.')).toBeVisible();
+	// While it goes, one security waits as a second run, and the page says which run covers it.
+	const one = anna.getByRole('button', { name: 'Mettre à jour EXMPL.SW' });
+	await one.click();
+	const covered =
+		"Une mise à jour d'une sélection est en cours et comprend ce titre. Son résultat paraîtra à la fin.";
+	await expect(said(anna, 'alert', covered)).toBeVisible();
+	await expect(one).toBeFocused();
 	await expectSoundPage(anna);
 	// On a phone, the cards hold the box and the button.
 	await anna.setViewportSize({ width: 390, height: 844 });

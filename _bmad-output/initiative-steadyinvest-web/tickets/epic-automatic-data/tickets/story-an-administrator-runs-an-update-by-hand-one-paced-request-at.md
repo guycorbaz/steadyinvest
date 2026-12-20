@@ -25,7 +25,7 @@ risk: high
 - **E04-REQ-03 — Phase order:** The server shall run the phases in the order splits, prices, exchange rates, statements, each phase committing its own results.
 - **E04-REQ-04 — Prices:** During a run, the server shall fetch each security's closes from its latest stored session, that session included, and store them as traded.
 - **E04-REQ-05 — Corrected close:** IF a fetched close differs from the stored close of its session, THEN the server shall add a revision and keep the earlier value.
-- **E04-REQ-06 — First prices:** IF a security has no stored close, THEN the server shall fetch its closes of the last 10 years.
+- **E04-REQ-06 — First prices:** IF no run has stored a close of a security, THEN the server shall fetch its closes of the last 10 years, in one request.
 - **E04-REQ-07 — One request at a time:** The server shall keep at most one EODHD request in flight, for runs and members' fetches together.
 - **E04-REQ-08 — Pause:** The server shall start an EODHD request at least one second after the end of the previous one.
 - **E04-REQ-09 — No repeat:** IF an EODHD request of a run fails, THEN the server shall not send it again during that run.

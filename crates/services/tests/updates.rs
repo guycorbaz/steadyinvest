@@ -70,7 +70,8 @@ async fn an_update_stores_the_new_closes_and_the_pages_follow() {
     let asked = &here.eodhd.seen()[before..];
     let paths: Vec<_> = asked.iter().map(|s| s.path.as_str()).collect();
     assert_eq!(paths, ["splits/NESN.SW", "eod/NESN.SW"]);
-    assert_eq!(asked[1].from.as_deref(), Some("2026-12-17"));
+    // No run stored a close yet: ten years back, past the one session of the fetch (E04-REQ-06).
+    assert_eq!(asked[1].from.as_deref(), Some("2017-03-14"));
     let stored = prices(&here, "NESN.SW").await;
     let stored: Vec<_> = stored
         .iter()
@@ -329,7 +330,9 @@ async fn a_second_run_is_refused_and_a_stop_ends_the_first() {
         tokio::task::yield_now().await;
     }
     let again = here.services.start_update(&here.anna).await;
-    assert!(matches!(again, Err(Refusal::RunGoing)));
+    let manual = Some("manual");
+    let refused = matches!(again, Err(Refusal::RunGoing { kind, covers: false }) if kind == manual);
+    assert!(refused, "{again:?}");
     let going = state().await;
     assert!(going.running);
     assert_eq!(going.runs.len(), 1);
@@ -745,6 +748,15 @@ async fn a_member_updates_one_security() {
     assert_eq!(prices(&here, "B.SW").await.len(), 1);
     assert!(prices(&here, "A.SW").await.is_empty());
 
+    // The owner's case: right after a fetch, the closes of the last 10 years, in one request
+    // (E04-REQ-06; lead, 2026-12-21).
+    here.services.follow(&bob, "NESN.SW").await.unwrap();
+    let done = here.services.update_one(&bob, "NESN.SW").await.unwrap();
+    assert_eq!(done, OneUpdate::Done);
+    let last = here.eodhd.seen().pop().unwrap();
+    assert_eq!(last.path, "eod/NESN.SW");
+    assert_eq!(last.from.as_deref(), Some("2017-03-14"));
+
     // The split feed fails: no price is asked, and the cause says why.
     here.eodhd.fail_splits("A.SW", 500);
     let done = here.services.update_one(&bob, "A.SW").await.unwrap();
@@ -810,12 +822,22 @@ async fn one_or_a_selection_waits_for_the_run_going() {
     }
     let services = &here.services;
     let one = services.update_one(&here.anna, "A.SW").await;
-    assert!(matches!(one, Err(Refusal::RunGoing)), "{one:?}");
+    // The run of all covers each security, and says so (lead, 2026-12-21).
+    let covered = |r: &Result<(), Refusal>| {
+        matches!(
+            r,
+            Err(Refusal::RunGoing {
+                kind: Some("manual"),
+                covers: true
+            })
+        )
+    };
+    assert!(covered(&one.map(drop)));
     let a = tickers(&["A.SW"]);
     let selection = services.update_selection(&here.anna, &a).await;
-    assert!(matches!(selection, Err(Refusal::RunGoing)));
+    assert!(covered(&selection.map(drop)));
     let refreshed = services.refresh_price(&here.anna, study).await;
-    assert!(matches!(refreshed, Err(Refusal::RunGoing)));
+    assert!(covered(&refreshed.map(drop)));
     assert_eq!(
         services.update_state(&here.anna).await.unwrap().runs.len(),
         1
@@ -919,5 +941,35 @@ async fn the_log_gives_the_kind_of_each_run() {
     let mut kinds: Vec<_> = runs.iter().map(|r| r.kind.as_str()).collect();
     kinds.sort_unstable();
     assert_eq!(kinds, ["manual", "one", "scheduled", "selection"]);
+    here.db.remove().await;
+}
+
+/// A run of some securities going: another one says its kind, and whether it covers the security
+/// asked for (lead, 2026-12-21).
+#[tokio::test]
+async fn a_refused_run_names_the_run_going_and_whether_it_covers_the_security() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    here.pace.stick();
+    let a = tickers(&["A.SW"]);
+    let (_, run) = here
+        .services
+        .update_selection(&here.anna, &a)
+        .await
+        .unwrap();
+    let services = &here.services;
+    let going = |r: Result<(), Refusal>| match r {
+        Err(Refusal::RunGoing { kind, covers }) => (kind, covers),
+        other => panic!("{other:?}"),
+    };
+    let selection = Some("selection");
+    let one = services.update_one(&here.anna, "A.SW").await.map(drop);
+    assert_eq!(going(one), (selection, true));
+    let other = services.update_one(&here.anna, "B.SW").await.map(drop);
+    assert_eq!(going(other), (selection, false));
+    let all = services.start_update(&here.anna).await.map(drop);
+    assert_eq!(going(all), (selection, false));
+    assert!(services.end_updates(Duration::from_secs(5)).await);
+    run.await.unwrap();
     here.db.remove().await;
 }

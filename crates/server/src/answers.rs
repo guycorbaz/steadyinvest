@@ -78,7 +78,12 @@ impl From<Refusal> for Answer {
             Refusal::InvalidRunPause { min, max } => {
                 bad("invalid_run_pause").with(json!({ "min": min, "max": max }))
             }
-            Refusal::RunGoing => Self::new(StatusCode::CONFLICT, "run_going"),
+            // Fluent selects on words: an unknown kind and "no" fall to the plain sentence.
+            Refusal::RunGoing { kind, covers } => Self::new(StatusCode::CONFLICT, "run_going")
+                .with(json!({
+                    "kind": kind.unwrap_or("unknown"),
+                    "covers": if covers { "yes" } else { "no" },
+                })),
             Refusal::EmptySelection => bad("empty_selection"),
             Refusal::NoWaitingSplit => Self::new(StatusCode::CONFLICT, "no_waiting_split"),
             Refusal::AnnouncedSplit => Self::new(StatusCode::CONFLICT, "announced_split"),

@@ -140,7 +140,7 @@ budget-saved = The budget is saved.
 
 pause-title = Pause between the requests of an update
 pause-label = Seconds between two requests
-pause-hint = From 1 to 60. An update waits this long after each request, so that EODHD never receives a long train of requests. A member's fetch keeps a pause of one second and goes between two requests of an update.
+pause-hint = From 1 to 60. An update waits this long after each request, so that EODHD never receives a long train of requests. A member's fetch keeps a pause of one second and goes between two requests of an update. Above about 20 seconds, "Update" on the watchlist and "Refresh price" end their 25-second wait before the update does, and say that it goes on.
 pause-save = Save the pause
 pause-saved = The pause is saved. It applies from the next update.
 pause-length-seconds = An update of the { $securities } followed or studied securities takes about { $seconds } seconds.
@@ -238,13 +238,14 @@ watchlist-removed = { $symbol } is no longer on the watchlist. A study of it sta
 watchlist-update = Update
 watchlist-update-of = Update { $symbol }
 watchlist-select-of = Select { $symbol }
-watchlist-select = Selected
+watchlist-select = Select
 watchlist-update-selection = Update the selection
 watchlist-update-hint = "Update" reads the split feed and the new closing prices of one security, with the pause of an update between two requests. Tick securities to update them together.
 watchlist-selection-started = { $count ->
         [one] The update of the selected security has started.
        *[other] The update of the { $count } selected securities has started.
     } The Data provider page shows its result.
+one-updating = Updating { $symbol }…
 one-done = { $symbol } is updated.
 one-going = The update of { $symbol } goes on. Read this page again in a moment for its result.
 one-failed = { $symbol } is not updated: { $cause }.
@@ -434,7 +435,16 @@ error-provider-refused = { $reason ->
     }
 error-budget-reached = The daily call budget is reached. The server sends no request to EODHD before 00:00 UTC. An administrator can change the budget on the Data provider page.
 error-invalid-budget = Type a whole number of calls between 1 and { $max }.
-error-run-going = A run is going.
+error-run-going = { $kind ->
+        [manual] An update of all securities is going
+        [selection] An update of a selection is going
+        [one] An update of one security is going
+        [scheduled] The scheduled update is going
+       *[other] A run is going
+    }{ $covers ->
+        [yes] , and it covers this security. Its result appears when it ends.
+       *[other] . Try again once it has ended.
+    }
 error-empty-selection = Tick at least one security.
 error-no-waiting-split = This split no longer awaits a decision.
 error-announced-split = This split applies from a later day. It can be decided from that day on.

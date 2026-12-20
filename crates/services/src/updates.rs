@@ -248,6 +248,9 @@ fn own_failure(run: Uuid) -> impl Fn(StoreError) -> Cause {
 #[derive(Default)]
 pub(crate) struct RunPlace {
     going: Option<Uuid>,
+    /// The kind of the run going and its securities (`None`: every followed or studied one), for
+    /// the refusal of another run.
+    going_what: Option<(RunKind, Option<HashSet<Uuid>>)>,
     unwritten: Vec<End>,
 }
 
@@ -600,10 +603,14 @@ impl Services {
         Ok(match (failed, priced) {
             (Some(failed), _) => failed,
             (None, true) => OneUpdate::Done,
-            // Left without a result: the cause is that of the run.
-            (None, false) => OneUpdate::Failed {
-                splits: false,
-                cause: stop.unwrap_or(Cause::Server).code().to_string(),
+            // Left without a result: the cause is that of the run, or the security left the runs
+            // between the check and the run (no longer followed nor studied).
+            (None, false) => match stop {
+                Some(cause) => OneUpdate::Failed {
+                    splits: false,
+                    cause: cause.code().to_string(),
+                },
+                None => return Err(Refusal::NotFollowed),
             },
         })
     }
@@ -640,9 +647,9 @@ impl Services {
         day: Option<Date>,
         only: Option<HashSet<Uuid>>,
     ) -> Result<(Uuid, RunTask), Refusal> {
-        let one = Arc::clone(&self.one_run)
-            .try_acquire_owned()
-            .map_err(|_| Refusal::RunGoing)?;
+        let Ok(one) = Arc::clone(&self.one_run).try_acquire_owned() else {
+            return Err(self.run_going(only.as_ref()).await);
+        };
         // Read once: a pause saved during the run applies to the next one.
         let pause = self.run_pause().await?;
         let pause = Duration::from_secs(u64::try_from(pause).unwrap_or(5));
@@ -654,9 +661,15 @@ impl Services {
             .job()
             .start_run_for(kind.code(), member, day, now);
         // A day served already is no run to start either: the scheduler asked before.
-        let started = started.await?.ok_or(Refusal::RunGoing)?;
+        // Another server's run, or the day served: nothing more to say of it.
+        let going = Refusal::RunGoing {
+            kind: None,
+            covers: false,
+        };
+        let started = started.await?.ok_or(going)?;
         let id = started.id;
         place.going = Some(id);
+        place.going_what = Some((kind, only.clone()));
         drop(place);
         let services = self.clone();
         let task = tokio::spawn(async move {
@@ -669,6 +682,28 @@ impl Services {
             stop
         });
         Ok((id, task))
+    }
+
+    /// The refusal of a run while another one goes: the kind of that one and, for a run of some
+    /// securities, whether it covers one of them (lead, 2026-12-21).
+    async fn run_going(&self, asked: Option<&HashSet<Uuid>>) -> Refusal {
+        let place = self.run_place.lock().await;
+        let Some((kind, going)) = place.going_what.as_ref() else {
+            // Between the start of a run and its record: its kind is not known yet.
+            return Refusal::RunGoing {
+                kind: None,
+                covers: false,
+            };
+        };
+        let covers = match (asked, going) {
+            (None, _) => false,
+            (Some(_), None) => true,
+            (Some(asked), Some(going)) => !asked.is_disjoint(going),
+        };
+        Refusal::RunGoing {
+            kind: Some(kind.code()),
+            covers,
+        }
     }
 
     fn work_of(&self, run: Uuid, pause: Duration) -> Work {
@@ -722,6 +757,7 @@ impl Services {
         let at = self.clock.now();
         let mut place = self.run_place.lock().await;
         place.going = None;
+        place.going_what = None;
         let ended = self.store.job().end_run(started, stop.map(Cause::code), at);
         match ended.await {
             Ok(()) => tracing::info!(%run, stop = stop.map(Cause::code), "the update has ended"),
@@ -967,16 +1003,20 @@ mod tests {
             {
                 let mut place = services.run_place.lock().await;
                 let mut writing = std::pin::pin!(services.write_ends(&mut place));
-                loop {
-                    let poll = std::future::poll_fn(|cx| {
-                        std::task::Poll::Ready(writing.as_mut().poll(cx))
-                    });
-                    assert!(poll.await.is_pending(), "it waits for the database");
-                    if held.waited_for().await {
-                        break;
+                let waiting = async {
+                    loop {
+                        let poll = std::future::poll_fn(|cx| {
+                            std::task::Poll::Ready(writing.as_mut().poll(cx))
+                        });
+                        assert!(poll.await.is_pending(), "it waits for the database");
+                        if held.waited_for().await {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
                     }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                };
+                let seen = tokio::time::timeout(Duration::from_secs(10), waiting).await;
+                seen.expect("the database shows the insert waiting within 10 s");
             }
             held.release().await;
         }

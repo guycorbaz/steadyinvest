@@ -154,7 +154,7 @@ impl Services {
             .await
         {
             Ok(started) => Ok(Some(started)),
-            Err(Refusal::RunGoing) => Ok(None),
+            Err(Refusal::RunGoing { .. }) => Ok(None),
             Err(e) => Err(e),
         }
     }

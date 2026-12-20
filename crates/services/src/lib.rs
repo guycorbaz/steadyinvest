@@ -128,8 +128,13 @@ pub enum Refusal {
     InvalidBudget { max: i32 },
     #[error("not a pause of a run")]
     InvalidRunPause { min: i32, max: i32 },
+    /// The kind of the run going (`manual`, `selection`, `one`, `scheduled`) when this server
+    /// knows it, and whether it covers a security that was asked for.
     #[error("a run is going")]
-    RunGoing,
+    RunGoing {
+        kind: Option<&'static str>,
+        covers: bool,
+    },
     /// A selection to update that names no security (E04-REQ-109).
     #[error("no security selected")]
     EmptySelection,

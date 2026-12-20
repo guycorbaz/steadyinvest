@@ -20,9 +20,13 @@
 	// Only an administrator ticks securities to update them together (E04-REQ-102, 108).
 	const selects = $derived(session.installation?.member?.access_level === 'administrator');
 	let selected = $state<string[]>([]);
-	/** A symbol, or `selection`, while its update is being asked: one request at a time. */
+	/**
+	 * A symbol, or `selection`, while its update is being asked: one request at a time. The buttons
+	 * of the lines are then `aria-disabled`, not disabled, so that the focus stays on the one chosen.
+	 */
 	let updating = $state<string | null>(null);
-	const button = 'rounded border border-field px-3 py-1 text-sm hover:bg-surface';
+	const button =
+		'rounded border border-field px-3 py-1 text-sm hover:bg-surface aria-disabled:opacity-60';
 
 	async function read() {
 		securities = (await server.readWatchlist()).securities;
@@ -57,16 +61,20 @@
 		selected = ticked ? [...selected, symbol] : selected.filter((s) => s !== symbol);
 	}
 
-	/** "Update" on a line: the run of that security, awaited up to 25 seconds (E04-REQ-103, 106). */
+	/**
+	 * "Update" on a line: the run of that security, awaited up to 25 seconds (E04-REQ-103, 106).
+	 * The list is read again on every outcome, a failure too: the run may have found a split.
+	 */
 	async function updateOne(symbol: string) {
 		if (updating) return;
 		updating = symbol;
 		done = null;
+		refusal = null;
 		refusal = await session.attempt(async () => {
 			const outcome = await server.updateOne(symbol);
+			await read();
 			if (outcome.state === 'failed') throw new server.UpdateFailed(symbol, outcome);
 			done = t(outcome.state === 'done' ? 'one-done' : 'one-going', { symbol });
-			if (outcome.state === 'done') await read();
 		});
 		updating = null;
 	}
@@ -100,7 +108,9 @@
 	{/if}
 </div>
 <div role="status">
-	{#if done}<p class="mt-4 text-sm">{done}</p>{/if}
+	{#if updating && updating !== 'selection'}
+		<p class="mt-4 text-sm" aria-busy="true">{t('one-updating', { symbol: updating })}</p>
+	{:else if done}<p class="mt-4 text-sm">{done}</p>{/if}
 </div>
 
 {#if changes}
@@ -196,7 +206,7 @@
 							<button
 								type="button"
 								class={button}
-								disabled={updating !== null}
+								aria-disabled={updating !== null}
 								aria-label={t('watchlist-update-of', { symbol: line.symbol })}
 								onclick={() => updateOne(line.symbol)}>{t('watchlist-update')}</button
 							>
@@ -261,7 +271,7 @@
 									<button
 										type="button"
 										class={button}
-										disabled={updating !== null}
+										aria-disabled={updating !== null}
 										aria-label={t('watchlist-update-of', { symbol: line.symbol })}
 										onclick={() => updateOne(line.symbol)}>{t('watchlist-update')}</button
 									>

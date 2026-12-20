@@ -796,8 +796,9 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     let started = selection(json!(["hand.sw"])).await;
     assert_eq!(started.status, StatusCode::ACCEPTED);
     let mut kinds = Value::Null;
+    let mut state = Value::Null;
     for _ in 0..500 {
-        let state = here.get("/app/provider/runs", &admin).await.body;
+        state = here.get("/app/provider/runs", &admin).await.body;
         kinds = state["runs"]
             .as_array()
             .unwrap()
@@ -809,6 +810,7 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+    assert_eq!(state["running"], false);
     assert_eq!(kinds, json!(["selection", "one", "one", "manual"]));
     here.db.remove().await;
 }

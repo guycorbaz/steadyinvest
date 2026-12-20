@@ -86,6 +86,9 @@ context:
 
 ## Plan Change Log
 
+- 2026-12-21, lead's review of PR #329 at d58f8fa (no important defect; the refusal of a run of one while another goes stands). Amended: E04-REQ-06 (10 years back while no run stored a close); the refusal names the kind of the run going and whether it covers the security; a security that left the runs between the check and the run gives `not_followed`, not "server"; the watchlist reads the list on every outcome, keeps the focus on the button (`aria-disabled`), says "Updating X…" (`aria-busy`), and labels the card's box "Select"; the manuals and the page say that a pause above about 20 s ends the 25 s wait with "goes on"; the test of the dropped write is bounded to 10 s; the HTTP test asserts the end of the run.
+- Decision (lead, 2026-12-21): "Refresh price" on a venue quoted in hundredths that no fetch described now spends one split-feed request before it answers `no_unit`; the old "Refresh price" refused before any request. Kept: the run reads every split feed first, by rule.
+
 ## Review Triage Log
 
 ## Design Notes

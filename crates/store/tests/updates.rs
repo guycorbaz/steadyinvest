@@ -113,7 +113,9 @@ async fn a_security_starts_where_the_last_run_ended() {
     assert_eq!(since().await, Some(None));
     fetched(price("2027-03-01", "84")).await;
     fetched(price("2027-03-10", "85")).await;
-    assert_eq!(since().await, Some(Some("2027-03-01".to_string())));
+    // The closes of a fetch do not count: until a run stores one, a run reaches 10 years back
+    // (E04-REQ-06; lead, 2026-12-21).
+    assert_eq!(since().await, Some(None));
 
     let run = store.job().start_run("manual", None, now).await.unwrap();
     let run = run.unwrap();
