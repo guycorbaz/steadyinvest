@@ -29,6 +29,9 @@ pub(crate) struct Meter {
     payer: Payer,
     clock: Arc<dyn Clock>,
     stopped: StoppedDay,
+    /// The day of the last request counted here: its answer speaks of that day, also when it
+    /// arrives after midnight.
+    asked: Mutex<Option<Date>>,
 }
 
 /// The day of the last stop, in this server's memory too: a database that refuses its record must
@@ -41,6 +44,7 @@ impl Meter {
             payer: Payer::Member(store),
             clock,
             stopped,
+            asked: Mutex::default(),
         }
     }
 
@@ -54,6 +58,7 @@ impl Meter {
             payer: Payer::Run(job, run),
             clock,
             stopped,
+            asked: Mutex::default(),
         }
     }
 
@@ -63,6 +68,7 @@ impl Meter {
         if *self.stopped.lock().unwrap_or_else(PoisonError::into_inner) == Some(day) {
             return Ok(Admission::Stopped);
         }
+        *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some(day);
         let call = Call {
             day,
             calls: i32::try_from(calls).unwrap_or(i32::MAX),
@@ -81,7 +87,8 @@ impl Meter {
 
     async fn stop(&self) {
         let at = self.clock.now();
-        let day = provider_day(at);
+        let asked = *self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let day = asked.unwrap_or_else(|| provider_day(at));
         *self.stopped.lock().unwrap_or_else(PoisonError::into_inner) = Some(day);
         tracing::warn!(%day, "EODHD says that the limit of the account is reached: no request before the next day");
         let recorded = match &self.payer {
@@ -112,5 +119,38 @@ impl CallMeter for Meter {
 
     fn limit_reached(&self) -> Answer<'_, ()> {
         Box::pin(self.stop())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use steadyinvest_store::testing::TestDatabase;
+
+    struct Watch(Mutex<Timestamp>);
+
+    impl Clock for Watch {
+        fn now(&self) -> Timestamp {
+            *self.0.lock().unwrap()
+        }
+    }
+
+    /// E04-REQ-14 — the limit is that of the day on which the request left.
+    #[tokio::test]
+    async fn a_limit_that_arrives_after_midnight_stops_the_day_before() {
+        let db = TestDatabase::create().await;
+        let store = db.store().await;
+        let at = |text: &str| text.parse::<Timestamp>().unwrap();
+        let watch = Arc::new(Watch(Mutex::new(at("2027-03-14T23:59:59Z"))));
+        let meter = Meter::of_members(store.clone(), watch.clone(), StoppedDay::default());
+        meter.admit(1).await.unwrap();
+        *watch.0.lock().unwrap() = at("2027-03-15T00:00:01Z");
+        meter.limit_reached().await;
+        meter.admit(1).await.unwrap();
+        for (day, stopped) in [("2027-03-14", true), ("2027-03-15", false)] {
+            let calls = store.day_of_calls(day.parse().unwrap(), 10).await.unwrap();
+            assert_eq!((calls.used, calls.stopped), (1, stopped), "{day}");
+        }
+        db.remove().await;
     }
 }

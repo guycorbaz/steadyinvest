@@ -227,3 +227,19 @@ async fn tables_with_right(pool: &PgPool, right: &str) -> Vec<String> {
     .await
     .expect("read the rights")
 }
+
+impl crate::Store {
+    /// Whether a run is going, of this server or another one.
+    pub async fn run_going(&self) -> Result<bool, crate::StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM pg_locks l JOIN pg_database d ON d.oid = l.database \
+             WHERE d.datname = current_database() AND l.locktype = 'advisory' \
+             AND l.classid = $1::bigint::oid AND l.objid = $2::bigint::oid \
+             AND l.objsubid = 2 AND l.granted)",
+        )
+        .bind(i64::from(crate::updates::LOCK_RUN.0))
+        .bind(i64::from(crate::updates::LOCK_RUN.1))
+        .fetch_one(&self.pool)
+        .await?)
+    }
+}

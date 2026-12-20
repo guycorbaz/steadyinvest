@@ -199,6 +199,7 @@ async fn a_second_run_is_refused_and_a_stop_ends_the_first() {
     assert_eq!(run.stop.as_deref(), Some("server_stopped"));
     assert!(run.ended_at.is_some());
     assert_eq!((run.updated, run.calls), (1, 1));
+    assert!(run.failed.is_empty(), "B.SW has no result: {run:?}");
     assert_eq!(prices(&here, "A.SW").await.len(), 1);
     let again = here.services.start_update(&here.anna).await;
     assert!(again.is_err(), "no run starts in a server that stops");
@@ -214,7 +215,9 @@ async fn a_run_cut_with_its_server_is_shown_as_stopped() {
     let died = store.job().start_run("manual", None, now).await.unwrap();
     drop(died);
     here.clock.advance(SignedDuration::from_mins(1));
-    while store.run_going().await.unwrap() {}
+    while store.run_going().await.unwrap() {
+        tokio::task::yield_now().await;
+    }
     here.update().await;
     let state = here.services.update_state(&here.anna).await.unwrap();
     let shown: Vec<_> = state
@@ -223,6 +226,21 @@ async fn a_run_cut_with_its_server_is_shown_as_stopped() {
         .map(|r| (r.ended_at.is_some(), r.stop.as_deref()))
         .collect();
     assert_eq!(shown, [(true, None), (false, Some("server_stopped"))]);
+
+    // A clock set back: the run going is the last of the list, and still the one going.
+    for ticker in ["A.SW", "B.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    here.pace.stick();
+    here.clock.advance(SignedDuration::from_mins(-5));
+    let (id, _run) = here.services.start_update(&here.anna).await.unwrap();
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    assert!(state.running);
+    assert_eq!((state.runs[2].id, &state.runs[2].stop), (id, &None));
+    assert_eq!(state.runs[1].stop.as_deref(), Some("server_stopped"));
+    assert!(here.services.end_updates(Duration::from_secs(5)).await);
     here.db.remove().await;
 }
 

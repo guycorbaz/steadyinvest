@@ -29,30 +29,34 @@
 	let following: Promise<void> | null = null;
 
 	const FOLLOW_MS = 1000;
-	/** Failed reads in a row before the page stops following and says why. */
+	/** Failed reads in a row before the page says why and asks less often. */
 	const TRIES = 3;
-	const pause = () => new Promise((done) => setTimeout(done, FOLLOW_MS));
+	const SLOW_MS = 5000;
 	const count = (n: number) => amount(String(n));
 
-	async function read() {
+	async function take() {
 		found = await readRuns();
-		if (found.running && !following) following = follow().finally(() => (following = null));
+		refusal = null;
 	}
 
-	/** A run takes at least one second a security: the page asks until it ends. */
+	async function read() {
+		await take();
+		startFollowing();
+	}
+
+	function startFollowing() {
+		if (found?.running && !following) following = follow().finally(() => (following = null));
+	}
+
+	/** The page asks until the run ends, also over a restart of the server. */
 	async function follow() {
 		let failures = 0;
 		while (open && found?.running) {
-			await pause();
+			await new Promise((done) => setTimeout(done, failures < TRIES ? FOLLOW_MS : SLOW_MS));
 			if (!open) return;
-			const failed = await session.attempt(async () => {
-				found = await readRuns();
-			});
+			const failed = await session.attempt(take);
 			failures = failed ? failures + 1 : 0;
-			if (failures === TRIES) {
-				refusal = failed;
-				return;
-			}
+			if (failures >= TRIES) refusal = failed;
 		}
 	}
 
@@ -72,14 +76,21 @@
 		let started: string;
 		try {
 			started = (await startRun()).id;
-		} finally {
-			await read(); // a refusal may come from a run under way: the page follows that one
+		} catch (e) {
+			// It may come from a run under way: the page follows that one, and keeps this refusal.
+			await session.attempt(read);
+			throw e;
 		}
+		if (found) found.running = true;
+		startFollowing();
 		await following;
-		if (found?.running) return; // the page could not follow it: the alert above says why
+		if (!open) return;
 		// The discriminator rule: the result is this run's only if it bears its identifier.
 		const run = found?.runs.find((r) => r.id === started);
-		made = run ? t('runs-done', { updated: run.updated, failed: run.failed.length }) : '';
+		if (!run) return;
+		made = run.stop
+			? t('runs-stopped', { cause: cause(run.stop) })
+			: t('runs-done', { updated: run.updated, failed: run.failed.length });
 	}
 
 	/** The failed securities of a run, gathered under their cause. */

@@ -698,7 +698,7 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     assert!(run["ended_at"].is_string());
     assert_eq!(
         (&run["updated"], &run["failed"], &run["calls"], &run["stop"]),
-        (&json!(0), &json!([]), &json!(0), &Value::Null)
+        (&json!(0), &json!([]), &json!(0), &json!("no_key"))
     );
     here.db.remove().await;
 }

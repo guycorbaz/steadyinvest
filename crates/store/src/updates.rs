@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 /// One run at a time in the whole database (AD-12). Two keys, like the lock of a security.
-const LOCK_RUN: (i32, i32) = (7_305_816, 0);
+pub(crate) const LOCK_RUN: (i32, i32) = (7_305_816, 0);
 
 /// The database as the role of the job sees it. It holds only what a run may do: a command of a
 /// member is not here, and PostgreSQL would refuse it.
@@ -202,20 +202,6 @@ impl Store {
     /// The database under the role of the job.
     pub fn job(&self) -> &JobStore {
         &self.job
-    }
-
-    /// Whether a run is going, of this server or another one.
-    pub async fn run_going(&self) -> Result<bool, StoreError> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM pg_locks l JOIN pg_database d ON d.oid = l.database \
-             WHERE d.datname = current_database() AND l.locktype = 'advisory' \
-             AND l.classid = $1::bigint::oid AND l.objid = $2::bigint::oid \
-             AND l.objsubid = 2 AND l.granted)",
-        )
-        .bind(i64::from(LOCK_RUN.0))
-        .bind(i64::from(LOCK_RUN.1))
-        .fetch_one(&self.pool)
-        .await?)
     }
 
     /// The last runs, the latest first (E04-REQ-20).

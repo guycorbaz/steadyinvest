@@ -3,14 +3,14 @@ title: "An administrator runs an update by hand, one paced request at a time, wi
 type: feature
 ticket: 1
 created: '2026-12-20'
-status: in-progress
+status: built
 baseline_revision: '9522725be3a545828665ee31d0be4372c6f9877c'
 route: full
 route_source: auto
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
@@ -67,11 +67,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `crates/ingestion` -- `CallMeter` asked in the turn of each request; `fetch_closes` (dated closes as traded, oldest first); 402 as `Quota`; other statuses named; constructed split fixture.
-- [ ] `crates/store` -- migration `0010_runs.sql`; role `<database>_job` and `JobStore` with the only functions a run may use; call count, limit stop, budget, run log; a study reads its latest price only; rights test for both roles.
-- [ ] `crates/services` -- `calls.rs` (meter) and `updates.rs` (run, phases, log, budget); refusals; tests of the matrix with constructed answers.
-- [ ] `crates/server` -- routes, codes, stop.
-- [ ] `web`, `locales`, `docs/manual`, `docker` -- page, texts, manuals, browser test.
+- [x] `crates/ingestion` -- `CallMeter` asked in the turn of each request; `fetch_closes` (dated closes as traded, oldest first); 402 as `Quota`; other statuses named; constructed split fixture.
+- [x] `crates/store` -- migration `0010_runs.sql`; role `<database>_job` and `JobStore` with the only functions a run may use; call count, limit stop, budget, run log; a study reads its latest price only; rights test for both roles.
+- [x] `crates/services` -- `calls.rs` (meter) and `updates.rs` (run, phases, log, budget); refusals; tests of the matrix with constructed answers.
+- [x] `crates/server` -- routes, codes, stop.
+- [x] `web`, `locales`, `docs/manual`, `docker` -- page, texts, manuals, browser test.
 
 **Acceptance Criteria:**
 - WHEN the server stops during a run, the run shall end with the cause "stopped with the server" and keep what it stored.
@@ -79,9 +79,25 @@ context:
 
 ## Implementation Notes
 
+- Implemented in the main session, as for the stories before; one quick review by a subagent without context.
+- Constructed, not recorded: `crates/services/tests/fixtures/eodhd-{401,402,403,429,500}-constructed.json`, `crates/ingestion/tests/fixtures/eodhd-eod-split-constructed.json`.
+- "Update now" stays enabled during a run: a second window reads the refusal there.
+- PR #325 was merged in from main; `main.rs` gives a run the same time to end as a backup.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Quick lens, 2026-12-20, eight findings:
+
+- medium, patched: a limit answer that arrives after midnight UTC stopped the new day. The meter keeps the day of the request; unit test.
+- medium, patched: the run going was found by its place in the list. The server now holds its identifier, read together with the log; test with a clock set back.
+- medium, patched: the page stopped following after three failed reads. It follows like the backups page.
+- low, patched: an old alert stayed above a working page.
+- low, patched: a failed read could replace the refusal "A run is going".
+- low, patched: the stop could take all of Docker's ten seconds. A run gets three, beside the backup.
+- low, patched: a run without a key and without a security ended without a cause.
+- low, text corrected: the securities left when the server stops have no result.
 
 ## Design Notes
 
@@ -90,7 +106,7 @@ Choices made without a human (lead's mandate); the report names them.
 - **Log of calls, not a counter.** `provider_calls` holds one row per request, written before it leaves: the day's count and each run's calls are sums, survive a crash, and no role needs UPDATE. `provider_stops` holds the days on which EODHD said the limit is reached.
 - **Runs are history.** `runs` (start), `run_results` (one line a security and phase, cause or none), `run_ends` (end, cause of a stop). A run without an end while none is going was cut with its server: shown so, nothing is rewritten.
 - **One run at a time:** a PostgreSQL advisory lock on its own connection (AD-12); it ends with that connection.
-- **A stop gives its cause to every security left**, so each security of a run has a result.
+- **A stop gives its cause to every security left**, so each security has a result. A stop of the server, or of its database, ends the run at once: the securities left have no result, and the run bears the cause.
 - **Where a security starts.** "Refresh price" stores one session and may leave a hole before it. So a run starts at the latest session that a run stored; without one, at the first session that a fetch stored. This reaches back to the latest stored session or further, in the same single request. A price typed by a member is not a stored close.
 - **401 and 403 both stop the run as `key_refused`** (verification table of this story). Story 4's table keeps going after a 403 for one security: to settle there.
 - **No key:** the run is recorded with the cause `no_key` and sends nothing (E04-REQ-45, ready for story 4).

@@ -215,11 +215,13 @@ impl Work {
     }
 
     /// Do the phase for each security, and record its result before the next one. Once a cause stops
-    /// the run, the securities left get that cause: each security of a run has a result.
+    /// the run, the securities left get that cause. A server that stops, or a database that fails, leaves
+    /// them without a result: the cause is then that of the run alone.
     async fn each_security(&self, phase: Phase) -> Result<(), Cause> {
         let failure = own_failure(self.run);
         let securities = self.job.securities_to_update().await.map_err(&failure)?;
-        let mut done = Ok(());
+        // Without a key, no security is worth a start, and a run of none says so too.
+        let mut done = self.key.as_ref().map(|_| ()).map_err(|cause| *cause);
         for security in &securities {
             let result = match done {
                 Ok(()) => self.update(phase, security).await,
@@ -317,13 +319,15 @@ impl Services {
         caller.allowed(Permission::ManageProvider)?;
         let day = provider_day(self.clock.now());
         let calls = self.store.day_of_calls(day, DEFAULT_DAILY_BUDGET).await?;
-        // Before the log: a run records its end before it frees its place, so "not running" read
-        // first means that the end is there to read.
-        let running = self.store.run_going().await?;
+        // Held while the log is read: no run starts or ends between the two.
+        let going = self.going.lock().await;
+        // A run that panicked freed its place and left its identifier.
+        let going_run = going.filter(|_| self.one_run.available_permits() == 0);
         let mut runs = self.store.last_runs(RUNS_SHOWN).await?;
-        for (place, run) in runs.iter_mut().enumerate() {
+        drop(going);
+        for run in &mut runs {
             // A run without an end that is not the one going was cut with its server.
-            if run.ended_at.is_none() && !(running && place == 0) {
+            if run.ended_at.is_none() && going_run != Some(run.id) {
                 run.stop = Some(Cause::ServerStopped.code().to_string());
             }
         }
@@ -331,7 +335,7 @@ impl Services {
             budget: calls.budget,
             calls_today: calls.used,
             limit_reached: calls.stopped,
-            running,
+            running: going_run.is_some(),
             runs,
         })
     }
@@ -364,9 +368,12 @@ impl Services {
             .try_acquire_owned()
             .map_err(|_| Refusal::RunGoing)?;
         let now = self.clock.now();
+        let mut going = self.going.lock().await;
         let started = self.store.job().start_run(kind.code(), member, now).await?;
         let started = started.ok_or(Refusal::RunGoing)?;
         let id = started.id;
+        *going = Some(id);
+        drop(going);
         let services = self.clone();
         let task = tokio::spawn(async move {
             services.run(started).await;
@@ -401,6 +408,8 @@ impl Services {
         };
         let stop = done.err().map(Cause::code);
         let now = self.clock.now();
+        let mut going = self.going.lock().await;
+        *going = None;
         match self.store.job().end_run(started, stop, now).await {
             Ok(()) => tracing::info!(%run, stop, "the update has ended"),
             Err(e) => tracing::error!(%run, error = %e, "the end of the update is not recorded"),

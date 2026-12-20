@@ -73,3 +73,5 @@ Verify: With the stand-in refusing one ticker, the owner sees that security keep
 - Decision: one helper gives "today" in the installation's time zone; the four UTC days of the retrospective of epic 3 use it.
 - Assumption: before an administrator saves a zone, the server counts days in Europe/Zurich.
 - Assumption: the cause shown is the last run's; a later successful update clears it.
+- From story 1 (2026-12-20): an answer 403 stops the run as "key refused", as the verification table of story 1 asks, while the table of this story lets the run go on after a 403 for one security. To settle here, in `services::updates::Cause`.
+- From story 1 (2026-12-20): the run log already holds the causes of E04-REQ-41 and a run without a key (E04-REQ-45). Two causes were added, because another name would mislead: `no_close` (the answer holds no close) and `no_unit` (the exchange may quote in hundredths and no fetch has learned the unit).
