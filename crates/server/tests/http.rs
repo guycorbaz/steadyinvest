@@ -614,9 +614,13 @@ async fn an_administrator_makes_and_downloads_a_backup() {
     assert_eq!(state["running"], false, "the backup ends within a minute");
     assert_eq!(state["last"]["at"], started.body["at"]);
     assert_eq!(state["last"]["reason"], Value::Null);
+    assert_eq!(state["last"]["stopped"], false);
     let name = state["files"][0]["name"].as_str().unwrap().to_string();
-    assert_eq!(state["files"][0]["name"], name);
     assert_eq!(state["files"][0]["kind"], "requested");
+    // The file bears the second of the start.
+    let moment = |v: &Value| v.as_str().unwrap().parse::<jiff::Timestamp>().unwrap();
+    let second = moment(&started.body["at"]).as_second();
+    assert_eq!(moment(&state["files"][0]["at"]).as_second(), second);
 
     let path = format!("/app/backups/{name}");
     let request = Request::get(&path).header("cookie", &admin);

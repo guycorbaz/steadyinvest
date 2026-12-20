@@ -19,7 +19,7 @@ mod validation;
 
 pub use access::{AccessLevel, Caller, Permission};
 pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
-pub use backups::{BackupState, NIGHTLY_KEPT, StartedBackup};
+pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use clock::{Clock, SystemClock};
 pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
@@ -203,6 +203,8 @@ pub struct Services {
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
     last_run: Arc<Mutex<Option<BackupRun>>>,
+    /// The backup being written, with the reason it would have if the server stopped now.
+    current_run: Arc<Mutex<Option<BackupRun>>>,
 }
 
 /// About half a second of work.
@@ -231,6 +233,7 @@ impl Services {
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),
             last_run: Arc::default(),
+            current_run: Arc::default(),
         })
     }
 

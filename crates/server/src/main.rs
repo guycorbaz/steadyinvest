@@ -146,7 +146,7 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     }
     let listener = TcpListener::bind(settings.listen).await?;
     tracing::info!(version, listen = %settings.listen, "the server is ready");
-    let app = steadyinvest_server::app(services, address, &settings.web_folder);
+    let app = steadyinvest_server::app(services.clone(), address, &settings.web_folder);
     let (stopping, stop) = tokio::sync::oneshot::channel();
     let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
         stop_request.await;
@@ -162,6 +162,8 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
             sleep(STOP_WAIT).await;
         } => tracing::warn!("a request did not finish in time"),
     }
+    // A backup answers its request at once and goes on: the stop waits for it too.
+    services.end_backups(STOP_WAIT).await;
     tracing::info!("the server has stopped");
     Ok(())
 }

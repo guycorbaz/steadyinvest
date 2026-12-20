@@ -2,15 +2,18 @@
 
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::tz::TimeZone;
-use jiff::{SignedDuration, Timestamp, Unit};
+use jiff::{SignedDuration, Timestamp};
 use std::path::PathBuf;
 use std::sync::{Arc, MutexGuard, PoisonError};
+use std::time::Duration;
 use steadyinvest_store::{BackupFile, BackupRun, Backups, Kind, latest_structure};
 use tokio::task::JoinHandle;
 
 pub const NIGHTLY_KEPT: usize = 30;
 /// Universal time: three or four in the morning in Switzerland.
 const NIGHTLY_HOUR: i8 = 2;
+/// The reason of a backup that the server's stop cut short. The page names it in its language.
+pub const STOPPED: &str = "stopped with the server";
 /// After a failed nightly backup.
 const TRY_AGAIN: SignedDuration = SignedDuration::from_hours(1);
 
@@ -45,31 +48,72 @@ impl Services {
             .ok_or_else(|| Refusal::Internal("no backup folder".to_string()))
     }
 
-    /// The moment of a run, as the table keeps it: the page finds its own run by it.
+    /// The moment of a run, cut to what the table keeps: the page finds its own run by it.
     fn run_moment(&self) -> Timestamp {
         let now = self.clock.now();
-        now.round(Unit::Microsecond).unwrap_or(now)
+        Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now)
     }
 
     /// Write one backup and record the result, good or bad.
     async fn run_backup(&self, kind: Kind, at: Timestamp) -> Result<BackupFile, Refusal> {
-        let written = self.backups()?.write(kind, latest_structure(), at).await;
+        let backups = self.backups()?;
+        let code = kind.code().to_string();
+        *self.current_run() = Some(BackupRun {
+            kind: code.clone(),
+            at,
+            result: Err(STOPPED.to_string()),
+        });
+        let written = backups.write(kind, latest_structure(), at).await;
         let result = match &written {
             Ok(file) => Ok(file.name.clone()),
             Err(e) => Err(e.to_string()),
         };
-        let kind = kind.code().to_string();
-        let run = BackupRun { kind, at, result };
+        let run = BackupRun {
+            kind: code,
+            at,
+            result,
+        };
+        self.record_run(&run).await;
+        *self.current_run() = None;
+        Ok(written?)
+    }
+
+    async fn record_run(&self, run: &BackupRun) {
         *self.last_run() = Some(run.clone());
         // A full database refuses the record, but the file is there.
-        if let Err(e) = self.store.add_backup_run(&run).await {
+        if let Err(e) = self.store.add_backup_run(run).await {
             tracing::error!(error = %e, "the result of the backup is not recorded");
         }
-        Ok(written?)
     }
 
     fn last_run(&self) -> MutexGuard<'_, Option<BackupRun>> {
         self.last_run.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn current_run(&self) -> MutexGuard<'_, Option<BackupRun>> {
+        self.current_run
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// When the server stops: let a backup under way end, at most `wait`. One that does not is
+    /// recorded as stopped with the server, so that the page does not show an older result as the
+    /// last. `false` in that case. No backup starts afterwards.
+    pub async fn end_backups(&self, wait: Duration) -> bool {
+        match tokio::time::timeout(wait, self.one_backup.acquire()).await {
+            Ok(Ok(one)) => {
+                one.forget();
+                true
+            }
+            _ => {
+                let stopped = self.current_run().take();
+                if let Some(run) = stopped {
+                    tracing::warn!(kind = run.kind, "a backup is stopped with the server");
+                    self.record_run(&run).await;
+                }
+                false
+            }
+        }
     }
 
     /// The last run of this kind, or of any: from the table, from this server's memory or, after a
@@ -86,7 +130,17 @@ impl Services {
             .last_backup_run(kind.map(Kind::code), now)
             .await?;
         let remembered = self.last_run().clone().filter(|r| wanted(&r.kind));
-        let file = files.iter().find(|f| wanted(f.kind.code()) && f.at <= now);
+        // A file that a run names speaks through that run: its name may bear a later second.
+        let named = |f: &BackupFile| {
+            [&recorded, &remembered]
+                .into_iter()
+                .flatten()
+                .any(|r| r.result.as_ref() == Ok(&f.name))
+        };
+        let file = files
+            .iter()
+            .find(|f| wanted(f.kind.code()) && f.at <= now)
+            .filter(|f| !named(f));
         let found = file.map(|f| BackupRun {
             kind: f.kind.code().to_string(),
             at: f.at,

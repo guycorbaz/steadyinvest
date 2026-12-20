@@ -298,7 +298,7 @@ The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_pr
     \item Each night, at 02:00 universal time, it saves the whole database and keeps the last 30 nights. If the machine was off at that time, it does so at the next start.
     \item Before a new version changes the database, it saves the database first. If that fails, the database stays as it is and the server stops.
     \item \textbf{Backups}, in the \textbf{Administration} menu of the top bar, shows the date and result of the last backup. Look at it from time to time.
-    \item \textbf{Back up now} writes one more backup. The server never removes it, nor those made before an update or a restore. The page says that the backup is under way, then whether it was written. A large database may take minutes: the backup goes on if you close the page, and the page shows its result when you open it again.
+    \item \textbf{Back up now} writes one more backup. The server never removes it, nor those made before an update or a restore. The page says that the backup is under way, then whether it was written. A large database may take minutes: the backup goes on if you close the page, and the page shows its result when you open it again. If the server stops during a backup, it waits a few seconds for it; a backup that has not ended by then is shown as stopped with the server.
 \end{itemize}
 
 The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. If you chose another folder with \texttt{STEADYINVEST\_BACKUPS}, use that one in all commands of this manual. You can also download each file from the page.
@@ -379,7 +379,7 @@ docker compose up -d
 
 Do not create a first administrator: the accounts of the backup come back. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page, and the EODHD key on the \textbf{Data provider} page: no backup contains them.
 
-A backup does not keep the list of earlier backups: those files belong to the old machine. After the restore, the \textbf{Backups} page lists the files of the new folder only, and the server writes a nightly backup within a minute of its start.
+After a restore on a new machine, the \textbf{Backups} page lists only the files of the new folder: the backup does not bring the list of those of the old machine. The server then writes a nightly backup within a minute of its start.
 
 \subsection{When a restore is refused}
 

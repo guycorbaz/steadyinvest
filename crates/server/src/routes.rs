@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, Caller, Entry, Language, MailSettings, Member, NumberFormat, Profile, Refusal,
-    Services, Session, StudyRequest, verdict_position, verdict_ratio,
+    STOPPED, Services, Session, StudyRequest, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -535,9 +535,12 @@ async fn backups(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
     let caller = caller(&shared, &headers).await?;
     let state = shared.services.backup_state(&caller).await?;
     let last = state.last.map(|run| {
+        let reason = run.result.err();
         json!({
             "at": run.at.to_string(),
-            "reason": run.result.err(),
+            // The page names this reason in its language.
+            "stopped": reason.as_deref() == Some(STOPPED),
+            "reason": reason,
         })
     });
     let (files, reason) = match state.files {

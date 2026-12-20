@@ -110,7 +110,8 @@ export type BackupFile = {
 	bytes: number;
 };
 export type BackupState = {
-	last: { at: string; reason: string | null } | null;
+	/** `stopped`: the server stopped before the backup ended; the page names that reason. */
+	last: { at: string; reason: string | null; stopped: boolean } | null;
 	files: BackupFile[];
 	folder_reason: string | null;
 	/** A backup is being written, nightly or requested. */

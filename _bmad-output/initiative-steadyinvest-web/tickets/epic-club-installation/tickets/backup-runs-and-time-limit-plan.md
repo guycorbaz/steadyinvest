@@ -11,7 +11,7 @@ risk: medium
 review: quick
 review_source: pinned
 lenses_ran: [quick-self]
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/tickets/epic-club-installation/epic-club-installation-retrospective.md
   - _bmad-output/initiative-steadyinvest-web/tickets/epic-club-installation/tickets/story-an-administrator-restores-a-backup.md
@@ -101,6 +101,18 @@ Pass 1 (self-review by inspection of the diff against the plan and `docs/review-
 | R1 | `backup_state` read the last run before `running`: a run ending between the two reads gives "not running" with the previous last run, so the page would miss its own result and show no notice | medium | patch | Real interleaving (two awaits apart). Fixed: `running` is read first; a run records itself before it frees the permit, so "not running" read first implies the record is readable. |
 | R2 | A panic inside the run keeps `running` true for ever | false | — | The permit is owned by the task; unwinding drops it, so `running` turns false and the page shows no notice (start moment not found). |
 | R3 | `start` moment and recorded moment differ in precision (nanoseconds in memory, microseconds in PostgreSQL), so the page never matches | false | — | `run_moment` rounds to microseconds before both uses; the services test compares `last.at` with the start moment. |
+
+Pass 2 (independent review relayed by the lead, 2026-12-18): high 0 / medium 2 / low 5. All patched on the branch.
+
+| # | Finding | Verdict | Route | Evidence / action |
+|---|---------|---------|-------|-------------------|
+| I1 | The stop no longer waited for a backup: the detached task was cancelled with no record | medium | patch | `Services::end_backups(STOP_WAIT)` after the HTTP stop waits for the permit; past it, the running run is recorded with reason `STOPPED` (`"stopped": true` in the answer, named by `backups-stopped` in both catalogues). Test `the_stop_waits_for_a_backup_or_records_it_as_stopped`. |
+| I2 | After a 409 `backup_running`, the page showed "under way" and followed nothing | medium | patch | `read()` starts the follow loop whenever the state says running, once. |
+| M3 | A same-second rename or a panic left the page silent | low | patch | `find_last_run` lets a run speak for the file it names, so a renamed file no longer hides the run; an unmatched result now shows `backups-result-unknown`. |
+| M4 | Rounding to microseconds | low | patch | Truncated (`as_microsecond`). |
+| M5 | http test compared a value with itself | low | patch | Asserts the file's second equals the start's second, and `stopped` false. |
+| M6 | Manual sentence too general | low | patch | Limited to a restore on a new machine; stop behaviour added to §Backups. |
+| M7 | One network error stopped the polling for good | low | patch | Three tries, then one more read through `session.attempt`; its failure shows in the alert with the last state read. |
 
 ## Design Notes
 

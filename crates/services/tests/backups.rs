@@ -5,8 +5,10 @@ mod common;
 use common::{PASSWORD, caller, installation, member, set_up, sign_in};
 use jiff::SignedDuration;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
 use steadyinvest_services::{
-    AccessLevel, Backups, Encryption, Kind, MailSettings, Refusal, Services,
+    AccessLevel, Backups, Encryption, Kind, MailSettings, Refusal, STOPPED, Services,
 };
 use steadyinvest_store::testing::TestDatabase;
 
@@ -21,6 +23,19 @@ fn quick(real: Backups) -> Backups {
         tools: Some(tools),
         ..real
     }
+}
+
+/// A pg_dump that waits until the test creates the file given with it.
+fn waiting(real: Backups) -> (Backups, PathBuf) {
+    let backups = quick(real);
+    let go = backups.folder.join("go");
+    let tool = backups.tools.clone().unwrap().join("pg_dump");
+    let script = format!(
+        "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\necho data\n",
+        go.display()
+    );
+    std::fs::write(&tool, script).unwrap();
+    (backups, go)
 }
 
 /// E02-REQ-25 and 36
@@ -203,15 +218,7 @@ async fn a_run_of_a_wrong_clock_in_the_future_stops_nothing() {
 #[tokio::test]
 async fn a_requested_backup_starts_at_once_and_ends_under_its_moment() {
     let (db, services, _) = installation().await;
-    let backups = quick(db.backups());
-    // This pg_dump waits for a word from the test.
-    let go = db.folder.join("go");
-    let tool = backups.tools.clone().unwrap().join("pg_dump");
-    let script = format!(
-        "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\necho data\n",
-        go.display()
-    );
-    std::fs::write(&tool, script).unwrap();
+    let (backups, go) = waiting(db.backups());
     let services = services.with_backups(backups);
     let anna = caller(&services, &set_up(&services).await).await;
     assert!(!services.backup_state(&anna).await.unwrap().running);
@@ -270,4 +277,43 @@ async fn after_a_restore_on_a_new_machine_the_nightly_backup_is_written_that_day
     assert_eq!(last.result, Ok(nightly.name));
     db.remove().await;
     new.remove().await;
+}
+
+/// The server stops: a backup that ends in time is waited for; one that does not is recorded as
+/// stopped with the server, under its moment, and none starts afterwards.
+#[tokio::test]
+async fn the_stop_waits_for_a_backup_or_records_it_as_stopped() {
+    let (db, services, clock) = installation().await;
+    let (backups, go) = waiting(db.backups());
+    let services = services.with_backups(backups.clone());
+    let anna = caller(&services, &set_up(&services).await).await;
+
+    let (_, work) = services.start_backup(&anna).unwrap();
+    std::fs::write(&go, "").unwrap();
+    assert!(services.end_backups(Duration::from_secs(60)).await);
+    let file = work.await.unwrap().unwrap();
+    let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+    assert_eq!(last.result, Ok(file.name));
+    assert!(matches!(
+        services.start_backup(&anna),
+        Err(Refusal::BackupRunning)
+    ));
+
+    // The next server over the same database, whose backup does not end.
+    std::fs::remove_file(&go).unwrap();
+    clock.advance(SignedDuration::from_mins(1));
+    let services = Services::new(
+        db.shared_store().await,
+        clock.clone(),
+        db.private_folder.clone(),
+    )
+    .unwrap()
+    .with_backups(backups);
+    let (at, work) = services.start_backup(&anna).unwrap();
+    assert!(!services.end_backups(Duration::from_millis(200)).await);
+    let last = services.backup_state(&anna).await.unwrap().last.unwrap();
+    assert_eq!((last.at, last.result), (at, Err(STOPPED.to_string())));
+    // As the end of the server's runtime does.
+    work.abort();
+    db.remove().await;
 }

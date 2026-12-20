@@ -13,24 +13,45 @@
 
 	let found = $state<BackupState | null>(null);
 	let refusal = $state<Refusal | null>(null);
-	/** Shown once this page's own backup is written; empty when its result is not known. */
+	/** Shown once this page's own backup has ended. */
 	let made = $state('');
 	let open = true;
+	/** The page follows a backup under way, whoever started it. */
+	let following: Promise<void> | null = null;
 
 	const FOLLOW_MS = 1000;
+	/** Failed reads in a row before the page reads once more and, failing, says why. */
+	const TRIES = 3;
 	const pause = () => new Promise((done) => setTimeout(done, FOLLOW_MS));
 
 	async function read() {
 		found = await readBackups();
+		if (found.running && !following) following = follow().finally(() => (following = null));
 	}
 
 	/** A backup may take longer than a request may wait: the page asks until it ends. */
 	async function follow() {
+		let failures = 0;
 		while (open && found?.running) {
 			await pause();
-			if (open) await read();
+			if (!open) return;
+			try {
+				found = await readBackups();
+				failures = 0;
+			} catch {
+				if (++failures < TRIES) continue;
+				failures = 0;
+				// One more read, whose failure the page shows with the last state it read.
+				refusal = await session.attempt(async () => {
+					found = await readBackups();
+				});
+				if (refusal) return;
+			}
 		}
 	}
+
+	type Last = NonNullable<BackupState['last']>;
+	const reasonOf = (last: Last) => (last.stopped ? t('backups-stopped') : (last.reason ?? ''));
 
 	async function make() {
 		made = '';
@@ -38,23 +59,23 @@
 		try {
 			started = (await requestBackup()).at;
 		} finally {
-			await read(); // a refusal may come from a backup under way
+			await read(); // a refusal may come from a backup under way: the page follows that one
 		}
-		await follow();
+		await following;
+		if (found?.running) return; // the page could not follow it: the alert above says why
 		// The discriminator rule: the result is this run's only if it bears the moment of its start.
-		// Another backup may have ended since; the line above then tells the truth, and this nothing.
 		const last = found?.last;
-		if (last?.at !== started) return;
-		if (last.reason !== null) throw new Refusal('backup_failed', { reason: last.reason });
+		if (last?.at !== started) {
+			made = t('backups-result-unknown');
+			return;
+		}
+		if (last.reason !== null) throw new Refusal('backup_failed', { reason: reasonOf(last) });
 		made = t('backups-made');
 	}
 
 	onMount(() => {
 		void (async () => {
-			refusal = await session.attempt(async () => {
-				await read();
-				await follow();
-			});
+			refusal = await session.attempt(read);
 		})();
 		return () => (open = false);
 	});
@@ -76,7 +97,7 @@
 		{#if !found.last}
 			{t('backups-none')}
 		{:else if found.last.reason !== null}
-			{t('backups-last-failed', { date: shortMoment(found.last.at), reason: found.last.reason })}
+			{t('backups-last-failed', { date: shortMoment(found.last.at), reason: reasonOf(found.last) })}
 		{:else}
 			{t('backups-last-good', { date: shortMoment(found.last.at) })}
 		{/if}
