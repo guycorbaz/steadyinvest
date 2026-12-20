@@ -11,7 +11,7 @@ risk: medium
 review: quick
 review_source: auto
 lenses_ran: [self, independent x2]
-review_loop_iteration: 2
+review_loop_iteration: 3
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -115,6 +115,8 @@ Pass 2, 2026-12-20: re-review of PR #328 at 4585884 (the 2015/2027 finding close
 5. Fixed. Manual and Design Notes: "Turn on" proposes 06:00 in the installation's zone, Europe/Zurich until one is saved.
 6. Fixed. A line handle that goes away drops the moved value and the preview (`dropPreview`).
 7. Fixed. The image test computes the expected date when the schedule is saved.
+
+Pass 3, 2026-12-21: last check at 34a5ed5 found two ways to rebase twice, both through a member's confirmation. Fixed as an invariant of `judge` (lead rule 2026-12-21): same-ratio entries chained within 31 days form one group with at most one entry in use (latest member decision, else history); the others are replaced. The refusal stays only beside a standing member decision in use. Tests: relisted after the other date was confirmed; confirming beside history; keep then confirm refused; years apart both in use; a chain of three is one group.
 
 ## Design Notes
 

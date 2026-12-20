@@ -102,8 +102,9 @@ pub enum Confirmation {
     NotWaiting,
     /// It applies from a later day only.
     Announced,
-    /// Another entry of the same ratio, at most [`MOVED_WITHIN_DAYS`] days away, is kept or
-    /// confirmed and in use: both would rescale the same figures (lead, 2026-12-20).
+    /// Another entry of the same split (same ratio, dates chained within [`MOVED_WITHIN_DAYS`]
+    /// days) carries a member's decision that stands, confirmed while listed or kept while not,
+    /// and is in use: the member undoes nothing by mistake (lead, 2026-12-21).
     BesideAnother(FeedSplit),
 }
 
@@ -156,14 +157,13 @@ fn near(one: Date, other: Date) -> bool {
 ///   correction waits, and while the provider no longer lists its date, until a member decides.
 /// - A decision holds for the ratio, in every revision of the date. A rejection given because the
 ///   provider had withdrawn the entry ends when the provider lists it again: it waits.
-/// - A confirmed, listed entry replaces an entry of the same ratio that the provider no longer
-///   lists, on another date at most [`MOVED_WITHIN_DAYS`] days away, whenever either was first
-///   seen: a split that moved never rebases twice, also when the provider listed both dates for a
-///   while. A confirmation given while the entry was still listed does not protect it; an entry a
-///   member kept, a decision taken while it was no longer listed, is never replaced without a
-///   member, nor is one further away, which is another split of the same ratio (lead,
-///   2026-12-20). Two entries of the same ratio that near each other are never both in use:
-///   [`Store::confirm_split`] refuses to confirm or keep one beside the other.
+/// - Entries of the same ratio dated within [`MOVED_WITHIN_DAYS`] days of each other, chained
+///   (A near B and B near C), are one split, whatever the listing: at most one of them is in use.
+///   The one with the most recent member decision (a confirmation or a keep) wins; with none, the
+///   history entry. Every other one in use is replaced, and so is an entry no longer listed that
+///   nothing uses beside a decided winner: a split that moved never rebases twice. Further apart,
+///   it is another split of the same ratio (lead, 2026-12-21). [`Store::confirm_split`] refuses to
+///   confirm or keep an entry beside one of its split that a member decided and that stands.
 fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
     let mut judged = Vec::with_capacity(entries.len());
     for dated in entries.chunk_by(|a, b| a.split.date == b.split.date) {
@@ -215,27 +215,64 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
             judged.push((state, Some(i) == used));
         }
     }
+    // Same-ratio entries within MOVED_WITHIN_DAYS of each other, chained, are one split: at most
+    // one of them is in use (lead, 2026-12-21).
+    let mut group: Vec<usize> = (0..entries.len()).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
     for i in 0..entries.len() {
-        // The listing of a date is on its latest revision.
-        let gone = entries
+        for j in i + 1..entries.len() {
+            let (one, other) = (&entries[i].split, &entries[j].split);
+            let close = one.date == other.date || near(one.date, other.date);
+            if close && one.same_ratio(other) {
+                let (a, b) = (root(&mut group, i), root(&mut group, j));
+                group[b] = a;
+            }
+        }
+    }
+    // The latest member decision about the ratio on that date: a confirmation or a keep.
+    let decided = |i: usize| {
+        let e = &entries[i];
+        let same = entries
             .iter()
-            .rfind(|e| e.split.date == entries[i].split.date)
-            .and_then(|e| e.listing);
-        let Some((false, _)) = gone else { continue };
-        let listed = |date: Date| {
-            let last = entries.iter().rfind(|e| e.split.date == date);
-            last.and_then(|e| e.listing)
-                .is_none_or(|(listed, _)| listed)
-        };
-        let moved = entries.iter().zip(&judged).any(|(other, (state, _))| {
-            *state == SplitState::Confirmed
-                && near(other.split.date, entries[i].split.date)
-                && other.split.same_ratio(&entries[i].split)
-                && listed(other.split.date)
-        });
-        // A Confirmed state here is an entry a member kept as it is: it stays.
-        if judged[i].0 == SplitState::Unlisted && moved {
-            judged[i] = (SplitState::Replaced, false);
+            .filter(|o| o.split.date == e.split.date && o.split.same_ratio(&e.split));
+        same.filter_map(|o| o.decision)
+            .max_by_key(|d| d.at)
+            .filter(|d| d.kind == Kind::Confirmed)
+            .map(|d| d.at)
+    };
+    for g in 0..entries.len() {
+        let members: Vec<usize> = (0..entries.len())
+            .filter(|&i| root(&mut group, i) == g)
+            .collect();
+        let used: Vec<usize> = members.iter().copied().filter(|&i| judged[i].1).collect();
+        if used.len() < 2 && !used.iter().any(|&i| decided(i).is_some()) {
+            continue;
+        }
+        // The most recent decision wins; without one, the history entry, the first.
+        let winner = used
+            .iter()
+            .copied()
+            .filter(|&i| decided(i).is_some())
+            .max_by_key(|&i| decided(i))
+            .or_else(|| used.iter().copied().find(|&i| entries[i].history))
+            .or_else(|| used.first().copied());
+        let decided_winner = winner.is_some_and(|w| decided(w).is_some());
+        for &i in &members {
+            if Some(i) == winner {
+                continue;
+            }
+            // Another in-use candidate; or an entry no longer listed that nothing uses, beside a
+            // split a member decided: it is the same split, moved.
+            let lone = judged[i] == (SplitState::Unlisted, false) && decided_winner;
+            if judged[i].1 || lone {
+                judged[i] = (SplitState::Replaced, false);
+            }
         }
     }
     judged
