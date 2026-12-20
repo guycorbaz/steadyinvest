@@ -139,7 +139,7 @@ budget-saved = Le budget est enregistré.
 
 pause-title = Pause entre les requêtes d'une mise à jour
 pause-label = Secondes entre deux requêtes
-pause-hint = De 1 à 60. Une mise à jour attend ce temps après chaque requête, afin qu'EODHD ne reçoive jamais une longue suite de requêtes. La recherche d'un membre attend une seconde seulement et passe entre deux requêtes d'une mise à jour.
+pause-hint = De 1 à 60. Une mise à jour attend ce temps après chaque requête, afin qu'EODHD ne reçoive jamais une longue suite de requêtes. La recherche d'un membre attend une seconde seulement et passe entre deux requêtes d'une mise à jour. Au-delà d'environ 20 secondes, « Mettre à jour » dans la liste de suivi et « Actualiser le cours » cessent d'attendre après 25 secondes, avant la fin de la mise à jour, et disent qu'elle se poursuit.
 pause-save = Enregistrer la pause
 pause-saved = La pause est enregistrée. Elle s'applique dès la prochaine mise à jour.
 pause-length-seconds = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $seconds } secondes.
@@ -160,7 +160,7 @@ schedule-saved = La planification est enregistrée.
 schedule-turn-off = Désactiver
 
 runs-title = Mises à jour
-runs-explanation = Une mise à jour lit les nouveaux cours de clôture de chaque titre suivi ou étudié. Elle ne change aucun jugement.
+runs-explanation = Une mise à jour lit les nouveaux cours de clôture de chaque titre suivi ou étudié, des titres sélectionnés dans la liste de suivi, ou d'un seul titre. Elle ne change aucun jugement.
 runs-start = Mettre à jour maintenant
 runs-going = Une mise à jour est en cours. Cette page montre son résultat à la fin.
 runs-done = La mise à jour est terminée. Titres mis à jour : { $updated } ; non mis à jour : { $failed }.
@@ -169,7 +169,9 @@ runs-none = Il n'y a encore aucune mise à jour.
 runs-start-time = Début
 runs-end-time = Fin
 runs-kind = Genre
-runs-kind-manual = à la main
+runs-kind-manual = tous les titres
+runs-kind-selection = sélection
+runs-kind-one = un titre
 runs-kind-scheduled = planifiée
 runs-updated = Mis à jour
 runs-failed = Non mis à jour
@@ -232,6 +234,21 @@ watchlist-added-by = Par { $name }, { $date }
 watchlist-remove = Retirer
 watchlist-remove-of = Retirer { $symbol } de la liste de suivi
 watchlist-removed = { $symbol } n'est plus dans la liste de suivi. Une étude de ce titre reste telle quelle.
+watchlist-update = Mettre à jour
+watchlist-update-of = Mettre à jour { $symbol }
+watchlist-select-of = Sélectionner { $symbol }
+watchlist-select = Sélectionner
+watchlist-update-selection = Mettre à jour la sélection
+watchlist-update-hint = « Mettre à jour » lit la liste des splits et les nouveaux cours de clôture d'un titre, avec la pause d'une mise à jour entre deux requêtes. Cochez des titres pour les mettre à jour ensemble.
+watchlist-selection-started = { $count ->
+        [one] La mise à jour du titre sélectionné a commencé.
+       *[other] La mise à jour des { $count } titres sélectionnés a commencé.
+    } La page Fournisseur de données en montre le résultat.
+one-updating = Mise à jour de { $symbol }…
+one-done = { $symbol } est mis à jour.
+one-going = La mise à jour de { $symbol } se poursuit. Relisez cette page dans un moment pour en voir le résultat.
+one-failed = { $symbol } n'est pas mis à jour : { $cause }.
+one-failed-splits = { $symbol } n'est pas mis à jour : sa liste des splits n'a pas pu être lue ({ $cause }), aucun cours n'a donc été demandé.
 
 number-format = Format des nombres
 number-format-save = Enregistrer le format des nombres
@@ -417,7 +434,17 @@ error-provider-refused = { $reason ->
     }
 error-budget-reached = Le budget d'appels du jour est atteint. Le serveur n'envoie aucune demande à EODHD avant 00:00 UTC. Un administrateur peut changer le budget sur la page Fournisseur de données.
 error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
-error-run-going = Une mise à jour est en cours.
+error-run-going = { $kind ->
+        [manual] Une mise à jour de tous les titres est en cours
+        [selection] Une mise à jour d'une sélection est en cours
+        [one] Une mise à jour d'un titre est en cours
+        [scheduled] La mise à jour planifiée est en cours
+       *[other] Une mise à jour est en cours
+    }{ $covers ->
+        [yes] {" "}et comprend ce titre. Son résultat paraîtra à la fin.
+       *[other] . Réessayez quand elle sera terminée.
+    }
+error-empty-selection = Cochez au moins un titre.
 error-no-waiting-split = Ce split n'attend plus de décision.
 error-announced-split = Ce split s'applique à partir d'un jour ultérieur. Il peut être décidé dès ce jour.
 error-invalid-run-pause = Tapez un nombre entier de secondes entre { $min } et { $max }.
@@ -429,10 +456,10 @@ error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.
 error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.
 error-unknown-security = Cherchez d'abord cette société.
+error-not-followed = Ce titre n'est ni suivi ni étudié : aucune mise à jour ne le sert. Relisez la liste de suivi.
 error-unknown-study = Cette étude n'existe pas. Ouvrez-la depuis la liste des études.
 error-unknown-section = Le formulaire n'a pas cette section. Rechargez la page.
 error-invalid-currency = Tapez la monnaie de cotation en trois lettres, comme CHF.
-error-no-recent-price = EODHD n'a aucun cours de ce titre pour les deux dernières semaines.
 
 # Saisie des chiffres et des jugements (épique 3, histoire 3)
 study-edit = Modifier

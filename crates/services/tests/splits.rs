@@ -9,8 +9,8 @@ use jiff::SignedDuration;
 use std::sync::Arc;
 use steadyinvest_ingestion::pace::{EODHD_PAUSE, Pacer};
 use steadyinvest_services::{
-    AccessLevel, Blocker, Clock, Entry, Fact, PriceAlerts, Refusal, Services, SplitState,
-    StudyRequest, study_json,
+    AccessLevel, Blocker, Clock, Entry, Fact, OneUpdate, PriceAlerts, Refusal, Services,
+    SplitState, StudyRequest, study_json,
 };
 use steadyinvest_store::FeedSplit;
 use steadyinvest_store::testing::TestDatabase;
@@ -351,47 +351,61 @@ async fn a_refusal_on_the_split_feeds_stops_the_run_before_any_price() {
     }
 }
 
-/// "Refresh price" reads the split feed first, under the same budget: both requests fit, or none
-/// leaves. A feed that fails stores no price; a new split waits even when the price then fails.
+/// E04-REQ-104, 105 — "Refresh price" is a run of one security under the rules of every run: the
+/// split feed first, the budget request by request, no price without the feed; a new split waits
+/// even when the price then fails.
 #[tokio::test]
 async fn refreshing_a_price_reads_the_split_feed_first() {
     let here = here().await.with_key().await;
     let study = here.empty_study("HAND.SW").await;
     here.eodhd
         .serve_prices("HAND.SW", closes(&[("2027-03-12", "50")]));
-    let refresh = async || here.services.refresh_price(&here.anna, study).await;
+    let refresh = async || {
+        here.services
+            .refresh_price(&here.anna, study)
+            .await
+            .unwrap()
+    };
+    let failed = |splits, cause: &str| OneUpdate::Failed {
+        splits,
+        cause: cause.to_string(),
+    };
+    let paths = || -> Vec<String> { here.eodhd.seen().into_iter().map(|s| s.path).collect() };
     let save = |calls| here.services.save_daily_budget(&here.anna, calls);
+    // Room for the split feed alone: the run stops before the price.
     save(1).await.unwrap();
-    assert!(matches!(refresh().await, Err(Refusal::BudgetReached)));
-    assert!(here.eodhd.seen().is_empty());
+    assert_eq!(refresh().await, failed(false, "budget_reached"));
+    assert_eq!(paths(), ["splits/HAND.SW"]);
     save(10_000).await.unwrap();
 
     here.eodhd.fail_splits("HAND.SW", 500);
-    assert!(matches!(refresh().await, Err(Refusal::ProviderUnreachable)));
-    let paths = || -> Vec<String> { here.eodhd.seen().into_iter().map(|s| s.path).collect() };
-    assert_eq!(paths(), ["splits/HAND.SW"]);
+    assert_eq!(refresh().await, failed(true, "provider_error"));
+    assert_eq!(paths(), ["splits/HAND.SW", "splits/HAND.SW"]);
     assert!(facts_of(&here, "HAND.SW").await.is_empty());
 
     here.eodhd.answer_splits("HAND.SW");
     here.eodhd.fail("HAND.SW", Some(500));
     here.eodhd.serve_splits("HAND.SW", &[("2027-03-14", "2/1")]);
-    assert!(refresh().await.is_err());
+    assert_eq!(refresh().await, failed(false, "provider_error"));
     assert_eq!(waiting(&here, "HAND.SW").await, [is("2027-03-14", "2:1")]);
     assert!(facts_of(&here, "HAND.SW").await.is_empty());
 
     here.eodhd.fail("HAND.SW", None);
-    // The server has just started: its first pause and both requests, far within the 25 seconds
-    // that a member waits.
+    // The server has just started: its first pause, then the pause of a run, far within the 25
+    // seconds that a member waits.
     let started = here.pace.at();
     let restarted = here
         .services
         .clone()
         .with_eodhd_at(&here.eodhd.address, here.pace.clone());
-    restarted.refresh_price(&here.anna, study).await.unwrap();
-    assert_eq!((here.pace.at() - started).as_secs(), 10 + 1);
+    let refreshed = restarted.refresh_price(&here.anna, study).await.unwrap();
+    assert_eq!(refreshed, OneUpdate::Done);
+    assert_eq!((here.pace.at() - started).as_secs(), 10 + 5);
     assert_eq!(facts_of(&here, "HAND.SW").await.len(), 1);
-    let calls = here.services.update_state(&here.anna).await.unwrap();
-    assert_eq!(calls.calls_today, 1 + 2 + 2);
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    assert_eq!(state.calls_today, 1 + 1 + 2 + 2);
+    let kinds: Vec<_> = state.runs.iter().map(|r| r.kind.as_str()).collect();
+    assert_eq!(kinds, ["one"; 4]);
     here.db.remove().await;
 }
 

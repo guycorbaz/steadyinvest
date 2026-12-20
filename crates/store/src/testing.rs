@@ -139,6 +139,26 @@ impl TestDatabase {
             .expect(statement);
     }
 
+    /// Hold a table in an owner session that locks it against every other one, until `release`:
+    /// a statement of the server on that table then waits for the database, however fast it is.
+    pub async fn hold_table(&self, table: &str) -> HeldTable {
+        let mut db = PgConnection::connect_with(&self.access.options())
+            .await
+            .expect("the test database answers");
+        for statement in [
+            "BEGIN".to_string(),
+            format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"),
+        ] {
+            db.execute(AssertSqlSafe(statement))
+                .await
+                .expect("lock the table");
+        }
+        HeldTable {
+            db,
+            table: table.to_string(),
+        }
+    }
+
     /// A fingerprint of every row of a table: two equal ones hold the same rows.
     pub async fn digest(&self, table: &str) -> String {
         let mut db = PgConnection::connect_with(&self.access.options())
@@ -189,6 +209,34 @@ impl TestDatabase {
                 .await
                 .expect("remove the test database");
         }
+    }
+}
+
+/// A table that an owner session holds locked, in an open transaction.
+pub struct HeldTable {
+    db: PgConnection,
+    table: String,
+}
+
+impl HeldTable {
+    /// Whether another session waits for the table.
+    pub async fn waited_for(&mut self) -> bool {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = $1::regclass AND NOT granted)",
+        )
+        .bind(&self.table)
+        .fetch_one(&mut self.db)
+        .await
+        .expect("read the locks")
+    }
+
+    /// End the transaction: the table is free again.
+    pub async fn release(mut self) {
+        self.db
+            .execute("ROLLBACK")
+            .await
+            .expect("end the transaction");
+        self.db.close().await.expect("close the session");
     }
 }
 

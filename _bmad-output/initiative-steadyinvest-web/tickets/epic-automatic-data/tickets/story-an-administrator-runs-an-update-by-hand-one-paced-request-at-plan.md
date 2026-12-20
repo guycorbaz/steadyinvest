@@ -123,6 +123,7 @@ Choices made without a human (lead's mandate); the report names them.
 - **One run at a time:** a PostgreSQL advisory lock on its own connection (AD-12); it ends with that connection.
 - **A stop gives its cause to every security left**, so each security has a result. A stop of the server, or of its database, ends the run at once: the securities left have no result, and the run bears the cause.
 - **Where a security starts.** "Refresh price" stores one session and may leave a hole before it. So a run starts at the latest session that a run stored; without one, at the first session that a fetch stored. This reaches back to the latest stored session or further, in the same single request. A price typed by a member is not a stored close.
+  - Amended 2026-12-21 (lead, review of PR #329, story 9): while no run has stored a close, a run starts 10 years back, whatever a fetch stored; still one request. A fetch's close no longer counts.
 - **401 stops the run as `key_refused`; 403 fails its security as `not_in_plan`**, and three in a row stop the run as `key_refused` (lead, 2026-12-20, owner to confirm). A security without an answer of EODHD neither adds to the three nor starts them again.
 - **No key:** the run is recorded with the cause `no_key` and sends nothing (E04-REQ-45, ready for story 4).
 - **Two causes beyond E04-REQ-41:** `no_close` (an answer without any close) and `no_unit` (a venue that quotes in hundredths, unit not learned yet): a wrong name would mislead (review checklist, 1).

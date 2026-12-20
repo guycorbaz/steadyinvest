@@ -6,6 +6,7 @@ use crate::provider::without_key;
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan};
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,15 +30,26 @@ pub const RUN_PAUSE_MAX: i32 = 60;
 pub const RUNS_SHOWN: i64 = 30;
 /// A security without a stored close gets those of this many years (E04-REQ-06).
 const FIRST_YEARS: i64 = 10;
+/// How long a member's page waits for a run of one security: shorter than the 30 seconds the
+/// server gives a request (`server::routes::REQUEST_WAIT`), like a member's fetch.
+pub(crate) const ONE_WAIT: Duration = Duration::from_secs(25);
+/// The task of a run: it gives the cause of a stop before the end, if any.
+pub type RunTask = JoinHandle<Option<Cause>>;
 /// So many answers 403 in a row say that the key, not a security, is refused, or on the split feeds
 /// that the subscription leaves them out (epic Notes, 2026-12-20).
 const REFUSED_IN_A_ROW: u32 = 3;
 
-/// What started a run.
+/// What started a run, and over which securities (E04-REQ-107).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunKind {
-    /// An administrator chose "Update now".
+    /// An administrator chose "Update now": every followed or studied security. The page calls it
+    /// "all"; the stored code stays `manual`.
     Manual,
+    /// An administrator ticked securities on the watchlist (E04-REQ-102).
+    Selection,
+    /// A member chose "Update" on a watchlist line, or "Refresh price" in a study (E04-REQ-103,
+    /// 105).
+    One,
     /// The update time of a day arrived (E04-REQ-36).
     Scheduled,
 }
@@ -46,9 +58,23 @@ impl RunKind {
     pub fn code(self) -> &'static str {
         match self {
             Self::Manual => "manual",
+            Self::Selection => "selection",
+            Self::One => "one",
             Self::Scheduled => "scheduled",
         }
     }
+}
+
+/// How a run of one security went, as the member's page says it (E04-REQ-106).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OneUpdate {
+    /// Its split feed and its prices were read.
+    Done,
+    /// The code of the cause that kept it from being updated; `splits` when its split feed could
+    /// not be read, so that no price was asked.
+    Failed { splits: bool, cause: String },
+    /// Still going when the server stopped waiting: the run goes on, and the log shows its end.
+    Going,
 }
 
 /// The phases of a run (AD-12). Each commits its own results, security by security.
@@ -222,6 +248,9 @@ fn own_failure(run: Uuid) -> impl Fn(StoreError) -> Cause {
 #[derive(Default)]
 pub(crate) struct RunPlace {
     going: Option<Uuid>,
+    /// The kind of the run going and its securities (`None`: every followed or studied one), for
+    /// the refusal of another run.
+    going_what: Option<(RunKind, Option<HashSet<Uuid>>)>,
     unwritten: Vec<End>,
 }
 
@@ -235,6 +264,8 @@ struct End {
 /// A run at work.
 struct Work {
     run: Uuid,
+    /// The securities of a selection or of one security; `None` for every followed or studied one.
+    only: Option<HashSet<Uuid>>,
     job: JobStore,
     /// In the one line of the server, counting for this run.
     provider: Provider,
@@ -275,6 +306,9 @@ impl Work {
     /// (E04-REQ-27).
     async fn securities_of(&self, phase: Phase) -> Result<Vec<RunSecurity>, StoreError> {
         let mut securities = self.job.securities_to_update().await?;
+        if let Some(only) = &self.only {
+            securities.retain(|s| only.contains(&s.id));
+        }
         if matches!(phase, Phase::Prices | Phase::Statements) {
             let read = Phase::Splits.code();
             let read = self.job.securities_done(self.run, read).await?;
@@ -513,22 +547,109 @@ impl Services {
 
     /// "Update now" (E04-REQ-01): start a run and give its identifier at once. The run goes on when
     /// the administrator closes the page, and `update_state` shows it under that identifier.
-    pub async fn start_update(&self, caller: &Caller) -> Result<(Uuid, JoinHandle<()>), Refusal> {
+    pub async fn start_update(&self, caller: &Caller) -> Result<(Uuid, RunTask), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
-        self.start_run(RunKind::Manual, Some(member), None).await
+        self.start_run(RunKind::Manual, Some(member), None, None)
+            .await
+    }
+
+    /// "Update the selection" (E04-REQ-102): a run over the securities that an administrator ticked
+    /// on the watchlist, and no other. Each must be followed or studied (E04-REQ-109).
+    pub async fn update_selection(
+        &self,
+        caller: &Caller,
+        tickers: &[String],
+    ) -> Result<(Uuid, RunTask), Refusal> {
+        let member = caller.allowed(Permission::ManageProvider)?.id;
+        let only = self.securities_named(tickers).await?;
+        let kind = RunKind::Selection;
+        self.start_run(kind, Some(member), None, Some(only)).await
+    }
+
+    /// "Update" on a watchlist line (E04-REQ-103): a run of that security alone, awaited up to the
+    /// wait of a request (E04-REQ-106).
+    pub async fn update_one(&self, caller: &Caller, ticker: &str) -> Result<OneUpdate, Refusal> {
+        let member = caller.allowed(Permission::UpdateSecurities)?.id;
+        let only = self.securities_named(&[ticker.to_string()]).await?;
+        self.update_security(member, only).await
+    }
+
+    /// The run of kind "one" of a security, and how it went within the wait of a request. "Refresh
+    /// price" in a study passes through here too (E04-REQ-105): one security is updated one way.
+    pub(crate) async fn update_security(
+        &self,
+        member: Uuid,
+        only: HashSet<Uuid>,
+    ) -> Result<OneUpdate, Refusal> {
+        let Some(&security) = only.iter().next() else {
+            return Err(Refusal::EmptySelection);
+        };
+        let kind = RunKind::One;
+        let (run, task) = self.start_run(kind, Some(member), None, Some(only)).await?;
+        // The run goes on without the page: a page that goes away, or a wait that ends, stops
+        // nothing.
+        let Ok(ended) = tokio::time::timeout(self.one_wait, task).await else {
+            return Ok(OneUpdate::Going);
+        };
+        let stop = ended.map_err(|e| Refusal::Internal(format!("the run broke off: {e}")))?;
+        let results = self.store.results_of(run, security).await?;
+        // The split feed comes first: without it no price was asked.
+        let failed = Phase::ORDER.iter().find_map(|phase| {
+            let cause = results.iter().find(|r| r.0 == phase.code())?.1.clone()?;
+            let splits = *phase == Phase::Splits;
+            Some(OneUpdate::Failed { splits, cause })
+        });
+        let priced = results.iter().any(|r| r.0 == Phase::Prices.code());
+        Ok(match (failed, priced) {
+            (Some(failed), _) => failed,
+            (None, true) => OneUpdate::Done,
+            // Left without a result: the cause is that of the run, or the security left the runs
+            // between the check and the run (no longer followed nor studied).
+            (None, false) => match stop {
+                Some(cause) => OneUpdate::Failed {
+                    splits: false,
+                    cause: cause.code().to_string(),
+                },
+                None => return Err(Refusal::NotFollowed),
+            },
+        })
+    }
+
+    /// The followed or studied securities of these tickers. None, or one that no run would serve,
+    /// starts no run (E04-REQ-109).
+    async fn securities_named(&self, tickers: &[String]) -> Result<HashSet<Uuid>, Refusal> {
+        if tickers.is_empty() {
+            return Err(Refusal::EmptySelection);
+        }
+        let named = tickers
+            .iter()
+            .map(|t| crate::provider::checked_ticker(t))
+            .collect::<Result<HashSet<_>, _>>()?;
+        let served = self.store.job().securities_to_update().await?;
+        let found: HashSet<Uuid> = served
+            .iter()
+            .filter(|s| named.contains(&s.symbol))
+            .map(|s| s.id)
+            .collect();
+        if found.len() != named.len() {
+            return Err(Refusal::NotFollowed);
+        }
+        Ok(found)
     }
 
     /// Start a run of this kind; a scheduled one names the day of the installation's zone that it
-    /// serves. The same run, line, budget and limits for both (E04-REQ-36).
+    /// serves, a selection or one security its securities. The same run, line, budget and limits for
+    /// all (E04-REQ-36, 104).
     pub(crate) async fn start_run(
         &self,
         kind: RunKind,
         member: Option<Uuid>,
         day: Option<Date>,
-    ) -> Result<(Uuid, JoinHandle<()>), Refusal> {
-        let one = Arc::clone(&self.one_run)
-            .try_acquire_owned()
-            .map_err(|_| Refusal::RunGoing)?;
+        only: Option<HashSet<Uuid>>,
+    ) -> Result<(Uuid, RunTask), Refusal> {
+        let Ok(one) = Arc::clone(&self.one_run).try_acquire_owned() else {
+            return Err(self.run_going(only.as_ref()).await);
+        };
         // Read once: a pause saved during the run applies to the next one.
         let pause = self.run_pause().await?;
         let pause = Duration::from_secs(u64::try_from(pause).unwrap_or(5));
@@ -540,17 +661,49 @@ impl Services {
             .job()
             .start_run_for(kind.code(), member, day, now);
         // A day served already is no run to start either: the scheduler asked before.
-        let started = started.await?.ok_or(Refusal::RunGoing)?;
+        // Another server's run, or the day served: nothing more to say of it.
+        let going = Refusal::RunGoing {
+            kind: None,
+            covers: false,
+        };
+        let started = started.await?.ok_or(going)?;
         let id = started.id;
         place.going = Some(id);
+        place.going_what = Some((kind, only.clone()));
         drop(place);
         let services = self.clone();
         let task = tokio::spawn(async move {
-            let work = services.work_of(id, pause);
-            services.run(started, work).await;
+            let work = Work {
+                only,
+                ..services.work_of(id, pause)
+            };
+            let stop = services.run(started, work).await;
             drop(one);
+            stop
         });
         Ok((id, task))
+    }
+
+    /// The refusal of a run while another one goes: the kind of that one and, for a run of some
+    /// securities, whether it covers one of them (lead, 2026-12-21).
+    async fn run_going(&self, asked: Option<&HashSet<Uuid>>) -> Refusal {
+        let place = self.run_place.lock().await;
+        let Some((kind, going)) = place.going_what.as_ref() else {
+            // Between the start of a run and its record: its kind is not known yet.
+            return Refusal::RunGoing {
+                kind: None,
+                covers: false,
+            };
+        };
+        let covers = match (asked, going) {
+            (None, _) => false,
+            (Some(_), None) => true,
+            (Some(asked), Some(going)) => !asked.is_disjoint(going),
+        };
+        Refusal::RunGoing {
+            kind: Some(kind.code()),
+            covers,
+        }
     }
 
     fn work_of(&self, run: Uuid, pause: Duration) -> Work {
@@ -563,6 +716,7 @@ impl Services {
         });
         Work {
             run,
+            only: None,
             job: self.store.job().clone(),
             provider: self.provider_for_run(run, pause),
             key,
@@ -570,8 +724,13 @@ impl Services {
         }
     }
 
-    /// Do the work of a run and record its end, also when the work panics.
-    async fn run(&self, started: StartedRun, phases: impl Phases + Send + 'static) {
+    /// Do the work of a run and record its end, also when the work panics. The cause of a stop
+    /// before its end, if any.
+    async fn run(
+        &self,
+        started: StartedRun,
+        phases: impl Phases + Send + 'static,
+    ) -> Option<Cause> {
         let run = started.id;
         tracing::info!(%run, "an update starts");
         let mut work = tokio::spawn(async move { in_order(&phases).await });
@@ -598,6 +757,7 @@ impl Services {
         let at = self.clock.now();
         let mut place = self.run_place.lock().await;
         place.going = None;
+        place.going_what = None;
         let ended = self.store.job().end_run(started, stop.map(Cause::code), at);
         match ended.await {
             Ok(()) => tracing::info!(%run, stop = stop.map(Cause::code), "the update has ended"),
@@ -606,6 +766,7 @@ impl Services {
                 place.unwritten.push(End { run, stop, at });
             }
         }
+        stop
     }
 
     /// Record the ends that the database refused before. Each one stays here until it is written:
@@ -835,14 +996,29 @@ mod tests {
             .await;
         assert_eq!(held().await, [None, Some(Cause::Server)]);
         assert_eq!(store.last_runs(1).await.unwrap()[0].ended_at, None);
-        // A page that goes away while it writes them loses none.
+        // A page that goes away while it writes them loses none. The database holds the insert,
+        // however fast it answers: a session of the owner keeps the table locked meanwhile.
         {
-            let mut place = services.run_place.lock().await;
-            tokio::select! {
-                biased;
-                () = services.write_ends(&mut place) => unreachable!("it waits for the database"),
-                () = std::future::ready(()) => {}
+            let mut held = db.hold_table("run_ends").await;
+            {
+                let mut place = services.run_place.lock().await;
+                let mut writing = std::pin::pin!(services.write_ends(&mut place));
+                let waiting = async {
+                    loop {
+                        let poll = std::future::poll_fn(|cx| {
+                            std::task::Poll::Ready(writing.as_mut().poll(cx))
+                        });
+                        assert!(poll.await.is_pending(), "it waits for the database");
+                        if held.waited_for().await {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                };
+                let seen = tokio::time::timeout(Duration::from_secs(10), waiting).await;
+                seen.expect("the database shows the insert waiting within 10 s");
             }
+            held.release().await;
         }
         assert_eq!(held().await, [None, Some(Cause::Server)]);
         db.run_as_owner(&format!("GRANT INSERT ON run_ends TO {job}"))

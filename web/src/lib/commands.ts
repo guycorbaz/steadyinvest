@@ -1,5 +1,5 @@
 // Calls to the server. A refusal carries a code and its values, never a sentence.
-import { hasText, t, type Language, type NumberFormat } from './text.svelte';
+import { causeText, hasText, t, type Language, type NumberFormat } from './text.svelte';
 
 export type AccessLevel = 'read_only' | 'studies' | 'administrator';
 export const ACCESS_LEVELS: AccessLevel[] = ['read_only', 'studies', 'administrator'];
@@ -244,6 +244,36 @@ export const lookUp = (ticker: string) =>
 export const readWatchlist = () => ask<{ securities: WatchedSecurity[] }>('GET', 'watchlist');
 export const follow = (ticker: string) => ask<void>('POST', 'watchlist', { ticker });
 export const stopFollowing = (ticker: string) => ask<void>('POST', 'watchlist/remove', { ticker });
+/** "Update the selection" (E04-REQ-102): starts a run and answers at once with its identifier. */
+export const updateSelection = (tickers: string[]) =>
+	ask<{ id: string }>('POST', 'watchlist/update', { tickers });
+
+/**
+ * How a run of one security went (E04-REQ-106): done, failed with the code of its cause (`splits`:
+ * its split feed could not be read, so no price was asked), or still going after 25 seconds.
+ */
+export type OneUpdate =
+	| { state: 'done' }
+	| { state: 'failed'; splits: boolean; cause: string }
+	| { state: 'going' };
+/** "Update" on a watchlist line (E04-REQ-103). */
+export const updateOne = (ticker: string) => ask<OneUpdate>('POST', 'securities/update', { ticker });
+
+/** A run of one security that did not update it: its cause, in the language of the moment. */
+export class UpdateFailed extends Refusal {
+	constructor(
+		readonly symbol: string,
+		readonly failure: { splits: boolean; cause: string }
+	) {
+		super('update_failed');
+	}
+
+	override text(): string {
+		const cause = causeText(this.failure.cause);
+		const id = this.failure.splits ? 'one-failed-splits' : 'one-failed';
+		return t(id, { symbol: this.symbol, cause });
+	}
+}
 
 export type StudyLine = {
 	id: string;
@@ -578,8 +608,9 @@ export type Note = {
 	can_withdraw: boolean;
 };
 export const readStudy = (id: string) => ask<Study>('GET', `studies/${encodeURIComponent(id)}`);
+/** "Refresh price": the run of kind "one" of the study's security (E04-REQ-105). */
 export const refreshPrice = (id: string) =>
-	ask<void>('POST', `studies/${encodeURIComponent(id)}/price`);
+	ask<OneUpdate>('POST', `studies/${encodeURIComponent(id)}/price`);
 export const saveFold = (id: string, section: number, folded: boolean) =>
 	ask<void>('PUT', `studies/${encodeURIComponent(id)}/folds`, {
 		section,

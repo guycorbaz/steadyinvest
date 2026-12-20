@@ -619,8 +619,16 @@
 		if (refreshing) return;
 		refreshing = true;
 		done = null;
+		// The run of kind "one" of this security (E04-REQ-105, 106): done, failed with its cause, or
+		// still going after 25 seconds.
 		refusal = await edit.attempt(async () => {
-			await server.refreshPrice(id);
+			const symbol = study?.symbol ?? '';
+			const outcome = await server.refreshPrice(id);
+			if (outcome.state === 'failed') throw new server.UpdateFailed(symbol, outcome);
+			if (outcome.state === 'going') {
+				done = t('one-going', { symbol });
+				return;
+			}
 			const before = study ? verdictSummary(study) : '';
 			await read();
 			// A new price recalculates the verdict: said once, like after an entry.

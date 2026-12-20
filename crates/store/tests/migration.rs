@@ -96,12 +96,12 @@ async fn a_filled_database_keeps_every_value_through_the_migrations() {
     let store = db.store().await;
     let tables: Vec<String> = before.iter().map(|(t, _)| t.clone()).collect();
     assert_eq!(digests(&tables).await, before);
-    // What was there belongs to no run, and the first update starts at its price.
+    // What was there belongs to no run, so the first update reaches 10 years back.
     let run = store.run_as_application("SELECT FROM facts WHERE run_id IS NOT NULL");
     assert_eq!(run.await.unwrap(), 0);
     let found = store.job().securities_to_update().await.unwrap();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].since.as_deref(), Some("2026-12-09"));
+    assert_eq!(found[0].since, None);
     assert!(found[0].fetched);
     db.remove().await;
 }

@@ -38,7 +38,7 @@ pub struct RunSecurity {
     pub fetched: bool,
     /// The provider's code when it quotes in hundredths.
     pub listing_subunit: Option<String>,
-    /// The session to fetch from; `None` without a stored close.
+    /// The session to fetch from: the latest that a run stored; `None` while no run stored one.
     pub since: Option<String>,
 }
 
@@ -166,21 +166,22 @@ impl JobStore {
     /// Every followed or studied security, by symbol (E04-REQ-01): a study keeps its security in
     /// the runs even when the watchlist hides it.
     ///
-    /// `since` is the latest session that a run stored or, before the first run, the first one
-    /// that a fetch stored. A member's fetch stores one session alone, whatever lies before it:
-    /// starting at the latest of those would leave a hole for good. A typed price is no close.
+    /// `since` is the latest session that a run stored; `None` while no run stored a close for the
+    /// security, whose run then reaches 10 years back (E04-REQ-06; lead, 2026-12-21). A member's
+    /// fetch stores one session alone, whatever lies before it: starting there would leave the
+    /// years before it out for good. A typed price is no close.
     pub async fn securities_to_update(&self) -> Result<Vec<RunSecurity>, StoreError> {
         let rows = sqlx::query(
             "SELECT s.id, s.symbol, p.listing_subunit, p.quote_currency IS NOT NULL AS fetched, \
              coalesce(p.quote_currency, t.quote_currency) AS quote_currency, \
-             coalesce(f.by_run, f.first) AS since \
+             f.by_run AS since \
              FROM securities s \
              LEFT JOIN studies t ON t.security_id = s.id \
              LEFT JOIN LATERAL (SELECT kind FROM watchlist_events e WHERE e.security_id = s.id \
                ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
              LEFT JOIN LATERAL (SELECT quote_currency, listing_subunit FROM security_profiles x \
                WHERE x.security_id = s.id ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
-             CROSS JOIN LATERAL (SELECT min(period) AS first, \
+             CROSS JOIN LATERAL (SELECT \
                max(period) FILTER (WHERE run_id IS NOT NULL) AS by_run FROM facts y \
                WHERE y.security_id = s.id AND y.kind = 'price' AND y.provider <> $1) f \
              WHERE (w.kind = 'follow' OR t.id IS NOT NULL) \
@@ -270,6 +271,27 @@ impl Store {
     /// The database under the role of the job.
     pub fn job(&self) -> &JobStore {
         &self.job
+    }
+
+    /// What each phase of a run did for one security: the phase and the code of its cause, none
+    /// when it was updated.
+    pub async fn results_of(
+        &self,
+        run: Uuid,
+        security: Uuid,
+    ) -> Result<Vec<(String, Option<String>)>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT phase, cause FROM run_results WHERE run_id = $1 AND security_id = $2 \
+             ORDER BY recorded_at",
+        )
+        .bind(run)
+        .bind(security)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| Ok((r.try_get("phase")?, r.try_get("cause")?)))
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
     }
 
     /// The last runs, the latest first (E04-REQ-20).

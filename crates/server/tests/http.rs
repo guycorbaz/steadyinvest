@@ -342,9 +342,16 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             admin,
         ),
         ("POST", app("securities/fetch"), ticker.clone(), studies),
+        ("POST", app("securities/update"), ticker.clone(), studies),
         ("GET", app("watchlist"), json!({}), Some("read_only")),
         ("POST", app("watchlist"), ticker.clone(), studies),
         ("POST", app("watchlist/remove"), ticker.clone(), studies),
+        (
+            "POST",
+            app("watchlist/update"),
+            json!({ "tickers": ["NESN.SW"] }),
+            admin,
+        ),
         (
             "POST",
             app(&format!("splits/{member}/rejection")),
@@ -758,6 +765,53 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
         (&run["updated"], &run["failed"], &run["calls"], &run["stop"]),
         (&json!(0), &json!([]), &json!(0), &json!("no_key"))
     );
+
+    // E04-REQ-102 to 109 — a selection, one security and "Refresh price", over HTTP.
+    let selection = async |tickers: Value| {
+        let sent = json!({ "tickers": tickers });
+        here.send("POST", "/app/watchlist/update", &admin, sent)
+            .await
+    };
+    let refused = selection(json!([])).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.body["code"], "empty_selection");
+    let refused = selection(json!(["HAND.SW"])).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.body["code"], "not_followed");
+    let study = json!({ "ticker": "HAND.SW", "empty": true, "currency": "CHF" });
+    let study = here.send("POST", "/app/studies", &admin, study).await;
+    let study = study.body["id"].as_str().unwrap().to_string();
+    let one = json!({ "ticker": "HAND.SW" });
+    let one = here
+        .send("POST", "/app/securities/update", &admin, one)
+        .await;
+    let failed = json!({ "state": "failed", "splits": true, "cause": "no_key" });
+    assert_eq!((one.status, &one.body), (StatusCode::OK, &failed));
+    let path = format!("/app/studies/{study}/price");
+    let refreshed = here.send("POST", &path, &admin, json!({})).await;
+    assert_eq!(
+        (refreshed.status, &refreshed.body),
+        (StatusCode::OK, &failed)
+    );
+    let started = selection(json!(["hand.sw"])).await;
+    assert_eq!(started.status, StatusCode::ACCEPTED);
+    let mut kinds = Value::Null;
+    let mut state = Value::Null;
+    for _ in 0..500 {
+        state = here.get("/app/provider/runs", &admin).await.body;
+        kinds = state["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["kind"].clone())
+            .collect();
+        if state["running"] == false && state["runs"][0]["id"] == started.body["id"] {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(state["running"], false);
+    assert_eq!(kinds, json!(["selection", "one", "one", "manual"]));
     here.db.remove().await;
 }
 

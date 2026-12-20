@@ -140,7 +140,7 @@ budget-saved = The budget is saved.
 
 pause-title = Pause between the requests of an update
 pause-label = Seconds between two requests
-pause-hint = From 1 to 60. An update waits this long after each request, so that EODHD never receives a long train of requests. A member's fetch keeps a pause of one second and goes between two requests of an update.
+pause-hint = From 1 to 60. An update waits this long after each request, so that EODHD never receives a long train of requests. A member's fetch keeps a pause of one second and goes between two requests of an update. Above about 20 seconds, "Update" on the watchlist and "Refresh price" end their 25-second wait before the update does, and say that it goes on.
 pause-save = Save the pause
 pause-saved = The pause is saved. It applies from the next update.
 pause-length-seconds = An update of the { $securities } followed or studied securities takes about { $seconds } seconds.
@@ -161,7 +161,7 @@ schedule-saved = The schedule is saved.
 schedule-turn-off = Turn off
 
 runs-title = Updates
-runs-explanation = An update reads the new closing prices of every followed or studied security. It changes no judgment.
+runs-explanation = An update reads the new closing prices of every followed or studied security, of the securities selected on the watchlist, or of one security. It changes no judgment.
 runs-start = Update now
 runs-going = An update is under way. This page shows its result when it ends.
 runs-done = The update has ended: { $updated } updated, { $failed } not updated.
@@ -170,7 +170,9 @@ runs-none = There is no update yet.
 runs-start-time = Start
 runs-end-time = End
 runs-kind = Kind
-runs-kind-manual = by hand
+runs-kind-manual = all securities
+runs-kind-selection = selection
+runs-kind-one = one security
 runs-kind-scheduled = scheduled
 runs-updated = Updated
 runs-failed = Not updated
@@ -233,6 +235,21 @@ watchlist-added-by = By { $name }, { $date }
 watchlist-remove = Remove
 watchlist-remove-of = Remove { $symbol } from the watchlist
 watchlist-removed = { $symbol } is no longer on the watchlist. A study of it stays as it is.
+watchlist-update = Update
+watchlist-update-of = Update { $symbol }
+watchlist-select-of = Select { $symbol }
+watchlist-select = Select
+watchlist-update-selection = Update the selection
+watchlist-update-hint = "Update" reads the split feed and the new closing prices of one security, with the pause of an update between two requests. Tick securities to update them together.
+watchlist-selection-started = { $count ->
+        [one] The update of the selected security has started.
+       *[other] The update of the { $count } selected securities has started.
+    } The Data provider page shows its result.
+one-updating = Updating { $symbol }…
+one-done = { $symbol } is updated.
+one-going = The update of { $symbol } goes on. Read this page again in a moment for its result.
+one-failed = { $symbol } is not updated: { $cause }.
+one-failed-splits = { $symbol } is not updated: its split feed could not be read ({ $cause }), so no price was asked.
 
 number-format = Number format
 number-format-save = Save the number format
@@ -418,7 +435,17 @@ error-provider-refused = { $reason ->
     }
 error-budget-reached = The daily call budget is reached. The server sends no request to EODHD before 00:00 UTC. An administrator can change the budget on the Data provider page.
 error-invalid-budget = Type a whole number of calls between 1 and { $max }.
-error-run-going = A run is going.
+error-run-going = { $kind ->
+        [manual] An update of all securities is going
+        [selection] An update of a selection is going
+        [one] An update of one security is going
+        [scheduled] The scheduled update is going
+       *[other] A run is going
+    }{ $covers ->
+        [yes] , and it covers this security. Its result appears when it ends.
+       *[other] . Try again once it has ended.
+    }
+error-empty-selection = Tick at least one security.
 error-no-waiting-split = This split no longer awaits a decision.
 error-announced-split = This split applies from a later day. It can be decided from that day on.
 error-invalid-run-pause = Type a whole number of seconds between { $min } and { $max }.
@@ -430,10 +457,10 @@ error-provider-unreachable = EODHD does not answer. Try again in a moment.
 error-provider-busy = Other fetches from EODHD are under way. Try again in a moment.
 error-provider-answer = The answer of EODHD cannot be read. The log of the server gives the reason.
 error-unknown-security = Fetch this company first.
+error-not-followed = This security is neither followed nor studied: no update serves it. Read the watchlist again.
 error-unknown-study = This study does not exist. Open it from the list of studies.
 error-unknown-section = The form has no such section. Reload the page.
 error-invalid-currency = Type the quote currency as three letters, such as CHF.
-error-no-recent-price = EODHD has no price of this security for the last two weeks.
 
 # Entry of figures and judgments (epic 3, story 3)
 study-edit = Edit

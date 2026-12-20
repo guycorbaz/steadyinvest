@@ -4,11 +4,11 @@
 
 use crate::days::{DEFAULT_ZONE, arrival, last_arrival, next_arrival, zone_named};
 use crate::updates::RunKind;
+use crate::updates::RunTask;
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::Timestamp;
 use jiff::civil::{Date, Time, time};
 use jiff::tz::TimeZone;
-use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 /// What the page proposes when an administrator turns scheduling on (E04-REQ-34).
@@ -130,7 +130,7 @@ impl Services {
     /// Start the scheduled run if its time has arrived (E04-REQ-36). To be asked every few seconds:
     /// the first call marks when this server began to watch. A run going makes it wait: the next
     /// call tries again, until the day's run starts or the next day's time comes.
-    pub async fn scheduled_update(&self) -> Result<Option<(Uuid, JoinHandle<()>)>, Refusal> {
+    pub async fn scheduled_update(&self) -> Result<Option<(Uuid, RunTask)>, Refusal> {
         let now = self.clock.now();
         let watching = *self.watching_since.get_or_init(|| now);
         let Some(saved) = self.store.schedule().await? else {
@@ -149,9 +149,12 @@ impl Services {
         if self.store.job().day_served(day).await? {
             return Ok(None);
         }
-        match self.start_run(RunKind::Scheduled, None, Some(day)).await {
+        match self
+            .start_run(RunKind::Scheduled, None, Some(day), None)
+            .await
+        {
             Ok(started) => Ok(Some(started)),
-            Err(Refusal::RunGoing) => Ok(None),
+            Err(Refusal::RunGoing { .. }) => Ok(None),
             Err(e) => Err(e),
         }
     }
