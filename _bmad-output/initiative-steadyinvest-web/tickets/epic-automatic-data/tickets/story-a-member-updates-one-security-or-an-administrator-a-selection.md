@@ -32,7 +32,7 @@ Besides the daily run of every security and "Update now", a member updates one s
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-1` (Judgments are human), `INV-8` (Neutral wording)
-- Must not change: "Update now", the scheduled run and every rule of the runs (stories 1 to 3); "Fetch the company" stays the way to describe a new security and store its statements, at one request, and a run does not replace it.
+- Must not change: "Update now", the scheduled run and every rule of the runs (stories 1 to 3); "Fetch the company" stays the way to describe a new security and store its statements, outside the runs, and a run does not replace it.
 - Changes: "Refresh price" keeps its button and its level, and becomes the run of kind "one" of its security: it waits the run pause between its two requests, appears in the run log, catches up from the latest stored session, and is refused with "A run is going" while another run goes.
 - Read-only members see no update button and no box to tick; a studies member sees "Update" on each line and no box to tick.
 - Not here: the cause of a failed update on the watchlist line and in the verdict bar (story 4); rates and statements in a run (stories 5 and 6), which join the runs of every kind as they come.

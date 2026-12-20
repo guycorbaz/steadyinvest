@@ -34,8 +34,11 @@ pub enum Permission {
     ReadStudies,
     /// Fetching a company from the provider, and the watchlist's changes.
     FollowSecurities,
-    /// Creating a study and refreshing its price.
+    /// Creating and editing a study.
     EditStudies,
+    /// Updating one security from the provider, from its watchlist line or by "Refresh price" in
+    /// its study (E04-REQ-103, 105).
+    UpdateSecurities,
     /// Buying, selling, deposits: the portfolio uses it.
     RecordTrades,
     ManageMembers,
@@ -57,9 +60,11 @@ impl Permission {
     fn needs(self) -> AccessLevel {
         match self {
             Self::OwnSettings | Self::ReadStudies => AccessLevel::ReadOnly,
-            Self::RecordTrades | Self::FollowSecurities | Self::EditStudies | Self::WriteNotes => {
-                AccessLevel::Studies
-            }
+            Self::RecordTrades
+            | Self::FollowSecurities
+            | Self::EditStudies
+            | Self::UpdateSecurities
+            | Self::WriteNotes => AccessLevel::Studies,
             Self::ManageMembers
             | Self::ManageMail
             | Self::ManageBackups
@@ -129,6 +134,7 @@ mod tests {
             (Permission::RecordTrades, &[Studies, Administrator]),
             (Permission::FollowSecurities, &[Studies, Administrator]),
             (Permission::EditStudies, &[Studies, Administrator]),
+            (Permission::UpdateSecurities, &[Studies, Administrator]),
             (Permission::ManageMembers, &[Administrator]),
             (Permission::ManageMail, &[Administrator]),
             (Permission::ManageBackups, &[Administrator]),

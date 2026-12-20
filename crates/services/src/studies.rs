@@ -3,7 +3,6 @@
 
 use crate::provider::checked_ticker;
 use crate::{Caller, Member, Permission, Refusal, Services};
-use jiff::SignedDuration;
 use std::collections::BTreeMap;
 use steadyinvest_contract::{
     Cell, Coverage, ForecastLowOption, Freshness, FrozenVerdict, Judgment, MarketFacts, Money,
@@ -12,9 +11,8 @@ use steadyinvest_contract::{
 use steadyinvest_core::SsgOutputs;
 use steadyinvest_core::normalize::CanonicalYear;
 use steadyinvest_core::verdict::{OpenGate, Verdict};
-use steadyinvest_ingestion::fetch_splits_and_close;
 use steadyinvest_store::{
-    Creation, Fact, NewFact, NewStudy, OpenSplit, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
+    Creation, Fact, NewStudy, OpenSplit, StoredStudy, StudyLine, TYPED, YEARLY_KINDS,
 };
 use uuid::Uuid;
 
@@ -22,8 +20,6 @@ const NAME_MAX: usize = 100;
 /// A price is stale when its session is more than this many calendar days before today (epic
 /// Notes): the verdict is then provisional (E03-REQ-82).
 pub const PRICE_STALE_DAYS: i64 = 7;
-/// "Refresh price" asks for the bars of this many days: enough for long holidays, one request.
-const REFRESH_DAYS: i64 = 14;
 /// The sections of the form, which a member folds (E03-REQ-22).
 pub const SECTIONS: std::ops::RangeInclusive<i16> = 1..=5;
 
@@ -683,60 +679,20 @@ impl Services {
         Ok(self.store.set_fold(member, id, section, folded).await?)
     }
 
-    /// Fetch the latest price of a studied security (E03-REQ-27): its split feed first, then the
-    /// price, two paced requests that leave only when the daily budget holds both. Without the feed,
-    /// the price is not asked: it could already be on new shares. The study does not change.
-    pub async fn refresh_price(&self, caller: &Caller, id: Uuid) -> Result<(), Refusal> {
-        let member = caller.allowed(Permission::EditStudies)?.id;
+    /// "Refresh price" (E03-REQ-27): the run of kind "one" of the study's security, awaited up to
+    /// the wait of a request (E04-REQ-105, 106). One security is updated one way: its split feed,
+    /// then its closes since the latest stored session, with the pause, the budget and the log of
+    /// every run. The study does not change.
+    pub async fn refresh_price(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+    ) -> Result<crate::OneUpdate, Refusal> {
+        let member = caller.allowed(Permission::UpdateSecurities)?.id;
         let (stored, _) = self.stored_study(id).await?;
-        let key = self.provider_key()?;
-        let now = self.clock.now();
-        let from = jiff::tz::TimeZone::UTC
-            .to_datetime(now - SignedDuration::from_hours(24 * REFRESH_DAYS))
-            .date()
-            .to_string();
-        let symbol = &stored.symbol;
-        // A venue that quotes in hundredths, and no fetch that learned the unit: the close could be
-        // stored 100 times too high (AD-11). The quote is refused before asking. After a fetch, no
-        // hundredths code means that the line is quoted in the major unit.
-        if !stored.fetched && steadyinvest_ingestion::ticker::hundredths_venue(symbol) {
-            return Err(Refusal::UnknownSecurity);
-        }
-        let provider = self.provider_for_members();
-        let work = fetch_splits_and_close(
-            &provider,
-            symbol,
-            Some(&key),
-            stored.listing_subunit.as_deref(),
-            &from,
-        );
-        let (feed, close) = self.within_wait(symbol, &key, work).await?;
-        let feed = crate::splits::to_store(&feed);
-        let tag = provider.tag();
-        self.store
-            .record_splits(symbol, &feed, tag, member, now)
-            .await?;
-        let dated = close.map_err(|e| crate::provider::refusal(&e, &key, symbol))?;
-        let Some((close, session)) = dated.and_then(|d| {
-            let session = d.session_date?;
-            jiff::civil::Date::strptime("%Y-%m-%d", &session).ok()?;
-            Some((d.close, session))
-        }) else {
-            return Err(Refusal::NoRecentPrice);
-        };
-        let fact = NewFact {
-            kind: "price".to_string(),
-            period: session,
-            value: close,
-            currency: stored.quote_currency.clone(),
-        };
-        if !self
-            .store
-            .record_facts(symbol, &[fact], tag, Some(member), now)
-            .await?
-        {
-            return Err(Refusal::UnknownSecurity);
-        }
-        Ok(())
+        let security = self.store.job().securities_to_update().await?;
+        let security = security.into_iter().find(|s| s.symbol == stored.symbol);
+        let security = security.ok_or(Refusal::UnknownSecurity)?;
+        self.update_security(member, [security.id].into()).await
     }
 }

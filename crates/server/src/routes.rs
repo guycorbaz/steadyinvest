@@ -21,8 +21,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, Caller, DEFAULT_ZONE, Entry, Language, MailSettings, Member, NumberFormat,
-    Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session, StudyRequest, open_splits_json,
-    verdict_position, verdict_ratio,
+    OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session, StudyRequest,
+    open_splits_json, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -74,8 +74,10 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/provider/pause", put(save_run_pause))
         .route("/provider/schedule", get(schedule).put(save_schedule))
         .route("/securities/fetch", post(look_up))
+        .route("/securities/update", post(update_one))
         .route("/watchlist", get(watchlist).post(follow))
         .route("/watchlist/remove", post(stop_following))
+        .route("/watchlist/update", post(update_selection))
         .route("/splits/{id}/rejection", post(reject_split))
         .route("/number-format", put(set_number_format))
         .route("/studies", get(studies).post(create_study))
@@ -838,6 +840,37 @@ async fn follow(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// E04-REQ-103, 106 — "Update" on a watchlist line: the run of kind "one" of that security.
+async fn update_one(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<Ticker>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let done = shared
+        .services
+        .update_one(&caller, &body(sent)?.ticker)
+        .await?;
+    Ok(Json(one_update_json(&done)))
+}
+
+#[derive(Deserialize)]
+struct Tickers {
+    tickers: Vec<String>,
+}
+
+/// E04-REQ-102 — "Update the selection": answers once the run has started, like "Update now".
+async fn update_selection(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<Tickers>, JsonRejection>,
+) -> Reply<(StatusCode, Json<Value>)> {
+    let caller = caller(&shared, &headers).await?;
+    let tickers = body(sent)?.tickers;
+    let (id, _) = shared.services.update_selection(&caller, &tickers).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "id": id }))))
+}
+
 async fn stop_following(
     State(shared): State<Shared>,
     headers: HeaderMap,
@@ -960,14 +993,28 @@ async fn study_pdf(State(shared): State<Shared>, headers: HeaderMap, study: Id) 
     Ok(response)
 }
 
+/// E04-REQ-105, 106 — "Refresh price": the run of kind "one" of the study's security, and how it
+/// went.
 async fn refresh_price(
     State(shared): State<Shared>,
     headers: HeaderMap,
     study: Id,
-) -> Reply<StatusCode> {
+) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
-    shared.services.refresh_price(&caller, id(study)?).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let done = shared.services.refresh_price(&caller, id(study)?).await?;
+    Ok(Json(one_update_json(&done)))
+}
+
+/// How a run of one security went: `done`, `failed` with the code of its cause and whether it was
+/// the split feed's, or `going`.
+fn one_update_json(done: &OneUpdate) -> Value {
+    match done {
+        OneUpdate::Done => json!({ "state": "done" }),
+        OneUpdate::Failed { splits, cause } => {
+            json!({ "state": "failed", "splits": splits, "cause": cause })
+        }
+        OneUpdate::Going => json!({ "state": "going" }),
+    }
 }
 
 #[derive(Deserialize)]

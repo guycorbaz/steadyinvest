@@ -2,7 +2,9 @@
 // runs of this installation, the cause of the security that the stand-in for EODHD does not know,
 // and the calls of the day (E04-REQ-01, 02, 11, 19 and 20). Then she turns scheduling on with the
 // suggested 06:00 Europe/Zurich and reads the next run, and turns it off (E04-REQ-34, 37, 38).
-import { expect, test } from '@playwright/test';
+// Then Gina updates one security from its watchlist line on a phone, Iris sees no button, and
+// Anna updates a selection; the log names the kind of each run (E04-REQ-102 to 108).
+import { expect, test, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
 /** The day of the next 06:00 in Zurich, as the page writes it: today before 06:00, else tomorrow. */
@@ -25,6 +27,12 @@ function nextSix(): string {
 	const day = Number(today.hour) < 6 ? today : parts(new Date(now.getTime() + 86_400_000));
 	return `${day.day}.${day.month}.${day.year}`;
 }
+
+const moment = /^\s*\d\d\.\d\d\.\d{4} \d\d:\d\d\s*$/;
+
+/** What the page says, in its status or its alert. */
+const said = (page: Page, role: 'status' | 'alert', text: string) =>
+	page.getByRole(role).filter({ hasText: text });
 
 test('an administrator updates by hand, one run at a time, and reads the log', async ({
 	browser
@@ -55,13 +63,14 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	await expect.poll(() => seen(refused), { timeout: 30_000 }).toBe(1);
 	await expect.poll(() => seen(done), { timeout: 30_000 }).toBe(1);
 
-	// The run of `provider.test.ts`, and this one above it.
+	// The run of `provider.test.ts`, the run of one security of "Refresh price" in
+	// `studies.test.ts`, and this one above them.
 	await first.reload();
 	const rows = first.getByRole('row');
-	await expect(rows).toHaveCount(3);
-	const moment = /^\s*\d\d\.\d\d\.\d{4} \d\d:\d\d\s*$/;
-	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'à la main', '1', /^1/, '3']);
-	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'à la main', '0', '0', '0']);
+	await expect(rows).toHaveCount(4);
+	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'tous les titres', '1', /^1/, '3']);
+	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', '2']);
+	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'tous les titres', '0', '0', '0']);
 	await rows.nth(1).locator('summary').click();
 	await expect(first.getByText('Liste des splits, symbole inconnu : HAND.SW')).toBeVisible();
 
@@ -143,4 +152,98 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	expect(await first.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 	await expectSoundPage(first);
 	await context.close();
+});
+
+test('a member updates one security, and an administrator a selection', async ({ browser }) => {
+	test.setTimeout(120_000);
+	const open = async (name: string) => {
+		const page = await (await browser.newContext()).newPage();
+		failOnErrors(page);
+		await page.goto('/');
+		await signIn(page, name, PASSWORD);
+		await expect(page.getByRole('heading')).toContainText(name);
+		return page;
+	};
+
+	// Gina (studies, English) on a phone: one security, then one whose split feed the stand-in
+	// does not know. She ticks nothing: only an administrator selects.
+	const gina = await open('Gina');
+	await gina.setViewportSize({ width: 390, height: 844 });
+	await gina.goto('/watchlist');
+	await expect(gina.getByRole('checkbox')).toHaveCount(0);
+	await expect(gina.getByRole('button', { name: 'Update the selection' })).toHaveCount(0);
+	await gina.getByRole('button', { name: 'Update EXMPL.SW' }).click();
+	await expect(said(gina, 'status', 'EXMPL.SW is updated.')).toBeVisible({ timeout: 30_000 });
+	await gina.getByRole('button', { name: 'Update HAND.SW' }).click();
+	const failed =
+		'HAND.SW is not updated: its split feed could not be read (unknown ticker), so no price was asked.';
+	await expect(said(gina, 'alert', failed)).toBeVisible({ timeout: 30_000 });
+	expect(await gina.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await expectSoundPage(gina);
+	await gina.context().close();
+
+	// Iris (read-only) reads the watchlist with no button and no box.
+	const iris = await open('Iris');
+	await iris.goto('/watchlist');
+	await expect(iris.getByRole('rowheader', { name: /EXMPL\.SW/ })).toBeVisible();
+	await expect(iris.getByRole('button', { name: /^Update/ })).toHaveCount(0);
+	await expect(iris.getByRole('checkbox')).toHaveCount(0);
+	await iris.context().close();
+
+	// Anna (administrator, French): a pause of five seconds, so that the selection lasts.
+	const anna = await open('Anna');
+	await openAdministration(anna, 'Fournisseur de données');
+	const pause = anna.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' });
+	const savePause = async (seconds: string) => {
+		await pause.fill(seconds);
+		await anna.getByRole('button', { name: 'Enregistrer la pause' }).click();
+		await expect(anna.getByText(/^La pause est enregistrée\./)).toBeVisible();
+	};
+	await savePause('5');
+	await anna.goto('/watchlist');
+	const updateSelection = anna.getByRole('button', { name: 'Mettre à jour la sélection' });
+	await expect(updateSelection).toBeDisabled();
+	await anna.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' }).check();
+	await anna.getByRole('checkbox', { name: 'Sélectionner HAND.SW' }).check();
+	await updateSelection.click();
+	const started =
+		'La mise à jour des 2 titres sélectionnés a commencé. La page Fournisseur de données en montre le résultat.';
+	await expect(said(anna, 'status', started)).toBeVisible();
+	await expect(anna.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' })).not.toBeChecked();
+	// While it goes, one security waits as a second run.
+	await anna.getByRole('button', { name: 'Mettre à jour EXMPL.SW' }).click();
+	await expect(said(anna, 'alert', 'Une mise à jour est en cours.')).toBeVisible();
+	await expectSoundPage(anna);
+	// On a phone, the cards hold the box and the button.
+	await anna.setViewportSize({ width: 390, height: 844 });
+	const card = anna.locator('[data-card]').filter({ hasText: 'EXMPL.SW' });
+	await expect(card.getByRole('checkbox', { name: /EXMPL\.SW/ })).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Mettre à jour EXMPL.SW' })).toBeVisible();
+	expect(await anna.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await expectSoundPage(anna);
+	await anna.setViewportSize({ width: 1280, height: 720 });
+
+	// The log names the kinds, in French, then in English; the pause goes back to one second.
+	await openAdministration(anna, 'Fournisseur de données');
+	const rows = anna.getByRole('row');
+	// The end of the selection, read again until it is there.
+	await expect
+		.poll(
+			async () => {
+				await anna.reload();
+				return (await rows.nth(1).getByRole('cell').nth(1).textContent()) ?? '';
+			},
+			{ timeout: 30_000, intervals: [2_000] }
+		)
+		.toMatch(moment);
+	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'sélection', '1', /^1/, '3']);
+	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '0', /^1/, '1']);
+	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', '2']);
+	await anna.getByLabel('Langue').selectOption('en');
+	await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('selection');
+	await expect(rows.nth(2).getByRole('cell').nth(2)).toHaveText('one security');
+	await expect(rows.nth(4).getByRole('cell').nth(2)).toHaveText('all securities');
+	await anna.getByLabel('Language').selectOption('fr'); // as the next tests expect it
+	await savePause('1');
+	await anna.context().close();
 });

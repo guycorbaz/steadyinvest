@@ -1,4 +1,5 @@
-<!-- E03-REQ-05, 07, 11 to 14 — fetch a company, follow it, and the securities followed. -->
+<!-- E03-REQ-05, 07, 11 to 14 — fetch a company, follow it, and the securities followed.
+     E04-REQ-102, 103, 106 — update one security, or the selection of an administrator. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as server from '#lib/commands.ts';
@@ -16,6 +17,11 @@
 	let found = $state<(server.Company & { symbol: string }) | null>(null);
 
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
+	// Only an administrator ticks securities to update them together (E04-REQ-102, 108).
+	const selects = $derived(session.installation?.member?.access_level === 'administrator');
+	let selected = $state<string[]>([]);
+	/** A symbol, or `selection`, while its update is being asked: one request at a time. */
+	let updating = $state<string | null>(null);
 	const button = 'rounded border border-field px-3 py-1 text-sm hover:bg-surface';
 
 	async function read() {
@@ -45,6 +51,39 @@
 			done = t('watchlist-removed', { symbol });
 		});
 		refusal ??= await session.attempt(read);
+	}
+
+	function toggle(symbol: string, ticked: boolean) {
+		selected = ticked ? [...selected, symbol] : selected.filter((s) => s !== symbol);
+	}
+
+	/** "Update" on a line: the run of that security, awaited up to 25 seconds (E04-REQ-103, 106). */
+	async function updateOne(symbol: string) {
+		if (updating) return;
+		updating = symbol;
+		done = null;
+		refusal = await session.attempt(async () => {
+			const outcome = await server.updateOne(symbol);
+			if (outcome.state === 'failed') throw new server.UpdateFailed(symbol, outcome);
+			done = t(outcome.state === 'done' ? 'one-done' : 'one-going', { symbol });
+			if (outcome.state === 'done') await read();
+		});
+		updating = null;
+	}
+
+	/** "Update the selection": the run starts, and the "Data provider" page follows it. */
+	async function updateSelection() {
+		if (updating) return;
+		updating = 'selection';
+		done = null;
+		// Only the lines still listed: a security removed meanwhile is not sent.
+		const tickers = selected.filter((s) => securities?.some((line) => line.symbol === s));
+		refusal = await session.attempt(async () => {
+			await server.updateSelection(tickers);
+			done = t('watchlist-selection-started', { count: tickers.length });
+			selected = [];
+		});
+		updating = null;
 	}
 
 	onMount(async () => {
@@ -100,6 +139,19 @@
 	{#if securities.length === 0}
 		<p class="mt-8">{t('watchlist-empty')}</p>
 	{:else}
+		{#if changes}
+			<div class="mt-6 space-y-2">
+				<p class="max-w-prose text-sm text-muted">{t('watchlist-update-hint')}</p>
+				{#if selects}
+					<button
+						type="button"
+						class={button}
+						disabled={selected.length === 0 || updating !== null}
+						onclick={updateSelection}>{t('watchlist-update-selection')}</button
+					>
+				{/if}
+			</div>
+		{/if}
 		<!-- Below 640 px, each security is a card, for reading (UX review, item 3). -->
 		<ul class="mt-6 space-y-3 sm:hidden" aria-label={t('watchlist-title')}>
 			{#each securities as line (line.symbol)}
@@ -128,6 +180,28 @@
 						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
 					</dl>
 					<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
+					{#if changes}
+						<div class="mt-3 flex flex-wrap items-center gap-3">
+							{#if selects}
+								<label class="flex items-center gap-2">
+									<input
+										type="checkbox"
+										checked={selected.includes(line.symbol)}
+										onchange={(e) => toggle(line.symbol, e.currentTarget.checked)}
+									/>
+									{t('watchlist-select')}
+									<span class="sr-only">{line.symbol}</span>
+								</label>
+							{/if}
+							<button
+								type="button"
+								class={button}
+								disabled={updating !== null}
+								aria-label={t('watchlist-update-of', { symbol: line.symbol })}
+								onclick={() => updateOne(line.symbol)}>{t('watchlist-update')}</button
+							>
+						</div>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -135,6 +209,9 @@
 			<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
 				<thead class="border-b border-line">
 					<tr>
+						{#if selects}
+							<th scope="col" class="px-3 py-2"><span class="sr-only">{t('watchlist-select')}</span></th>
+						{/if}
 						<th scope="col" class="px-3 py-2">{t('watchlist-security')}</th>
 						<th scope="col" class="px-3 py-2">{t('watchlist-price')}</th>
 						<th scope="col" class="px-3 py-2">{t('watchlist-price-date')}</th>
@@ -148,6 +225,16 @@
 				{#each securities as line (line.symbol)}
 					<tbody class="border-b border-line last:border-b-0">
 						<tr>
+							{#if selects}
+								<td class="px-3 py-2">
+									<input
+										type="checkbox"
+										aria-label={t('watchlist-select-of', { symbol: line.symbol })}
+										checked={selected.includes(line.symbol)}
+										onchange={(e) => toggle(line.symbol, e.currentTarget.checked)}
+									/>
+								</td>
+							{/if}
 							<th scope="row" class="px-3 py-2 font-normal">
 								{#if line.study}
 									<a
@@ -170,7 +257,14 @@
 								{t('watchlist-added-by', { name: line.followed_by, date: shortMoment(line.followed_at) })}
 							</td>
 							{#if changes}
-								<td class="px-3 py-2 text-right">
+								<td class="space-x-2 px-3 py-2 text-right whitespace-nowrap">
+									<button
+										type="button"
+										class={button}
+										disabled={updating !== null}
+										aria-label={t('watchlist-update-of', { symbol: line.symbol })}
+										onclick={() => updateOne(line.symbol)}>{t('watchlist-update')}</button
+									>
 									<button
 										type="button"
 										class={button}
@@ -182,7 +276,7 @@
 						</tr>
 						<!-- A row of its own: the name of the line stays its symbol and its company. -->
 						<tr class="splits">
-							<td colspan={changes ? 6 : 5} class="px-3 pb-2">
+							<td colspan={5 + (changes ? 1 : 0) + (selects ? 1 : 0)} class="px-3 pb-2">
 								<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
 							</td>
 						</tr>

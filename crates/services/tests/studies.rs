@@ -12,7 +12,7 @@ use steadyinvest_core::golden::GoldenStudy;
 use steadyinvest_core::normalize::{RawFinancials, normalize};
 use steadyinvest_core::ssg::{JudgmentInputs, MarketObservations};
 use steadyinvest_services::{
-    AccessLevel, Caller, Clock, Refusal, Services, StudyRequest, study_json,
+    AccessLevel, Caller, Clock, OneUpdate, Refusal, Services, StudyRequest, study_json,
 };
 use steadyinvest_store::Profile;
 
@@ -170,7 +170,7 @@ async fn an_empty_study_holds_no_fact() {
 }
 
 /// AD-11 — a venue that quotes in hundredths: without a fetch, the unit of a close is unknown,
-/// so the price of an empty study there is refused before EODHD is asked.
+/// so the price of an empty study there is not asked, and the cause says so (E04-REQ-106).
 #[tokio::test]
 async fn a_price_in_hundredths_needs_a_fetch_first() {
     let here = here().await.with_key().await;
@@ -182,11 +182,17 @@ async fn a_price_in_hundredths_needs_a_fetch_first() {
         company_name: None,
     };
     let opened = here.services.create_study(&bob, &request).await.unwrap();
-    assert!(matches!(
-        here.services.refresh_price(&bob, opened.id).await,
-        Err(Refusal::UnknownSecurity)
-    ));
-    assert!(here.eodhd.seen().is_empty(), "nothing is asked");
+    here.eodhd.serve_splits("VOD.LSE", &[]);
+    let refreshed = here.services.refresh_price(&bob, opened.id).await.unwrap();
+    assert_eq!(
+        refreshed,
+        OneUpdate::Failed {
+            splits: false,
+            cause: "no_unit".to_string()
+        }
+    );
+    let paths: Vec<_> = here.eodhd.seen().into_iter().map(|s| s.path).collect();
+    assert_eq!(paths, ["splits/VOD.LSE"], "no price is asked");
 
     // Once a fetch described it, a line quoted in the major unit is refreshed.
     let mut company = fundamentals("Example Dollar Line", "USD", "900");
@@ -195,7 +201,8 @@ async fn a_price_in_hundredths_needs_a_fetch_first() {
     here.services.look_up(&bob, "USDL.LSE").await.unwrap();
     let request = from_fetch("USDL.LSE");
     let study = here.services.create_study(&bob, &request).await.unwrap().id;
-    here.services.refresh_price(&bob, study).await.unwrap();
+    let refreshed = here.services.refresh_price(&bob, study).await.unwrap();
+    assert_eq!(refreshed, OneUpdate::Done);
     let shown = read(&here.services, &bob, study).await;
     assert_eq!(shown["price"]["value"], "84.50");
     here.db.remove().await;
@@ -270,8 +277,8 @@ async fn a_cell_lists_its_earlier_revisions() {
     here.db.remove().await;
 }
 
-/// E03-REQ-27 — "Refresh price" asks for the split feed, then for the price, in the paced line, and
-/// the study shows the new price.
+/// E03-REQ-27, E04-REQ-105 — "Refresh price" is the run of kind "one" of the study's security: the
+/// split feed, then the price, with the pause of a run, and the study shows the new price.
 #[tokio::test]
 async fn refreshing_the_price_asks_for_the_splits_then_the_price() {
     let here = here().await.with_key().await;
@@ -297,22 +304,22 @@ async fn refreshing_the_price_asks_for_the_splits_then_the_price() {
         later,
     );
     let seen = here.eodhd.seen().len();
-    let paused_at = here.pace.at();
-    here.services
-        .refresh_price(&here.anna, opened.id)
-        .await
-        .unwrap();
+    let refreshed = here.services.refresh_price(&here.anna, opened.id).await;
+    assert_eq!(refreshed.unwrap(), OneUpdate::Done);
     let requests = &here.eodhd.seen()[seen..];
     let paths: Vec<_> = requests.iter().map(|r| r.path.as_str()).collect();
     assert_eq!(paths, ["splits/NESN.SW", "eod/NESN.SW"]);
+    let pause = requests[1].started - requests[0].ended;
     assert!(
-        here.pace.at() >= paused_at + std::time::Duration::from_secs(2),
-        "paced"
+        pause >= std::time::Duration::from_secs(5),
+        "the pause of a run"
     );
+    let run = here.services.update_state(&here.anna).await.unwrap().runs;
+    assert_eq!((run[0].kind.as_str(), run[0].updated), ("one", 1));
     let study = read(&here.services, &reader, opened.id).await;
     assert_eq!(study["price"]["value"], "90.10");
     assert_eq!(study["price"]["date"], "2027-03-12");
-    assert_eq!(study["price"]["author"], "Anna");
+    assert_eq!(study["price"]["author"], Value::Null, "brought by the run");
     assert_eq!(
         study["revision"]["number"], 1,
         "the study itself does not change"

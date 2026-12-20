@@ -52,8 +52,8 @@ pub use studies::{
     YearView, figures,
 };
 pub use updates::{
-    Cause, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RunKind,
-    UpdateState,
+    Cause, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, OneUpdate, RUN_PAUSE_MAX, RUN_PAUSE_MIN,
+    RUNS_SHOWN, RunKind, RunTask, UpdateState,
 };
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
@@ -130,6 +130,9 @@ pub enum Refusal {
     InvalidRunPause { min: i32, max: i32 },
     #[error("a run is going")]
     RunGoing,
+    /// A selection to update that names no security (E04-REQ-109).
+    #[error("no security selected")]
+    EmptySelection,
     /// Not hours and minutes of a day, such as 06:00.
     #[error("not a time of day")]
     InvalidTime,
@@ -160,14 +163,15 @@ pub enum Refusal {
     ProviderAnswer,
     #[error("no fetch brought this security")]
     UnknownSecurity,
+    /// Neither followed nor studied: no run serves it (E04-REQ-109).
+    #[error("no run serves this security")]
+    NotFollowed,
     #[error("no such study")]
     UnknownStudy,
     #[error("no such section")]
     UnknownSection,
     #[error("not a currency code")]
     InvalidCurrency,
-    #[error("the data provider has no recent price of this security")]
-    NoRecentPrice,
     /// Another member holds the lock of the study (E03-REQ-31).
     #[error("another member edits this study")]
     StudyLocked { by: String, since: String },
@@ -248,6 +252,8 @@ pub struct Services {
     stopped_day: calls::StoppedDay,
     one_run: Arc<Semaphore>,
     run_place: Arc<tokio::sync::Mutex<updates::RunPlace>>,
+    /// How long a member's page waits for a run of one security (E04-REQ-106).
+    one_wait: std::time::Duration,
     /// True once the server stops: a run under way then ends.
     stopping: Arc<watch::Sender<bool>>,
     /// When the scheduler of this server began to watch: a time that arrived before is not its own
@@ -288,6 +294,7 @@ impl Services {
             stopped_day: Arc::default(),
             one_run: Arc::new(Semaphore::new(1)),
             run_place: Arc::default(),
+            one_wait: updates::ONE_WAIT,
             stopping: Arc::new(watch::Sender::new(false)),
             watching_since: Arc::default(),
             unknown_zone: Arc::default(),
@@ -320,6 +327,11 @@ impl Services {
             eodhd: EodhdProvider::with_base_url(address).with_pacer(pacer),
             ..self
         }
+    }
+
+    /// A shorter wait for a run of one security: for the tests.
+    pub fn with_one_wait(self, one_wait: std::time::Duration) -> Self {
+        Self { one_wait, ..self }
     }
 
     pub async fn database_answers(&self) -> bool {

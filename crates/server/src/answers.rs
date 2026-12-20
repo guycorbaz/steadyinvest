@@ -79,6 +79,7 @@ impl From<Refusal> for Answer {
                 bad("invalid_run_pause").with(json!({ "min": min, "max": max }))
             }
             Refusal::RunGoing => Self::new(StatusCode::CONFLICT, "run_going"),
+            Refusal::EmptySelection => bad("empty_selection"),
             Refusal::NoWaitingSplit => Self::new(StatusCode::CONFLICT, "no_waiting_split"),
             Refusal::AnnouncedSplit => Self::new(StatusCode::CONFLICT, "announced_split"),
             Refusal::SplitInUse => Self::new(StatusCode::CONFLICT, "split_in_use"),
@@ -94,10 +95,10 @@ impl From<Refusal> for Answer {
             Refusal::ProviderBusy => Self::new(StatusCode::SERVICE_UNAVAILABLE, "provider_busy"),
             Refusal::ProviderAnswer => Self::new(StatusCode::BAD_GATEWAY, "provider_answer"),
             Refusal::UnknownSecurity => Self::new(StatusCode::NOT_FOUND, "unknown_security"),
+            Refusal::NotFollowed => Self::new(StatusCode::CONFLICT, "not_followed"),
             Refusal::UnknownStudy => Self::new(StatusCode::NOT_FOUND, "unknown_study"),
             Refusal::UnknownSection => bad("unknown_section"),
             Refusal::InvalidCurrency => bad("invalid_currency"),
-            Refusal::NoRecentPrice => Self::new(StatusCode::NOT_FOUND, "no_recent_price"),
             Refusal::StudyLocked { by, since } => Self::new(StatusCode::CONFLICT, "study_locked")
                 .with(json!({ "name": by, "since": since })),
             Refusal::NoLock => Self::new(StatusCode::CONFLICT, "no_lock"),

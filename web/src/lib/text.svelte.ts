@@ -50,6 +50,11 @@ export function t(id: string, values: Record<string, FluentVariable> = {}): stri
 	return bundles[current].formatPattern(message.value, values);
 }
 
+/** The words of the cause of a failed update, given by its code (`no_key`, `network`…). */
+export function causeText(code: string): string {
+	return t(`cause-${code.replaceAll('_', '-')}`);
+}
+
 export function hasText(id: string): boolean {
 	return bundles.en.hasMessage(id);
 }

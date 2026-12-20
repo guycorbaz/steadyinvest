@@ -8,8 +8,8 @@ use common::{PASSWORD, caller, sign_in};
 use jiff::SignedDuration;
 use std::time::Duration;
 use steadyinvest_services::{
-    AccessLevel, CUT_PAUSE, Clock, EODHD_PAUSE, Fact, ProviderRefusal, Refusal, RunLine, Services,
-    StudyRequest, study_json,
+    AccessLevel, CUT_PAUSE, Clock, EODHD_PAUSE, Fact, OneUpdate, ProviderRefusal, Refusal, RunLine,
+    Services, StudyRequest, study_json,
 };
 
 /// The pause of a run while no administrator saved one (E04-REQ-100).
@@ -664,5 +664,260 @@ async fn the_other_levels_start_nothing() {
     let state = here.services.update_state(&here.anna).await.unwrap();
     assert_eq!((state.budget, state.runs.len()), (10_000, 0));
     assert_eq!(here.eodhd.seen().len(), 0);
+    here.db.remove().await;
+}
+
+/// Three empty studies with a close to fetch each, followed by Anna.
+async fn three(here: &Here) {
+    for ticker in ["A.SW", "B.SW", "C.SW"] {
+        here.empty_study(ticker).await;
+        here.eodhd
+            .serve_prices(ticker, closes(&[("2027-03-12", "50")]));
+    }
+}
+
+fn not_updated(splits: bool, cause: &str) -> OneUpdate {
+    let cause = cause.to_string();
+    OneUpdate::Failed { splits, cause }
+}
+
+fn tickers(names: &[&str]) -> Vec<String> {
+    names.iter().map(ToString::to_string).collect()
+}
+
+/// E04-REQ-102, 104 — the selection alone, split feeds before prices, each request after the pause
+/// of a run.
+#[tokio::test]
+async fn an_administrator_updates_the_selection_alone() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    let selection = tickers(&["a.sw", "B.SW", "A.SW"]);
+    let (id, run) = here
+        .services
+        .update_selection(&here.anna, &selection)
+        .await
+        .unwrap();
+    assert_eq!(run.await.unwrap(), None);
+    let seen = here.eodhd.seen();
+    let paths: Vec<_> = seen.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["splits/A.SW", "splits/B.SW", "eod/A.SW", "eod/B.SW"]
+    );
+    for two in seen.windows(2) {
+        assert!(two[1].started - two[0].ended >= RUN_PAUSE, "{two:?}");
+    }
+    let run = here.services.update_state(&here.anna).await.unwrap().runs;
+    assert_eq!(run[0].id, id);
+    assert_eq!((run[0].kind.as_str(), run[0].updated), ("selection", 2));
+    assert_eq!(run[0].calls, 4);
+    assert!(prices(&here, "C.SW").await.is_empty());
+    here.db.remove().await;
+}
+
+/// E04-REQ-103, 106 — a studies member updates one security from its line: its split feed, then its
+/// price, and the page learns that it is done. Fetching a company starts no run.
+#[tokio::test]
+async fn a_member_updates_one_security() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    here.services.look_up(&bob, "NESN.SW").await.unwrap();
+    assert!(
+        here.services
+            .update_state(&here.anna)
+            .await
+            .unwrap()
+            .runs
+            .is_empty()
+    );
+    let before = here.eodhd.seen().len();
+    let done = here.services.update_one(&bob, "b.sw").await.unwrap();
+    assert_eq!(done, OneUpdate::Done);
+    let paths: Vec<_> = here.eodhd.seen()[before..]
+        .iter()
+        .map(|s| s.path.clone())
+        .collect();
+    assert_eq!(paths, ["splits/B.SW", "eod/B.SW"]);
+    let runs = here.services.update_state(&here.anna).await.unwrap().runs;
+    assert_eq!(runs.len(), 1);
+    assert_eq!((runs[0].kind.as_str(), runs[0].updated), ("one", 1));
+    assert_eq!(prices(&here, "B.SW").await.len(), 1);
+    assert!(prices(&here, "A.SW").await.is_empty());
+
+    // The split feed fails: no price is asked, and the cause says why.
+    here.eodhd.fail_splits("A.SW", 500);
+    let done = here.services.update_one(&bob, "A.SW").await.unwrap();
+    assert_eq!(done, not_updated(true, "provider_error"));
+    assert_eq!(here.eodhd.count("eod/A.SW"), 0);
+    here.db.remove().await;
+}
+
+/// E04-REQ-104 — the provider-day stop and the budget hold a run of one or of a selection as any
+/// other.
+#[tokio::test]
+async fn a_reached_limit_or_budget_stops_one_and_a_selection() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    here.eodhd.fail("A.SW", Some(429));
+    let (_, run) = here
+        .services
+        .update_selection(&here.anna, &tickers(&["A.SW", "B.SW"]))
+        .await
+        .unwrap();
+    assert_eq!(run.await.unwrap().map(|c| c.code()), Some("limit_reached"));
+    let sent = here.eodhd.seen().len();
+    let done = here.services.update_one(&here.anna, "C.SW").await.unwrap();
+    assert_eq!(done, not_updated(true, "limit_reached"));
+    assert_eq!(here.eodhd.seen().len(), sent, "nothing more leaves today");
+
+    // The next provider day, a budget with room for one request.
+    here.clock.advance(SignedDuration::from_hours(24));
+    here.services
+        .save_daily_budget(&here.anna, 1)
+        .await
+        .unwrap();
+    let done = here.services.update_one(&here.anna, "C.SW").await.unwrap();
+    assert_eq!(done, not_updated(false, "budget_reached"));
+    assert_eq!(here.eodhd.seen().len(), sent + 1, "the split feed alone");
+    let runs = here.services.update_state(&here.anna).await.unwrap().runs;
+    let stops: Vec<_> = runs
+        .iter()
+        .map(|r| (r.kind.as_str(), r.stop.as_deref()))
+        .collect();
+    assert_eq!(
+        stops,
+        [
+            ("one", Some("budget_reached")),
+            ("one", Some("limit_reached")),
+            ("selection", Some("limit_reached"))
+        ]
+    );
+    here.db.remove().await;
+}
+
+/// E04-REQ-104 — while a run goes, one security, a selection and "Refresh price" are refused as a
+/// second run.
+#[tokio::test]
+async fn one_or_a_selection_waits_for_the_run_going() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    let study = here.services.studies(&here.anna).await.unwrap()[0].line.id;
+    here.pace.stick_after(1);
+    let (_, run) = here.services.start_update(&here.anna).await.unwrap();
+    while here.eodhd.seen().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    let services = &here.services;
+    let one = services.update_one(&here.anna, "A.SW").await;
+    assert!(matches!(one, Err(Refusal::RunGoing)), "{one:?}");
+    let a = tickers(&["A.SW"]);
+    let selection = services.update_selection(&here.anna, &a).await;
+    assert!(matches!(selection, Err(Refusal::RunGoing)));
+    let refreshed = services.refresh_price(&here.anna, study).await;
+    assert!(matches!(refreshed, Err(Refusal::RunGoing)));
+    assert_eq!(
+        services.update_state(&here.anna).await.unwrap().runs.len(),
+        1
+    );
+    assert!(services.end_updates(Duration::from_secs(5)).await);
+    run.await.unwrap();
+    here.db.remove().await;
+}
+
+/// E04-REQ-106 — a run of one longer than a member waits: the page learns that it goes on, and the
+/// run goes on without the page.
+#[tokio::test]
+async fn a_long_run_of_one_goes_on() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    here.pace.stick(); // a request that waits in line waits for ever
+    let services = here
+        .services
+        .clone()
+        .with_one_wait(Duration::from_millis(200));
+    let done = services.update_one(&here.anna, "A.SW").await.unwrap();
+    assert_eq!(done, OneUpdate::Going);
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    assert!(state.running);
+    assert_eq!(state.runs[0].kind, "one");
+    assert!(here.services.end_updates(Duration::from_secs(5)).await);
+    here.db.remove().await;
+}
+
+/// E04-REQ-108, 109 — a read-only member starts no run of any kind, a studies member no selection;
+/// a selection that is empty or names a security that no run serves starts nothing.
+#[tokio::test]
+async fn the_levels_and_a_bad_selection_start_nothing() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    let study = here.services.studies(&here.anna).await.unwrap()[0].line.id;
+    let services = &here.services;
+    let rita = here.member("Rita", AccessLevel::ReadOnly).await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let a = tickers(&["A.SW"]);
+    let refused = |r: Result<(), Refusal>| matches!(r, Err(Refusal::NotAllowed));
+    assert!(refused(services.update_one(&rita, "A.SW").await.map(drop)));
+    assert!(refused(
+        services.refresh_price(&rita, study).await.map(drop)
+    ));
+    assert!(refused(
+        services.update_selection(&rita, &a).await.map(drop)
+    ));
+    assert!(refused(services.start_update(&rita).await.map(drop)));
+    assert!(refused(services.update_selection(&bob, &a).await.map(drop)));
+    assert!(refused(services.start_update(&bob).await.map(drop)));
+
+    // NESN.SW is fetched and not followed: no run serves it.
+    services.look_up(&here.anna, "NESN.SW").await.unwrap();
+    let sent = here.eodhd.seen().len();
+    for (selection, expected) in [
+        (vec![], "EmptySelection"),
+        (tickers(&["A.SW", "X.SW"]), "NotFollowed"),
+        (tickers(&["NESN.SW"]), "NotFollowed"),
+        (tickers(&["A.SW", "bad ticker"]), "InvalidTicker"),
+    ] {
+        let started = services.update_selection(&here.anna, &selection).await;
+        let refusal = format!("{:?}", started.map(|r| r.0).unwrap_err());
+        assert_eq!(refusal, expected, "{selection:?}");
+    }
+    let one = services.update_one(&bob, "NESN.SW").await;
+    assert!(matches!(one, Err(Refusal::NotFollowed)), "{one:?}");
+    assert!(
+        services
+            .update_state(&here.anna)
+            .await
+            .unwrap()
+            .runs
+            .is_empty()
+    );
+    assert_eq!(here.eodhd.seen().len(), sent);
+    here.db.remove().await;
+}
+
+/// E04-REQ-107 — the log gives the kind of each run.
+#[tokio::test]
+async fn the_log_gives_the_kind_of_each_run() {
+    let here = here().await.with_key().await;
+    three(&here).await;
+    here.update().await;
+    let (_, run) = here
+        .services
+        .update_selection(&here.anna, &tickers(&["A.SW"]))
+        .await
+        .unwrap();
+    run.await.unwrap();
+    here.services.update_one(&here.anna, "B.SW").await.unwrap();
+    let now = here.clock.now();
+    let job = here.db.shared_store().await;
+    let started = job.job().start_run("scheduled", None, now).await.unwrap();
+    job.job()
+        .end_run(started.unwrap(), None, now)
+        .await
+        .unwrap();
+    let runs = here.services.update_state(&here.anna).await.unwrap().runs;
+    let mut kinds: Vec<_> = runs.iter().map(|r| r.kind.as_str()).collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["manual", "one", "scheduled", "selection"]);
     here.db.remove().await;
 }

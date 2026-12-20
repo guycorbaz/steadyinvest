@@ -272,6 +272,27 @@ impl Store {
         &self.job
     }
 
+    /// What each phase of a run did for one security: the phase and the code of its cause, none
+    /// when it was updated.
+    pub async fn results_of(
+        &self,
+        run: Uuid,
+        security: Uuid,
+    ) -> Result<Vec<(String, Option<String>)>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT phase, cause FROM run_results WHERE run_id = $1 AND security_id = $2 \
+             ORDER BY recorded_at",
+        )
+        .bind(run)
+        .bind(security)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| Ok((r.try_get("phase")?, r.try_get("cause")?)))
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
+    }
+
     /// The last runs, the latest first (E04-REQ-20).
     pub async fn last_runs(&self, count: i64) -> Result<Vec<RunLine>, StoreError> {
         let rows = sqlx::query(
