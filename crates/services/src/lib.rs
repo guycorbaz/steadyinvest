@@ -127,6 +127,10 @@ pub enum Refusal {
     /// The split applies from a later day: there is nothing to decide before it.
     #[error("the split is only announced")]
     AnnouncedSplit,
+    /// No longer listed, and the stored figures rest on it: it waits until a member can keep it
+    /// (story 8; lead, 2026-12-20).
+    #[error("the split is in use")]
+    SplitInUse,
     #[error("the data provider does not answer")]
     ProviderUnreachable,
     /// The fetches of other members came first, and the limit of a request passed in line.

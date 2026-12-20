@@ -88,6 +88,10 @@ pub enum Rejection {
     NotWaiting,
     /// It applies from a later day only.
     Announced,
+    /// No longer listed, and the stored figures rest on it: rejecting it would bring back highs
+    /// and lows on the old shares beside restated earnings. It waits until a member can keep it
+    /// (story 8; lead, 2026-12-20).
+    InUse,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,8 +134,10 @@ fn utc_day(at: Timestamp) -> Date {
 ///   correction waits, and while the provider no longer lists its date, until a member decides.
 /// - A decision holds for the ratio, in every revision of the date. A rejection given because the
 ///   provider had withdrawn the entry ends when the provider lists it again: it waits.
-/// - An entry that came in the place of one that left the feed (same ratio, another date) replaces
-///   it once confirmed: a split that moved never rebases twice.
+/// - A confirmed entry replaces any entry of the same ratio on another date that the provider no
+///   longer lists, whenever either was first seen: a split that moved never rebases twice, also
+///   when the provider listed both dates for a while (lead, 2026-12-20). Kept as it is, such an
+///   entry is replaced all the same.
 fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
     let mut judged = Vec::with_capacity(entries.len());
     for dated in entries.chunk_by(|a, b| a.split.date == b.split.date) {
@@ -189,14 +195,20 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
             .iter()
             .rfind(|e| e.split.date == entries[i].split.date)
             .and_then(|e| e.listing);
-        let Some((false, since)) = gone else { continue };
+        let Some((false, _)) = gone else { continue };
+        let listed = |date: Date| {
+            let last = entries.iter().rfind(|e| e.split.date == date);
+            last.and_then(|e| e.listing)
+                .is_none_or(|(listed, _)| listed)
+        };
         let moved = entries.iter().zip(&judged).any(|(other, (state, _))| {
             *state == SplitState::Confirmed
                 && other.split.date != entries[i].split.date
                 && other.split.same_ratio(&entries[i].split)
-                && other.first_seen_at >= since
+                && listed(other.split.date)
         });
-        if judged[i].0 == SplitState::Unlisted && moved {
+        let in_place = matches!(judged[i].0, SplitState::Unlisted | SplitState::Confirmed);
+        if in_place && moved {
             judged[i] = (SplitState::Replaced, false);
         }
     }
@@ -564,10 +576,11 @@ impl Store {
         lock(&mut tx, &symbol).await?;
         let feeds = feeds(&mut tx, Some(security), now).await?;
         let open = feeds.iter().flat_map(Feed::open).find(|o| o.id == split);
-        let listed = match open.map(|o| o.state) {
-            Some(SplitState::Waiting) => true,
-            Some(SplitState::Unlisted) => false,
-            Some(SplitState::Announced) => return Ok(Rejection::Announced),
+        let listed = match open.map(|o| (o.state, o.in_use)) {
+            Some((SplitState::Waiting, _)) => true,
+            Some((SplitState::Unlisted, true)) => return Ok(Rejection::InUse),
+            Some((SplitState::Unlisted, false)) => false,
+            Some((SplitState::Announced, _)) => return Ok(Rejection::Announced),
             _ => return Ok(Rejection::NotWaiting),
         };
         sqlx::query(

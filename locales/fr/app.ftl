@@ -159,7 +159,7 @@ runs-failed-splits = Liste des splits, { $cause } : { $symbols }
 
 ## Splits that await a member
 
-splits-title = Splits à décider
+splits-title = Splits annoncés ou en attente de décision
 split-waiting = Split { $ratio } du { $date } en attente de confirmation. Alertes de cours suspendues.
 split-unlisted = Split { $ratio } du { $date } retiré de la liste du fournisseur, en attente de décision. Alertes de cours suspendues.
 split-announced = Split { $ratio } du { $date } annoncé. Rien n'est suspendu avant ce jour.
@@ -167,7 +167,7 @@ split-reject = Rejeter
 split-reject-of = Rejeter le split { $ratio } du { $date }, { $symbol }
 split-reject-title = Rejeter le split { $ratio } du { $date }, { $symbol } ?
 split-reject-explanation = Ne rejetez qu'une entrée qui n'est pas un split de ces actions, par exemple une scission. Laissez en attente un véritable split : il n'est pas encore possible de le confirmer.
-split-reject-in-use = Les cours hauts et bas annuels sont calculés avec ce split. Ceux qui sont enregistrés restent ; la prochaine recherche de la société ne l'utilise plus. Si le fournisseur le liste de nouveau, il attend de nouveau.
+split-in-use = Il ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui. Il attend qu'une version ultérieure permette à un membre de le confirmer tel qu'il est.
 split-reject-final = Aucun cours et aucun jugement ne change. Un rejet est définitif : rien ne l'annule.
 split-rejected = Split { $ratio } du { $date } rejeté, { $symbol }.
 
@@ -176,6 +176,7 @@ split-rejected = Split { $ratio } du { $date } rejeté, { $symbol }.
 cause-no-key = aucune clé
 cause-key-refused = clé refusée
 cause-not-in-plan = hors de l'abonnement EODHD
+cause-splits-not-in-plan = listes de splits hors de l'abonnement EODHD
 cause-unknown-ticker = symbole inconnu
 cause-limit-reached = limite du compte EODHD atteinte
 cause-budget-reached = budget du jour atteint
@@ -396,6 +397,7 @@ error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
 error-run-going = Une mise à jour est en cours.
 error-no-waiting-split = Ce split n'attend plus de décision.
 error-announced-split = Ce split s'applique à partir d'un jour ultérieur. Il peut être décidé dès ce jour.
+error-split-in-use = Ce split ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui.
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.
 error-provider-answer = La réponse d'EODHD ne peut pas être lue. Le journal du serveur en donne la raison.

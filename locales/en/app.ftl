@@ -160,7 +160,7 @@ runs-failed-splits = Split feed, { $cause }: { $symbols }
 
 ## Splits that await a member
 
-splits-title = Splits to decide
+splits-title = Splits announced or awaiting a decision
 split-waiting = Split { $ratio } of { $date } awaiting confirmation. Price alerts suspended.
 split-unlisted = Split { $ratio } of { $date } no longer listed by the provider, awaiting a decision. Price alerts suspended.
 split-announced = Split { $ratio } of { $date } announced. Nothing is suspended before that day.
@@ -168,7 +168,7 @@ split-reject = Reject
 split-reject-of = Reject the split { $ratio } of { $date }, { $symbol }
 split-reject-title = Reject the split { $ratio } of { $date }, { $symbol }?
 split-reject-explanation = Reject only an entry that is not a split of these shares, such as a spin-off. Leave a genuine split waiting: it cannot be confirmed yet.
-split-reject-in-use = The yearly highs and lows are calculated with this split. The stored ones stay; the next fetch of the company no longer uses it. If the provider lists it again, it waits again.
+split-in-use = It cannot be rejected: the stored yearly highs and lows are calculated with it. It waits until a later version lets a member keep it.
 split-reject-final = No price and no judgment changes. A rejection is final: nothing takes it back.
 split-rejected = Split { $ratio } of { $date } rejected, { $symbol }.
 
@@ -177,6 +177,7 @@ split-rejected = Split { $ratio } of { $date } rejected, { $symbol }.
 cause-no-key = no key
 cause-key-refused = key refused
 cause-not-in-plan = not in the EODHD subscription
+cause-splits-not-in-plan = split feeds not in the EODHD subscription
 cause-unknown-ticker = unknown ticker
 cause-limit-reached = limit of the EODHD account reached
 cause-budget-reached = daily budget reached
@@ -397,6 +398,7 @@ error-invalid-budget = Type a whole number of calls between 1 and { $max }.
 error-run-going = A run is going.
 error-no-waiting-split = This split no longer awaits a decision.
 error-announced-split = This split applies from a later day. It can be decided from that day on.
+error-split-in-use = This split cannot be rejected: the stored yearly highs and lows are calculated with it.
 error-provider-unreachable = EODHD does not answer. Try again in a moment.
 error-provider-busy = Other fetches from EODHD are under way. Try again in a moment.
 error-provider-answer = The answer of EODHD cannot be read. The log of the server gives the reason.

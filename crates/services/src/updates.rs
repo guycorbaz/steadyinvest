@@ -22,8 +22,8 @@ pub const DAILY_BUDGET_MAX: i32 = 1_000_000;
 pub const RUNS_SHOWN: i64 = 30;
 /// A security without a stored close gets those of this many years (E04-REQ-06).
 const FIRST_YEARS: i64 = 10;
-/// So many answers 403 in a row say that the key, not a security, is refused (epic Notes,
-/// 2026-12-20).
+/// So many answers 403 in a row say that the key, not a security, is refused, or on the split feeds
+/// that the subscription leaves them out (epic Notes, 2026-12-20).
 const REFUSED_IN_A_ROW: u32 = 3;
 
 /// What started a run.
@@ -72,6 +72,9 @@ pub enum Cause {
     KeyRefused,
     /// The key is good, and the subscription does not cover this security (an answer 403).
     NotInPlan,
+    /// Three split feeds in a row refused with an answer 403: the subscription covers no split
+    /// feed, whatever the key (lead, 2026-12-20). An answer 401 stays `KeyRefused`.
+    SplitsNotInPlan,
     UnknownTicker,
     LimitReached,
     BudgetReached,
@@ -89,10 +92,11 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::NoKey,
         Self::KeyRefused,
         Self::NotInPlan,
+        Self::SplitsNotInPlan,
         Self::UnknownTicker,
         Self::LimitReached,
         Self::BudgetReached,
@@ -110,6 +114,7 @@ impl Cause {
             Self::NoKey => "no_key",
             Self::KeyRefused => "key_refused",
             Self::NotInPlan => "not_in_plan",
+            Self::SplitsNotInPlan => "splits_not_in_plan",
             Self::UnknownTicker => "unknown_ticker",
             Self::LimitReached => "limit_reached",
             Self::BudgetReached => "budget_reached",
@@ -128,6 +133,7 @@ impl Cause {
         match self {
             Self::NoKey
             | Self::KeyRefused
+            | Self::SplitsNotInPlan
             | Self::LimitReached
             | Self::BudgetReached
             | Self::Server
@@ -324,7 +330,12 @@ impl Work {
             if let Some(cause) = cause.filter(|c| c.stops_the_run()) {
                 done = Err(cause);
             } else if refused == REFUSED_IN_A_ROW {
-                done = Err(Cause::KeyRefused);
+                // On the split feeds, the subscription leaves them out; on prices, the key is
+                // refused (lead, 2026-12-20).
+                done = Err(match phase {
+                    Phase::Splits => Cause::SplitsNotInPlan,
+                    _ => Cause::KeyRefused,
+                });
             }
         }
         done

@@ -78,6 +78,7 @@ impl From<Refusal> for Answer {
             Refusal::RunGoing => Self::new(StatusCode::CONFLICT, "run_going"),
             Refusal::NoWaitingSplit => Self::new(StatusCode::CONFLICT, "no_waiting_split"),
             Refusal::AnnouncedSplit => Self::new(StatusCode::CONFLICT, "announced_split"),
+            Refusal::SplitInUse => Self::new(StatusCode::CONFLICT, "split_in_use"),
             Refusal::ProviderUnreachable => {
                 Self::new(StatusCode::BAD_GATEWAY, "provider_unreachable")
             }

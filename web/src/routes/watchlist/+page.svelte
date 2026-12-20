@@ -127,7 +127,7 @@
 						<dt class="text-muted">{t('watchlist-zone')}</dt>
 						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
 					</dl>
-					<WaitingSplits splits={line.open_splits} {read} />
+					<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
 				</li>
 			{/each}
 		</ul>
@@ -183,7 +183,7 @@
 						<!-- A row of its own: the name of the line stays its symbol and its company. -->
 						<tr class="splits">
 							<td colspan={changes ? 6 : 5} class="px-3 pb-2">
-								<WaitingSplits splits={line.open_splits} {read} />
+								<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
 							</td>
 						</tr>
 					</tbody>

@@ -99,7 +99,9 @@ impl Services {
     }
 
     /// Reject a waiting split, with the member's name and the date (E04-REQ-32). No price and no
-    /// judgment changes; no lock of a study is needed.
+    /// judgment changes; no lock of a study is needed. A split no longer listed whose figures are
+    /// in use is refused: rejecting it would bring back highs and lows on the old shares beside
+    /// restated earnings per share.
     pub async fn reject_split(&self, caller: &Caller, split: Uuid) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
         let now = self.clock.now();
@@ -110,6 +112,7 @@ impl Services {
             }
             Rejection::NotWaiting => Err(Refusal::NoWaitingSplit),
             Rejection::Announced => Err(Refusal::AnnouncedSplit),
+            Rejection::InUse => Err(Refusal::SplitInUse),
         }
     }
 }
