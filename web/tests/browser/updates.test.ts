@@ -224,7 +224,8 @@ test('a member updates one security, and an administrator a selection', async ({
 	await anna.setViewportSize({ width: 1280, height: 720 });
 
 	// The log names the kinds, in French, then in English; the pause goes back to one second.
-	await openAdministration(anna, 'Fournisseur de données');
+	await anna.goto('/provider');
+	await expect(anna.getByRole('heading', { name: 'Mises à jour' })).toBeVisible();
 	const rows = anna.getByRole('row');
 	// The end of the selection, read again until it is there.
 	await expect
