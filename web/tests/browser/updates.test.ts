@@ -45,7 +45,7 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 
 	const used = first.getByText(/^\d+ appels utilisés aujourd'hui sur 10\D000\./);
 	await expect(used).toBeVisible();
-	await first.getByLabel('Appels par jour').fill('500');
+	await first.getByRole('spinbutton', { name: 'Appels par jour' }).fill('500');
 	await first.getByRole('button', { name: 'Enregistrer le budget' }).click();
 	await expect(first.getByText('Le budget est enregistré.')).toBeVisible();
 	await expect(first.getByText(/^\d+ appels utilisés aujourd'hui sur 500\./)).toBeVisible();
