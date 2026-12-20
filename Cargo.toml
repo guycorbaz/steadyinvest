@@ -8,7 +8,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.100"          # MSRV — edition 2024 needs ≥1.85; pinned deps need a recent stable
