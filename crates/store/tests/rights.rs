@@ -1,4 +1,5 @@
-//! E02-REQ-05 — the application role reads and adds history, and cannot change it.
+//! E02-REQ-05 — the application role reads and adds history, and cannot change it. AD-7 — the role
+//! of the job writes facts, splits, rates, runs and the call count, and nothing else.
 
 use steadyinvest_store::Store;
 use steadyinvest_store::testing::TestDatabase;
@@ -36,6 +37,9 @@ async fn the_application_cannot_change_or_delete_history() {
         "UPDATE study_concern_withdrawals SET withdrawn_at = now()",
         "DELETE FROM study_concern_withdrawals",
         "UPDATE securities SET symbol = 'other'",
+        "UPDATE provider_calls SET calls = 1",
+        "DELETE FROM provider_stops",
+        "DELETE FROM runs",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
@@ -57,6 +61,69 @@ async fn the_application_cannot_change_or_delete_history() {
         store.tables_with_right("DELETE").await,
         ["sessions", "sign_in_failures"]
     );
+    db.remove().await;
+}
+
+/// E04-REQ-16, E04-REQ-17 — the list is the whole of it: a new table is refused until it is listed.
+#[tokio::test]
+async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
+    const WRITABLE: [&str; 8] = [
+        "exchange_rates",
+        "facts",
+        "provider_calls",
+        "provider_stops",
+        "run_ends",
+        "run_results",
+        "runs",
+        "splits",
+    ];
+    let db = TestDatabase::create().await;
+    let store = db.store().await;
+    let job = store.job();
+    assert_eq!(job.tables_with_right("INSERT").await, WRITABLE);
+    for right in ["UPDATE", "DELETE", "TRUNCATE"] {
+        assert_eq!(job.tables_with_right(right).await, [""; 0], "{right}");
+    }
+    let refused = async |statement: &str| {
+        let refused = job.run_as_job(statement).await.expect_err(statement);
+        let code = refused.as_database_error().and_then(|e| e.code());
+        assert_eq!(code.as_deref(), Some("42501"), "{statement}: {refused}");
+    };
+    // PostgreSQL itself accepts or refuses each table, whatever the lists above say.
+    for table in store.tables_with_right("SELECT").await {
+        let statement = format!("INSERT INTO {table} SELECT * FROM {table}");
+        if WRITABLE.contains(&table.as_str()) {
+            job.run_as_job(&statement).await.expect(&statement);
+        } else {
+            refused(&statement).await;
+        }
+    }
+    for statement in [
+        "UPDATE studies SET company_name = 'other'",
+        "UPDATE study_revisions SET judgment = '{}'",
+        "DELETE FROM study_revision_facts",
+        "INSERT INTO study_validations VALUES (gen_random_uuid(), '{}')",
+        "UPDATE study_edit_sessions SET token = gen_random_uuid()",
+        "INSERT INTO study_edit_session_ends VALUES (gen_random_uuid(), now(), 'idle', NULL)",
+        "INSERT INTO study_notes VALUES \
+         (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), now(), 'x', true, NULL)",
+        "INSERT INTO study_concern_withdrawals VALUES (gen_random_uuid(), gen_random_uuid(), now())",
+        "INSERT INTO watchlist_events VALUES \
+         (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'remove', now())",
+        "UPDATE members SET access_level = 'administrator'",
+        "INSERT INTO sessions VALUES ('x', gen_random_uuid(), now(), now())",
+        "INSERT INTO provider_budgets VALUES (gen_random_uuid(), 9, gen_random_uuid(), now())",
+        "UPDATE facts SET value = 0",
+        "DELETE FROM facts",
+        "UPDATE provider_calls SET calls = 1",
+        "DELETE FROM provider_stops",
+        "SELECT password_hash FROM members",
+        "SELECT token_hash FROM sessions",
+        "CREATE TABLE mine (a int)",
+        "CREATE TEMPORARY TABLE mine (a int)",
+    ] {
+        refused(statement).await;
+    }
     db.remove().await;
 }
 

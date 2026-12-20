@@ -5,6 +5,7 @@
 
 mod accounts;
 mod backup;
+mod calls;
 mod mail;
 mod members;
 mod notes;
@@ -14,9 +15,11 @@ mod securities;
 mod studies;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod updates;
 
 pub use accounts::{Member, NewMember};
 pub use backup::{BackupError, BackupFile, Backups, Content, Kind};
+pub use calls::{Admission, Call, DayOfCalls};
 pub use mail::MailSettings;
 pub use members::Change;
 pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
@@ -27,6 +30,7 @@ pub use studies::{
     Pinned, Revision, RevisionState, SessionEnd, SessionRevision, Signal, StoredStudy, StudyLine,
     TYPED, Validation, Written, YEARLY_KINDS,
 };
+pub use updates::{FailedSecurity, JobStore, RunLine, RunSecurity, StartedRun};
 
 use jiff::Timestamp;
 use sqlx::migrate::Migrator;
@@ -114,10 +118,11 @@ async fn structure(db: &mut PgConnection) -> Result<Option<i64>, sqlx::Error> {
         .await
 }
 
-/// The database, reached as the application role.
+/// The database, reached as the application role; a run reaches it as the role of the job (AD-7).
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
+    job: JobStore,
 }
 
 impl Store {
@@ -147,14 +152,20 @@ impl Store {
             }
             return Err(e.into());
         }
-        let (user, password) = rights::prepare(&mut owner, &access.database).await?;
+        let roles = rights::prepare(&mut owner, &access.database).await?;
         owner.close().await?;
         let pool = PgPoolOptions::new()
             .max_connections(8)
             .acquire_timeout(Duration::from_secs(5))
-            .connect_with(access.options().username(&user).password(&password))
+            .connect_with(roles.application.sign_in(access.options()))
             .await?;
-        Ok((Self { pool }, backup))
+        // Opened at the first run: most of the day, the job does nothing.
+        let job = PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_lazy_with(roles.job.sign_in(access.options()));
+        let job = JobStore { pool: job };
+        Ok((Self { pool, job }, backup))
     }
 
     /// Connect beside a running server, as the owner, for a command on the machine. It prepares
@@ -165,11 +176,14 @@ impl Store {
             .acquire_timeout(CONNECT_WAIT)
             .connect_with(access.options())
             .await?;
-        Ok(Self { pool })
+        // No run starts beside a server; the role of the job has its password in that server only.
+        let job = JobStore { pool: pool.clone() };
+        Ok(Self { pool, job })
     }
 
     /// Give back the connections.
     pub async fn close(self) {
+        self.job.pool.close().await;
         self.pool.close().await;
     }
 

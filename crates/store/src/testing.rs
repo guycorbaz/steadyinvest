@@ -1,9 +1,9 @@
 //! A throwaway database for each test.
 
-use crate::{Access, Backups, MIGRATIONS, Store};
+use crate::{Access, Backups, JobStore, MIGRATIONS, Store};
 use jiff::Timestamp;
 use sqlx::migrate::Migrator;
-use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
+use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection, PgPool};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -139,6 +139,21 @@ impl TestDatabase {
             .expect(statement);
     }
 
+    /// A fingerprint of every row of a table: two equal ones hold the same rows.
+    pub async fn digest(&self, table: &str) -> String {
+        let mut db = PgConnection::connect_with(&self.access.options())
+            .await
+            .expect("the test database answers");
+        let statement = format!(
+            "SELECT count(*) || ':' || md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) \
+             FROM {table} t"
+        );
+        sqlx::query_scalar(AssertSqlSafe(statement))
+            .fetch_one(&mut db)
+            .await
+            .expect(table)
+    }
+
     /// Remove the database, its role and the folders. A failed test leaves them for a look.
     pub async fn remove(self) {
         std::fs::remove_dir_all(&self.folder).expect("remove the backup folder");
@@ -150,6 +165,7 @@ impl TestDatabase {
         for statement in [
             format!("DROP DATABASE {name} WITH (FORCE)"),
             format!("DROP ROLE IF EXISTS {name}_app"),
+            format!("DROP ROLE IF EXISTS {name}_job"),
             format!("DROP ROLE IF EXISTS {name}_owner"),
         ] {
             db.execute(AssertSqlSafe(statement))
@@ -162,10 +178,7 @@ impl TestDatabase {
 impl Store {
     /// Run one statement as the application role.
     pub async fn run_as_application(&self, statement: &str) -> Result<u64, sqlx::Error> {
-        Ok(sqlx::query(AssertSqlSafe(statement.to_string()))
-            .execute(&self.pool)
-            .await?
-            .rows_affected())
+        run(&self.pool, statement).await
     }
 
     /// The columns of type `real` or `double precision`, as `table.column`.
@@ -181,13 +194,36 @@ impl Store {
 
     /// The tables on which the application role holds a right.
     pub async fn tables_with_right(&self, right: &str) -> Vec<String> {
-        sqlx::query_scalar(
-            "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace \
-             AND relkind = 'r' AND has_table_privilege(oid, $1) ORDER BY 1",
-        )
-        .bind(right)
-        .fetch_all(&self.pool)
-        .await
-        .expect("read the rights")
+        tables_with_right(&self.pool, right).await
     }
+}
+
+impl JobStore {
+    /// Run one statement as the role of the job.
+    pub async fn run_as_job(&self, statement: &str) -> Result<u64, sqlx::Error> {
+        run(&self.pool, statement).await
+    }
+
+    /// The tables on which the role of the job holds a right.
+    pub async fn tables_with_right(&self, right: &str) -> Vec<String> {
+        tables_with_right(&self.pool, right).await
+    }
+}
+
+async fn run(pool: &PgPool, statement: &str) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(AssertSqlSafe(statement.to_string()))
+        .execute(pool)
+        .await?
+        .rows_affected())
+}
+
+async fn tables_with_right(pool: &PgPool, right: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace \
+         AND relkind = 'r' AND has_table_privilege(oid, $1) ORDER BY 1",
+    )
+    .bind(right)
+    .fetch_all(pool)
+    .await
+    .expect("read the rights")
 }

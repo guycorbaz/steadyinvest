@@ -2,8 +2,8 @@
 //! (INV-4); only the fold state of a member changes.
 
 use crate::securities::{
-    Fact, NewFact, add_typed_fact, facts_of, insert_security, latest_profile, lock, profile_up_to,
-    security,
+    Fact, NewFact, add_typed_fact, facts_of_study, insert_security, latest_profile, lock,
+    profile_up_to, security,
 };
 use crate::{Store, StoreError};
 use jiff::{SignedDuration, Timestamp};
@@ -1197,17 +1197,14 @@ impl Store {
         // The profile and the facts known when the revision was written, for an earlier one.
         let then = number.map(|_| at);
         let profile = profile_up_to(&mut db, security, then).await?;
-        let mut facts = facts_of(&mut db, security).await?;
+        // For an earlier revision, the facts known when it was written: its price and trailing EPS
+        // were the latest of then.
+        let facts = facts_of_study(&mut db, security, then).await?;
         let editor = match number {
             None => editor(&mut db, id).await?,
             // An earlier revision is for reading: nobody edits it.
             Some(_) => None,
         };
-        if number.is_some() {
-            // The facts known when the revision was written: its price and trailing EPS were
-            // the latest of then.
-            facts.retain(|f| f.first_seen_at <= at);
-        }
         let validation = last_validation(&mut db, id, number).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
         Ok(Some(StoredStudy {

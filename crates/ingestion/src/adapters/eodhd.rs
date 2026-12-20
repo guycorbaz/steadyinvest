@@ -157,7 +157,9 @@ impl MarketDataProvider for EodhdProvider {
             "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
             self.base_url
         );
-        let fundamentals = self.get(&fundamentals_url, ticker, FUNDAMENTALS_CALLS).await?;
+        let fundamentals = self
+            .get(&fundamentals_url, ticker, FUNDAMENTALS_CALLS)
+            .await?;
         let prices = self.get(&eod_url, ticker, OTHER_CALLS).await?;
         // G1 H (#237, owner decision 10): a failed split request stays a HARD failure — the prices
         // cannot be put at today's share scale without it — but it is NAMED as the split history's
