@@ -59,9 +59,10 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 		'5'
 	);
 	await expect(length).toHaveText('Une mise à jour des 2 titres suivis ou étudiés dure environ 20 secondes.');
-	await first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' }).fill('61');
-	await first.getByRole('button', { name: 'Enregistrer la pause' }).click();
-	await expect(first.getByText('Tapez un nombre entier de secondes entre 1 et 60.')).toBeVisible();
+	// Past 60 s the browser holds the form back; the server refuses it too (`http.rs`).
+	const seconds = first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' });
+	await seconds.fill('61');
+	expect(await seconds.evaluate((e: HTMLInputElement) => e.checkValidity())).toBe(false);
 	await first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' }).fill('1');
 	await first.getByRole('button', { name: 'Enregistrer la pause' }).click();
 	await expect(first.getByText(/^La pause est enregistrée\./)).toBeVisible();
