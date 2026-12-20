@@ -778,6 +778,10 @@ async fn an_update_leaves_a_validated_study_as_it_was() {
     editing.enter(price("75")).await;
     editing.enter(rationale("Steady.")).await;
     editing.validate().await.unwrap();
+    here.services
+        .stop_following(&bob, "DIGEST.SW")
+        .await
+        .unwrap();
     let lock = editing.lock.token;
     here.clock.advance(SignedDuration::from_secs(20));
     here.services.signal(&bob, editing.id, lock).await.unwrap();
