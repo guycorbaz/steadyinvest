@@ -74,9 +74,9 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 		page.getByRole('button', { name: '3. Historique cours / bénéfice' })
 	).toHaveAttribute('aria-expanded', 'false');
 
-	// The price, refreshed with one request.
+	// The price, refreshed by a run of one security: its split feed, the pause of a run, its prices.
 	await page.getByRole('button', { name: 'Actualiser le cours' }).click();
-	await expect(page.getByText('Le cours est actualisé.')).toBeVisible();
+	await expect(page.getByText('Le cours est actualisé.')).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByText('121.80 CHF du 18.12.2026', { exact: true })).toBeVisible();
 
 	// Another number format.
