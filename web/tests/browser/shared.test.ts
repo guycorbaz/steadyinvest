@@ -212,7 +212,8 @@ test('the end warning offers Keep editing, and an end keeps the field not confir
 	// A warning by its word and its sign, with a countdown (UX review 2026-12-18, item 8).
 	const warning = gina.locator('[data-warning]');
 	await expect(warning).toContainText(
-		new RegExp(`^⚠\\s*Attention:\\s*Editing ends at ${time} without more input\\.`),
+		// Past midnight the page puts the date before the time.
+		new RegExp(`^⚠\\s*Attention:\\s*Editing ends at (?:\\d\\d\\.\\d\\d\\.\\d{4} )?${time} without more input\\.`),
 		{ timeout: 8000 }
 	);
 	await expect(warning.locator('[data-countdown]')).toHaveText(/^\(in 1 min \d\d s\)$/);
