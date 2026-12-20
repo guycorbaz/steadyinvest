@@ -158,6 +158,7 @@ runs-stopped = Stopped: { $cause }
 runs-failed-with = { $cause }: { $symbols }
 cause-no-key = no key
 cause-key-refused = key refused
+cause-not-in-plan = not in the EODHD subscription
 cause-unknown-ticker = unknown ticker
 cause-limit-reached = limit of the EODHD account reached
 cause-budget-reached = daily budget reached
@@ -167,7 +168,7 @@ cause-unreadable-answer = unreadable answer
 cause-no-close = no closing price in the answer
 cause-no-unit = unit of the price unknown, fetch the company first
 cause-server = error of the server, see its log
-cause-server-stopped = stopped with the server
+cause-server-stopped = the server was shut down or restarted
 
 watchlist-title = Watchlist
 watchlist-ticker = Ticker with its exchange suffix

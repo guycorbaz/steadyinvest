@@ -27,6 +27,8 @@
 	let open = true;
 	/** The page follows a run under way, whoever started it. */
 	let following: Promise<void> | null = null;
+	/** The run that this page started, until a read lists it. */
+	let expected: string | null = null;
 
 	const FOLLOW_MS = 1000;
 	/** Failed reads in a row before the page says why and asks less often. */
@@ -44,14 +46,19 @@
 		startFollowing();
 	}
 
+	/** A read that left before the start of the expected run says nothing of it. */
+	const underWay = () =>
+		found !== null &&
+		(found.running || (expected !== null && !found.runs.some((r) => r.id === expected)));
+
 	function startFollowing() {
-		if (found?.running && !following) following = follow().finally(() => (following = null));
+		if (underWay() && !following) following = follow().finally(() => (following = null));
 	}
 
 	/** The page asks until the run ends, also over a restart of the server. */
 	async function follow() {
 		let failures = 0;
-		while (open && found?.running) {
+		while (open && underWay()) {
 			await new Promise((done) => setTimeout(done, failures < TRIES ? FOLLOW_MS : SLOW_MS));
 			if (!open) return;
 			const failed = await session.attempt(take);
@@ -67,12 +74,16 @@
 	}
 
 	async function saveBudget() {
-		await saveDailyBudget(Number(budget));
-		await read();
+		const saved = Number(budget);
+		await saveDailyBudget(saved);
+		// Saved: a read that fails now changes nothing to that, and the next one shows the calls.
+		if (found) found.budget = saved;
+		await session.attempt(read);
 	}
 
 	async function update() {
 		made = '';
+		expected = null;
 		let started: string;
 		try {
 			started = (await startRun()).id;
@@ -81,9 +92,12 @@
 			await session.attempt(read);
 			throw e;
 		}
+		expected = started;
 		if (found) found.running = true;
-		startFollowing();
-		await following;
+		while (open && underWay()) {
+			startFollowing();
+			await following;
+		}
 		if (!open) return;
 		// The discriminator rule: the result is this run's only if it bears its identifier.
 		const run = found?.runs.find((r) => r.id === started);
@@ -161,7 +175,8 @@
 	<section class="mt-10" aria-labelledby="runs">
 		<h2 id="runs" class="text-lg font-semibold">{t('runs-title')}</h2>
 		<p class="mt-2 max-w-2xl">{t('runs-explanation')}</p>
-		{#if found.running}<p class="mt-2" role="status">{t('runs-going')}</p>{/if}
+		<!-- Always there: a screen reader announces a change in a place that it knows already. -->
+		<p class="mt-2 empty:hidden" role="status">{found.running ? t('runs-going') : ''}</p>
 		<div class="mt-4"><Form action={t('runs-start')} done={made} send={update} /></div>
 		{#if found.runs.length === 0}
 			<p class="mt-6">{t('runs-none')}</p>

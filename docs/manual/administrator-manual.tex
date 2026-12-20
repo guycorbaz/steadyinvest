@@ -284,34 +284,35 @@ If the file has a \texttt{server} part already, add the new lines to that part. 
 
 steadyinvest reads statements and prices from EODHD with the key of your EODHD account. Open \textbf{Data provider} in the \textbf{Administration} menu of the top bar, type the key and choose \textbf{Save the key}. The page never shows it again; it says only that a key is saved. Type another key to replace it.
 
-The server sends one request to EODHD at a time, with a pause of at least one second between two, so that the account never sees a burst of requests. A fetch of a company takes three requests.
+The server sends one request to EODHD at a time, with a pause of at least one second between two, so that the account never sees a burst of requests. The first request after a start waits for that pause too. When a request gets no answer in time, the next one waits ten seconds. A fetch of a company takes three requests.
+
+\begin{caution}
+The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_private}, like the SMTP password. No backup contains it, and the log never shows it.
+\end{caution}
 
 \subsection{Update now}
 
-\textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last session that an update stored. A security without any price gets those of the last ten years. Each security takes one request, so an update of fifty securities lasts about a minute. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{A run is going}. Updates start only when you choose this button.
+\textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last session that an update stored. The first update of a security starts at the first session that a fetch stored. A security without a closing price gets those of the last ten years; a company that was fetched has one already, so its earlier prices are not read. Each security takes one request, so an update of fifty securities lasts about a minute. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{A run is going}. Updates start only when you choose this button.
 
 Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts but no study, note or account.
 
 The table shows the last 30 updates: start, end, securities updated and not updated, and the calls used. Choose the number under \textbf{Not updated} to read the causes:
 
 \begin{itemize}
-    \item \emph{Unknown ticker}, \emph{unreadable answer}, \emph{no closing price in the answer}, \emph{error at EODHD} or \emph{EODHD does not answer}: this security keeps its last price, and the update goes on with the next one. No request is sent twice in one update.
-    \item \emph{Unit of the price unknown}: the exchange may quote in hundredths, such as pence. Fetch the company once on the watchlist.
+    \item \emph{Unknown ticker}, \emph{unreadable answer}, \emph{no closing price in the answer}, \emph{error at EODHD}, \emph{EODHD does not answer} or \emph{not in the EODHD subscription}: this security keeps its last price, and the update goes on with the next one. No request is sent twice in one update. When EODHD refuses three securities in a row as not in the subscription, the update stops with \emph{key refused}.
+    \item \emph{Unit of the price unknown}: the exchange may quote in hundredths, such as pence, and no fetch has described the security. Fetch the company once on the watchlist.
     \item \emph{No key}, \emph{key refused}, \emph{limit of the EODHD account reached} or \emph{daily budget reached}: the update stops, and the securities left bear the same cause.
-    \item \emph{Stopped with the server}: what was stored before the stop is kept. Choose \textbf{Update now} again.
+    \item \emph{Error of the server, see its log}: the server or its database failed, and the update stopped. What was stored before is kept.
+    \item \emph{The server was shut down or restarted}: what was stored before the stop is kept. Choose \textbf{Update now} again.
 \end{itemize}
 
 \subsection{Daily call budget}\label{budget}
 
 EODHD counts the calls of your account for each day in universal time: 10 for the statements of a company, 1 for any other request. The server keeps the same count, failed requests included, and shows it on the page. Compare it with the figure in your EODHD account after the first updates; other programs that use the same key count there only.
 
-A request that would pass the daily budget is not sent, whether an update or a member asks for it. The budget is 10\,000 calls until you save another one. Fetching a company takes 12 calls.
+A request that would pass the daily budget is not sent, whether an update or a member asks for it. The budget is 10\,000 calls until you save another one. Fetching a company takes 12 calls; with fewer calls left, the fetch sends nothing.
 
 When EODHD answers that the limit of the account is reached, the server sends no request at all before 00:00 universal time. The count and this stop are kept when the server restarts.
-
-\begin{caution}
-The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_private}, like the SMTP password. No backup contains it, and the log never shows it.
-\end{caution}
 
 \section{Backups}
 

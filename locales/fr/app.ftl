@@ -157,6 +157,7 @@ runs-stopped = Arrêtée : { $cause }
 runs-failed-with = { $cause } : { $symbols }
 cause-no-key = aucune clé
 cause-key-refused = clé refusée
+cause-not-in-plan = hors de l'abonnement EODHD
 cause-unknown-ticker = symbole inconnu
 cause-limit-reached = limite du compte EODHD atteinte
 cause-budget-reached = budget du jour atteint
@@ -166,7 +167,7 @@ cause-unreadable-answer = réponse illisible
 cause-no-close = aucun cours de clôture dans la réponse
 cause-no-unit = unité du cours inconnue, cherchez d'abord la société
 cause-server = erreur du serveur, voir son journal
-cause-server-stopped = arrêtée avec le serveur
+cause-server-stopped = le serveur a été éteint ou redémarré
 
 watchlist-title = Liste de suivi
 watchlist-ticker = Symbole avec le suffixe de sa bourse

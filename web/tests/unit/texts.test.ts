@@ -37,7 +37,7 @@ test('the names put together at run time exist', () => {
 		const matched = body!.slice(0, body!.indexOf('\n}')).matchAll(/Self::\w+ => "(\w+)"/g);
 		return [...matched].map((m) => m[1]!.replaceAll('_', '-'));
 	};
-	expect(codes('Cause')).toHaveLength(12);
+	expect(codes('Cause')).toHaveLength(13);
 	expect(codes('RunKind')).toContain('manual');
 	levels.push(...codes('Cause').map((code) => `cause-${code}`));
 	levels.push(...codes('RunKind').map((code) => `runs-kind-${code}`));

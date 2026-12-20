@@ -86,7 +86,22 @@ context:
 
 ## Plan Change Log
 
+- 2026-12-20, lead: a 403 fails its security only; the matrix row "401, 403" reads as the story's table now does.
+
 ## Review Triage Log
+
+Two independent reviews of PR #326 at bb14670, 2026-12-20, fifteen findings, each confirmed in the code:
+
+- high, patched: the HTTP client followed redirects, unpaced and uncounted, and sent the address with the key as `Referer`. Neither happens now; tests with a constructed 302.
+- medium, patched: a fetched line in the major unit on London, Johannesburg or Tel Aviv was refused for ever, in a run and by "Refresh price". Only a security that no fetch described is.
+- medium, decided by the lead: 403 (see Design Notes).
+- medium, patched: the stop after a limit could be lost with its request or with a failed write. A task of its own writes it, and the next request writes it again while only memory holds it.
+- medium, patched: no pause at the start of a process; one second after a request that this side gave up. Now one pause, and 10 s.
+- low, patched: a company fetch could spend 10 calls and stop at the budget. Its 12 must fit before the first; a run beside it may still take calls between its requests.
+- low, patched: a run that broke off, or whose end the database refused, read as "stopped with the server". It bears `server`; an end refused is kept in memory and written at the next read or start. After a restart it reads as stopped with the server: nothing else is known of it then.
+- low, patched: the stand-in answered in no time; a member who leaves during a run had no test.
+- low, patched: manual, wording of the server stop, a failed read after a saved budget, a late read over a started run, the place of the status message.
+- low, patched: digests of three more tables, the rights seen through views, partitions, columns, sequences, functions and memberships, the migration of a filled database.
 
 Quick lens, 2026-12-20, eight findings:
 
@@ -108,7 +123,7 @@ Choices made without a human (lead's mandate); the report names them.
 - **One run at a time:** a PostgreSQL advisory lock on its own connection (AD-12); it ends with that connection.
 - **A stop gives its cause to every security left**, so each security has a result. A stop of the server, or of its database, ends the run at once: the securities left have no result, and the run bears the cause.
 - **Where a security starts.** "Refresh price" stores one session and may leave a hole before it. So a run starts at the latest session that a run stored; without one, at the first session that a fetch stored. This reaches back to the latest stored session or further, in the same single request. A price typed by a member is not a stored close.
-- **401 and 403 both stop the run as `key_refused`** (verification table of this story). Story 4's table keeps going after a 403 for one security: to settle there.
+- **401 stops the run as `key_refused`; 403 fails its security as `not_in_plan`**, and three in a row stop the run as `key_refused` (lead, 2026-12-20, owner to confirm). A security without an answer of EODHD neither adds to the three nor starts them again.
 - **No key:** the run is recorded with the cause `no_key` and sends nothing (E04-REQ-45, ready for story 4).
 - **Two causes beyond E04-REQ-41:** `no_close` (an answer without any close) and `no_unit` (a venue that quotes in hundredths, unit not learned yet): a wrong name would mislead (review checklist, 1).
 - `splits` and `exchange_rates` are created empty: the rights of E04-REQ-16 can only be given and tested on tables that exist. Stories 2 and 5 may alter them freely.
