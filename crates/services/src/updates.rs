@@ -835,14 +835,25 @@ mod tests {
             .await;
         assert_eq!(held().await, [None, Some(Cause::Server)]);
         assert_eq!(store.last_runs(1).await.unwrap()[0].ended_at, None);
-        // A page that goes away while it writes them loses none.
+        // A page that goes away while it writes them loses none. The database holds the insert,
+        // however fast it answers: a session of the owner keeps the table locked meanwhile.
         {
-            let mut place = services.run_place.lock().await;
-            tokio::select! {
-                biased;
-                () = services.write_ends(&mut place) => unreachable!("it waits for the database"),
-                () = std::future::ready(()) => {}
+            let mut held = db.hold_table("run_ends").await;
+            {
+                let mut place = services.run_place.lock().await;
+                let mut writing = std::pin::pin!(services.write_ends(&mut place));
+                loop {
+                    let poll = std::future::poll_fn(|cx| {
+                        std::task::Poll::Ready(writing.as_mut().poll(cx))
+                    });
+                    assert!(poll.await.is_pending(), "it waits for the database");
+                    if held.waited_for().await {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
             }
+            held.release().await;
         }
         assert_eq!(held().await, [None, Some(Cause::Server)]);
         db.run_as_owner(&format!("GRANT INSERT ON run_ends TO {job}"))
