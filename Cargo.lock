@@ -2191,7 +2191,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "steadyinvest-contract"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "proptest",
  "rust_decimal",
@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "steadyinvest-core"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "proptest",
  "rust_decimal",
@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "steadyinvest-ingestion"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "jiff",
  "reqwest",
@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "steadyinvest-mail"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "base64 0.22.1",
  "lettre",
@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "steadyinvest-report"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "fluent-bundle",
  "jiff",
@@ -2259,7 +2259,7 @@ dependencies = [
 
 [[package]]
 name = "steadyinvest-server"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "axum",
  "jiff",
@@ -2277,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "steadyinvest-services"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "argon2",
  "axum",
@@ -2305,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "steadyinvest-store"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "getrandom 0.4.4",
  "jiff",
