@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, Caller, Entry, Language, MailSettings, Member, NumberFormat, Profile, Refusal,
-    STOPPED, Services, Session, StudyRequest, verdict_position, verdict_ratio,
+    STOPPED, Services, Session, StudyRequest, open_splits_json, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -73,6 +73,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/securities/fetch", post(look_up))
         .route("/watchlist", get(watchlist).post(follow))
         .route("/watchlist/remove", post(stop_following))
+        .route("/splits/{id}/rejection", post(reject_split))
         .route("/number-format", put(set_number_format))
         .route("/studies", get(studies).post(create_study))
         .route("/studies/{id}", get(study))
@@ -666,6 +667,7 @@ async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Va
         "limit_reached": state.limit_reached,
         "running": state.running,
         "runs": runs,
+        "open_splits": open_splits_json(&state.open_splits),
     })))
 }
 
@@ -732,6 +734,7 @@ async fn look_up(
 async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
     let positions = shared.services.validated_positions(&caller).await?;
+    let open = shared.services.open_splits(&caller).await?;
     let lines: Vec<Value> = shared
         .services
         .watchlist(&caller)
@@ -755,6 +758,8 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                 "followed_by": line.followed_by,
                 "followed_at": line.followed_at.to_string(),
                 "study": line.study,
+                "open_splits":
+                    open_splits_json(open.iter().filter(|w| w.symbol == line.symbol)),
             })
         })
         .collect();
@@ -781,6 +786,17 @@ async fn stop_following(
         .services
         .stop_following(&caller, &body(sent)?.ticker)
         .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// E04-REQ-32 — a member rejects a waiting split.
+async fn reject_split(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    split: Id,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared.services.reject_split(&caller, id(split)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

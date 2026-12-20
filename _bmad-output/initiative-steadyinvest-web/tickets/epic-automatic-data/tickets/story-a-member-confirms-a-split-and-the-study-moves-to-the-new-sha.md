@@ -77,3 +77,6 @@ Verify: The owner confirms a real split of a studied security: the estimated EPS
 - Assumption: no new validation after a confirmed split (r2-naic); the validation is compared on rescaled figures (epic Notes).
 - Assumption: the per-share judgments are estimated high and low EPS, recent severe low and present dividend (epic Notes).
 - Assumption: the confirming member need not hold the lock beforehand; the server takes and ends it within the confirmation when nobody holds it.
+- For this story: a split that the provider moves to another date exists as a pair, the old entry "no longer listed" and still in use, and the new one waiting. Confirming the new one replaces the old one; when the old one was history or confirmed already, the judgments are on the new shares and must not be rescaled a second time.
+- For this story: confirming an entry no longer listed means "keep it": it records the decision and rescales nothing that it rescaled before. An announced split cannot be confirmed before its date.
+- For this story: until it is built, the rejection dialog and the user manual tell members to leave a genuine split waiting; both change here.

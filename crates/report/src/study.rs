@@ -75,6 +75,8 @@ pub struct StudyPdf<'a> {
     pub concerns: &'a [Concern],
     /// Who set each judgment, by the field's name (`judged_avg_high_pe` …).
     pub setters: &'a BTreeMap<String, Setter>,
+    /// A split of the security awaits confirmation: the verdict is provisional (E04-REQ-30).
+    pub waiting_split: bool,
     /// The number of the revision printed, and the day it is printed: each page's footer names
     /// them beside its number.
     pub revision: u64,
@@ -331,8 +333,12 @@ fn state_text(state: &StudyState, say: Say<'_>) -> String {
 fn verdict(doc: &mut Doc<'_>, input: &StudyPdf<'_>, frame: &StudyFrame, say: Say<'_>) {
     let nf = input.numbers;
     let out = frame.snapshot.outputs();
-    let (complete, reasons) = integrity(frame.snapshot.verdict());
-    let full = complete && matches!(input.state, StudyState::Validated { .. });
+    let (complete, mut reasons) = integrity(frame.snapshot.verdict());
+    if input.waiting_split {
+        reasons.insert(0, "waiting_split");
+    }
+    let full =
+        complete && !input.waiting_split && matches!(input.state, StudyState::Validated { .. });
     let place = position(frame);
     let head = match place {
         Position::Zone(zone) => say.t(zone_id(zone)),
@@ -1093,6 +1099,7 @@ mod tests {
             state,
             concerns,
             setters,
+            waiting_split: false,
             revision: 12,
             printed_on: jiff::civil::date(2026, 3, 12),
         }
@@ -1134,6 +1141,26 @@ mod tests {
             .flat_map(|p| shown_text(p))
             .map(|t| t.iter().map(|b| char::from(*b)).collect())
             .collect()
+    }
+
+    /// E04-REQ-30 — as the verdict bar: a waiting split takes the full verdict of a validated study.
+    #[test]
+    fn a_waiting_split_makes_the_verdict_provisional() {
+        let (study, facts, state) = (demo_study(), demo_facts(), validated());
+        let setters = BTreeMap::new();
+        let plain = input(&study, &facts, NumberStyle::Comma, &state, &[], &setters);
+        let waiting = StudyPdf {
+            waiting_split: true,
+            ..plain
+        };
+        let shown = |input| text_of(&render_study_pdf(&input, &Catalogue::new("en"))).join("\n");
+        let reason = "a split awaits a decision";
+        assert!(!shown(plain).contains(reason));
+        let shown = shown(waiting);
+        assert!(
+            shown.contains("Provisional") && shown.contains(reason),
+            "{shown}"
+        );
     }
 
     #[test]

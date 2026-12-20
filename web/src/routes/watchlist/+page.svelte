@@ -4,6 +4,7 @@
 	import * as server from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
+	import WaitingSplits from '#lib/WaitingSplits.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
 	import { positionText } from '#lib/verdict.ts';
@@ -126,6 +127,7 @@
 						<dt class="text-muted">{t('watchlist-zone')}</dt>
 						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
 					</dl>
+					<WaitingSplits splits={line.open_splits} {read} />
 				</li>
 			{/each}
 		</ul>
@@ -143,8 +145,8 @@
 						{/if}
 					</tr>
 				</thead>
-				<tbody class="divide-y divide-line">
-					{#each securities as line (line.symbol)}
+				{#each securities as line (line.symbol)}
+					<tbody class="border-b border-line last:border-b-0">
 						<tr>
 							<th scope="row" class="px-3 py-2 font-normal">
 								{#if line.study}
@@ -178,8 +180,14 @@
 								</td>
 							{/if}
 						</tr>
-					{/each}
-				</tbody>
+						<!-- A row of its own: the name of the line stays its symbol and its company. -->
+						<tr class="splits">
+							<td colspan={changes ? 6 : 5} class="px-3 pb-2">
+								<WaitingSplits splits={line.open_splits} {read} />
+							</td>
+						</tr>
+					</tbody>
+				{/each}
 			</table>
 		</div>
 	{/if}

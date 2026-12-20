@@ -74,3 +74,4 @@ Verify: After a run brings 2026 results for a validated study, the owner sees th
 - Assumption: statements weekly by default; an administrator may choose daily (epic Notes).
 - Assumption: the band names the newest new year; a restated figure alone says "Revised figures are available. Your judgments are unchanged."
 - Assumption: a value absent from a later answer changes nothing.
+- Decision: 2026-12-20, lead, owner to confirm: the statements phase leaves out a security whose split awaits a decision, also one no longer listed by the provider, and one whose split feed this run could not read. A split only announced holds nothing before its date (epic Notes).

@@ -338,6 +338,12 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
         ("POST", app("watchlist"), ticker.clone(), studies),
         ("POST", app("watchlist/remove"), ticker.clone(), studies),
         (
+            "POST",
+            app(&format!("splits/{member}/rejection")),
+            json!({}),
+            studies,
+        ),
+        (
             "PUT",
             app("number-format"),
             json!({ "number_format": "space" }),
@@ -664,7 +670,7 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     assert_eq!(
         state,
         json!({ "budget": 10000, "calls_today": 0, "limit_reached": false, "running": false,
-            "runs": [] })
+            "runs": [], "open_splits": [] })
     );
     let budget = async |calls: Value| {
         let sent = json!({ "daily_calls": calls });

@@ -40,6 +40,13 @@ async fn the_application_cannot_change_or_delete_history() {
         "UPDATE provider_calls SET calls = 1",
         "DELETE FROM provider_stops",
         "DELETE FROM runs",
+        "UPDATE splits SET new_shares = 1",
+        "DELETE FROM splits",
+        "UPDATE split_decisions SET kind = 'confirmed'",
+        "DELETE FROM split_decisions",
+        "UPDATE split_listings SET listed = true",
+        "DELETE FROM split_listings",
+        "DELETE FROM split_feeds",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
@@ -68,7 +75,7 @@ async fn the_application_cannot_change_or_delete_history() {
 /// E04-REQ-16, E04-REQ-17 — the list is the whole of it: a new table is refused until it is listed.
 #[tokio::test]
 async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
-    const WRITABLE: [&str; 8] = [
+    const WRITABLE: [&str; 10] = [
         "exchange_rates",
         "facts",
         "provider_calls",
@@ -76,6 +83,8 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "run_ends",
         "run_results",
         "runs",
+        "split_feeds",
+        "split_listings",
         "splits",
     ];
     let db = TestDatabase::create().await;
@@ -115,6 +124,9 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "UPDATE members SET access_level = 'administrator'",
         "INSERT INTO sessions VALUES ('x', gen_random_uuid(), now(), now())",
         "INSERT INTO provider_budgets VALUES (gen_random_uuid(), 9, gen_random_uuid(), now())",
+        "INSERT INTO split_decisions VALUES (gen_random_uuid(), gen_random_uuid(), 'rejected', true, gen_random_uuid(), now())",
+        "UPDATE splits SET history = true",
+        "DELETE FROM splits",
         "UPDATE facts SET value = 0",
         "DELETE FROM facts",
         "UPDATE provider_calls SET calls = 1",

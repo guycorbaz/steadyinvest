@@ -798,6 +798,7 @@ pub fn study_json(view: &StudyView) -> Value {
             .iter()
             .map(crate::validation::Blocker::json)
             .collect::<Vec<_>>(),
+        "open_splits": crate::splits::open_splits_json(&view.open_splits),
         "price": price,
         "trailing_eps": trailing,
         "folded": view.folded,

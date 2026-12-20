@@ -1,5 +1,6 @@
 //! Securities, their facts and the watchlist. Records are added, never changed (INV-4).
 
+use crate::splits::{FeedSplit, accepted_splits, add_splits};
 use crate::{Store, StoreError};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
@@ -310,6 +311,56 @@ pub(crate) async fn facts_of_study(
     rows.iter().map(fact).collect()
 }
 
+/// Lock a security, created on its first fetch, record its split feed when one was read, and give
+/// the splits that rebase its prices.
+async fn add_feed(
+    db: &mut PgConnection,
+    symbol: &str,
+    feed: Option<&[FeedSplit]>,
+    provider: &str,
+    origin: Origin,
+    now: Timestamp,
+) -> Result<(Uuid, Vec<FeedSplit>), sqlx::Error> {
+    lock(db, symbol).await?;
+    let id = match security(db, symbol).await? {
+        Some(id) => id,
+        None => insert_security(db, symbol, now).await?,
+    };
+    if let Some(feed) = feed {
+        add_splits(db, id, feed, provider, origin, now).await?;
+    }
+    Ok((id, accepted_splits(db, id, now).await?))
+}
+
+/// Add the profile when it differs from the latest one.
+async fn add_profile(
+    db: &mut PgConnection,
+    security: Uuid,
+    profile: &Profile,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    if latest_profile(db, security).await?.as_ref() == Some(profile) {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO security_profiles (id, security_id, name, exchange, quote_currency, \
+         statement_currency, provider, seen_at, listing_subunit) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(security)
+    .bind(&profile.name)
+    .bind(&profile.exchange)
+    .bind(&profile.quote_currency)
+    .bind(&profile.statement_currency)
+    .bind(&profile.provider)
+    .bind(now.to_sqlx())
+    .bind(&profile.listing_subunit)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 impl Store {
     /// Store a fetch: the security on its first fetch, the profile when it changed, and a new
     /// revision of each fact whose value or currency changed (E03-REQ-09, E03-REQ-10). `member` is
@@ -322,41 +373,39 @@ impl Store {
         member: Option<Uuid>,
         now: Timestamp,
     ) -> Result<Uuid, StoreError> {
-        let mut tx = self.pool.begin().await?;
-        lock(&mut tx, symbol).await?;
-        let id = match security(&mut tx, symbol).await? {
-            Some(id) => id,
-            None => insert_security(&mut tx, symbol, now).await?,
-        };
-        if latest_profile(&mut tx, id).await?.as_ref() != Some(profile) {
-            sqlx::query(
-                "INSERT INTO security_profiles (id, security_id, name, exchange, quote_currency, \
-                 statement_currency, provider, seen_at, listing_subunit) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-            )
-            .bind(Uuid::now_v7())
-            .bind(id)
-            .bind(&profile.name)
-            .bind(&profile.exchange)
-            .bind(&profile.quote_currency)
-            .bind(&profile.statement_currency)
-            .bind(&profile.provider)
-            .bind(now.to_sqlx())
-            .bind(&profile.listing_subunit)
-            .execute(&mut *tx)
-            .await?;
-        }
-        add_facts(
-            &mut tx,
-            id,
-            facts,
-            &profile.provider,
-            Origin::Member(member),
-            now,
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(id)
+        let facts = |_: &[FeedSplit]| Ok::<_, StoreError>((profile.clone(), facts.to_vec()));
+        self.record_company(symbol, None, &profile.provider, member, now, facts)
+            .await
+            .map(|(id, _)| id)
+    }
+
+    /// [`Self::record_fetch`] with the split feed of the same fetch: its new entries are recorded
+    /// first, then `figures` gives the profile and the facts from the splits that rebase prices
+    /// (E04-REQ-26). When it refuses, nothing is stored.
+    pub async fn record_company<E: From<StoreError>>(
+        &self,
+        symbol: &str,
+        feed: Option<&[FeedSplit]>,
+        provider: &str,
+        member: Option<Uuid>,
+        now: Timestamp,
+        figures: impl FnOnce(&[FeedSplit]) -> Result<(Profile, Vec<NewFact>), E>,
+    ) -> Result<(Uuid, Profile), E> {
+        let failed = |e: sqlx::Error| E::from(StoreError::from(e));
+        let mut tx = self.pool.begin().await.map_err(failed)?;
+        let origin = Origin::Member(member);
+        let (id, accepted) = add_feed(&mut tx, symbol, feed, provider, origin, now)
+            .await
+            .map_err(failed)?;
+        let (profile, facts) = figures(&accepted)?;
+        add_profile(&mut tx, id, &profile, now)
+            .await
+            .map_err(failed)?;
+        add_facts(&mut tx, id, &facts, &profile.provider, origin, now)
+            .await
+            .map_err(failed)?;
+        tx.commit().await.map_err(failed)?;
+        Ok((id, profile))
     }
 
     /// Store facts of a security that a fetch already brought, such as a new price (E03-REQ-27).

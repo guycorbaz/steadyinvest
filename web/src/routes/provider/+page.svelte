@@ -9,12 +9,13 @@
 		saveDailyBudget,
 		saveProviderKey,
 		startRun,
-		type Run,
 		type RunState
 	} from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
+	import { failedCount, failures } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { splitText } from '#lib/verdict.ts';
 	import { amount, shortMoment, t } from '#lib/text.svelte.ts';
 
 	let refusal = $state<Refusal | null>(null);
@@ -27,7 +28,7 @@
 	let open = true;
 	/** The page follows a run under way, whoever started it. */
 	let following: Promise<void> | null = null;
-	/** The run that this page started, until a read lists it. */
+	/** The run that this page started, until a read that left after its start has answered. */
 	let expected: string | null = null;
 
 	const FOLLOW_MS = 1000;
@@ -37,7 +38,10 @@
 	const count = (n: number) => amount(String(n));
 
 	async function take() {
+		// The list is cut at its length: such a read settles the run even without it.
+		const settled = expected;
 		found = await readRuns();
+		if (expected === settled || found.runs.some((r) => r.id === expected)) expected = null;
 		refusal = null;
 	}
 
@@ -47,9 +51,7 @@
 	}
 
 	/** A read that left before the start of the expected run says nothing of it. */
-	const underWay = () =>
-		found !== null &&
-		(found.running || (expected !== null && !found.runs.some((r) => r.id === expected)));
+	const underWay = () => found !== null && (found.running || expected !== null);
 
 	function startFollowing() {
 		if (underWay() && !following) following = follow().finally(() => (following = null));
@@ -104,14 +106,7 @@
 		if (!run) return;
 		made = run.stop
 			? t('runs-stopped', { cause: cause(run.stop) })
-			: t('runs-done', { updated: run.updated, failed: run.failed.length });
-	}
-
-	/** The failed securities of a run, gathered under their cause. */
-	function causes(run: Run): [string, string][] {
-		const gathered: Record<string, string[]> = {};
-		for (const { symbol, cause } of run.failed) (gathered[cause] ??= []).push(symbol);
-		return Object.entries(gathered).map(([cause, symbols]) => [cause, symbols.join(', ')]);
+			: t('runs-done', { updated: run.updated, failed: failedCount(run) });
 	}
 
 	const cause = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
@@ -172,11 +167,29 @@
 		</Form>
 	</section>
 
+	{#if found.open_splits.length > 0}
+		<!-- E04-REQ-29 — a member decides on the study or the watchlist, where the link leads. -->
+		<section class="mt-10" aria-labelledby="splits">
+			<h2 id="splits" class="text-lg font-semibold">{t('splits-title')}</h2>
+			<ul class="mt-2 space-y-1">
+				{#each found.open_splits as split (split.id)}
+					<li data-split={split.state}>
+						<a
+							class="font-medium text-primary underline-offset-4 hover:underline"
+							href={split.study ? `/studies/${split.study}` : '/watchlist'}>{split.symbol}</a
+						>
+						{splitText(split)}
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<section class="mt-10" aria-labelledby="runs">
 		<h2 id="runs" class="text-lg font-semibold">{t('runs-title')}</h2>
 		<p class="mt-2 max-w-2xl">{t('runs-explanation')}</p>
 		<!-- Always there: a screen reader announces a change in a place that it knows already. -->
-		<p class="mt-2 empty:hidden" role="status">{found.running ? t('runs-going') : ''}</p>
+		<p class={{ 'mt-2': found.running }} role="status">{found.running ? t('runs-going') : ''}</p>
 		<div class="mt-4"><Form action={t('runs-start')} done={made} send={update} /></div>
 		{#if found.runs.length === 0}
 			<p class="mt-6">{t('runs-none')}</p>
@@ -220,11 +233,14 @@
 										{count(0)}
 									{:else}
 										<details>
-											<summary class="cursor-pointer">{count(run.failed.length)}</summary>
+											<summary class="cursor-pointer">{count(failedCount(run))}</summary>
 											<ul class="mt-1 space-y-1">
-												{#each causes(run) as [code, symbols] (code)}
+												{#each failures(run) as one (`${one.splits}:${one.cause}`)}
 													<li class="wrap-anywhere">
-														{t('runs-failed-with', { cause: cause(code), symbols })}
+														{t(one.splits ? 'runs-failed-splits' : 'runs-failed-with', {
+															cause: cause(one.cause),
+															symbols: one.symbols.join(', ')
+														})}
 													</li>
 												{/each}
 											</ul>

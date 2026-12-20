@@ -14,10 +14,14 @@ use steadyinvest_services::{
 
 /// Each failed security of a run with its cause.
 fn failed(run: &RunLine) -> Vec<(&str, &str)> {
-    run.failed
+    let mut all: Vec<_> = run
+        .failed
         .iter()
         .map(|f| (f.symbol.as_str(), f.cause.as_str()))
-        .collect()
+        .collect();
+    // The same cause in two phases is one line of the page.
+    all.dedup();
+    all
 }
 
 async fn prices(here: &Here, ticker: &str) -> Vec<Fact> {
@@ -55,14 +59,15 @@ async fn an_update_stores_the_new_closes_and_the_pages_follow() {
     ];
     here.eodhd.serve_prices("NESN.SW", closes(&answer));
     let run = here.update().await;
-    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (1, 1, None));
+    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (1, 2, None));
     assert_eq!((run.kind.as_str(), failed(&run)), ("manual", vec![]));
     assert_eq!(run.started_at, here.clock.now());
     assert_eq!(run.ended_at, Some(here.clock.now()));
 
     let asked = &here.eodhd.seen()[before..];
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!(asked[0].from.as_deref(), Some("2026-12-17"));
+    let paths: Vec<_> = asked.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(paths, ["splits/NESN.SW", "eod/NESN.SW"]);
+    assert_eq!(asked[1].from.as_deref(), Some("2026-12-17"));
     let stored = prices(&here, "NESN.SW").await;
     let stored: Vec<_> = stored
         .iter()
@@ -106,11 +111,11 @@ async fn a_security_without_a_close_gets_those_of_ten_years() {
     let answer = [("2017-03-14", "40"), ("2027-03-12", "61")];
     here.eodhd.serve_prices("HAND.SW", closes(&answer));
     let run = here.update().await;
-    assert_eq!((run.updated, run.calls), (1, 1));
+    assert_eq!((run.updated, run.calls), (1, 2));
     let seen = here.eodhd.seen();
-    assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].path, "eod/HAND.SW");
-    assert_eq!(seen[0].from.as_deref(), Some("2017-03-14"));
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].path, "eod/HAND.SW");
+    assert_eq!(seen[1].from.as_deref(), Some("2017-03-14"));
     let stored = prices(&here, "HAND.SW").await;
     assert_eq!(stored.len(), 2);
     assert_eq!(stored[1].currency, "CHF");
@@ -145,13 +150,14 @@ async fn a_close_that_cannot_be_placed_is_absent_and_named() {
     let here = here().await.with_key().await;
     here.empty_study("HAND.LSE").await;
     here.empty_study("NONE.SW").await;
+    here.eodhd.serve_splits("HAND.LSE", &[]);
     here.eodhd.serve_prices("NONE.SW", closes(&[]));
     let run = here.update().await;
     assert_eq!(
         failed(&run),
         [("HAND.LSE", "no_unit"), ("NONE.SW", "no_close")]
     );
-    assert_eq!((run.updated, run.calls, run.stop), (0, 1, None));
+    assert_eq!((run.updated, run.calls, run.stop), (0, 3, None));
     here.db.remove().await;
 }
 
@@ -175,7 +181,7 @@ async fn a_run_and_a_member_share_one_paced_line() {
     here.services.look_up(&bob, "NESN.SW").await.unwrap();
     run.await.unwrap();
     let seen = here.eodhd.seen();
-    assert_eq!(seen.len(), 8, "5 of the run, 3 of the member");
+    assert_eq!(seen.len(), 13, "10 of the run, 3 of the member");
     let member = seen.iter().position(|s| s.path.ends_with("NESN.SW"));
     let last = seen.iter().rposition(|s| !s.path.ends_with("NESN.SW"));
     assert!(member < last, "the member came during the run: {seen:?}");
@@ -185,9 +191,9 @@ async fn a_run_and_a_member_share_one_paced_line() {
         assert!(pair[1].started >= pair[0].ended + EODHD_PAUSE, "{seen:?}");
     }
     let state = here.services.update_state(&here.anna).await.unwrap();
-    assert_eq!(state.calls_today, 5 + 12);
+    assert_eq!(state.calls_today, 10 + 12);
     assert_eq!(
-        state.runs[0].calls, 5,
+        state.runs[0].calls, 10,
         "the calls of the member are not its"
     );
     here.db.remove().await;
@@ -225,7 +231,7 @@ async fn a_member_who_leaves_holds_the_line_for_a_longer_pause() {
         "{seen:?}"
     );
     let state = here.services.update_state(&here.anna).await.unwrap();
-    assert_eq!((state.runs[0].updated, state.calls_today), (5, 5 + 10));
+    assert_eq!((state.runs[0].updated, state.calls_today), (5, 10 + 10));
     here.db.remove().await;
 }
 
@@ -234,13 +240,14 @@ async fn a_member_who_leaves_holds_the_line_for_a_longer_pause() {
 async fn a_redirect_is_not_followed() {
     let here = here().await.with_key().await;
     here.empty_study("A.SW").await;
+    here.eodhd.serve_splits("A.SW", &[]);
     here.eodhd.fail("A.SW", Some(302));
     let run = here.update().await;
     assert_eq!(failed(&run), [("A.SW", "provider_error")]);
-    assert_eq!(run.calls, 1);
+    assert_eq!(run.calls, 2);
     let seen = here.eodhd.seen();
-    assert_eq!(seen.len(), 1, "{seen:?}");
-    assert_eq!(seen[0].path, "eod/A.SW");
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(seen[1].path, "eod/A.SW");
     here.db.remove().await;
 }
 
@@ -253,7 +260,7 @@ async fn a_second_run_is_refused_and_a_stop_ends_the_first() {
         let bars = closes(&[("2027-03-12", "50")]);
         here.eodhd.serve_prices(ticker, bars);
     }
-    here.pace.stick(); // the second request waits in line for ever
+    here.pace.stick_after(2); // the price of B.SW waits in line for ever
     let (id, run) = here.services.start_update(&here.anna).await.unwrap();
     let state = async || here.services.update_state(&here.anna).await.unwrap();
     while state().await.runs[0].updated == 0 {
@@ -273,7 +280,7 @@ async fn a_second_run_is_refused_and_a_stop_ends_the_first() {
     let run = &ended.runs[0];
     assert_eq!(run.stop.as_deref(), Some("server_stopped"));
     assert!(run.ended_at.is_some());
-    assert_eq!((run.updated, run.calls), (1, 1));
+    assert_eq!((run.updated, run.calls), (1, 3));
     assert!(run.failed.is_empty(), "B.SW has no result: {run:?}");
     assert_eq!(prices(&here, "A.SW").await.len(), 1);
     let again = here.services.start_update(&here.anna).await;
@@ -328,12 +335,13 @@ async fn a_failed_request_is_not_sent_again_in_the_run() {
         let bars = closes(&[("2027-03-12", "50")]);
         here.eodhd.serve_prices(ticker, bars);
     }
-    here.empty_study("ZERO.SW").await; // the stand-in does not know it
+    // The stand-in does not know it: its price is not asked.
+    here.empty_study("ZERO.SW").await;
     here.eodhd.fail("B.SW", Some(500));
     here.eodhd
         .serve_prices("C.SW", serde_json::json!("no list"));
     let run = here.update().await;
-    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (2, 5, None));
+    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (2, 9, None));
     assert_eq!(
         failed(&run),
         [
@@ -342,12 +350,12 @@ async fn a_failed_request_is_not_sent_again_in_the_run() {
             ("ZERO.SW", "unknown_ticker")
         ]
     );
-    assert_eq!(here.eodhd.seen().len(), 5);
+    assert_eq!(here.eodhd.seen().len(), 9);
     here.db.remove().await;
 }
 
-/// E04-REQ-10, 11 and 12 — a budget of 12: 10 for the fundamentals, 1 for a failed price request,
-/// 1 for a price; the next one does not leave, for the run or for a member.
+/// E04-REQ-10, 11 and 12 — a budget of 15: 10 for the fundamentals, 1 for a failed price request,
+/// 3 for the split feeds, 1 for a price; the next one does not leave, for the run or for a member.
 #[tokio::test]
 async fn nothing_leaves_past_the_daily_budget() {
     let here = here().await.with_key().await;
@@ -357,7 +365,7 @@ async fn nothing_leaves_past_the_daily_budget() {
         (10_000, 0)
     );
     here.services
-        .save_daily_budget(&here.anna, 12)
+        .save_daily_budget(&here.anna, 15)
         .await
         .unwrap();
     here.eodhd.fail("NESN.SW", Some(500));
@@ -371,23 +379,27 @@ async fn nothing_leaves_past_the_daily_budget() {
         here.eodhd.serve_prices(ticker, bars);
     }
     let run = here.update().await;
-    assert_eq!((run.updated, run.calls), (1, 1));
+    assert_eq!((run.updated, run.calls), (1, 4));
     assert_eq!(run.stop.as_deref(), Some("budget_reached"));
     let left = [("B.SW", "budget_reached"), ("C.SW", "budget_reached")];
     assert_eq!(failed(&run), left, "each security has its result");
-    assert_eq!((state().await.budget, state().await.calls_today), (12, 12));
+    assert_eq!((state().await.budget, state().await.calls_today), (15, 15));
     let seen = here.eodhd.seen().len();
-    assert_eq!(seen, 3);
+    assert_eq!(seen, 6);
     let refused = here.services.look_up(&here.anna, "NESN.SW").await;
     assert!(matches!(refused, Err(Refusal::BudgetReached)));
     assert_eq!(here.eodhd.seen().len(), seen);
 
     // A larger budget applies at once; so does the next day.
     here.services
-        .save_daily_budget(&here.anna, 13)
+        .save_daily_budget(&here.anna, 16)
         .await
         .unwrap();
-    assert_eq!(here.update().await.calls, 1);
+    let run = here.update().await;
+    assert_eq!(run.calls, 1);
+    assert_eq!(run.updated, 0, "its one request read a split feed");
+    let reached = ["A.SW", "B.SW", "C.SW"].map(|t| (t, "budget_reached"));
+    assert_eq!(failed(&run), reached);
     here.clock.advance(SignedDuration::from_hours(16));
     assert_eq!(state().await.calls_today, 0);
     assert_eq!(here.update().await.updated, 3);
@@ -431,17 +443,59 @@ async fn a_security_outside_the_subscription_leaves_the_run_going() {
         here.eodhd.fail(ticker, Some(403));
     }
     let run = here.update().await;
-    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (3, 7, None));
+    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (3, 14, None));
     let outside = ["A.SW", "B.SW", "D.SW", "E.SW"].map(|t| (t, "not_in_plan"));
     assert_eq!(failed(&run), outside);
 
     here.eodhd.fail("C.SW", Some(403));
     let run = here.update().await;
-    assert_eq!((run.updated, run.calls), (0, 3), "the three are counted");
+    assert_eq!(
+        (run.updated, run.calls),
+        (0, 7 + 3),
+        "the three are counted"
+    );
     assert_eq!(run.stop.as_deref(), Some("key_refused"));
     let causes: Vec<_> = failed(&run).into_iter().map(|(_, cause)| cause).collect();
     let expected = [vec!["not_in_plan"; 3], vec!["key_refused"; 4]].concat();
     assert_eq!(causes, expected);
+    here.db.remove().await;
+}
+
+/// E04-REQ-13 — without an answer of EODHD, nothing is said of the key: a failure of the network
+/// neither adds to the answers 403 in a row nor starts them again.
+#[tokio::test]
+async fn a_failure_of_the_network_leaves_the_count_of_refusals_as_it_is() {
+    let here = here().await.with_key().await;
+    for ticker in ["A.SW", "B.SW", "C.SW", "D.SW", "E.SW", "F.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    for ticker in ["A.SW", "B.SW"] {
+        here.eodhd.fail(ticker, Some(403));
+    }
+    here.eodhd.drop_connection("C.SW");
+    let run = here.update().await;
+    let first = [
+        ("A.SW", "not_in_plan"),
+        ("B.SW", "not_in_plan"),
+        ("C.SW", "network"),
+    ];
+    assert_eq!(failed(&run), first, "two and a failure are not three");
+    assert_eq!((run.updated, run.stop.as_deref()), (3, None));
+
+    here.eodhd.fail("D.SW", Some(403));
+    let run = here.update().await;
+    assert_eq!(run.stop.as_deref(), Some("key_refused"));
+    let causes = [
+        &first[..],
+        &[
+            ("D.SW", "not_in_plan"),
+            ("E.SW", "key_refused"),
+            ("F.SW", "key_refused"),
+        ],
+    ];
+    assert_eq!(failed(&run), causes.concat());
     here.db.remove().await;
 }
 
@@ -457,10 +511,10 @@ async fn a_refused_key_stops_the_run() {
     here.eodhd.fail("B.SW", Some(401));
     let run = here.update().await;
     assert_eq!(run.stop.as_deref(), Some("key_refused"));
-    assert_eq!((run.updated, run.calls), (1, 2));
+    assert_eq!((run.updated, run.calls), (1, 5));
     let left = [("B.SW", "key_refused"), ("C.SW", "key_refused")];
     assert_eq!(failed(&run), left);
-    assert_eq!(here.eodhd.seen().len(), 2);
+    assert_eq!(here.eodhd.seen().len(), 5);
     here.db.remove().await;
 }
 
@@ -496,7 +550,7 @@ async fn a_reached_limit_stops_every_request_until_the_next_day() {
         here.eodhd.fail("A.SW", Some(status));
         let run = here.update().await;
         assert_eq!(run.stop.as_deref(), Some("limit_reached"), "{status}");
-        assert_eq!((run.updated, run.calls), (0, 1));
+        assert_eq!((run.updated, run.calls), (0, 3));
         here.eodhd.fail("A.SW", None);
         // Longer than the Retry-After of the answer.
         here.clock.advance(SignedDuration::from_mins(5));
@@ -516,9 +570,9 @@ async fn a_reached_limit_stops_every_request_until_the_next_day() {
         let (_, run) = services.start_update(&anna).await.unwrap();
         run.await.unwrap();
         let state = services.update_state(&anna).await.unwrap();
-        assert_eq!((state.calls_today, state.limit_reached), (37, true));
+        assert_eq!((state.calls_today, state.limit_reached), (39, true));
         assert_eq!(state.runs[0].stop.as_deref(), Some("limit_reached"));
-        assert_eq!(here.eodhd.seen().len(), 1);
+        assert_eq!(here.eodhd.seen().len(), 3);
 
         // Midnight in universal time.
         here.clock

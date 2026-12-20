@@ -123,7 +123,7 @@ flowchart TD
 - **Rule:** The job connects with its own PostgreSQL role. That role has no write permission on studies, group records or proposals.
 - **Rule:** At each start, the server creates or updates this role with a new random password that it keeps in memory only. A new table is protected history until `store` lists it as changeable.
 - **Rule:** The application role has no UPDATE or DELETE permission on history tables (INV-4). A test checks both roles at every build.
-- **Built (epic 4, story 1):** `store::JobStore` is the only way to the job's role, and holds only what a run may do. The job adds to facts, splits, exchange rates, runs, their results and ends, the calls and the stops; it changes and deletes nothing, and reads neither members nor sessions.
+- **Built (epic 4, story 1):** `store::JobStore` is the only way to the job's role, and holds only what a run may do. The job adds to facts, splits, exchange rates, runs, their results and ends, the calls and the stops; it changes and deletes nothing, and reads neither members nor sessions. It records the entries of the split feed, never a decision about one.
 
 ### AD-8 — Lock and version on every study write
 - **Binds:** shared studies, automatic data, local AI agents
@@ -149,6 +149,7 @@ flowchart TD
 - **Rule:** `store` keeps prices as traded. Every per-share value, quantity and stop states the date of its share basis.
 - **Rule:** A new entry in the split feed suspends that security's price alerts. A member confirms or rejects it; only confirmation rescales, by adding records.
 - **Why:** the feed also lists spin-offs and small share dividends, as for ABB and TSMC.
+- **Built (epic 4, story 2, 2026-12-20):** an entry of the feed is a security, a date and a ratio compared by value. In the first feed recorded for its security and dated before the first figure held for it (fact or study), it is history; any other entry waits, whatever its date and ratio. Dated after today (UTC), it is only announced and suspends nothing. A history or confirmed entry that leaves the feed (`split_listings`) waits as no longer listed and stays in use until a member decides; moved to another date, it is replaced by the new entry once that one is confirmed, so it never rebases twice. Another ratio for the same date is a new revision that waits in place of the earlier one. A decision (`split_decisions`, written by the application role only) holds for its date and ratio, so a rejected entry that stays in the feed, or comes back, does not wait again. Prices are rebased with the stored splits that are history or confirmed, never with the feed. `services::price_alerts` says whether the alerts of a security are suspended and by which splits. The phases of the prices and the statements serve only the securities whose feed the same run read; that of the statements also leaves out a security with a waiting split. `store::splits::judge` is the only place that says what an entry is.
 
 ### AD-12 — One nightly run with fixed phases
 - **Binds:** automatic data, shared portfolio, warnings and reviews
@@ -156,7 +157,7 @@ flowchart TD
 - **Rule:** One run follows this order: splits, prices, rates, statements, stops, valuation, alerts, digest. Each phase commits, and a PostgreSQL advisory lock allows one run at a time.
 - **Rule:** A failed security blocks only its own alerts and marks the portfolio total as incomplete. Missed days are replayed in date order.
 - **Rule:** The scheduler stops calling EODHD at a configurable daily cap, 10,000 calls by default `[ASSUMPTION]`.
-- **Built (epic 4, story 1, 2026-12-20):** the cap is a budget that an administrator saves. Every EODHD request, of a run or of a member, is counted in its turn in the paced line (10 calls for fundamentals, 1 for any other) and refused past the budget or after the account's limit. `services::updates` holds the phases in the order splits, prices, rates, statements; a story adds its phase there. A company fetch leaves only when its whole cost (12 calls) fits. The line waits one pause at the start of the process, and 10 s after a request that this side gave up; a redirect is not followed. A run starts each security at the latest session that a run stored or, before the first run, at the first one that a fetch stored.
+- **Built (epic 4, story 1, 2026-12-20):** the cap is a budget that an administrator saves. Every EODHD request, of a run or of a member, is counted in its turn in the paced line (10 calls for fundamentals, 1 for any other) and refused past the budget or after the account's limit. `services::updates` holds the phases in the order splits, prices, rates, statements; a story adds its phase there. A company fetch leaves only when its whole cost (12 calls) fits. The line waits 10 s at the start of the process and after a request that this side gave up; a redirect is not followed. A run starts each security at the latest session that a run stored or, before the first run, at the first one that a fetch stored.
 
 ### AD-13 — Alerts are recorded before they are sent
 - **Binds:** warnings and reviews

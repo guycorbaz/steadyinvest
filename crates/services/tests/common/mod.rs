@@ -13,6 +13,10 @@ pub const PASSWORD: &str = "correct horse battery";
 pub struct SetClock(Mutex<Timestamp>);
 
 impl SetClock {
+    pub fn at(now: &str) -> Self {
+        Self(Mutex::new(now.parse().unwrap()))
+    }
+
     pub fn advance(&self, by: SignedDuration) {
         *self.0.lock().unwrap() += by;
     }

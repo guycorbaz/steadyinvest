@@ -7,6 +7,7 @@ import type {
 	Criterion,
 	Criteria,
 	Difference,
+	OpenSplit,
 	Position,
 	Proposal,
 	Ratio,
@@ -44,6 +45,7 @@ export function ratioText(ratio: Ratio): string {
 export function reasonsText(reasons: Verdict['reasons']): string {
 	return reasons
 		.map((reason) => {
+			if (reason === 'waiting_split') return t('verdict-reason-waiting-split');
 			if (reason === 'missing') return t('verdict-reason-missing');
 			if (reason === 'to_review') return t('verdict-reason-to-review');
 			if (reason === 'proposed') return t('verdict-reason-proposed');
@@ -244,6 +246,11 @@ export function blockerItems(
 			}
 			continue;
 		}
+		if (b.kind === 'waiting_split') {
+			const text = t('validation-blocker-waiting-split', splitNames(b));
+			items.push({ key: `${b.kind}:${b.date}`, text, place: b });
+			continue;
+		}
 		const key = 'field' in b ? `${b.kind}:${b.field}` : b.kind;
 		let text: string;
 		switch (b.kind) {
@@ -268,4 +275,24 @@ export function blockerItems(
 		item.text = t(id, { count: seen.count });
 	}
 	return items;
+}
+
+/** The ratio of a split, new shares first, and its date, in the formats of the member. */
+export const splitNames = (split: {
+	new_shares: string;
+	old_shares: string;
+	date: string;
+	symbol?: string;
+}) => ({
+	ratio: `${amount(split.new_shares)}:${amount(split.old_shares)}`,
+	date: shortDay(split.date),
+	symbol: split.symbol ?? ''
+});
+
+/** E04-REQ-29 — what a split to decide suspends, or that it is only announced. */
+export function splitText(split: OpenSplit): string {
+	const names = splitNames(split);
+	if (split.state === 'announced') return t('split-announced', names);
+	if (split.state === 'unlisted') return t('split-unlisted', names);
+	return t('split-waiting', names);
 }

@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
 use sqlx::postgres::PgPool;
 use sqlx::{Connection, PgConnection, Row};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// One run at a time in the whole database (AD-12). Two keys, like the lock of a security.
@@ -50,7 +50,7 @@ pub struct RunLine {
     pub ended_at: Option<Timestamp>,
     /// The code of what stopped it before its end.
     pub stop: Option<String>,
-    /// Securities of which every phase succeeded.
+    /// Securities whose prices were updated and no phase failed.
     pub updated: i64,
     pub failed: Vec<FailedSecurity>,
     pub calls: i64,
@@ -192,6 +192,23 @@ impl JobStore {
         Ok(true)
     }
 
+    /// The securities that a phase of a run served without a failure.
+    pub async fn securities_done(
+        &self,
+        run: Uuid,
+        phase: &str,
+    ) -> Result<HashSet<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT security_id FROM run_results WHERE run_id = $1 AND phase = $2 AND cause IS NULL",
+        )
+        .bind(run)
+        .bind(phase)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect())
+    }
+
     /// What a phase did for a security: updated, or the cause why not.
     pub async fn record_result(
         &self,
@@ -229,7 +246,8 @@ impl Store {
              (SELECT coalesce(sum(c.calls), 0) FROM provider_calls c WHERE c.run_id = r.id) \
                AS calls, \
              (SELECT count(*) FROM (SELECT FROM run_results x WHERE x.run_id = r.id \
-               GROUP BY x.security_id HAVING count(x.cause) = 0) y) AS updated \
+               GROUP BY x.security_id HAVING count(x.cause) = 0 AND bool_or(x.phase = 'prices')) y) \
+               AS updated \
              FROM runs r LEFT JOIN run_ends e ON e.run_id = r.id \
              ORDER BY r.started_at DESC, r.id DESC LIMIT $1",
         )

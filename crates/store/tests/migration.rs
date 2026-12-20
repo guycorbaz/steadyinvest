@@ -92,7 +92,7 @@ async fn a_filled_database_keeps_every_value_through_the_migrations() {
     for (table, digest) in &before {
         assert!(!digest.starts_with("0:"), "{table} holds something");
     }
-    // The start of the server: the backup before the migration, then structure 10.
+    // The start of the server: the backup before the migration, then the structures of epic 4.
     let store = db.store().await;
     let tables: Vec<String> = before.iter().map(|(t, _)| t.clone()).collect();
     assert_eq!(digests(&tables).await, before);

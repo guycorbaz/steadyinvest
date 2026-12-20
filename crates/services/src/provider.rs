@@ -1,13 +1,14 @@
 //! The data provider: its key, the fetch of a company and the watchlist (E03-REQ-01 to 15).
 
+use crate::splits::{from_store, to_store};
 use crate::{Caller, Permission, Refusal, Services};
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use steadyinvest_ingestion::{
-    FetchedFinancials, IngestionError, ProviderError, fetch_canonical, watch_departures,
+    FetchedFinancials, IngestionError, ProviderError, fetch_company, watch_departures,
 };
-use steadyinvest_store::{Fact, NewFact, Profile, WatchChange, WatchLine};
+use steadyinvest_store::{Fact, FeedSplit, NewFact, Profile, WatchChange, WatchLine};
 
 /// A key holds letters, digits, dots, hyphens and underscores: it goes into a request address.
 const KEY_MAX: usize = 200;
@@ -84,7 +85,7 @@ pub(crate) fn without_key(text: &str, key: &str) -> String {
 }
 
 /// The reason a member reads. The details go to the log, without the key.
-fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
+pub(crate) fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
     let detail = without_key(&error.to_string(), key);
     tracing::warn!(
         ticker,
@@ -230,19 +231,31 @@ impl Services {
         let symbol = checked_ticker(ticker)?;
         let key = self.provider_key()?;
         let provider = self.provider_for_members();
-        let fetching = fetch_canonical(&provider, &symbol, Some(&key));
-        let fetched = self.within_wait(&symbol, &key, fetching).await?;
-        let profile = Profile {
-            name: fetched.company.name.clone(),
-            exchange: fetched.company.exchange.clone(),
-            quote_currency: fetched.native_currency.clone(),
-            statement_currency: fetched.statement_currency.clone(),
-            provider: fetched.provider.to_string(),
-            listing_subunit: fetched.listing_subunit.clone(),
-        };
+        let fetching = fetch_company(&provider, &symbol, Some(&key));
+        let company = self.within_wait(&symbol, &key, fetching).await?;
+        let feed = to_store(company.splits());
         let now = self.clock.now();
-        self.store
-            .record_fetch(&symbol, &profile, &facts(&fetched), Some(member), now)
+        let today = jiff::tz::TimeZone::system().to_datetime(now).date();
+        // The new entries of the feed wait: only the splits stored as history or confirmed rebase
+        // the yearly highs and lows (E04-REQ-26).
+        let figures = |accepted: &[FeedSplit]| {
+            let fetched = company
+                .canonical(&from_store(accepted), today)
+                .map_err(|e| refusal(&e, &key, &symbol))?;
+            let profile = Profile {
+                name: fetched.company.name.clone(),
+                exchange: fetched.company.exchange.clone(),
+                quote_currency: fetched.native_currency.clone(),
+                statement_currency: fetched.statement_currency.clone(),
+                provider: fetched.provider.to_string(),
+                listing_subunit: fetched.listing_subunit.clone(),
+            };
+            Ok::<_, Refusal>((profile, facts(&fetched)))
+        };
+        let tag = company.provider();
+        let (_, profile) = self
+            .store
+            .record_company(&symbol, Some(&feed), tag, Some(member), now, figures)
             .await?;
         let study = self.store.study_of(&symbol).await?;
         Ok(Company {

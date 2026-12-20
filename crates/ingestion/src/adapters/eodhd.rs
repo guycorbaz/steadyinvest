@@ -28,7 +28,9 @@ use crate::error::ProviderError;
 use crate::interim::{ReportedPeriod, measure_periods, trailing_eps};
 use crate::meter::{CallMeter, FUNDAMENTALS_CALLS, OTHER_CALLS};
 use crate::pace::Pacer;
-use crate::provider::{Company, DatedClose, MarketDataProvider, RawFetch, SessionClose};
+use crate::provider::{
+    Company, DatedClose, MarketDataProvider, RawFetch, SessionClose, SplitEntry,
+};
 use std::sync::Arc;
 
 const DEFAULT_BASE_URL: &str = "https://eodhd.com/api";
@@ -134,6 +136,127 @@ impl EodhdProvider {
         let prices = self.get(&eod_url, ticker, OTHER_CALLS, 0).await?;
         eod_closes(&prices)
     }
+
+    /// The whole split feed of a security, oldest first, from ONE request (E04-REQ-22). It leaves
+    /// only when the daily budget holds the request for a price after it too, if `with_price`.
+    pub async fn fetch_splits(
+        &self,
+        ticker: &str,
+        api_key: Option<&str>,
+        with_price: bool,
+    ) -> Result<Vec<SplitEntry>, ProviderError> {
+        let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
+        let then = if with_price { OTHER_CALLS } else { 0 };
+        let body = self.split_feed(ticker, token, then).await?;
+        split_entries(&body)
+    }
+
+    async fn split_feed(
+        &self,
+        ticker: &str,
+        token: &str,
+        then: u32,
+    ) -> Result<Value, ProviderError> {
+        let splits_url = format!(
+            "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
+            self.base_url
+        );
+        self.get(&splits_url, ticker, OTHER_CALLS, then).await
+    }
+
+    /// The answers that describe a company, read but not mapped: the caller first decides which
+    /// entries of the split feed rebase the prices (E04-REQ-26).
+    pub async fn fetch_company(
+        &self,
+        ticker: &str,
+        api_key: Option<&str>,
+    ) -> Result<RawCompany, ProviderError> {
+        let [fundamentals, prices, splits] = self.company_answers(ticker, api_key).await?;
+        Ok(RawCompany {
+            splits: split_entries(&splits).map_err(split_history_failure)?,
+            fundamentals,
+            prices,
+        })
+    }
+
+    /// The fundamentals, the daily prices and the split feed, in that order.
+    async fn company_answers(
+        &self,
+        ticker: &str,
+        api_key: Option<&str>,
+    ) -> Result<[Value; 3], ProviderError> {
+        // EODHD requires a token; `demo` works only for AAPL.US. A keyless request is unauthenticated.
+        let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
+        let fundamentals_url = format!(
+            "{}/fundamentals/{ticker}?api_token={token}&fmt=json",
+            self.base_url
+        );
+        let eod_url = format!(
+            "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a",
+            self.base_url
+        );
+        let fundamentals = self
+            .get(
+                &fundamentals_url,
+                ticker,
+                FUNDAMENTALS_CALLS,
+                2 * OTHER_CALLS,
+            )
+            .await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, OTHER_CALLS).await?;
+        // Issue #217: the split history lives on its own endpoint (the fundamentals block carries
+        // only the LAST split). It rebases the raw price bars into today's shares — the per-share
+        // fundamentals EODHD serves are already restated.
+        // G1 H (#237, owner decision 10): a failed split request stays a HARD failure — the prices
+        // cannot be put at today's share scale without it — but it is NAMED as the split history's
+        // (a 403 plan without `/splits`, a 429, a network cut), never passed off as a fundamentals
+        // or prices failure. The three requests share this job's single pacing slot (the worker's
+        // `pace` + one quota retry, both keyed off `ProviderError::root_cause`).
+        let splits = self
+            .split_feed(ticker, token, 0)
+            .await
+            .map_err(split_history_failure)?;
+        Ok([fundamentals, prices, splits])
+    }
+}
+
+/// The answers of one fetch of a company, with the entries of its split feed.
+#[derive(Debug, Clone)]
+pub struct RawCompany {
+    fundamentals: Value,
+    prices: Value,
+    /// Every entry of the feed, oldest first, those dated in the future included.
+    pub splits: Vec<SplitEntry>,
+}
+
+impl RawCompany {
+    /// PURE: the figures of the company, its prices rebased by `accepted` alone, not by the feed
+    /// (E04-REQ-26). A split dated after `fetch_day` ([`fetch_day_at`]) has not happened: it
+    /// applies later.
+    pub fn map(
+        &self,
+        accepted: &[SplitEntry],
+        fetch_day: Date,
+        ticker: &str,
+    ) -> Result<RawFetch, ProviderError> {
+        let mut history: Vec<DatedSplit> = accepted
+            .iter()
+            .filter(|s| s.date <= fetch_day)
+            .map(|s| DatedSplit {
+                date: iso_date(s.date),
+                numerator: s.new_shares,
+                denominator: s.old_shares,
+            })
+            .collect();
+        history.sort_by(|a, b| a.date.cmp(&b.date));
+        map_with_splits(
+            &self.fundamentals,
+            &self.prices,
+            &history,
+            fetch_day,
+            ticker,
+        )
+    }
 }
 
 impl Default for EodhdProvider {
@@ -148,41 +271,7 @@ impl MarketDataProvider for EodhdProvider {
         ticker: &str,
         api_key: Option<&str>,
     ) -> Result<RawFetch, ProviderError> {
-        // EODHD requires a token; `demo` works only for AAPL.US. A keyless request is unauthenticated.
-        let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
-        let fundamentals_url = format!(
-            "{}/fundamentals/{ticker}?api_token={token}&fmt=json",
-            self.base_url
-        );
-        let eod_url = format!(
-            "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a",
-            self.base_url
-        );
-        // Issue #217: the split history lives on its own endpoint (the fundamentals block carries
-        // only the LAST split). It rebases the raw price bars into today's shares — the per-share
-        // fundamentals EODHD serves are already restated.
-        let splits_url = format!(
-            "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
-            self.base_url
-        );
-        let fundamentals = self
-            .get(
-                &fundamentals_url,
-                ticker,
-                FUNDAMENTALS_CALLS,
-                2 * OTHER_CALLS,
-            )
-            .await?;
-        let prices = self.get(&eod_url, ticker, OTHER_CALLS, OTHER_CALLS).await?;
-        // G1 H (#237, owner decision 10): a failed split request stays a HARD failure — the prices
-        // cannot be put at today's share scale without it — but it is NAMED as the split history's
-        // (a 403 plan without `/splits`, a 429, a network cut), never passed off as a fundamentals
-        // or prices failure. The three requests share this job's single pacing slot (the worker's
-        // `pace` + one quota retry, both keyed off `ProviderError::root_cause`).
-        let splits = self
-            .get(&splits_url, ticker, OTHER_CALLS, 0)
-            .await
-            .map_err(split_history_failure)?;
+        let [fundamentals, prices, splits] = self.company_answers(ticker, api_key).await?;
         // G1 H review: the fetch day bounds the split history (a split dated after it is refused).
         // Read here, in the I/O shell (G1 final review L11: the LOCAL calendar, [`fetch_day_at`]);
         // the mapping below stays pure and takes the instant as a parameter.
@@ -213,12 +302,8 @@ impl MarketDataProvider for EodhdProvider {
         // after the last bar (today's split, a lagging series), and would overwrite the rebased
         // price the study fetch stored. So the split history is read here too; a failed split
         // request is a named failure (the price is refused with its cause, never served raw).
-        let splits_url = format!(
-            "{}/splits/{ticker}?api_token={token}&fmt=json&from=1900-01-01",
-            self.base_url
-        );
         let splits = self
-            .get(&splits_url, ticker, OTHER_CALLS, 0)
+            .split_feed(ticker, token, 0)
             .await
             .map_err(split_history_failure)?;
         latest_close_in_todays_shares(&prices, &splits, &ZonedDateTime::now())
@@ -335,16 +420,26 @@ fn map_fetch(
     ticker: &str,
 ) -> Result<RawFetch, ProviderError> {
     let fetch_day = fetch_day_at(now);
-    let financials = map_eodhd(fundamentals, prices, splits, fetch_day, ticker)?;
+    let history = map_split_history(splits, fetch_day).map_err(split_history_failure)?;
+    map_with_splits(fundamentals, prices, &history, fetch_day, ticker)
+}
+
+/// PURE: the two bodies and the splits that apply → [`RawFetch`].
+fn map_with_splits(
+    fundamentals: &Value,
+    prices: &Value,
+    split_history: &[DatedSplit],
+    fetch_day: Date,
+    ticker: &str,
+) -> Result<RawFetch, ProviderError> {
+    let financials = map_financials(fundamentals, prices, split_history, ticker)?;
     // Story 4.4: the latest `/eod` close (the series is `order=a`, so the last bar is the most
     // recent) is the present market price for the §4 zone marker — `None` if the series is empty.
     // Issue #72: the bar carries its session `date`, threaded on for the confront cache key.
     // G1 final review M2: rebased into today's shares like every bar the yearly high/low come
     // from — a split effective after the last bar (today's split, a lagging series) otherwise
-    // paired a pre-split price with the restated per-share figures. `map_eodhd` above already
-    // accepted this split history, so reading it again cannot fail here.
-    let split_history = map_split_history(splits, fetch_day).map_err(split_history_failure)?;
-    let dated = latest_eod_close_rebased(prices, &split_history);
+    // paired a pre-split price with the restated per-share figures.
+    let dated = latest_eod_close_rebased(prices, split_history);
     let latest_price = dated.as_ref().map(|d| d.close);
     let latest_session_date = dated.and_then(|d| d.session_date);
     // Issue #113: the trailing earnings per share, from measured interim periods (AD-4) — never
@@ -436,6 +531,18 @@ pub fn map_eodhd(
     fetch_day: Date,
     ticker: &str,
 ) -> Result<RawFinancials, ProviderError> {
+    // An unreadable split history fails the whole mapping, named (G1 H) — never « no splits ».
+    let history = map_split_history(splits, fetch_day).map_err(split_history_failure)?;
+    map_financials(fundamentals, prices, &history, ticker)
+}
+
+/// PURE: [`map_eodhd`] with the splits that apply, oldest first.
+fn map_financials(
+    fundamentals: &Value,
+    prices: &Value,
+    split_history: &[DatedSplit],
+    ticker: &str,
+) -> Result<RawFinancials, ProviderError> {
     let currency = fundamentals
         .pointer("/General/CurrencyCode")
         .and_then(Value::as_str)
@@ -462,10 +569,8 @@ pub fn map_eodhd(
     // bar first rebased into today's shares by the splits dated after it (issue #217). ssg-1.2.0:
     // a bar goes to the fiscal year whose period holds it, not to its calendar year — NVDA's
     // « 2024 » (the year ended 2024-01-28) pairs its EPS with the prices of Feb 2023 → Jan 2024.
-    // An unreadable split history fails the whole mapping, named (G1 H) — never « no splits ».
-    let split_history = map_split_history(splits, fetch_day).map_err(split_history_failure)?;
     let (highs, lows) =
-        reduce_high_low_fiscal(Some(prices), "date", &split_history, calendar.as_ref());
+        reduce_high_low_fiscal(Some(prices), "date", split_history, calendar.as_ref());
 
     // Union of every fiscal year mentioned by any statement or by the prices, ascending — each
     // statement key under its fiscal label (spec §0: a first-week-of-January end is the previous
@@ -548,7 +653,7 @@ pub fn map_eodhd(
 }
 
 /// Any failure of the split history — the request's or the body's — under its own name (G1 H).
-fn split_history_failure(cause: ProviderError) -> ProviderError {
+pub(crate) fn split_history_failure(cause: ProviderError) -> ProviderError {
     ProviderError::SplitHistory {
         cause: Box::new(cause),
     }
@@ -573,12 +678,41 @@ fn split_history_failure(cause: ProviderError) -> ProviderError {
 ///   bound is the FETCH DAY, not the last bar: a split effective today (or after a lagging last
 ///   bar) is real and must stay applied — the last-bar bound would refuse exactly that case.
 fn map_split_history(body: &Value, fetch_day: Date) -> Result<Vec<DatedSplit>, ProviderError> {
+    let today = iso_date(fetch_day);
+    let splits = split_rows(body)?;
+    if let Some(early) = splits.iter().find(|s| s.date > today) {
+        let date = &early.date;
+        return Err(ProviderError::Parse {
+            detail: format!("split history: a split of {date}, after the fetch day {today}"),
+        });
+    }
+    Ok(splits)
+}
+
+/// PURE: the split feed as it is, under the same rules, except that an entry dated in the future
+/// is an entry like any other: it waits for a member and rebases nothing (E04-REQ-23, 25).
+pub fn split_entries(body: &Value) -> Result<Vec<SplitEntry>, ProviderError> {
+    split_rows(body)?
+        .into_iter()
+        .map(|s| {
+            let date = s.date.parse().map_err(|_| ProviderError::Parse {
+                detail: format!("split history: {} is not a date", s.date),
+            })?;
+            Ok(SplitEntry {
+                date,
+                new_shares: s.numerator,
+                old_shares: s.denominator,
+            })
+        })
+        .collect()
+}
+
+fn split_rows(body: &Value) -> Result<Vec<DatedSplit>, ProviderError> {
     let Some(rows) = body.as_array() else {
         return Err(ProviderError::Parse {
             detail: cap_detail(&format!("split history is not a list: {body}")),
         });
     };
-    let today = iso_date(fetch_day);
     let mut out: Vec<DatedSplit> = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
         let bad = |what: &str| ProviderError::Parse {
@@ -594,9 +728,6 @@ fn map_split_history(body: &Value, fetch_day: Date) -> Result<Vec<DatedSplit>, P
             .and_then(Value::as_str)
             .and_then(parse_split_ratio)
             .ok_or_else(|| bad("malformed ratio"))?;
-        if date > today.as_str() {
-            return Err(bad(&format!("dated after the fetch day {today}")));
-        }
         if out.iter().any(|s| s.date == date) {
             return Err(bad("a second split on the same date"));
         }

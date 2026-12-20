@@ -62,7 +62,7 @@ async fn a_run_writes_neither_the_key_nor_an_address() {
     // At the level of this test, the HTTP client names the machine it connects to; never the
     // request.
     for text in [&log, &shown] {
-        for secret in [KEY, "api_token", "/eod/", "from="] {
+        for secret in [KEY, "api_token", "/eod/", "/splits/", "from="] {
             assert!(!text.contains(secret), "{secret}: {text}");
         }
     }

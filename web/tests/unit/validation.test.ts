@@ -9,8 +9,10 @@ import {
 	blockerItems,
 	criterionName,
 	criterionText,
+	reasonsText,
 	rowName,
 	rowValue,
+	splitText,
 	stateText
 } from '../../src/lib/verdict';
 
@@ -110,4 +112,37 @@ test('the panel counts the figures of each kind and names each judgment, each wi
 	expect(blockerItems([{ kind: 'already_validated' }], String)[0]?.text).toBe(
 		'Already validated, nothing changed since'
 	);
+});
+
+test('a split is named in the number format of the member, with what it suspends', () => {
+	const shares = { date: '2027-03-14', new_shares: '1.036', old_shares: '1' };
+	const split: Blocker = { kind: 'waiting_split', ...shares };
+	const open = {
+		id: 'x',
+		symbol: 'ABBN.SW',
+		study: null,
+		in_use: false,
+		...shares
+	};
+	useLanguage('en');
+	expect(blockerItems([split, { kind: 'already_validated' }], String).map((i) => i.text)).toEqual([
+		'Split 1.036:1 of 14.03.2027 awaiting a decision',
+		'Already validated, nothing changed since'
+	]);
+	expect(reasonsText(['waiting_split'])).toBe('a split awaits a decision');
+	expect(splitText({ ...open, state: 'announced' })).toBe(
+		'Split 1.036:1 of 14.03.2027 announced. Nothing is suspended before that day.'
+	);
+	useLanguage('fr');
+	useNumberFormat('space');
+	expect(blockerItems([split], String)[0]?.text).toBe(
+		'Split 1,036:1 du 14.03.2027 en attente de décision'
+	);
+	expect(splitText({ ...open, state: 'waiting' })).toBe(
+		'Split 1,036:1 du 14.03.2027 en attente de confirmation. Alertes de cours suspendues.'
+	);
+	expect(splitText({ ...open, state: 'unlisted' })).toBe(
+		'Split 1,036:1 du 14.03.2027 retiré de la liste du fournisseur, en attente de décision. Alertes de cours suspendues.'
+	);
+	useNumberFormat('apostrophe');
 });

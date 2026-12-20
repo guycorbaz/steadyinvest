@@ -158,6 +158,7 @@ fn kinds(blockers: &[Blocker]) -> Vec<&'static str> {
     blockers
         .iter()
         .map(|b| match b {
+            Blocker::WaitingSplit { .. } => "waiting_split",
             Blocker::Unchecked { .. } => "unchecked",
             Blocker::ToReview { .. } => "to_review",
             Blocker::Missing { .. } => "missing",
@@ -299,6 +300,50 @@ async fn each_blocker_refuses_the_validation_with_its_reason() {
         json!([])
     );
     again.validate().await.unwrap();
+    here.db.remove().await;
+}
+
+/// E04-REQ-30, 31 — a waiting split alone refuses the validation and takes the full verdict of a
+/// validated study away; its rejection gives both back.
+#[tokio::test]
+async fn a_waiting_split_refuses_the_validation() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let mut editing = complete(&here, &bob, "SPLIT.SW", true).await;
+    editing.enter(price("100")).await;
+    editing.enter(rationale("Steady brand.")).await;
+    let validated = editing.validate().await.unwrap();
+    assert_eq!(validated["verdict"]["integrity"], "full");
+
+    here.eodhd
+        .serve_prices("SPLIT.SW", closes(&[("2027-03-12", "100")]));
+    here.eodhd
+        .serve_splits("SPLIT.SW", &[("2027-03-14", "2.000000/1.000000")]);
+    here.update().await;
+    let study = study_json(&here.services.study(&bob, editing.id).await.unwrap());
+    assert_eq!(study["state"], "validated");
+    assert_eq!(study["verdict"]["integrity"], "provisional");
+    assert_eq!(study["verdict"]["reasons"], json!(["waiting_split"]));
+    assert_eq!(
+        study["verdict"]["position"],
+        validated["verdict"]["position"]
+    );
+    let waits = Blocker::WaitingSplit {
+        date: "2027-03-14".to_string(),
+        new: "2".to_string(),
+        old: "1".to_string(),
+    };
+    let blocked = editing.blocked().await;
+    assert_eq!(blocked, [waits.clone(), Blocker::AlreadyValidated]);
+    editing
+        .enter(rationale("Steady brand, steady sales."))
+        .await;
+    assert_eq!(editing.blocked().await, [waits]);
+
+    let split = here.services.open_splits(&bob).await.unwrap()[0].id;
+    here.services.reject_split(&bob, split).await.unwrap();
+    let validated = editing.validate().await.unwrap();
+    assert_eq!(validated["verdict"]["integrity"], "full");
     here.db.remove().await;
 }
 
