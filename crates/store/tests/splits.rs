@@ -327,8 +327,9 @@ async fn a_withdrawn_history_entry_waits_and_stays_in_use_until_a_member_decides
 }
 
 /// The provider lists the same ratio on two dates at once, then drops the first: once the second
-/// is confirmed, the first is replaced, whether a member confirmed it before or kept it as it is.
-/// Neither ever rebases beside the other (lead, 2026-12-20).
+/// is confirmed, the first is replaced and never rebases beside it. Kept as it is by a member
+/// before, the first is never replaced without a member: both are in use (lead, 2026-12-20, second
+/// review).
 #[tokio::test]
 async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
     for kept in [false, true] {
@@ -350,12 +351,40 @@ async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
         }
         here.confirm(second, true, DAY_16).await;
         let used = here.fetch(&both[1..], DAY_16).await;
-        assert_eq!(used, ["2027-03-12 2:1"], "kept: {kept}");
         let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
-        assert_eq!(states, [Replaced, Confirmed], "kept: {kept}");
+        if kept {
+            assert_eq!(used, ["2027-03-10 2:1", "2027-03-12 2:1"]);
+            assert_eq!(states, [Confirmed, Confirmed]);
+        } else {
+            assert_eq!(used, ["2027-03-12 2:1"]);
+            assert_eq!(states, [Replaced, Confirmed]);
+        }
         assert!(here.open(DAY_16).await.is_empty());
         here.db.remove().await;
     }
+}
+
+/// Two genuine splits of the same ratio, years apart: when the provider drops the old one and a
+/// member confirms the new one, the old one is not taken for a moved split. It stays in use and
+/// waits for a member (lead, 2026-12-20, second review).
+#[tokio::test]
+async fn a_split_of_the_same_ratio_years_later_never_replaces_the_old_one() {
+    let here = Here::new().await;
+    here.fetch(&[("2024-06-01", "2", "1")], DAY_14).await;
+    let later = [("2027-03-16", "2", "1")];
+    here.fetch(&later, DAY_15).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_15))
+        .await
+        .unwrap();
+    assert_eq!(open.len(), 2, "{open:?}");
+    here.confirm(open[1].id, true, DAY_16).await;
+    let used = here.fetch(&later, DAY_16).await;
+    assert_eq!(used, ["2024-06-01 2:1", "2027-03-16 2:1"]);
+    let old = here.only(DAY_16).await;
+    assert_eq!((old.state, old.in_use), (Unlisted, true));
+    here.db.remove().await;
 }
 
 /// A split that moves to another date gives a pair: the old entry, no longer listed, and the new

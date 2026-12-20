@@ -127,6 +127,10 @@ fn utc_day(at: Timestamp) -> Date {
     TimeZone::UTC.to_datetime(at).date()
 }
 
+/// How far apart, in days, two dates of the same ratio may be for the later confirmed one to
+/// replace the unlisted one: a re-dated split, not another split.
+const MOVED_WITHIN_DAYS: i32 = 31;
+
 /// PURE: the state of each entry of ONE security on the day `today` (UTC), and whether it rebases
 /// prices. The entries come by date, then revision.
 ///
@@ -134,10 +138,12 @@ fn utc_day(at: Timestamp) -> Date {
 ///   correction waits, and while the provider no longer lists its date, until a member decides.
 /// - A decision holds for the ratio, in every revision of the date. A rejection given because the
 ///   provider had withdrawn the entry ends when the provider lists it again: it waits.
-/// - A confirmed entry replaces any entry of the same ratio on another date that the provider no
-///   longer lists, whenever either was first seen: a split that moved never rebases twice, also
-///   when the provider listed both dates for a while (lead, 2026-12-20). Kept as it is, such an
-///   entry is replaced all the same.
+/// - A confirmed, listed entry replaces an entry of the same ratio that the provider no longer
+///   lists, on another date at most [`MOVED_WITHIN_DAYS`] days away, whenever either was first
+///   seen: a split that moved never rebases twice, also when the provider listed both dates for a
+///   while. An entry a member kept as it is, once unlisted, is never replaced without a member;
+///   nor is one further away, which is another split of the same ratio (lead, 2026-12-20, second
+///   review).
 fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
     let mut judged = Vec::with_capacity(entries.len());
     for dated in entries.chunk_by(|a, b| a.split.date == b.split.date) {
@@ -201,14 +207,19 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
             last.and_then(|e| e.listing)
                 .is_none_or(|(listed, _)| listed)
         };
+        let date = entries[i].split.date;
+        let near = |other: Date| {
+            let days = (other - date).get_days().abs();
+            other != date && days <= MOVED_WITHIN_DAYS
+        };
         let moved = entries.iter().zip(&judged).any(|(other, (state, _))| {
             *state == SplitState::Confirmed
-                && other.split.date != entries[i].split.date
+                && near(other.split.date)
                 && other.split.same_ratio(&entries[i].split)
                 && listed(other.split.date)
         });
-        let in_place = matches!(judged[i].0, SplitState::Unlisted | SplitState::Confirmed);
-        if in_place && moved {
+        // A Confirmed state here is an entry a member kept as it is: it stays.
+        if judged[i].0 == SplitState::Unlisted && moved {
             judged[i] = (SplitState::Replaced, false);
         }
     }
