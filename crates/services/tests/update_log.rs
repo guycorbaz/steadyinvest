@@ -33,7 +33,12 @@ async fn a_run_writes_neither_the_key_nor_an_address() {
     let _logging = tracing::subscriber::set_default(subscriber);
 
     let here = here().await.with_key().await;
-    for (ticker, status) in [("A.SW", None), ("B.SW", Some(500)), ("C.SW", Some(403))] {
+    for (ticker, status) in [
+        ("A.SW", None),
+        ("B.SW", Some(500)),
+        ("C.SW", Some(403)),
+        ("D.SW", Some(302)),
+    ] {
         here.empty_study(ticker).await;
         here.eodhd
             .serve_prices(ticker, closes(&[("2027-03-12", "50")]));

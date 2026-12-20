@@ -651,11 +651,10 @@ impl Services {
             .date()
             .to_string();
         let symbol = &stored.symbol;
-        // A venue that quotes in hundredths: without the unit a fetch learned, the close could be
-        // stored 100 times too high (AD-11). The quote is refused before asking.
-        if stored.listing_subunit.is_none()
-            && steadyinvest_ingestion::ticker::hundredths_venue(symbol)
-        {
+        // A venue that quotes in hundredths, and no fetch that learned the unit: the close could be
+        // stored 100 times too high (AD-11). The quote is refused before asking. After a fetch, no
+        // hundredths code means that the line is quoted in the major unit.
+        if !stored.fetched && steadyinvest_ingestion::ticker::hundredths_venue(symbol) {
             return Err(Refusal::UnknownSecurity);
         }
         let provider = self.provider_for_members();

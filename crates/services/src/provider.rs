@@ -105,9 +105,9 @@ fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusal {
             ProviderError::Quota { .. } => Refusal::ProviderRefused(ProviderRefusal::Limit),
             ProviderError::Budget => Refusal::BudgetReached,
             ProviderError::NotCounted { .. } => Refusal::Internal(detail),
-            ProviderError::Network { .. } | ProviderError::Status { .. } => {
-                Refusal::ProviderUnreachable
-            }
+            ProviderError::Network { .. }
+            | ProviderError::TimedOut
+            | ProviderError::Status { .. } => Refusal::ProviderUnreachable,
             _ => Refusal::ProviderAnswer,
         },
     }

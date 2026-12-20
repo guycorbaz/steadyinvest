@@ -3,12 +3,12 @@
 
 mod common;
 
-use common::eodhd::{Here, closes, here};
+use common::eodhd::{Here, bars, closes, fundamentals, here};
 use common::{PASSWORD, caller, sign_in};
 use jiff::SignedDuration;
 use std::time::Duration;
 use steadyinvest_services::{
-    AccessLevel, Clock, EODHD_PAUSE, Fact, ProviderRefusal, Refusal, RunLine, Services,
+    AccessLevel, CUT_PAUSE, Clock, EODHD_PAUSE, Fact, ProviderRefusal, Refusal, RunLine, Services,
     StudyRequest, study_json,
 };
 
@@ -117,6 +117,27 @@ async fn a_security_without_a_close_gets_those_of_ten_years() {
     here.db.remove().await;
 }
 
+/// AD-11 — after a fetch, a line of London without a hundredths code is quoted in the major unit.
+#[tokio::test]
+async fn a_london_line_in_dollars_is_updated_once_a_fetch_described_it() {
+    let here = here().await.with_key().await;
+    let mut company = fundamentals("Example Dollar Line", "USD", "900");
+    company["General"]["CurrencyCode"] = serde_json::json!("USD");
+    here.eodhd.serve("USDL.LSE", company, bars("84.50"));
+    here.services.look_up(&here.anna, "USDL.LSE").await.unwrap();
+    here.services.follow(&here.anna, "USDL.LSE").await.unwrap();
+    let answer = closes(&[("2027-03-12", "90.10")]);
+    here.eodhd.serve_prices("USDL.LSE", answer);
+    let run = here.update().await;
+    assert_eq!((failed(&run), run.updated), (vec![], 1));
+    let last = prices(&here, "USDL.LSE").await.pop().unwrap();
+    assert_eq!(
+        (last.value.to_string(), last.currency),
+        ("90.10".into(), "USD".into())
+    );
+    here.db.remove().await;
+}
+
 /// Prices in hundredths whose unit no fetch has learned are not asked for; an answer without any
 /// close names itself.
 #[tokio::test]
@@ -144,6 +165,8 @@ async fn a_run_and_a_member_share_one_paced_line() {
         let bars = closes(&[("2027-03-12", "50")]);
         here.eodhd.serve_prices(&ticker, bars);
     }
+    let answer_time = Duration::from_millis(400);
+    here.eodhd.take_time(answer_time);
     let bob = here.member("Bob", AccessLevel::Studies).await;
     let (_, run) = here.services.start_update(&here.anna).await.unwrap();
     while here.eodhd.seen().is_empty() {
@@ -158,6 +181,7 @@ async fn a_run_and_a_member_share_one_paced_line() {
     assert!(member < last, "the member came during the run: {seen:?}");
     assert!(seen.iter().all(|s| s.under_way == 1), "{seen:?}");
     for pair in seen.windows(2) {
+        assert_eq!(pair[0].ended, pair[0].started + answer_time);
         assert!(pair[1].started >= pair[0].ended + EODHD_PAUSE, "{seen:?}");
     }
     let state = here.services.update_state(&here.anna).await.unwrap();
@@ -166,6 +190,57 @@ async fn a_run_and_a_member_share_one_paced_line() {
         state.runs[0].calls, 5,
         "the calls of the member are not its"
     );
+    here.db.remove().await;
+}
+
+/// E04-REQ-08 — a member who leaves during a request: EODHD may still be at work on it, so the run
+/// waits longer, and goes on.
+#[tokio::test]
+async fn a_member_who_leaves_holds_the_line_for_a_longer_pause() {
+    let here = here().await.with_key().await;
+    for ticker in ["A.SW", "B.SW", "C.SW", "D.SW", "E.SW"] {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    here.eodhd.hold("NESN.SW");
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (_, run) = here.services.start_update(&here.anna).await.unwrap();
+    let services = here.services.clone();
+    let fetch = tokio::spawn(async move { services.look_up(&bob, "NESN.SW").await });
+    while here.eodhd.count("fundamentals") == 0 {
+        tokio::task::yield_now().await;
+    }
+    fetch.abort();
+    assert!(fetch.await.unwrap_err().is_cancelled());
+    run.await.unwrap();
+    let seen = here.eodhd.seen();
+    let cut = seen
+        .iter()
+        .position(|s| s.path.ends_with("NESN.SW"))
+        .unwrap();
+    assert!(cut + 1 < seen.len(), "the run was going: {seen:?}");
+    assert!(
+        seen[cut + 1].started >= seen[cut].ended + CUT_PAUSE,
+        "{seen:?}"
+    );
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    assert_eq!((state.runs[0].updated, state.calls_today), (5, 5 + 10));
+    here.db.remove().await;
+}
+
+/// A redirect is an answer: followed, it would leave the line unpaced, uncounted and with the key.
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    let here = here().await.with_key().await;
+    here.empty_study("A.SW").await;
+    here.eodhd.fail("A.SW", Some(302));
+    let run = here.update().await;
+    assert_eq!(failed(&run), [("A.SW", "provider_error")]);
+    assert_eq!(run.calls, 1);
+    let seen = here.eodhd.seen();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0].path, "eod/A.SW");
     here.db.remove().await;
 }
 
@@ -323,6 +398,53 @@ async fn nothing_leaves_past_the_daily_budget() {
     here.db.remove().await;
 }
 
+/// E04-REQ-12 — a company costs 12 calls: with fewer left, its first request does not leave.
+#[tokio::test]
+async fn a_fetch_that_does_not_fit_in_the_budget_sends_nothing() {
+    let here = here().await.with_key().await;
+    let budget = async |calls| {
+        let saved = here.services.save_daily_budget(&here.anna, calls).await;
+        saved.unwrap();
+        here.services.look_up(&here.anna, "NESN.SW").await
+    };
+    assert!(matches!(budget(11).await, Err(Refusal::BudgetReached)));
+    assert_eq!(here.eodhd.seen().len(), 0);
+    budget(12).await.unwrap();
+    assert_eq!(here.eodhd.seen().len(), 3);
+    assert!(matches!(budget(23).await, Err(Refusal::BudgetReached)));
+    assert_eq!(here.eodhd.seen().len(), 3);
+    here.db.remove().await;
+}
+
+/// E04-REQ-13 — an answer 403 speaks of one security, three in a row of the key.
+#[tokio::test]
+async fn a_security_outside_the_subscription_leaves_the_run_going() {
+    let here = here().await.with_key().await;
+    let tickers = ["A.SW", "B.SW", "C.SW", "D.SW", "E.SW", "F.SW", "G.SW"];
+    for ticker in tickers {
+        here.empty_study(ticker).await;
+        let bars = closes(&[("2027-03-12", "50")]);
+        here.eodhd.serve_prices(ticker, bars);
+    }
+    // Four of them, never three in a row.
+    for ticker in ["A.SW", "B.SW", "D.SW", "E.SW"] {
+        here.eodhd.fail(ticker, Some(403));
+    }
+    let run = here.update().await;
+    assert_eq!((run.updated, run.calls, run.stop.as_deref()), (3, 7, None));
+    let outside = ["A.SW", "B.SW", "D.SW", "E.SW"].map(|t| (t, "not_in_plan"));
+    assert_eq!(failed(&run), outside);
+
+    here.eodhd.fail("C.SW", Some(403));
+    let run = here.update().await;
+    assert_eq!((run.updated, run.calls), (0, 3), "the three are counted");
+    assert_eq!(run.stop.as_deref(), Some("key_refused"));
+    let causes: Vec<_> = failed(&run).into_iter().map(|(_, cause)| cause).collect();
+    let expected = [vec!["not_in_plan"; 3], vec!["key_refused"; 4]].concat();
+    assert_eq!(causes, expected);
+    here.db.remove().await;
+}
+
 /// E04-REQ-13
 #[tokio::test]
 async fn a_refused_key_stops_the_run() {
@@ -332,15 +454,13 @@ async fn a_refused_key_stops_the_run() {
         let bars = closes(&[("2027-03-12", "50")]);
         here.eodhd.serve_prices(ticker, bars);
     }
-    for (place, status) in [401, 403].into_iter().enumerate() {
-        here.eodhd.fail("B.SW", Some(status));
-        let run = here.update().await;
-        assert_eq!(run.stop.as_deref(), Some("key_refused"), "{status}");
-        assert_eq!((run.updated, run.calls), (1, 2));
-        let left = [("B.SW", "key_refused"), ("C.SW", "key_refused")];
-        assert_eq!(failed(&run), left);
-        assert_eq!(here.eodhd.seen().len(), 2 * (place + 1));
-    }
+    here.eodhd.fail("B.SW", Some(401));
+    let run = here.update().await;
+    assert_eq!(run.stop.as_deref(), Some("key_refused"));
+    assert_eq!((run.updated, run.calls), (1, 2));
+    let left = [("B.SW", "key_refused"), ("C.SW", "key_refused")];
+    assert_eq!(failed(&run), left);
+    assert_eq!(here.eodhd.seen().len(), 2);
     here.db.remove().await;
 }
 

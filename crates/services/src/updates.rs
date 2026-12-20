@@ -4,8 +4,8 @@
 use crate::calls::{DEFAULT_DAILY_BUDGET, Meter, provider_day};
 use crate::provider::without_key;
 use crate::{Caller, Permission, Refusal, Services};
-use jiff::ToSpan;
 use jiff::civil::Date;
+use jiff::{Timestamp, ToSpan};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,6 +20,9 @@ pub const DAILY_BUDGET_MAX: i32 = 1_000_000;
 pub const RUNS_SHOWN: i64 = 30;
 /// A security without a stored close gets those of this many years (E04-REQ-06).
 const FIRST_YEARS: i64 = 10;
+/// So many answers 403 in a row say that the key, not a security, is refused (epic Notes,
+/// 2026-12-20).
+const REFUSED_IN_A_ROW: u32 = 3;
 
 /// What started a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +68,8 @@ impl Phase {
 pub enum Cause {
     NoKey,
     KeyRefused,
+    /// The key is good, and the subscription does not cover this security (an answer 403).
+    NotInPlan,
     UnknownTicker,
     LimitReached,
     BudgetReached,
@@ -82,9 +87,10 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::NoKey,
         Self::KeyRefused,
+        Self::NotInPlan,
         Self::UnknownTicker,
         Self::LimitReached,
         Self::BudgetReached,
@@ -101,6 +107,7 @@ impl Cause {
         match self {
             Self::NoKey => "no_key",
             Self::KeyRefused => "key_refused",
+            Self::NotInPlan => "not_in_plan",
             Self::UnknownTicker => "unknown_ticker",
             Self::LimitReached => "limit_reached",
             Self::BudgetReached => "budget_reached",
@@ -123,7 +130,8 @@ impl Cause {
             | Self::BudgetReached
             | Self::Server
             | Self::ServerStopped => true,
-            Self::UnknownTicker
+            Self::NotInPlan
+            | Self::UnknownTicker
             | Self::Network
             | Self::ProviderError
             | Self::UnreadableAnswer
@@ -137,11 +145,12 @@ impl Cause {
             return Self::UnreadableAnswer;
         };
         match error.root_cause() {
-            ProviderError::InvalidOrAbsentKey | ProviderError::Forbidden { .. } => Self::KeyRefused,
+            ProviderError::InvalidOrAbsentKey => Self::KeyRefused,
+            ProviderError::Forbidden { .. } => Self::NotInPlan,
             ProviderError::Quota { .. } => Self::LimitReached,
             ProviderError::Budget => Self::BudgetReached,
             ProviderError::TickerNotFound { .. } => Self::UnknownTicker,
-            ProviderError::Network { .. } => Self::Network,
+            ProviderError::Network { .. } | ProviderError::TimedOut => Self::Network,
             ProviderError::Status { .. } => Self::ProviderError,
             ProviderError::NotCounted { .. } => Self::Server,
             ProviderError::Parse { .. }
@@ -185,6 +194,19 @@ fn own_failure(run: Uuid) -> impl Fn(StoreError) -> Cause {
     }
 }
 
+/// The run of this server, and the ends that its database refused.
+#[derive(Default)]
+pub(crate) struct RunPlace {
+    going: Option<Uuid>,
+    unwritten: Vec<End>,
+}
+
+struct End {
+    run: Uuid,
+    stop: Cause,
+    at: Timestamp,
+}
+
 /// A run at work.
 struct Work {
     run: Uuid,
@@ -220,6 +242,7 @@ impl Work {
     async fn each_security(&self, phase: Phase) -> Result<(), Cause> {
         let failure = own_failure(self.run);
         let securities = self.job.securities_to_update().await.map_err(&failure)?;
+        let mut refused = 0;
         // Without a key, no security is worth a start, and a run of none says so too.
         let mut done = self.key.as_ref().map(|_| ()).map_err(|cause| *cause);
         for security in &securities {
@@ -239,8 +262,16 @@ impl Work {
                 )
                 .await
                 .map_err(&failure)?;
+            refused = match cause {
+                Some(Cause::NotInPlan) => refused + 1,
+                // EODHD did not answer, which says nothing of the key.
+                Some(Cause::NoUnit | Cause::Network) => refused,
+                _ => 0,
+            };
             if let Some(cause) = cause.filter(|c| c.stops_the_run()) {
                 done = Err(cause);
+            } else if refused == REFUSED_IN_A_ROW {
+                done = Err(Cause::KeyRefused);
             }
         }
         done
@@ -252,7 +283,7 @@ impl Work {
         let key = self.key.as_ref().map_err(|cause| *cause)?;
         let symbol = &security.symbol;
         let subunit = security.listing_subunit.as_deref();
-        if subunit.is_none() && steadyinvest_ingestion::ticker::hundredths_venue(symbol) {
+        if !security.fetched && steadyinvest_ingestion::ticker::hundredths_venue(symbol) {
             return Err(Cause::NoUnit);
         }
         let today = provider_day(self.services.clock.now());
@@ -320,22 +351,28 @@ impl Services {
         let day = provider_day(self.clock.now());
         let calls = self.store.day_of_calls(day, DEFAULT_DAILY_BUDGET).await?;
         // Held while the log is read: no run starts or ends between the two.
-        let going = self.going.lock().await;
-        // A run that panicked freed its place and left its identifier.
-        let going_run = going.filter(|_| self.one_run.available_permits() == 0);
+        let mut place = self.run_place.lock().await;
+        self.write_ends(&mut place).await;
         let mut runs = self.store.last_runs(RUNS_SHOWN).await?;
-        drop(going);
-        for run in &mut runs {
-            // A run without an end that is not the one going was cut with its server.
-            if run.ended_at.is_none() && going_run != Some(run.id) {
-                run.stop = Some(Cause::ServerStopped.code().to_string());
+        for run in runs.iter_mut().filter(|r| r.ended_at.is_none()) {
+            if place.going == Some(run.id) {
+                continue;
             }
+            // Without an end, it was cut with its server, unless this one still holds the end.
+            let held = place.unwritten.iter().find(|e| e.run == run.id);
+            run.stop = Some(
+                held.map_or(Cause::ServerStopped, |e| e.stop)
+                    .code()
+                    .to_string(),
+            );
         }
+        let running = place.going.is_some();
+        drop(place);
         Ok(UpdateState {
             budget: calls.budget,
             calls_today: calls.used,
             limit_reached: calls.stopped,
-            running: going_run.is_some(),
+            running,
             runs,
         })
     }
@@ -368,23 +405,23 @@ impl Services {
             .try_acquire_owned()
             .map_err(|_| Refusal::RunGoing)?;
         let now = self.clock.now();
-        let mut going = self.going.lock().await;
+        let mut place = self.run_place.lock().await;
+        self.write_ends(&mut place).await;
         let started = self.store.job().start_run(kind.code(), member, now).await?;
         let started = started.ok_or(Refusal::RunGoing)?;
         let id = started.id;
-        *going = Some(id);
-        drop(going);
+        place.going = Some(id);
+        drop(place);
         let services = self.clone();
         let task = tokio::spawn(async move {
-            services.run(started).await;
+            let work = services.work_of(id);
+            services.run(started, work).await;
             drop(one);
         });
         Ok((id, task))
     }
 
-    async fn run(&self, started: StartedRun) {
-        let run = started.id;
-        tracing::info!(%run, "an update starts");
+    fn work_of(&self, run: Uuid) -> Work {
         let key = self.provider_key().map_err(|e| match e {
             Refusal::NoProviderKey => Cause::NoKey,
             e => {
@@ -392,28 +429,68 @@ impl Services {
                 Cause::Server
             }
         });
-        let work = Work {
+        Work {
             run,
             job: self.store.job().clone(),
             provider: self.provider_for_run(run),
             key,
             services: self.clone(),
-        };
-        let mut stopping = self.stopping.subscribe();
-        let done = tokio::select! {
-            biased;
-            // A request cut here is counted, and the pause after it holds.
-            _ = stopping.wait_for(|stopping| *stopping) => Err(Cause::ServerStopped),
-            done = in_order(&work) => done,
-        };
-        let stop = done.err().map(Cause::code);
-        let now = self.clock.now();
-        let mut going = self.going.lock().await;
-        *going = None;
-        match self.store.job().end_run(started, stop, now).await {
-            Ok(()) => tracing::info!(%run, stop, "the update has ended"),
-            Err(e) => tracing::error!(%run, error = %e, "the end of the update is not recorded"),
         }
+    }
+
+    /// Do the work of a run and record its end, also when the work panics.
+    async fn run(&self, started: StartedRun, phases: impl Phases + Send + 'static) {
+        let run = started.id;
+        tracing::info!(%run, "an update starts");
+        let mut work = tokio::spawn(async move { in_order(&phases).await });
+        let mut stopping = self.stopping.subscribe();
+        let finished = tokio::select! {
+            biased;
+            _ = stopping.wait_for(|stopping| *stopping) => None,
+            done = &mut work => Some(done),
+        };
+        let done = match finished {
+            Some(done) => done.unwrap_or_else(|e| {
+                // Only what failed, not the message: it could hold anything.
+                tracing::error!(%run, panic = e.is_panic(), "the work of the update broke off");
+                Err(Cause::Server)
+            }),
+            None => {
+                // A request cut here is counted.
+                work.abort();
+                let _ = work.await;
+                Err(Cause::ServerStopped)
+            }
+        };
+        let stop = done.err();
+        let at = self.clock.now();
+        let mut place = self.run_place.lock().await;
+        place.going = None;
+        let ended = self.store.job().end_run(started, stop.map(Cause::code), at);
+        match ended.await {
+            Ok(()) => tracing::info!(%run, stop = stop.map(Cause::code), "the update has ended"),
+            Err(e) => {
+                tracing::error!(%run, error = %e, "the end of the update is not recorded yet");
+                place.unwritten.push(End {
+                    run,
+                    stop: stop.unwrap_or(Cause::Server),
+                    at,
+                });
+            }
+        }
+    }
+
+    /// Record the ends that the database refused before. One that it refuses again stays here.
+    async fn write_ends(&self, place: &mut RunPlace) {
+        let mut left = Vec::new();
+        for end in std::mem::take(&mut place.unwritten) {
+            let stop = Some(end.stop.code());
+            if let Err(e) = self.store.job().record_end(end.run, stop, end.at).await {
+                tracing::error!(run = %end.run, error = %e, "the end of the update is not recorded yet");
+                left.push(end);
+            }
+        }
+        place.unwritten = left;
     }
 
     /// When the server stops: end a run under way between two writes, with its record, at most
@@ -499,6 +576,61 @@ mod tests {
             assert_eq!(run.failed.len(), phases);
             store.job().end_run(started, None, now).await.unwrap();
         }
+        db.remove().await;
+    }
+
+    struct Panics;
+
+    impl Phases for Panics {
+        async fn work(&self, phase: Phase) -> Result<(), Cause> {
+            panic!("a defect in {phase:?}")
+        }
+    }
+
+    struct Nothing;
+
+    impl Phases for Nothing {
+        async fn work(&self, _: Phase) -> Result<(), Cause> {
+            Ok(())
+        }
+    }
+
+    /// A run that breaks off, or whose end the database refuses, bears the cause of the server: no
+    /// server stopped.
+    #[tokio::test]
+    async fn a_run_that_breaks_off_is_recorded_as_a_failure_of_the_server() {
+        let db = TestDatabase::create().await;
+        let store = db.store().await;
+        let clock = Arc::new(SystemClock);
+        let services = Services::new(store.clone(), clock, db.private_folder.clone()).unwrap();
+        let start = async || {
+            let now = SystemClock.now();
+            let started = store.job().start_run("manual", None, now).await.unwrap();
+            started.expect("the place is free")
+        };
+        services.run(start().await, Panics).await;
+        let run = store.last_runs(1).await.unwrap().remove(0);
+        assert_eq!(run.stop.as_deref(), Some("server"));
+        assert!(run.ended_at.is_some());
+
+        let job = format!("{}_job", db.access.database);
+        db.run_as_owner(&format!("REVOKE INSERT ON run_ends FROM {job}"))
+            .await;
+        services.run(start().await, Nothing).await;
+        services
+            .write_ends(&mut *services.run_place.lock().await)
+            .await;
+        assert_eq!(services.run_place.lock().await.unwritten.len(), 1);
+        assert_eq!(store.last_runs(1).await.unwrap()[0].ended_at, None);
+        db.run_as_owner(&format!("GRANT INSERT ON run_ends TO {job}"))
+            .await;
+        services
+            .write_ends(&mut *services.run_place.lock().await)
+            .await;
+        assert!(services.run_place.lock().await.unwritten.is_empty());
+        let run = store.last_runs(1).await.unwrap().remove(0);
+        assert_eq!(run.stop.as_deref(), Some("server"));
+        assert!(run.ended_at.is_some());
         db.remove().await;
     }
 

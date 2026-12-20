@@ -61,6 +61,7 @@ async fn the_application_cannot_change_or_delete_history() {
         store.tables_with_right("DELETE").await,
         ["sessions", "sign_in_failures"]
     );
+    assert_eq!(store.ways_around().await, [""; 0]);
     db.remove().await;
 }
 
@@ -84,6 +85,7 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
     for right in ["UPDATE", "DELETE", "TRUNCATE"] {
         assert_eq!(job.tables_with_right(right).await, [""; 0], "{right}");
     }
+    assert_eq!(job.ways_around().await, [""; 0]);
     let refused = async |statement: &str| {
         let refused = job.run_as_job(statement).await.expect_err(statement);
         let code = refused.as_database_error().and_then(|e| e.code());
@@ -124,6 +126,52 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
     ] {
         refused(statement).await;
     }
+    db.remove().await;
+}
+
+/// The test above sees what a later structure could open by accident.
+#[tokio::test]
+async fn the_rights_test_notices_each_way_to_more_rights() {
+    let db = TestDatabase::create().await;
+    let store = db.store().await;
+    let job = store.job();
+    let role = format!("{}_job", db.access.database);
+    for statement in [
+        "CREATE VIEW a_view AS SELECT * FROM study_notes".to_string(),
+        "CREATE TABLE a_partitioned (a int) PARTITION BY RANGE (a)".to_string(),
+        "CREATE SCHEMA beside".to_string(),
+        "CREATE TABLE beside.a_table (a int)".to_string(),
+        "CREATE SEQUENCE a_sequence".to_string(),
+        "CREATE FUNCTION a_function() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'"
+            .to_string(),
+        format!("GRANT UPDATE ON a_view, a_partitioned, beside.a_table TO {role}"),
+        format!("GRANT UPDATE (rationale) ON study_revisions TO {role}"),
+        format!("GRANT USAGE ON SEQUENCE a_sequence TO {role}"),
+        format!("GRANT {0}_app TO {role}", db.access.database),
+    ] {
+        db.run_as_owner(&statement).await;
+    }
+    assert_eq!(
+        job.tables_with_right("UPDATE").await,
+        [
+            "a_partitioned",
+            "a_view",
+            "beside.a_table",
+            "members",
+            "sessions",
+            "study_folds",
+            "study_revisions"
+        ],
+        "its own, and those of the role that it became a member of"
+    );
+    assert_eq!(
+        job.ways_around().await,
+        [
+            "function a_function".to_string(),
+            format!("member of {}_app", db.access.database),
+            "sequence a_sequence".to_string(),
+        ]
+    );
     db.remove().await;
 }
 

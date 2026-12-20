@@ -136,6 +136,7 @@ async fn the_budget_holds_for_runs_and_members_together() {
     let anna = anna(&store).await;
     let today = date(2027, 3, 14);
     let call = |calls, run| Call {
+        then: 0,
         day: today,
         calls,
         run,

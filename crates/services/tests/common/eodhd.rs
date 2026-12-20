@@ -13,7 +13,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use steadyinvest_services::{AccessLevel, Caller, PaceClock, RunLine, Services, StudyRequest};
+use steadyinvest_services::{
+    AccessLevel, Caller, EODHD_PAUSE, PaceClock, RunLine, Services, StudyRequest,
+};
 use steadyinvest_store::testing::TestDatabase;
 
 /// The key that the stand-in accepts.
@@ -108,6 +110,10 @@ struct Inner {
     eod: HashMap<String, Value>,
     /// Answers to `/eod` that take the place of the prices.
     failing: HashMap<String, Failure>,
+    /// Requests for this symbol get no answer.
+    held: Option<String>,
+    /// What the set clock moves while a request is answered.
+    answer_time: Duration,
     seen: Vec<Seen>,
     under_way: usize,
 }
@@ -173,6 +179,25 @@ async fn answer(
     for _ in 0..5 {
         tokio::task::yield_now().await;
     }
+    let (answer_time, held) = {
+        let inner = eodhd.inner.lock().unwrap();
+        (inner.answer_time, inner.held.as_ref() == Some(&symbol))
+    };
+    *eodhd.clock.offset.lock().unwrap() += answer_time;
+    if held {
+        let seen = |inner: &mut Inner| {
+            inner.under_way -= 1;
+            inner.seen.push(Seen {
+                path: format!("{what}/{symbol}"),
+                started: started.0,
+                ended: eodhd.clock.at(),
+                from: None,
+                under_way: started.1,
+            });
+        };
+        seen(&mut eodhd.inner.lock().unwrap());
+        std::future::pending::<()>().await;
+    }
     let mut inner = eodhd.inner.lock().unwrap();
     inner.under_way -= 1;
     inner.seen.push(Seen {
@@ -230,6 +255,16 @@ impl Eodhd {
         inner.eod.insert(symbol.to_string(), bars);
     }
 
+    /// Give no answer to the requests for `symbol`.
+    pub fn hold(&self, symbol: &str) {
+        self.inner.lock().unwrap().held = Some(symbol.to_string());
+    }
+
+    /// Every answer takes this long on the set clock.
+    pub fn take_time(&self, time: Duration) {
+        self.inner.lock().unwrap().answer_time = time;
+    }
+
     /// Answer the next price requests for `symbol` with this failure; `None` ends it.
     pub fn fail(&self, symbol: &str, status: Option<u16>) {
         let mut inner = self.inner.lock().unwrap();
@@ -270,6 +305,8 @@ pub async fn here() -> Here {
     let pace = SetPaceClock::new();
     let eodhd = Eodhd::start(pace.clone()).await;
     let services = services.with_eodhd_at(&eodhd.address, pace.clone());
+    // The pause of a new server is over.
+    *pace.offset.lock().unwrap() += EODHD_PAUSE;
     let anna = caller(&services, &set_up(&services).await).await;
     eodhd.serve(
         "NESN.SW",

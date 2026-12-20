@@ -25,6 +25,8 @@ pub enum Admission {
 pub struct Call {
     pub day: Date,
     pub calls: i32,
+    /// The calls that complete the same work: they must fit in the budget too.
+    pub then: i32,
     pub run: Option<Uuid>,
     pub at: Timestamp,
     /// The budget while no administrator saved one.
@@ -63,7 +65,7 @@ async fn admit(pool: &PgPool, call: &Call) -> Result<Admission, StoreError> {
     if day.stopped {
         return Ok(Admission::Stopped);
     }
-    if day.used + i64::from(call.calls) > i64::from(day.budget) {
+    if day.used + i64::from(call.calls) + i64::from(call.then) > i64::from(day.budget) {
         return Ok(Admission::OverBudget);
     }
     sqlx::query(

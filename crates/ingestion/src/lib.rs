@@ -25,7 +25,7 @@ pub use fetch::{
 };
 pub use interim::{InterimPeriod, NoTrailingEps, PeriodCheck, ToCheck, TrailingEps};
 pub use meter::{CallMeter, FUNDAMENTALS_CALLS, OTHER_CALLS};
-pub use pace::{EODHD_PAUSE, PaceClock, Pacer, TokioClock, watch_departures};
+pub use pace::{CUT_PAUSE, EODHD_PAUSE, PaceClock, Pacer, TokioClock, watch_departures};
 pub use provider::{DatedClose, MarketDataProvider, SessionClose};
 pub use subunit::{is_subunit_listing, subunit_major};
 

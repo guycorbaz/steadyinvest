@@ -71,12 +71,19 @@ impl EodhdProvider {
         Self { meter, ..self }
     }
 
-    /// One request of this many calls, in its turn. What the provider says of its limit is
+    /// One request of this many calls, in its turn. It leaves only when the calls that complete the
+    /// same work, `then`, fit in the budget as well. What the provider says of its limit is
     /// recorded before the next request asks whether it may leave.
-    async fn get(&self, url: &str, ticker: &str, calls: u32) -> Result<Value, ProviderError> {
+    async fn get(
+        &self,
+        url: &str,
+        ticker: &str,
+        calls: u32,
+        then: u32,
+    ) -> Result<Value, ProviderError> {
         let admitted = async {
             match &self.meter {
-                Some(meter) => meter.admit(calls).await,
+                Some(meter) => meter.admit(calls, then).await,
                 None => Ok(()),
             }
         };
@@ -87,7 +94,8 @@ impl EodhdProvider {
             }
             answer
         };
-        self.pacer.paced_when(admitted, request).await
+        let cut = |e: &ProviderError| matches!(e, ProviderError::TimedOut);
+        self.pacer.paced_when(admitted, request, cut).await
     }
 }
 
@@ -106,7 +114,7 @@ impl EodhdProvider {
             "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a&from={from}",
             self.base_url
         );
-        let prices = self.get(&eod_url, ticker, OTHER_CALLS).await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, 0).await?;
         Ok(latest_eod_close(&prices))
     }
 
@@ -123,7 +131,7 @@ impl EodhdProvider {
             "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a&from={from}",
             self.base_url
         );
-        let prices = self.get(&eod_url, ticker, OTHER_CALLS).await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, 0).await?;
         eod_closes(&prices)
     }
 }
@@ -158,16 +166,21 @@ impl MarketDataProvider for EodhdProvider {
             self.base_url
         );
         let fundamentals = self
-            .get(&fundamentals_url, ticker, FUNDAMENTALS_CALLS)
+            .get(
+                &fundamentals_url,
+                ticker,
+                FUNDAMENTALS_CALLS,
+                2 * OTHER_CALLS,
+            )
             .await?;
-        let prices = self.get(&eod_url, ticker, OTHER_CALLS).await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, OTHER_CALLS).await?;
         // G1 H (#237, owner decision 10): a failed split request stays a HARD failure — the prices
         // cannot be put at today's share scale without it — but it is NAMED as the split history's
         // (a 403 plan without `/splits`, a 429, a network cut), never passed off as a fundamentals
         // or prices failure. The three requests share this job's single pacing slot (the worker's
         // `pace` + one quota retry, both keyed off `ProviderError::root_cause`).
         let splits = self
-            .get(&splits_url, ticker, OTHER_CALLS)
+            .get(&splits_url, ticker, OTHER_CALLS, 0)
             .await
             .map_err(split_history_failure)?;
         // G1 H review: the fetch day bounds the split history (a split dated after it is refused).
@@ -194,7 +207,7 @@ impl MarketDataProvider for EodhdProvider {
             "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a",
             self.base_url
         );
-        let prices = self.get(&eod_url, ticker, OTHER_CALLS).await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, OTHER_CALLS).await?;
         // G1 final review (G3 #3): the holdings refresh writes the same `current_price` the study
         // fetch writes — in TODAY's shares. The raw last close is pre-split when a split falls
         // after the last bar (today's split, a lagging series), and would overwrite the rebased
@@ -205,7 +218,7 @@ impl MarketDataProvider for EodhdProvider {
             self.base_url
         );
         let splits = self
-            .get(&splits_url, ticker, OTHER_CALLS)
+            .get(&splits_url, ticker, OTHER_CALLS, 0)
             .await
             .map_err(split_history_failure)?;
         latest_close_in_todays_shares(&prices, &splits, &ZonedDateTime::now())
@@ -232,7 +245,7 @@ impl MarketDataProvider for EodhdProvider {
             "{}/eod/{symbol}?api_token={token}&period=d&fmt=json&order=a",
             self.base_url
         );
-        let prices = self.get(&eod_url, &symbol, OTHER_CALLS).await?;
+        let prices = self.get(&eod_url, &symbol, OTHER_CALLS, 0).await?;
         Ok(latest_eod_close(&prices))
     }
 }

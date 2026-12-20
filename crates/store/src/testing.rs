@@ -154,6 +154,23 @@ impl TestDatabase {
             .expect(table)
     }
 
+    /// The tables of the database with their columns, as `digest` reads them: a later structure may
+    /// add a column, and what was there must stay.
+    pub async fn tables_as_they_are(&self) -> Vec<String> {
+        let mut db = PgConnection::connect_with(&self.access.options())
+            .await
+            .expect("the test database answers");
+        sqlx::query_scalar(
+            "SELECT '(SELECT ' || string_agg(quote_ident(column_name), ', ' \
+               ORDER BY ordinal_position) || ' FROM ' || quote_ident(table_name) || ')' \
+             FROM information_schema.columns WHERE table_schema = 'public' \
+             AND table_name <> '_sqlx_migrations' GROUP BY table_name ORDER BY table_name",
+        )
+        .fetch_all(&mut db)
+        .await
+        .expect("read the tables")
+    }
+
     /// Remove the database, its role and the folders. A failed test leaves them for a look.
     pub async fn remove(self) {
         std::fs::remove_dir_all(&self.folder).expect("remove the backup folder");
@@ -192,6 +209,11 @@ impl Store {
         .expect("read the columns")
     }
 
+    /// What gives the application role more than its rights on the tables: nothing.
+    pub async fn ways_around(&self) -> Vec<String> {
+        ways_around(&self.pool).await
+    }
+
     /// The tables on which the application role holds a right.
     pub async fn tables_with_right(&self, right: &str) -> Vec<String> {
         tables_with_right(&self.pool, right).await
@@ -202,6 +224,11 @@ impl JobStore {
     /// Run one statement as the role of the job.
     pub async fn run_as_job(&self, statement: &str) -> Result<u64, sqlx::Error> {
         run(&self.pool, statement).await
+    }
+
+    /// What gives the role of the job more than its rights on the tables: nothing.
+    pub async fn ways_around(&self) -> Vec<String> {
+        ways_around(&self.pool).await
     }
 
     /// The tables on which the role of the job holds a right.
@@ -217,15 +244,49 @@ async fn run(pool: &PgPool, statement: &str) -> Result<u64, sqlx::Error> {
         .rows_affected())
 }
 
+/// Every relation that holds rows or shows them, in every schema that is not PostgreSQL's own: a
+/// view gives what its table refuses, a partitioned table is not an ordinary one, and a right may
+/// be on one column. Outside `public`, the name bears its schema.
 async fn tables_with_right(pool: &PgPool, right: &str) -> Vec<String> {
+    let of_columns = matches!(right, "SELECT" | "INSERT" | "UPDATE" | "REFERENCES");
     sqlx::query_scalar(
-        "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace \
-         AND relkind = 'r' AND has_table_privilege(oid, $1) ORDER BY 1",
+        "SELECT CASE WHEN n.nspname = 'public' THEN c.relname::text \
+           ELSE n.nspname || '.' || c.relname END \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' \
+         AND CASE WHEN c.relkind NOT IN ('r', 'p', 'v', 'm', 'f') THEN false \
+           WHEN has_table_privilege(c.oid, $1) THEN true \
+           WHEN $2 THEN has_any_column_privilege(c.oid, CASE WHEN $2 THEN $1 ELSE 'SELECT' END) \
+           ELSE false END \
+         ORDER BY 1",
     )
     .bind(right)
+    .bind(of_columns)
     .fetch_all(pool)
     .await
     .expect("read the rights")
+}
+
+/// The ways around the rights on tables: a sequence that the role may move, a function that runs
+/// with the rights of its owner, the membership of another role, an attribute that lifts limits.
+async fn ways_around(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT 'sequence ' || c.relname FROM pg_class c \
+           WHERE CASE WHEN c.relkind = 'S' THEN has_sequence_privilege(c.oid, 'USAGE, UPDATE') \
+             ELSE false END \
+         UNION ALL SELECT 'function ' || p.proname FROM pg_proc p \
+           JOIN pg_namespace n ON n.oid = p.pronamespace \
+           WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
+           AND has_function_privilege(p.oid, 'EXECUTE') \
+         UNION ALL SELECT 'member of ' || pg_get_userbyid(m.roleid) FROM pg_auth_members m \
+           WHERE pg_get_userbyid(m.member) = current_user \
+         UNION ALL SELECT 'attribute of ' || rolname FROM pg_roles WHERE rolname = current_user \
+           AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) \
+         ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("read the ways around the rights")
 }
 
 impl crate::Store {

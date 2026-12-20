@@ -104,7 +104,9 @@ pub struct StoredStudy {
     pub exchange: Option<String>,
     pub quote_currency: String,
     pub statement_currency: Option<String>,
-    /// The provider's hundredths code (`GBX`…) of the last fetch.
+    /// Whether a fetch described the security: without one, the unit of its quotes is unknown.
+    pub fetched: bool,
+    /// The provider's hundredths code (`GBX`…) of the last fetch; `None` then is the major unit.
     pub listing_subunit: Option<String>,
     pub created_by: String,
     pub created_at: Timestamp,
@@ -1218,6 +1220,7 @@ impl Store {
             provider_statement_currency: profile
                 .as_ref()
                 .and_then(|p| p.statement_currency.clone()),
+            fetched: profile.is_some(),
             listing_subunit: profile.and_then(|p| p.listing_subunit),
             created_by: row.try_get("creator")?,
             created_at: created.to_jiff(),

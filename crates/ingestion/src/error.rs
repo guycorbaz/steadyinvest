@@ -16,6 +16,10 @@ pub enum ProviderError {
     #[error("the provider request did not complete: {detail}")]
     Network { detail: String },
 
+    /// No answer within the time limit of this side: the provider may still be at work on it.
+    #[error("the provider did not answer within the time limit")]
+    TimedOut,
+
     /// Rate limit or plan quota reached; `retry_after` seconds when the provider states it.
     #[error("the provider reported a usage limit; retry is possible later")]
     Quota { retry_after_secs: Option<u64> },
@@ -135,6 +139,7 @@ mod tests {
             ProviderError::Network {
                 detail: "example".into(),
             },
+            ProviderError::TimedOut,
             ProviderError::Quota {
                 retry_after_secs: Some(60),
             },

@@ -34,7 +34,7 @@ pub use members::{ListedMember, NewAccount};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState};
-pub use steadyinvest_ingestion::{EODHD_PAUSE, PaceClock};
+pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
     Access, BackupError, BackupFile, BackupRun, Backups, Fact, FailedSecurity, Kind, Price,
@@ -214,8 +214,7 @@ pub struct Services {
     eodhd: EodhdProvider,
     stopped_day: calls::StoppedDay,
     one_run: Arc<Semaphore>,
-    /// The run at work in this server.
-    going: Arc<tokio::sync::Mutex<Option<uuid::Uuid>>>,
+    run_place: Arc<tokio::sync::Mutex<updates::RunPlace>>,
     /// True once the server stops: a run under way then ends.
     stopping: Arc<watch::Sender<bool>>,
     backups: Option<Backups>,
@@ -250,7 +249,7 @@ impl Services {
             eodhd: EodhdProvider::new(),
             stopped_day: Arc::default(),
             one_run: Arc::new(Semaphore::new(1)),
-            going: Arc::default(),
+            run_place: Arc::default(),
             stopping: Arc::new(watch::Sender::new(false)),
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),

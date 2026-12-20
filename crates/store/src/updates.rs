@@ -33,7 +33,9 @@ pub struct RunSecurity {
     pub id: Uuid,
     pub symbol: String,
     pub quote_currency: String,
-    /// The provider's code when it quotes in hundredths; `None` also when no fetch said it.
+    /// Whether a fetch described it: without one, the unit of its quotes is unknown.
+    pub fetched: bool,
+    /// The provider's code when it quotes in hundredths.
     pub listing_subunit: Option<String>,
     /// The session to fetch from; `None` without a stored close.
     pub since: Option<String>,
@@ -98,18 +100,33 @@ impl JobStore {
         stop: Option<&str>,
         now: Timestamp,
     ) -> Result<(), StoreError> {
-        sqlx::query("INSERT INTO run_ends (run_id, ended_at, stop) VALUES ($1, $2, $3)")
-            .bind(run.id)
-            .bind(now.to_sqlx())
-            .bind(stop)
-            .execute(&self.pool)
-            .await?;
+        self.record_end(run.id, stop, now).await?;
         sqlx::query("SELECT pg_advisory_unlock($1, $2)")
             .bind(LOCK_RUN.0)
             .bind(LOCK_RUN.1)
             .execute(&mut run.lock)
             .await?;
         run.lock.close().await?;
+        Ok(())
+    }
+
+    /// Only the record: for an end that could not be written when the run ended. The first record
+    /// of an end stays.
+    pub async fn record_end(
+        &self,
+        run: Uuid,
+        stop: Option<&str>,
+        at: Timestamp,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO run_ends (run_id, ended_at, stop) VALUES ($1, $2, $3) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(run)
+        .bind(at.to_sqlx())
+        .bind(stop)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -121,7 +138,7 @@ impl JobStore {
     /// starting at the latest of those would leave a hole for good. A typed price is no close.
     pub async fn securities_to_update(&self) -> Result<Vec<RunSecurity>, StoreError> {
         let rows = sqlx::query(
-            "SELECT s.id, s.symbol, p.listing_subunit, \
+            "SELECT s.id, s.symbol, p.listing_subunit, p.quote_currency IS NOT NULL AS fetched, \
              coalesce(p.quote_currency, t.quote_currency) AS quote_currency, \
              coalesce(f.by_run, f.first) AS since \
              FROM securities s \
@@ -146,6 +163,7 @@ impl JobStore {
                     id: r.try_get("id")?,
                     symbol: r.try_get("symbol")?,
                     quote_currency: r.try_get("quote_currency")?,
+                    fetched: r.try_get("fetched")?,
                     listing_subunit: r.try_get("listing_subunit")?,
                     since: r.try_get("since")?,
                 })

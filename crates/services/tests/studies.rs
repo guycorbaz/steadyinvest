@@ -187,6 +187,17 @@ async fn a_price_in_hundredths_needs_a_fetch_first() {
         Err(Refusal::UnknownSecurity)
     ));
     assert!(here.eodhd.seen().is_empty(), "nothing is asked");
+
+    // Once a fetch described it, a line quoted in the major unit is refreshed.
+    let mut company = fundamentals("Example Dollar Line", "USD", "900");
+    company["General"]["CurrencyCode"] = json!("USD");
+    here.eodhd.serve("USDL.LSE", company, bars("84.50"));
+    here.services.look_up(&bob, "USDL.LSE").await.unwrap();
+    let request = from_fetch("USDL.LSE");
+    let study = here.services.create_study(&bob, &request).await.unwrap().id;
+    here.services.refresh_price(&bob, study).await.unwrap();
+    let shown = read(&here.services, &bob, study).await;
+    assert_eq!(shown["price"]["value"], "84.50");
     here.db.remove().await;
 }
 

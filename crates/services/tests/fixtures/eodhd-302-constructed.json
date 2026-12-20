@@ -1,0 +1,8 @@
+{
+  "note": "CONSTRUCTED: a redirect such as any web server may send; no such answer of EODHD was recorded.",
+  "status": 302,
+  "headers": {
+    "location": "/eod/ELSEWHERE.SW"
+  },
+  "body": ""
+}

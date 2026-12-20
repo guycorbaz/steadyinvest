@@ -15,8 +15,10 @@ pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Asked inside the turn of each request, so that no other request is under way.
 pub trait CallMeter: Send + Sync {
-    /// Count a request of this many calls, which then leaves; or say why it does not.
-    fn admit(&self, calls: u32) -> Answer<'_, Result<(), ProviderError>>;
+    /// Count a request of this many calls, which then leaves; or say why it does not. `then`: the
+    /// calls of the requests that complete the same work, which must fit too. They are not counted
+    /// yet: each one asks in its own turn.
+    fn admit(&self, calls: u32, then: u32) -> Answer<'_, Result<(), ProviderError>>;
     /// The provider says that the limit of the account is reached.
     fn limit_reached(&self) -> Answer<'_, ()>;
 }
