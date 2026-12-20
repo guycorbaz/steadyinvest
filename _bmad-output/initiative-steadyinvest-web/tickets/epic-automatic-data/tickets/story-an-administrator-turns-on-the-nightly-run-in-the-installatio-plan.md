@@ -3,14 +3,14 @@ title: "An administrator turns on the nightly run in the installation's time zon
 type: feature
 ticket: 3
 created: '2026-12-20'
-status: in-progress
+status: built
 baseline_revision: 'bbf5692'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: auto
+lenses_ran: [self]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
@@ -22,7 +22,7 @@ context:
 
 ## Intent
 
-**Traces:** E04-REQ-33, E04-REQ-34, E04-REQ-35, E04-REQ-36, E04-REQ-37, E04-REQ-38; INV-1
+**Traces:** E04-REQ-33, E04-REQ-34, E04-REQ-35, E04-REQ-36, E04-REQ-37, E04-REQ-38, E04-REQ-100, E04-REQ-101; INV-1
 
 **Problem:** A run starts only when an administrator chooses "Update now"; nothing keeps the data current overnight, and the server knows no time zone of its own.
 
@@ -49,6 +49,9 @@ context:
 | E04-REQ-37 | Off during a run | Scheduled run going | It ends normally; no further run | — |
 | E04-REQ-35 | Bad input | "25:00", "Mars/Olympus" | Nothing saved | `invalid_time`, `invalid_time_zone` |
 | Levels | Studies member | Save a time | Refused | `not_allowed` |
+| E04-REQ-100 | Run pause | A run of several securities; a member fetches meanwhile | Run requests ≥ 5 s apart; the member between two of them with 1 s | — |
+| E04-REQ-100 | Saved pause | 12 s saved, restart; 0 or 61 | Next run waits 12 s, kept; out of range refused | `invalid_run_pause` |
+| E04-REQ-101 | Length | Two securities, 5 s | "about 20 seconds" | — |
 
 </frozen-after-approval>
 
@@ -64,19 +67,25 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `Cargo.toml` -- jiff bundles the time zone database: the image has no tzdata.
-- [ ] `crates/store` -- migration `0012_schedule.sql` (`update_schedules`, `runs.scheduled_for` unique); read and save; rights of both roles.
-- [ ] `crates/services/src/days.rs` -- the zone of the installation, its day, and the due moment of a time on a day (pure).
-- [ ] `crates/services/src/schedule.rs` -- the schedule, its view with the next run, its save, and `scheduled_update` with its pure decision; tests with a set clock.
-- [ ] `crates/server` -- routes `GET/PUT /app/provider/schedule`, codes, the loop.
-- [ ] `web`, `locales`, `docs/manual` -- the section of the page, texts, manual, browser test.
+- [x] `Cargo.toml` -- jiff bundles the time zone database: the image has no tzdata.
+- [x] `crates/store` -- migration `0012_schedule.sql` (`update_schedules`, `runs.scheduled_for` unique); read and save; rights of both roles.
+- [x] `crates/services/src/days.rs` -- the zone of the installation, its day, and the due moment of a time on a day (pure).
+- [x] `crates/services/src/schedule.rs` -- the schedule, its view with the next run, its save, and `scheduled_update` with its pure decision; tests with a set clock.
+- [x] `crates/server` -- routes `GET/PUT /app/provider/schedule`, codes, the loop.
+- [x] `web`, `locales`, `docs/manual` -- the section of the page, texts, manual, browser test.
 
 **Acceptance Criteria:**
 - WHEN the server stops at the update time, the run of that day shall not be started by this story, and nothing shall keep story 5 from starting it.
 
 ## Implementation Notes
 
+- Built in one session without a human. Part A (leftovers of PR #327) is its own commit before this story; the run pause its own commit after it.
+- Constructed, not recorded: no new fixture file; the schedule tests use the stand-in of `services/tests/common/eodhd.rs` and the set clock only.
+- Review: the author's own pass only; no independent reviewer ran. CI and its image test are the outside check.
+
 ## Plan Change Log
+
+- 2026-12-20, lead at the owner's request: the run pause (E04-REQ-100) and the estimated length of a run (E04-REQ-101) join this story, as their own commit. `Pacer::paced_after` lets a request ask a longer pause of its own and wait out of the turn; the run's meter gives it; `provider_run_pauses` keeps it.
 
 ## Review Triage Log
 

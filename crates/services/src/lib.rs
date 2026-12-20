@@ -51,7 +51,10 @@ pub use studies::{
     CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
     YearView, figures,
 };
-pub use updates::{Cause, DAILY_BUDGET_MAX, RUNS_SHOWN, RunKind, UpdateState};
+pub use updates::{
+    Cause, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RunKind,
+    UpdateState,
+};
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
@@ -123,6 +126,8 @@ pub enum Refusal {
     BudgetReached,
     #[error("not a daily call budget")]
     InvalidBudget { max: i32 },
+    #[error("not a pause of a run")]
+    InvalidRunPause { min: i32, max: i32 },
     #[error("a run is going")]
     RunGoing,
     /// Not hours and minutes of a day, such as 06:00.

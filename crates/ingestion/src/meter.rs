@@ -21,4 +21,9 @@ pub trait CallMeter: Send + Sync {
     fn admit(&self, calls: u32, then: u32) -> Answer<'_, Result<(), ProviderError>>;
     /// The provider says that the limit of the account is reached.
     fn limit_reached(&self) -> Answer<'_, ()>;
+    /// The pause that these requests ask after the end of any request, longer than that of the
+    /// line: a run's (E04-REQ-100). None: the pause of the line.
+    fn pause(&self) -> Option<std::time::Duration> {
+        None
+    }
 }

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::eodhd::{Here, bars, closes, fundamentals, here};
+use common::eodhd::{Here, Seen, bars, closes, fundamentals, here};
 use common::{PASSWORD, caller, sign_in};
 use jiff::SignedDuration;
 use std::time::Duration;
@@ -11,6 +11,9 @@ use steadyinvest_services::{
     AccessLevel, CUT_PAUSE, Clock, EODHD_PAUSE, Fact, ProviderRefusal, Refusal, RunLine, Services,
     StudyRequest, study_json,
 };
+
+/// The pause of a run while no administrator saved one (E04-REQ-100).
+const RUN_PAUSE: Duration = Duration::from_secs(5);
 
 /// Each failed security of a run with its cause.
 fn failed(run: &RunLine) -> Vec<(&str, &str)> {
@@ -186,16 +189,75 @@ async fn a_run_and_a_member_share_one_paced_line() {
     let last = seen.iter().rposition(|s| !s.path.ends_with("NESN.SW"));
     assert!(member < last, "the member came during the run: {seen:?}");
     assert!(seen.iter().all(|s| s.under_way == 1), "{seen:?}");
+    // A run request waits 5 s after the end of any request; the member's, the pause of the line:
+    // it goes between two run requests (E04-REQ-100).
+    let of_member = |s: &Seen| s.path.ends_with("NESN.SW");
     for pair in seen.windows(2) {
         assert_eq!(pair[0].ended, pair[0].started + answer_time);
-        assert!(pair[1].started >= pair[0].ended + EODHD_PAUSE, "{seen:?}");
+        let pause = if of_member(&pair[1]) {
+            EODHD_PAUSE
+        } else {
+            RUN_PAUSE
+        };
+        assert!(pair[1].started >= pair[0].ended + pause, "{seen:?}");
     }
+    let first = member.unwrap();
+    assert!(first > 0 && !of_member(&seen[first - 1]));
+    assert!(
+        seen[first].started < seen[first - 1].ended + RUN_PAUSE,
+        "the member waits for neither the run nor its pause: {seen:?}"
+    );
     let state = here.services.update_state(&here.anna).await.unwrap();
     assert_eq!(state.calls_today, 10 + 12);
     assert_eq!(
         state.runs[0].calls, 10,
         "the calls of the member are not its"
     );
+    here.db.remove().await;
+}
+
+/// E04-REQ-100, 101 — a saved pause is used by the next run and kept over a restart; one out of its
+/// bounds is refused, and only an administrator saves one.
+#[tokio::test]
+async fn a_saved_run_pause_is_used_by_the_next_run_and_kept() {
+    let here = here().await.with_key().await;
+    for code in ["A", "B"] {
+        let ticker = format!("{code}.SW");
+        here.empty_study(&ticker).await;
+        here.eodhd
+            .serve_prices(&ticker, closes(&[("2027-03-12", "50")]));
+    }
+    let state = here.services.update_state(&here.anna).await.unwrap();
+    assert_eq!((state.run_pause, state.securities), (5, 2), "the default");
+    for wrong in [0, 61, -5, i64::MAX] {
+        let refused = here.services.save_run_pause(&here.anna, wrong).await;
+        assert!(
+            matches!(refused, Err(Refusal::InvalidRunPause { min: 1, max: 60 })),
+            "{wrong}: {refused:?}"
+        );
+    }
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let refused = here.services.save_run_pause(&bob, 2).await;
+    assert!(matches!(refused, Err(Refusal::NotAllowed)));
+    here.services.save_run_pause(&here.anna, 12).await.unwrap();
+    here.update().await;
+    let seen = here.eodhd.seen();
+    assert_eq!(seen.len(), 4);
+    for pair in seen.windows(2) {
+        assert!(
+            pair[1].started >= pair[0].ended + Duration::from_secs(12),
+            "{seen:?}"
+        );
+    }
+    // Another server on the same database: the pause is kept.
+    let again = Services::new(
+        here.db.shared_store().await,
+        here.clock.clone(),
+        here.db.private_folder.clone(),
+    )
+    .unwrap();
+    let state = again.update_state(&here.anna).await.unwrap();
+    assert_eq!(state.run_pause, 12);
     here.db.remove().await;
 }
 

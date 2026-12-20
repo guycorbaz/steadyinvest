@@ -48,7 +48,7 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - **E04-REQ-05 — Corrected close:** IF a fetched close differs from the stored close of its session, THEN the server shall add a revision and keep the earlier value.
 - **E04-REQ-06 — First prices:** IF a security has no stored close, THEN the server shall fetch its closes of the last 10 years.
 - **E04-REQ-07 — One request at a time:** The server shall keep at most one EODHD request in flight, for runs and members' fetches together.
-- **E04-REQ-08 — Pause:** The server shall start an EODHD request at least one second after the end of the previous one.
+- **E04-REQ-08 — Pause:** The server shall start an EODHD request at least one second after the end of the previous one. A request of a run waits the longer run pause (E04-REQ-100).
 - **E04-REQ-09 — No repeat:** IF an EODHD request of a run fails, THEN the server shall not send it again during that run.
 - **E04-REQ-10 — Calls counted:** The server shall count, per provider day, 10 calls for a fundamentals request and 1 for any other request, failed requests included.
 - **E04-REQ-11 — Daily budget:** WHEN an administrator saves a daily call budget on the "Data provider" page, the server shall use it in place of 10,000 calls.
@@ -85,6 +85,8 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - **E04-REQ-36 — Scheduled run:** WHEN the saved update time arrives, the server shall start a run for every followed or studied security.
 - **E04-REQ-37 — Scheduling off:** WHEN an administrator turns scheduling off, the server shall start no further scheduled run.
 - **E04-REQ-38 — Next run:** The "Data provider" page shall show the update time, the time zone and the next scheduled run, or "Off".
+- **E04-REQ-100 — Run pause:** The server shall start an EODHD request of a run at least the run pause after the end of the previous EODHD request, 5 s unless an administrator saves another between 1 and 60 s on the "Data provider" page; a member's request keeps the pause of E04-REQ-08 and goes between two requests of a run.
+- **E04-REQ-101 — Run length:** The "Data provider" page shall show the estimated length of a run, two requests a followed or studied security, each after the run pause.
 
 ### Failures, days and staleness
 
@@ -168,7 +170,7 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 | --- | --- | --- | --- |
 | **S1** | An administrator runs an update by hand, one paced request at a time, within a daily budget | E04-REQ-01 to 21 | INV-1, INV-4, INV-5, INV-8, INV-9 |
 | **S2** | A new split suspends its security until a member decides | E04-REQ-22 to 32 | INV-1, INV-4, INV-6, INV-8 |
-| **S3** | An administrator turns on the nightly run in the installation's time zone | E04-REQ-33 to 38 | INV-1 |
+| **S3** | An administrator turns on the nightly run in the installation's time zone | E04-REQ-33 to 38, 100, 101 | INV-1 |
 | **S4** | A failed update keeps the last dated values and says why | E04-REQ-39 to 51 | INV-2, INV-8, INV-9 |
 | **S5** | Exchange rates arrive too, and a stopped server catches up | E04-REQ-52 to 60 | INV-1, INV-4, INV-5 |
 | **S6** | New results wait beside the confirmed study | E04-REQ-61 to 71 | INV-1, INV-2, INV-4, INV-5, INV-8 |
@@ -251,3 +253,4 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - Decision: 2026-12-20, lead: three answers 403 in a row on split feeds stop the run as "split feeds not in the subscription" (`splits_not_in_plan`), not "key refused"; on prices they stop it as "key refused"; an answer 401 stops it at once as "key refused".
 - Decision: 2026-12-20, lead: the title of the list on "Data provider" reads "Splits announced or awaiting a decision", as it lists announced splits too.
 - Decision: 2026-12-20, built in story 3 without a human (lead's mandate): one scheduled run for each day of the installation's zone (`runs.scheduled_for`, unique). The run of a day is due at the first moment at or after its update time: on the night the clock goes forward 02:30 arrives as 03:30, on the night an hour repeats the first 02:30. A time saved applies from its next arrival; a day already served gets no second run when the time moves later; a run going at the update time delays the scheduled one until it ends. Turning scheduling off lets a run under way end. A server stopped at the update time does not run on start (story 5). The nightly backup keeps 02:00 UTC until story 4. The image bundles the time zone database.
+- Decision: 2026-12-20, lead at the owner's request (owner to confirm the default): runs, scheduled or "Update now", never send long trains of requests at the 1 s pace, so that the account is not blocked as the securities grow. A run waits at least 5 s between the end of one EODHD request and the start of the next, settable from 1 to 60 s on "Data provider" and kept like the budget (E04-REQ-100); the page estimates a run's length (E04-REQ-101). A member's fetch keeps 1 s and gets the line between two run requests, without shortening the run's pause: the run's next request waits its whole pause after the member's ends. The 10 s pause after a cut request and at the start of a process stay. Everything goes through the one line.

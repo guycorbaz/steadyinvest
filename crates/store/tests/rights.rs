@@ -49,6 +49,8 @@ async fn the_application_cannot_change_or_delete_history() {
         "DELETE FROM split_feeds",
         "UPDATE update_schedules SET time_zone = 'UTC'",
         "DELETE FROM update_schedules",
+        "UPDATE provider_run_pauses SET seconds = 1",
+        "DELETE FROM provider_run_pauses",
         "UPDATE runs SET scheduled_for = NULL",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
@@ -130,6 +132,7 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "INSERT INTO update_schedules VALUES \
          (gen_random_uuid(), '06:00', 'Europe/Zurich', gen_random_uuid(), now())",
         "UPDATE runs SET scheduled_for = NULL",
+        "INSERT INTO provider_run_pauses VALUES (gen_random_uuid(), 9, gen_random_uuid(), now())",
         "INSERT INTO split_decisions VALUES (gen_random_uuid(), gen_random_uuid(), 'rejected', true, gen_random_uuid(), now())",
         "UPDATE splits SET history = true",
         "DELETE FROM splits",

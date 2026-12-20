@@ -71,6 +71,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/provider", get(provider).put(save_provider_key))
         .route("/provider/runs", get(runs).post(start_run))
         .route("/provider/budget", put(save_budget))
+        .route("/provider/pause", put(save_run_pause))
         .route("/provider/schedule", get(schedule).put(save_schedule))
         .route("/securities/fetch", post(look_up))
         .route("/watchlist", get(watchlist).post(follow))
@@ -665,6 +666,8 @@ async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Va
         .collect();
     Ok(Json(json!({
         "budget": state.budget,
+        "run_pause": state.run_pause,
+        "securities": state.securities,
         "calls_today": state.calls_today,
         "limit_reached": state.limit_reached,
         "running": state.running,
@@ -682,6 +685,26 @@ async fn start_run(
     let caller = caller(&shared, &headers).await?;
     let (id, _) = shared.services.start_update(&caller).await?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "id": id }))))
+}
+
+#[derive(Deserialize)]
+struct SaveRunPause {
+    seconds: i64,
+}
+
+/// E04-REQ-100 — the pause of a run between two requests.
+async fn save_run_pause(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SaveRunPause>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .save_run_pause(&caller, sent.seconds)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

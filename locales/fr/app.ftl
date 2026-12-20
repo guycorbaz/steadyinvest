@@ -137,6 +137,14 @@ budget-hint = EODHD compte 10 appels pour les comptes d'une société et 1 pour 
 budget-save = Enregistrer le budget
 budget-saved = Le budget est enregistré.
 
+pause-title = Pause entre les requêtes d'une mise à jour
+pause-label = Secondes entre deux requêtes
+pause-hint = De 1 à 60. Une mise à jour attend ce temps après chaque requête, afin qu'EODHD ne reçoive jamais une longue suite de requêtes. La recherche d'un membre attend une seconde seulement et passe entre deux requêtes d'une mise à jour.
+pause-save = Enregistrer la pause
+pause-saved = La pause est enregistrée. Elle s'applique dès la prochaine mise à jour.
+pause-length-seconds = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $seconds } secondes.
+pause-length-minutes = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $minutes } minutes.
+
 schedule-title = Mise à jour planifiée
 schedule-off = Désactivée. Les mises à jour ne partent que lorsque vous choisissez « Mettre à jour maintenant ».
 schedule-on = Chaque jour à { $time }, fuseau horaire { $zone }.
@@ -412,8 +420,9 @@ error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
 error-run-going = Une mise à jour est en cours.
 error-no-waiting-split = Ce split n'attend plus de décision.
 error-announced-split = Ce split s'applique à partir d'un jour ultérieur. Il peut être décidé dès ce jour.
-error-invalid-time = Saisissez une heure du jour, par exemple 06:00.
-error-invalid-time-zone = Ce fuseau horaire est inconnu. Saisissez un nom comme Europe/Zurich.
+error-invalid-run-pause = Tapez un nombre entier de secondes entre { $min } et { $max }.
+error-invalid-time = Tapez une heure du jour, par exemple 06:00.
+error-invalid-time-zone = Ce fuseau horaire est inconnu. Tapez un nom comme Europe/Zurich.
 error-split-in-use = Ce split ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui.
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.

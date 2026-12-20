@@ -164,6 +164,10 @@ export type Run = {
 };
 export type RunState = {
 	budget: number;
+	/** The pause of a run between two requests, in seconds (E04-REQ-100). */
+	run_pause: number;
+	/** The securities of the next run (E04-REQ-101). */
+	securities: number;
 	/** The calls of the provider's day, in universal time: runs and members together. */
 	calls_today: number;
 	limit_reached: boolean;
@@ -194,6 +198,8 @@ export const readRuns = () => ask<RunState>('GET', 'provider/runs');
 export const startRun = () => ask<{ id: string }>('POST', 'provider/runs');
 export const saveDailyBudget = (daily_calls: number) =>
 	ask<void>('PUT', 'provider/budget', { daily_calls });
+/** E04-REQ-100 — from the next run on. */
+export const saveRunPause = (seconds: number) => ask<void>('PUT', 'provider/pause', { seconds });
 
 /** E04-REQ-38 — the update time and the zone of the installation; `time` is null while off. The next
  * run is a day and a time of that zone. */

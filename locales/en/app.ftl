@@ -138,6 +138,14 @@ budget-hint = EODHD counts 10 calls for the statements of a company and 1 for an
 budget-save = Save the budget
 budget-saved = The budget is saved.
 
+pause-title = Pause between the requests of an update
+pause-label = Seconds between two requests
+pause-hint = From 1 to 60. An update waits this long after each request, so that EODHD never receives a long train of requests. A member's fetch keeps a pause of one second and goes between two requests of an update.
+pause-save = Save the pause
+pause-saved = The pause is saved. It applies from the next update.
+pause-length-seconds = An update of the { $securities } followed or studied securities takes about { $seconds } seconds.
+pause-length-minutes = An update of the { $securities } followed or studied securities takes about { $minutes } minutes.
+
 schedule-title = Scheduled update
 schedule-off = Off. Updates start only when you choose "Update now".
 schedule-on = Every day at { $time }, time zone { $zone }.
@@ -413,6 +421,7 @@ error-invalid-budget = Type a whole number of calls between 1 and { $max }.
 error-run-going = A run is going.
 error-no-waiting-split = This split no longer awaits a decision.
 error-announced-split = This split applies from a later day. It can be decided from that day on.
+error-invalid-run-pause = Type a whole number of seconds between { $min } and { $max }.
 error-invalid-time = Type a time of day such as 06:00.
 error-invalid-time-zone = This time zone is unknown. Type a name such as Europe/Zurich.
 error-split-in-use = This split cannot be rejected: the stored yearly highs and lows are calculated with it.

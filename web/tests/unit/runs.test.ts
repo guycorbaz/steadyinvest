@@ -2,7 +2,7 @@
 // told apart from a failed price.
 import { expect, test } from 'vitest';
 import type { Run } from '../../src/lib/commands';
-import { failedCount, failures } from '../../src/lib/runs';
+import { failedCount, failures, runLength } from '../../src/lib/runs';
 
 const run = (failed: [string, string, string][]): Run => ({
 	id: 'r',
@@ -29,4 +29,10 @@ test('a security counts once, and a failed split feed is told apart', () => {
 		{ cause: 'unknown_ticker', splits: false, symbols: ['C.SW'] }
 	]);
 	expect(failedCount(run([]))).toBe(0);
+});
+
+test('a run lasts two requests a security, each after the pause of a run', () => {
+	expect(runLength(0, 5)).toBe(0);
+	expect(runLength(50, 5)).toBe(500);
+	expect(runLength(3, 1)).toBe(6);
 });

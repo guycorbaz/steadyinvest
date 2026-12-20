@@ -42,6 +42,8 @@ pub(crate) struct Meter {
     /// The day of the last request counted here: its answer speaks of that day, also when it
     /// arrives after midnight.
     asked: Mutex<Option<Date>>,
+    /// A run's pause between two requests (E04-REQ-100); none for members.
+    pause: Option<std::time::Duration>,
 }
 
 /// The last stop, in this server's memory too: a database that refuses its record must not let the
@@ -55,6 +57,7 @@ impl Meter {
             clock,
             stopped,
             asked: Mutex::default(),
+            pause: None,
         }
     }
 
@@ -63,12 +66,14 @@ impl Meter {
         run: Uuid,
         clock: Arc<dyn Clock>,
         stopped: StoppedDay,
+        pause: std::time::Duration,
     ) -> Self {
         Self {
             payer: Payer::Run(job, run),
             clock,
             stopped,
             asked: Mutex::default(),
+            pause: Some(pause),
         }
     }
 
@@ -156,6 +161,10 @@ impl CallMeter for Meter {
 
     fn limit_reached(&self) -> Answer<'_, ()> {
         Box::pin(self.stop())
+    }
+
+    fn pause(&self) -> Option<std::time::Duration> {
+        self.pause
     }
 }
 

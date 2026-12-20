@@ -292,7 +292,7 @@ The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_pr
 
 \subsection{Update now}
 
-\textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last session that an update stored. The first update of a security starts at the first session that a fetch stored. A security without a closing price gets those of the last ten years; a company that was fetched has one already, so its earlier prices are not read. Each security takes two requests, one for its split feed and one for its prices, so an update of fifty securities lasts about two minutes. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{A run is going}. Unless you turn on the scheduled update (below), updates start only when you choose this button.
+\textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last session that an update stored. The first update of a security starts at the first session that a fetch stored. A security without a closing price gets those of the last ten years; a company that was fetched has one already, so its earlier prices are not read. Each security takes two requests, one for its split feed and one for its prices, and an update waits 5 seconds after each request (see below), so an update of fifty securities lasts about eight minutes; the page gives the estimate for your securities. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{A run is going}. Unless you turn on the scheduled update (below), updates start only when you choose this button.
 
 Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts but no study, note or account.
 
@@ -305,6 +305,10 @@ The table shows the last 30 updates: start, end, securities updated and not upda
     \item \emph{Error of the server, see its log}: the server or its database failed, and the update stopped. What was stored before is kept.
     \item \emph{The server was shut down or restarted}: what was stored before the stop is kept. Choose \textbf{Update now} again.
 \end{itemize}
+
+\subsection{Pause between the requests of an update}\label{pause}
+
+So that EODHD never receives a long train of requests, which could block the account, an update waits 5 seconds after the end of each request before it sends the next one. Under \textbf{Pause between the requests of an update}, type another number of seconds, from 1 to 60, and choose \textbf{Save the pause}: it applies from the next update and is kept when the server restarts. The page shows how long an update of your followed and studied securities lasts at this pause, two requests a security; the answers of EODHD add a little. A fetch by a member keeps a pause of one second: during an update it goes between two of its requests, and the update then waits its whole pause again. The longer pause of 10 seconds after a request that the server gave up, and at the start of the server, stays as it is.
 
 \subsection{Scheduled update}\label{scheduled}
 

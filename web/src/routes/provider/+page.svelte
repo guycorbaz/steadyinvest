@@ -10,6 +10,7 @@
 		Refusal,
 		saveDailyBudget,
 		saveProviderKey,
+		saveRunPause,
 		saveSchedule,
 		startRun,
 		type RunState,
@@ -17,7 +18,7 @@
 	} from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
-	import { failedCount, failures } from '#lib/runs.ts';
+	import { failedCount, failures, runLength } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { splitText } from '#lib/verdict.ts';
 	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
@@ -27,6 +28,7 @@
 	let key = $state('');
 	let found = $state<RunState | null>(null);
 	let budget = $state('');
+	let pause = $state('');
 	let schedule = $state<Schedule | null>(null);
 	/** The fields of the schedule: shown while on, or once "Turn on" is chosen. */
 	let scheduling = $state(false);
@@ -84,6 +86,22 @@
 		await saveProviderKey(key);
 		key = '';
 		keySaved = true;
+	}
+
+	async function savePause() {
+		const saved = Number(pause);
+		await saveRunPause(saved);
+		if (found) found.run_pause = saved;
+		await session.attempt(read);
+	}
+
+	/** E04-REQ-101 — about how long a run lasts, in minutes from one minute on. */
+	function lengthText(state: RunState): string {
+		const seconds = runLength(state.securities, state.run_pause);
+		const securities = count(state.securities);
+		return seconds < 60
+			? t('pause-length-seconds', { securities, seconds: count(seconds) })
+			: t('pause-length-minutes', { securities, minutes: count(Math.ceil(seconds / 60)) });
 	}
 
 	async function saveBudget() {
@@ -155,6 +173,7 @@
 				keySaved = (await readProvider()).key_saved;
 				await read();
 				budget = String(found?.budget ?? '');
+				pause = String(found?.run_pause ?? '');
 				showSchedule(await readSchedule());
 			});
 		})();
@@ -206,6 +225,24 @@
 		</Form>
 	</section>
 
+	<!-- E04-REQ-100, 101 — a run waits this long between two requests; a member's fetch keeps the
+	     pause of the line and goes between two of them. -->
+	<section class="mt-10 max-w-md space-y-5" aria-labelledby="pause">
+		<h2 id="pause" class="text-lg font-semibold">{t('pause-title')}</h2>
+		<p data-length>{lengthText(found)}</p>
+		<Form action={t('pause-save')} done={t('pause-saved')} send={savePause}>
+			<Field
+				label={t('pause-label')}
+				hint={t('pause-hint')}
+				bind:value={pause}
+				type="number"
+				min="1"
+				max="60"
+				step="1"
+			/>
+		</Form>
+	</section>
+
 	{#if schedule}
 		<!-- E04-REQ-33 to 38 — off until an administrator saves a time; the next run is a day and a
 		     time of the installation's zone, as the server counts them. -->
@@ -224,6 +261,7 @@
 								date: shortDay(schedule.next.day),
 								time: schedule.next.time
 							})}
+							{lengthText(found)}
 						</p>
 					{/if}
 				{/if}

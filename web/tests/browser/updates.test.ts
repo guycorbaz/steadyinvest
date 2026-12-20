@@ -18,8 +18,8 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	failOnErrors(second);
 	await second.goto('/provider');
 
-	// EXMPL.SW takes two requests and HAND.SW one, whose split feed is unknown: with a pause of a
-	// second, the run lasts longer than the two clicks.
+	// EXMPL.SW takes two requests and HAND.SW one, whose split feed is unknown: with the pause of a
+	// run, five seconds, it lasts longer than the two clicks.
 	const windows = [first, second];
 	const button = (page: (typeof windows)[0]) =>
 		page.getByRole('button', { name: 'Mettre à jour maintenant' });
@@ -51,6 +51,21 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	await expect(first.getByText('Le budget est enregistré.')).toBeVisible();
 	await expect(first.getByText(/^\d+ appels utilisés aujourd'hui sur 500\./)).toBeVisible();
 	await expectSoundPage(first);
+
+	// E04-REQ-100, 101 — the pause of a run, 5 s by default, and how long a run of the two
+	// securities lasts. One second for the next tests, whose runs would else take longer.
+	const length = first.locator('[data-length]');
+	await expect(first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' })).toHaveValue(
+		'5'
+	);
+	await expect(length).toHaveText('Une mise à jour des 2 titres suivis ou étudiés dure environ 20 secondes.');
+	await first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' }).fill('61');
+	await first.getByRole('button', { name: 'Enregistrer la pause' }).click();
+	await expect(first.getByText('Tapez un nombre entier de secondes entre 1 et 60.')).toBeVisible();
+	await first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' }).fill('1');
+	await first.getByRole('button', { name: 'Enregistrer la pause' }).click();
+	await expect(first.getByText(/^La pause est enregistrée\./)).toBeVisible();
+	await expect(length).toHaveText('Une mise à jour des 2 titres suivis ou étudiés dure environ 4 secondes.');
 
 	// Off until a time is saved; "Activer" proposes 06:00 in Europe/Zurich.
 	const status = first.locator('[data-schedule]');

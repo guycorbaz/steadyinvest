@@ -131,12 +131,37 @@ impl Pacer {
         request: impl Future<Output = Result<T, E>>,
         cut: impl Fn(&E) -> bool,
     ) -> Result<T, E> {
-        let _turn = self.turn.lock().await;
-        let last = *self.last.lock().unwrap_or_else(|e| e.into_inner());
-        let wait = wait_before(last.at, self.clock.now(), last.pause);
-        if !wait.is_zero() {
+        self.paced_after(None, admitted, request, cut).await
+    }
+
+    /// The same, for a request that asks a pause of its own, such as one of a run (E04-REQ-100):
+    /// it leaves at least `own` after the end of the previous request, whoever sent it, and never
+    /// sooner than the line asks. It waits out of the turn, so that a request with the pause of the
+    /// line, such as a member's fetch, goes between two of them; it then waits its whole pause
+    /// again after that one.
+    pub async fn paced_after<T, E>(
+        &self,
+        own: Option<Duration>,
+        admitted: impl Future<Output = Result<(), E>>,
+        request: impl Future<Output = Result<T, E>>,
+        cut: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
+        let _turn = loop {
+            let turn = self.turn.lock().await;
+            let last = *self.last.lock().unwrap_or_else(|e| e.into_inner());
+            let pause = own.map_or(last.pause, |own| own.max(last.pause));
+            let wait = wait_before(last.at, self.clock.now(), pause);
+            if wait.is_zero() {
+                break turn;
+            }
+            if own.is_some() {
+                drop(turn);
+                self.clock.sleep(wait).await;
+                continue;
+            }
             self.clock.sleep(wait).await;
-        }
+            break turn;
+        };
         admitted.await?;
         let mut ended = Ended {
             clock: self.clock.as_ref(),
@@ -304,5 +329,61 @@ mod tests {
         let before = clock.at();
         pacer.paced(async {}).await;
         assert_eq!(clock.at() - before, CUT_PAUSE);
+    }
+
+    /// E04-REQ-100 — a run asks 5 s between its requests; a member who asks meanwhile goes between
+    /// two of them with the pause of the line, and the run then waits its whole pause again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_keeps_its_own_pause_and_lets_a_member_through_between_two_requests() {
+        let run_pause = Duration::from_secs(5);
+        let clock = SetClock::new();
+        clock.advance(CUT_PAUSE);
+        let pacer = Arc::new(Pacer::new(EODHD_PAUSE, clock.clone()));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let request = {
+            let (clock, seen) = (clock.clone(), seen.clone());
+            move |who: &'static str| {
+                let (clock, seen) = (clock.clone(), seen.clone());
+                async move {
+                    let start = clock.at();
+                    tokio::task::yield_now().await;
+                    clock.advance(Duration::from_millis(200));
+                    seen.lock().unwrap().push((who, start, clock.at()));
+                    Ok::<_, ()>(())
+                }
+            }
+        };
+        let run = {
+            let (pacer, request) = (pacer.clone(), request.clone());
+            tokio::spawn(async move {
+                for _ in 0..3 {
+                    let admitted = async { Ok(()) };
+                    let own = Some(run_pause);
+                    pacer
+                        .paced_after(own, admitted, request("run"), |_| false)
+                        .await
+                        .unwrap();
+                }
+            })
+        };
+        // The member asks once the run has sent its first request.
+        while seen.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        pacer
+            .paced_when(async { Ok(()) }, request("member"), |_| false)
+            .await
+            .unwrap();
+        run.await.unwrap();
+        let seen = seen.lock().unwrap();
+        let order: Vec<_> = seen.iter().map(|s| s.0).collect();
+        assert_eq!(order, ["run", "member", "run", "run"], "{seen:?}");
+        for pair in seen.windows(2) {
+            let ((_, _, ended), (who, started, _)) = (pair[0], pair[1]);
+            let pause = if who == "run" { run_pause } else { EODHD_PAUSE };
+            assert!(started >= ended + pause, "{seen:?}");
+        }
+        // The member did not wait for the run: it went after its first request, within its pause.
+        assert!(seen[1].1 <= seen[0].2 + run_pause, "{seen:?}");
     }
 }

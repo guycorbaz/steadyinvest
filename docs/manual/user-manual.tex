@@ -144,7 +144,7 @@ A split counts as history and does not wait only when EODHD listed it the first 
 
 \subsection{Prices and the daily budget}
 
-An administrator may update the prices of all followed and studied securities at once. The watchlist and the studies then show the new price and its date; no judgment changes. If a fetch is refused because the daily call budget or the limit of the EODHD account is reached, fetches work again after 00:00 universal time.
+An administrator may update the prices of all followed and studied securities at once, by hand or each day at a set time. The watchlist and the studies then show the new price and its date; no judgment changes. An update waits a few seconds between two requests to EODHD; a fetch or \textbf{Refresh price} that you choose meanwhile goes between two of them, with its usual one-second pause, and does not wait for the end of the update. If a fetch is refused because the daily call budget or the limit of the EODHD account is reached, fetches work again after 00:00 universal time.
 
 \section{Access levels}
 

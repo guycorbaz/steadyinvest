@@ -18,6 +18,13 @@ use uuid::Uuid;
 
 /// The largest daily budget: far above what an account of EODHD allows.
 pub const DAILY_BUDGET_MAX: i32 = 1_000_000;
+/// The pause of a run between two EODHD requests while no administrator saved one, in seconds: a
+/// run never sends a long train of requests at the pace of a member's fetch (E04-REQ-100; lead at
+/// the owner's request, 2026-12-20, owner to confirm the default).
+pub const DEFAULT_RUN_PAUSE: i32 = 5;
+/// The bounds of the run pause that an administrator may save, in seconds.
+pub const RUN_PAUSE_MIN: i32 = 1;
+pub const RUN_PAUSE_MAX: i32 = 60;
 /// The runs that the page shows (E04-REQ-20). The log keeps all of them.
 pub const RUNS_SHOWN: i64 = 30;
 /// A security without a stored close gets those of this many years (E04-REQ-06).
@@ -175,6 +182,10 @@ impl Cause {
 #[derive(Debug, Clone)]
 pub struct UpdateState {
     pub budget: i32,
+    /// The pause of a run between two requests, in seconds (E04-REQ-100).
+    pub run_pause: i32,
+    /// The securities of the next run: with the pause, the length of a run (E04-REQ-101).
+    pub securities: usize,
     /// The calls of this provider day, of runs and members together.
     pub calls_today: i64,
     /// The provider said today that the limit of the account is reached.
@@ -423,12 +434,13 @@ impl Services {
     }
 
     /// The same line, counting for a run under the role of the job.
-    fn provider_for_run(&self, run: Uuid) -> Provider {
+    fn provider_for_run(&self, run: Uuid, pause: Duration) -> Provider {
         let meter = Meter::of_run(
             self.store.job().clone(),
             run,
             self.clock.clone(),
             self.stopped_day.clone(),
+            pause,
         );
         Provider::Eodhd(self.eodhd.clone().with_meter(Arc::new(meter)))
     }
@@ -464,10 +476,30 @@ impl Services {
             running,
             runs,
             open_splits: self.store.open_splits(None, self.clock.now()).await?,
+            run_pause: self.run_pause().await?,
+            securities: self.store.job().securities_to_update().await?.len(),
         })
     }
 
     /// The budget applies from the next request on (E04-REQ-11).
+    /// The pause of a run, in seconds: the saved one, else the default.
+    async fn run_pause(&self) -> Result<i32, Refusal> {
+        Ok(self.store.run_pause().await?.unwrap_or(DEFAULT_RUN_PAUSE))
+    }
+
+    /// The pause applies from the next run on (E04-REQ-100); a member's fetch keeps the pause of
+    /// the line.
+    pub async fn save_run_pause(&self, caller: &Caller, seconds: i64) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::ManageProvider)?.id;
+        let (min, max) = (RUN_PAUSE_MIN, RUN_PAUSE_MAX);
+        let seconds = i32::try_from(seconds)
+            .ok()
+            .filter(|s| (min..=max).contains(s))
+            .ok_or(Refusal::InvalidRunPause { min, max })?;
+        let now = self.clock.now();
+        Ok(self.store.save_run_pause(seconds, member, now).await?)
+    }
+
     pub async fn save_daily_budget(&self, caller: &Caller, calls: i64) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
         let max = DAILY_BUDGET_MAX;
@@ -497,6 +529,9 @@ impl Services {
         let one = Arc::clone(&self.one_run)
             .try_acquire_owned()
             .map_err(|_| Refusal::RunGoing)?;
+        // Read once: a pause saved during the run applies to the next one.
+        let pause = self.run_pause().await?;
+        let pause = Duration::from_secs(u64::try_from(pause).unwrap_or(5));
         let now = self.clock.now();
         let mut place = self.run_place.lock().await;
         self.write_ends(&mut place).await;
@@ -511,14 +546,14 @@ impl Services {
         drop(place);
         let services = self.clone();
         let task = tokio::spawn(async move {
-            let work = services.work_of(id);
+            let work = services.work_of(id, pause);
             services.run(started, work).await;
             drop(one);
         });
         Ok((id, task))
     }
 
-    fn work_of(&self, run: Uuid) -> Work {
+    fn work_of(&self, run: Uuid, pause: Duration) -> Work {
         let key = self.provider_key().map_err(|e| match e {
             Refusal::NoProviderKey => Cause::NoKey,
             e => {
@@ -529,7 +564,7 @@ impl Services {
         Work {
             run,
             job: self.store.job().clone(),
-            provider: self.provider_for_run(run),
+            provider: self.provider_for_run(run, pause),
             key,
             services: self.clone(),
         }
@@ -725,7 +760,7 @@ mod tests {
         assert!(recorded.await.unwrap());
         let work = Work {
             key: Ok("key".to_string()),
-            ..services.work_of(started.id)
+            ..services.work_of(started.id, Duration::from_secs(5))
         };
         for security in store.job().securities_to_update().await.unwrap() {
             // The feed of LEFT.SW was not read: nothing else is asked for it.
