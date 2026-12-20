@@ -123,6 +123,7 @@ flowchart TD
 - **Rule:** The job connects with its own PostgreSQL role. That role has no write permission on studies, group records or proposals.
 - **Rule:** At each start, the server creates or updates this role with a new random password that it keeps in memory only. A new table is protected history until `store` lists it as changeable.
 - **Rule:** The application role has no UPDATE or DELETE permission on history tables (INV-4). A test checks both roles at every build.
+- **Built (epic 4, story 1):** `store::JobStore` is the only way to the job's role, and holds only what a run may do. The job adds to facts, splits, exchange rates, runs, their results and ends, the calls and the stops; it changes and deletes nothing, and reads neither members nor sessions.
 
 ### AD-8 — Lock and version on every study write
 - **Binds:** shared studies, automatic data, local AI agents
@@ -155,6 +156,7 @@ flowchart TD
 - **Rule:** One run follows this order: splits, prices, rates, statements, stops, valuation, alerts, digest. Each phase commits, and a PostgreSQL advisory lock allows one run at a time.
 - **Rule:** A failed security blocks only its own alerts and marks the portfolio total as incomplete. Missed days are replayed in date order.
 - **Rule:** The scheduler stops calling EODHD at a configurable daily cap, 10,000 calls by default `[ASSUMPTION]`.
+- **Built (epic 4, story 1, 2026-12-20):** the cap is a budget that an administrator saves. Every EODHD request, of a run or of a member, is counted in its turn in the paced line (10 calls for fundamentals, 1 for any other) and refused past the budget or after the account's limit. `services::updates` holds the phases in the order splits, prices, rates, statements; a story adds its phase there. A run starts each security at the latest session that a run stored or, before the first run, at the first one that a fetch stored.
 
 ### AD-13 — Alerts are recorded before they are sent
 - **Binds:** warnings and reviews
