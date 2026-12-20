@@ -239,6 +239,10 @@ async fn a_run_going_at_the_update_time_delays_the_scheduled_one() {
     )
     .await;
     assert_eq!(waiting, []);
+    // The next run is still today's: it starts once the other ends.
+    let next = here.services.schedule(&here.anna).await.unwrap().next;
+    let next = next.map(|(day, time)| (day.to_string(), time.to_string()));
+    assert_eq!(next, Some(("2027-01-15".into(), "06:00:00".into())));
     job.end_run(going, None, here.clock.now()).await.unwrap();
     assert!(tick(&here.services).await, "once the other has ended");
     assert!(!tick(&here.services).await);

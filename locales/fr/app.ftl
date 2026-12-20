@@ -423,6 +423,7 @@ error-announced-split = Ce split s'applique à partir d'un jour ultérieur. Il p
 error-invalid-run-pause = Tapez un nombre entier de secondes entre { $min } et { $max }.
 error-invalid-time = Tapez une heure du jour, par exemple 06:00.
 error-invalid-time-zone = Ce fuseau horaire est inconnu. Tapez un nom comme Europe/Zurich.
+error-split-beside-another = Un autre split du même rapport, { $ratio } du { $date }, est déjà utilisé : les deux recalculeraient les mêmes chiffres.
 error-split-in-use = Ce split ne peut pas être rejeté : les cours hauts et bas annuels enregistrés sont calculés avec lui.
 error-provider-unreachable = EODHD ne répond pas. Réessayez dans un moment.
 error-provider-busy = D'autres lectures chez EODHD sont en cours. Réessayez dans un moment.

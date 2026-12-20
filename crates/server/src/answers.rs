@@ -82,6 +82,10 @@ impl From<Refusal> for Answer {
             Refusal::NoWaitingSplit => Self::new(StatusCode::CONFLICT, "no_waiting_split"),
             Refusal::AnnouncedSplit => Self::new(StatusCode::CONFLICT, "announced_split"),
             Refusal::SplitInUse => Self::new(StatusCode::CONFLICT, "split_in_use"),
+            Refusal::SplitBesideAnother { date, ratio } => {
+                Self::new(StatusCode::CONFLICT, "split_beside_another")
+                    .with(json!({ "date": date, "ratio": ratio }))
+            }
             Refusal::InvalidTime => bad("invalid_time"),
             Refusal::InvalidTimeZone => bad("invalid_time_zone"),
             Refusal::ProviderUnreachable => {

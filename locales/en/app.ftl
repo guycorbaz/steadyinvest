@@ -424,6 +424,7 @@ error-announced-split = This split applies from a later day. It can be decided f
 error-invalid-run-pause = Type a whole number of seconds between { $min } and { $max }.
 error-invalid-time = Type a time of day such as 06:00.
 error-invalid-time-zone = This time zone is unknown. Type a name such as Europe/Zurich.
+error-split-beside-another = Another split of the same ratio, { $ratio } of { $date }, is already in use: both would rescale the same figures.
 error-split-in-use = This split cannot be rejected: the stored yearly highs and lows are calculated with it.
 error-provider-unreachable = EODHD does not answer. Try again in a moment.
 error-provider-busy = Other fetches from EODHD are under way. Try again in a moment.

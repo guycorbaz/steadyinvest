@@ -11,7 +11,7 @@ risk: medium
 review: quick
 review_source: auto
 lenses_ran: [self, independent x2]
-review_loop_iteration: 1
+review_loop_iteration: 2
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -106,6 +106,16 @@ Pass 1, 2026-12-20: two independent reviews of PR #328 at ccfacab, items 1-14, e
 13. Fixed. Waiting texts say "awaiting a decision" (page, tests, both manuals); `split-in-use` says the same in both languages without "a later version"; the time hint no longer says "next arrival".
 14. Fixed. The image test checks the server's refusals as the page shows them (unknown zone, empty time, a pause of 0, with the browser's own check set aside), the schedule fields open at phone width, the focus moves, and the exact date of the next run.
 
+Pass 2, 2026-12-20: re-review of PR #328 at 4585884 (the 2015/2027 finding closed).
+
+1. Fixed. "Kept" is a decision taken while unlisted (doc comment, epic Notes, story 8). `Store::confirm_split` and `Services::confirm_split` refuse to confirm or keep an entry beside another of the same ratio within 31 days that is kept or confirmed and in use (`Confirmation::BesideAnother`, `Refusal::SplitBesideAnother {date, ratio}`, 409 `split_beside_another`). The kept case of the two-dates test asserts the refusal; the services test checks the refusal names the other entry. No route or page: story 8.
+2. Fixed. A pace test catches the run in its pause (a clock whose sleep waits on a gate) and asserts the turn is free and the member goes before the run's next request.
+3. Fixed. `next_run` gives today while today's run is due and not served, such as behind a run going.
+4. Fixed. The provider page fills the key, the budget and the pause on a refresh when the first load failed.
+5. Fixed. Manual and Design Notes: "Turn on" proposes 06:00 in the installation's zone, Europe/Zurich until one is saved.
+6. Fixed. A line handle that goes away drops the moved value and the preview (`dropPreview`).
+7. Fixed. The image test computes the expected date when the schedule is saved.
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.
@@ -116,7 +126,7 @@ Choices made without a human (lead's mandate); the report names them.
 - **Saved again unchanged**, a schedule keeps counting from its last change (`changed_at`), not from the new save.
 - **A run going** (manual) at the update time: the scheduler tries again at each tick, until the day's run starts or the next day's time comes.
 - **Off** writes a record without a time and keeps the zone. A run under way goes on to its end.
-- **The zone** is saved with the schedule, Europe/Zurich until one is saved. "Turn on" proposes 06:00 Europe/Zurich (E04-REQ-34) and the fields keep a saved schedule's values while it is on. The browser offers the names it knows; the server accepts only names of its bundled database. `days.rs` gives the day of the zone to story 4 (`Services::today`).
+- **The zone** is saved with the schedule, Europe/Zurich until one is saved. "Turn on" proposes 06:00 in the installation's zone, Europe/Zurich until one is saved (E04-REQ-34), and the fields keep a saved schedule's values while it is on. The browser offers the names it knows; the server accepts only names of its bundled database. `days.rs` gives the day of the zone to story 4 (`Services::today`).
 - **The nightly backup** keeps its own schedule (02:00 UTC), on the shared due helper; story 4 moves it to the zone.
 - The loop asks every 15 s; a run starts within 15 s of its time.
 

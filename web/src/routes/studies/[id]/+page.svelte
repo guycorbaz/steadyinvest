@@ -289,12 +289,10 @@
 		if (!moving || moving.field === field) preview = null;
 	}
 
-	/** The held line went away before its release: a split change put off for it is read now. The
-	 * moved value stays shown, like a typed one not saved. */
+	/** The held line went away before its release: nothing is stored, so the line and its fields
+	 * show the stored value again, and a split change put off for it is read now. */
 	function abandonLine() {
-		nextMove = null;
-		dragging = false;
-		edit.released();
+		dropPreview();
 	}
 
 	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */

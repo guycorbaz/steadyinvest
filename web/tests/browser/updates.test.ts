@@ -123,10 +123,12 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	expect(await first.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 	await expectSoundPage(first);
 	await first.setViewportSize({ width: 1280, height: 720 });
+	// The day of the next run as the save sees it.
+	const expectedDay = nextSix();
 	await saveSchedule.click();
 	await expect(first.getByText('La planification est enregistrée.')).toBeVisible();
 	await expect(status).toContainText('Chaque jour à 06:00, fuseau horaire Europe/Zurich.');
-	await expect(status).toContainText(`Prochaine mise à jour : le ${nextSix()} à 06:00.`);
+	await expect(status).toContainText(`Prochaine mise à jour : le ${expectedDay} à 06:00.`);
 	await expectSoundPage(first);
 	await first.reload();
 	await expect(status).toContainText('Chaque jour à 06:00');

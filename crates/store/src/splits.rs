@@ -94,6 +94,19 @@ pub enum Rejection {
     InUse,
 }
 
+/// What became of a confirmation, or of "keep" for an entry no longer listed (story 8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirmation {
+    Done,
+    /// No such entry, or it does not wait: history, decided, or replaced.
+    NotWaiting,
+    /// It applies from a later day only.
+    Announced,
+    /// Another entry of the same ratio, at most [`MOVED_WITHIN_DAYS`] days away, is kept or
+    /// confirmed and in use: both would rescale the same figures (lead, 2026-12-20).
+    BesideAnother(FeedSplit),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Confirmed,
@@ -129,7 +142,12 @@ fn utc_day(at: Timestamp) -> Date {
 
 /// How far apart, in days, two dates of the same ratio may be for the later confirmed one to
 /// replace the unlisted one: a re-dated split, not another split.
-const MOVED_WITHIN_DAYS: i32 = 31;
+pub const MOVED_WITHIN_DAYS: i32 = 31;
+
+/// PURE: two other dates close enough for a split to have moved from one to the other.
+fn near(one: Date, other: Date) -> bool {
+    one != other && (one - other).get_days().abs() <= MOVED_WITHIN_DAYS
+}
 
 /// PURE: the state of each entry of ONE security on the day `today` (UTC), and whether it rebases
 /// prices. The entries come by date, then revision.
@@ -141,9 +159,11 @@ const MOVED_WITHIN_DAYS: i32 = 31;
 /// - A confirmed, listed entry replaces an entry of the same ratio that the provider no longer
 ///   lists, on another date at most [`MOVED_WITHIN_DAYS`] days away, whenever either was first
 ///   seen: a split that moved never rebases twice, also when the provider listed both dates for a
-///   while. An entry a member kept as it is, once unlisted, is never replaced without a member;
-///   nor is one further away, which is another split of the same ratio (lead, 2026-12-20, second
-///   review).
+///   while. A confirmation given while the entry was still listed does not protect it; an entry a
+///   member kept, a decision taken while it was no longer listed, is never replaced without a
+///   member, nor is one further away, which is another split of the same ratio (lead,
+///   2026-12-20). Two entries of the same ratio that near each other are never both in use:
+///   [`Store::confirm_split`] refuses to confirm or keep one beside the other.
 fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
     let mut judged = Vec::with_capacity(entries.len());
     for dated in entries.chunk_by(|a, b| a.split.date == b.split.date) {
@@ -207,14 +227,9 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
             last.and_then(|e| e.listing)
                 .is_none_or(|(listed, _)| listed)
         };
-        let date = entries[i].split.date;
-        let near = |other: Date| {
-            let days = (other - date).get_days().abs();
-            other != date && days <= MOVED_WITHIN_DAYS
-        };
         let moved = entries.iter().zip(&judged).any(|(other, (state, _))| {
             *state == SplitState::Confirmed
-                && near(other.split.date)
+                && near(other.split.date, entries[i].split.date)
                 && other.split.same_ratio(&entries[i].split)
                 && listed(other.split.date)
         });
@@ -607,5 +622,64 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(Rejection::Done)
+    }
+
+    /// Record that a member confirms a split that waits, or keeps one no longer listed (story 8).
+    /// Refused beside another entry of the same ratio, near enough to be the same split, that is
+    /// kept or confirmed and in use: both would rescale the same figures.
+    pub async fn confirm_split(
+        &self,
+        split: Uuid,
+        member: Uuid,
+        now: Timestamp,
+    ) -> Result<Confirmation, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let found: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT s.id, s.symbol FROM splits e JOIN securities s ON s.id = e.security_id \
+             WHERE e.id = $1",
+        )
+        .bind(split)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((security, symbol)) = found else {
+            return Ok(Confirmation::NotWaiting);
+        };
+        lock(&mut tx, &symbol).await?;
+        let feeds = feeds(&mut tx, Some(security), now).await?;
+        let Some(feed) = feeds.first() else {
+            return Ok(Confirmation::NotWaiting);
+        };
+        let judged = feed.entries.iter().zip(&feed.judged);
+        let Some((entry, (state, _))) = judged.clone().find(|(e, _)| e.id == split) else {
+            return Ok(Confirmation::NotWaiting);
+        };
+        let listed = match state {
+            SplitState::Waiting => true,
+            SplitState::Unlisted => false,
+            SplitState::Announced => return Ok(Confirmation::Announced),
+            _ => return Ok(Confirmation::NotWaiting),
+        };
+        let beside = judged.clone().find(|(other, (state, in_use))| {
+            *state == SplitState::Confirmed
+                && *in_use
+                && other.split.same_ratio(&entry.split)
+                && near(other.split.date, entry.split.date)
+        });
+        if let Some((other, _)) = beside {
+            return Ok(Confirmation::BesideAnother(other.split.clone()));
+        }
+        sqlx::query(
+            "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \
+             VALUES ($1, $2, 'confirmed', $3, $4, $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(split)
+        .bind(listed)
+        .bind(member)
+        .bind(now.to_sqlx())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Confirmation::Done)
     }
 }

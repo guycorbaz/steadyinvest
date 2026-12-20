@@ -6,7 +6,8 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use steadyinvest_store::testing::TestDatabase;
 use steadyinvest_store::{
-    FeedSplit, NewFact, NewMember, OpenSplit, Profile, Rejection, SplitState, Store, StoreError,
+    Confirmation, FeedSplit, NewFact, NewMember, OpenSplit, Profile, Rejection, SplitState, Store,
+    StoreError,
 };
 use uuid::Uuid;
 
@@ -327,9 +328,10 @@ async fn a_withdrawn_history_entry_waits_and_stays_in_use_until_a_member_decides
 }
 
 /// The provider lists the same ratio on two dates at once, then drops the first: once the second
-/// is confirmed, the first is replaced and never rebases beside it. Kept as it is by a member
-/// before, the first is never replaced without a member: both are in use (lead, 2026-12-20, second
-/// review).
+/// is confirmed, the first is replaced and never rebases beside it; a confirmation given while the
+/// first was listed does not protect it. Kept by a member once no longer listed, the first stays,
+/// and confirming the second beside it is refused, naming the first: never both in use (lead,
+/// 2026-12-20).
 #[tokio::test]
 async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
     for kept in [false, true] {
@@ -343,23 +345,37 @@ async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
             .await
             .unwrap();
         let (first, second) = (open[0].id, open[1].id);
-        here.confirm(first, true, DAY_14).await;
+        let confirm = async |id, now| {
+            let done = here.store.confirm_split(id, here.anna, at(now)).await;
+            done.unwrap()
+        };
+        assert_eq!(confirm(first, DAY_14).await, Confirmation::Done);
+        assert!(
+            matches!(
+                confirm(second, DAY_14).await,
+                Confirmation::BesideAnother(_)
+            ),
+            "both listed, the first confirmed"
+        );
         let used = here.fetch(&both[1..], DAY_15).await;
         assert_eq!(used, ["2027-03-10 2:1"], "until a member decides");
         if kept {
-            here.confirm(first, false, DAY_15).await;
+            assert_eq!(confirm(first, DAY_15).await, Confirmation::Done);
         }
-        here.confirm(second, true, DAY_16).await;
+        let second_confirmed = confirm(second, DAY_16).await;
         let used = here.fetch(&both[1..], DAY_16).await;
         let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
         if kept {
-            assert_eq!(used, ["2027-03-10 2:1", "2027-03-12 2:1"]);
-            assert_eq!(states, [Confirmed, Confirmed]);
+            let other = feed(&both[..1]).remove(0);
+            assert_eq!(second_confirmed, Confirmation::BesideAnother(other));
+            assert_eq!(used, ["2027-03-10 2:1"]);
+            assert_eq!(states, [Confirmed, Waiting]);
         } else {
+            assert_eq!(second_confirmed, Confirmation::Done);
             assert_eq!(used, ["2027-03-12 2:1"]);
             assert_eq!(states, [Replaced, Confirmed]);
+            assert!(here.open(DAY_16).await.is_empty());
         }
-        assert!(here.open(DAY_16).await.is_empty());
         here.db.remove().await;
     }
 }

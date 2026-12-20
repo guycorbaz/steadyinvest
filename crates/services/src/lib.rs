@@ -146,6 +146,11 @@ pub enum Refusal {
     /// (story 8; lead, 2026-12-20).
     #[error("the split is in use")]
     SplitInUse,
+    /// Another entry of the same ratio, near enough to be the same split, is kept or confirmed and
+    /// in use: both would rescale the same figures (lead, 2026-12-20). Its date, and its ratio as
+    /// `new:old`.
+    #[error("another split of the same ratio is in use")]
+    SplitBesideAnother { date: String, ratio: String },
     #[error("the data provider does not answer")]
     ProviderUnreachable,
     /// The fetches of other members came first, and the limit of a request passed in line.

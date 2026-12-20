@@ -25,6 +25,8 @@
 
 	let refusal = $state<Refusal | null>(null);
 	let keySaved = $state(false);
+	/** Whether the first load read the key, the budget and the pause; a refresh fills them else. */
+	let loaded = false;
 	let key = $state('');
 	let found = $state<RunState | null>(null);
 	let budget = $state('');
@@ -151,11 +153,20 @@
 		scheduleStatus?.focus();
 	}
 
+	/** The key, the budget and the pause, once: their fields are then the administrator's. */
+	async function loadFields() {
+		keySaved = (await readProvider()).key_saved;
+		budget = String(found?.budget ?? '');
+		pause = String(found?.run_pause ?? '');
+		loaded = true;
+	}
+
 	/** Every minute, what may have changed with nobody on the page: a scheduled run that started or
 	 * ended, and the next one. The fields being typed stay as they are. */
 	async function refresh() {
 		if (following) return;
 		await read();
+		if (!loaded) await loadFields();
 		const fresh = await readSchedule();
 		if (scheduling) schedule = fresh;
 		else showSchedule(fresh);
@@ -192,10 +203,8 @@
 	onMount(() => {
 		void (async () => {
 			refusal = await session.attempt(async () => {
-				keySaved = (await readProvider()).key_saved;
 				await read();
-				budget = String(found?.budget ?? '');
-				pause = String(found?.run_pause ?? '');
+				await loadFields();
 				showSchedule(await readSchedule());
 			});
 		})();

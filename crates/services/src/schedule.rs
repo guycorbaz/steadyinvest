@@ -2,7 +2,7 @@
 //! installation's time zone, and the server starts the run of "Update now" by itself, once for each
 //! day of that zone. The decisions are pure; the loop of the server only asks every few seconds.
 
-use crate::days::{DEFAULT_ZONE, last_arrival, next_arrival, zone_named};
+use crate::days::{DEFAULT_ZONE, arrival, last_arrival, next_arrival, zone_named};
 use crate::updates::RunKind;
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::Timestamp;
@@ -55,10 +55,13 @@ impl Services {
         let zone_name = saved
             .as_ref()
             .map_or_else(|| DEFAULT_ZONE.to_string(), |s| s.zone.clone());
+        let changed_at = saved.as_ref().map(|s| s.changed_at);
         let time = saved.and_then(|s| s.time);
         let zone = self.known_zone(&zone_name);
-        let next = match (time, &zone) {
-            (Some(time), Some(zone)) => self.next_run(time, zone).await?,
+        let next = match (time, &zone, changed_at) {
+            (Some(time), Some(zone), Some(changed_at)) => {
+                self.next_run(time, zone, changed_at).await?
+            }
             _ => None,
         };
         Ok(ScheduleView {
@@ -69,9 +72,23 @@ impl Services {
         })
     }
 
-    /// The next arrival of the time on a day that no run served yet.
-    async fn next_run(&self, time: Time, zone: &TimeZone) -> Result<Option<(Date, Time)>, Refusal> {
+    /// The run of a day that is due and not served yet, such as one that waits for a run going to
+    /// end; else the next arrival of the time on a day that no run served yet.
+    async fn next_run(
+        &self,
+        time: Time,
+        zone: &TimeZone,
+        changed_at: Timestamp,
+    ) -> Result<Option<(Date, Time)>, Refusal> {
         let mut now = self.clock.now();
+        // Before the scheduler watches, nothing that arrived is its own to serve.
+        let watching = self.watching_since.get().copied().unwrap_or(now);
+        if let Some(day) = due_day(time, zone, now, watching.max(changed_at))
+            && !self.store.job().day_served(day).await?
+        {
+            let at = arrival(day, time, zone).map_or(time, |at| zone.to_datetime(at).time());
+            return Ok(Some((day, at)));
+        }
         // Today may be served already when the time moved later: then tomorrow.
         for _ in 0..2 {
             let Some((day, at)) = next_arrival(time, zone, now) else {

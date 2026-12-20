@@ -258,6 +258,19 @@ async fn a_moved_or_withdrawn_history_split_is_never_used_in_silence_nor_twice()
     here.services.look_up(&here.anna, NESN).await.unwrap();
     assert_eq!(facts(&here, "high_price").await, highs, "once, not twice");
     assert_eq!(waiting(&here, NESN).await, dates, "both wait still");
+
+    // Kept as it is, the old date stays in use: the new one cannot be confirmed beside it, and the
+    // refusal names it (lead, 2026-12-20).
+    here.services
+        .confirm_split(&here.anna, open[0].id)
+        .await
+        .unwrap();
+    let refused = here.services.confirm_split(&here.anna, open[1].id).await;
+    assert!(
+        matches!(&refused, Err(Refusal::SplitBesideAnother { date, ratio })
+            if date == "2024-06-01" && ratio == "2:1"),
+        "{refused:?}"
+    );
     here.db.remove().await;
 }
 
