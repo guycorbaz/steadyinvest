@@ -43,6 +43,20 @@ references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-sp
 refine = true
 
 [[entry]]
+id = 9
+type = "story"
+title = "A member updates one security, or an administrator a selection"
+description = "Besides the daily run and \"Update now\", a member updates one security from its watchlist line and an administrator the securities ticked on the watchlist, each as a run under every rule of the runs. \"Refresh price\" in a study starts the same run for its security, and the log names the kind of each run."
+verify = "The owner adds a security, chooses \"Update\" on its line and finds its closes and a run of kind \"one\" in the log; then ticks two securities and finds a run of kind \"selection\"."
+covers = ["E04-REQ-102", "E04-REQ-103", "E04-REQ-104", "E04-REQ-105", "E04-REQ-106", "E04-REQ-107", "E04-REQ-108", "E04-REQ-109"]
+invariants = ["INV-1", "INV-8"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-7, AD-12)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Watchlist, Data provider)"]
+refine = true
+
+[[entry]]
 id = 4
 type = "story"
 title = "A failed update keeps the last dated values and says why"
@@ -50,7 +64,7 @@ description = "A security that fails keeps its last price and date, and the watc
 verify = "With the stand-in refusing one ticker, the owner sees that security keep its price and date with \"Last update failed\" and the cause, while the others update."
 covers = ["E04-REQ-39", "E04-REQ-40", "E04-REQ-41", "E04-REQ-42", "E04-REQ-43", "E04-REQ-44", "E04-REQ-45", "E04-REQ-46", "E04-REQ-47", "E04-REQ-48", "E04-REQ-49", "E04-REQ-50", "E04-REQ-51"]
 invariants = ["INV-2", "INV-8", "INV-9"]
-after = [3]
+after = [9]
 hitl = false
 risk = "medium"
 references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-12, AD-17; Consistency conventions, Dates)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 (Watchlist, Data provider) and 4 (States of a study)"]
