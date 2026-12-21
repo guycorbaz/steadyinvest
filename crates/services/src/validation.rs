@@ -108,6 +108,8 @@ pub enum Blocker {
         new: String,
         old: String,
     },
+    /// A review of new data is unfinished (E04-REQ-81): "Review of new data".
+    Review,
     /// A figure that the verdict uses, not checked yet.
     Unchecked { figure: &'static str, year: i32 },
     /// A figure that the verdict uses, "to review".
@@ -148,6 +150,7 @@ impl Blocker {
             Blocker::WaitingSplit { date, new, old } => {
                 json!({ "kind": "waiting_split", "date": date, "new_shares": new, "old_shares": old })
             }
+            Blocker::Review => json!({ "kind": "review" }),
             Blocker::Unchecked { figure, year } => {
                 json!({ "kind": "unchecked", "figure": figure, "year": year })
             }
@@ -180,7 +183,8 @@ impl Blocker {
 }
 
 /// What blocks the validation of a study as it stands (E03-REQ-91), in the order of the form: a
-/// waiting split, whatever else there is to say, the figures, the judgments, the rationale, the price. Empty when it can be validated.
+/// waiting split, an unfinished review of new data, whatever else there is to say, the figures,
+/// the judgments, the rationale, the price. Empty when it can be validated.
 pub fn blockers(view: &StudyView) -> Vec<Blocker> {
     let mut out: Vec<Blocker> = view
         .open_splits
@@ -195,6 +199,11 @@ pub fn blockers(view: &StudyView) -> Vec<Blocker> {
             }
         })
         .collect();
+    // E04-REQ-81 — an unfinished review blocks; data that wait without a review do not (epic
+    // Notes).
+    if view.review.unfinished() {
+        out.push(Blocker::Review);
+    }
     // Unchanged since its latest validation: nothing new to validate.
     if view.state() == StudyState::Validated {
         out.push(Blocker::AlreadyValidated);
@@ -363,6 +372,7 @@ impl Services {
             pin_typed: false,
             undoes: None,
             validation: Some(&verdict),
+            decision: None,
         };
         let validated = self
             .write(caller, id, member.id, token, version, &new)

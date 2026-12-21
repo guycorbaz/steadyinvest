@@ -44,12 +44,14 @@ impl NewData {
     }
 }
 
-/// PURE (E04-REQ-63, 65, 66): the yearly facts that wait beside a study, from every revision of
-/// the yearly facts of its security and the revisions that the study pins.
+/// PURE (E04-REQ-63, 65, 66, 75): the yearly facts that wait beside a study, from every revision
+/// of the yearly facts of its security, the revisions that the study pins, and the provider
+/// revisions that a member declined for it.
 ///
 /// A figure waits when the latest revision that a provider gave is newer than any revision of it
 /// that the study uses: a new period, or a restated value. A figure typed by a member after it
-/// counts as used. A yearly high or low waits only for a year that has a statement figure: the price range
+/// counts as used. A declined revision waits no more; a later revision of the same figure waits
+/// again. A yearly high or low waits only for a year that has a statement figure: the price range
 /// of the year under way moves with every run and is no result. A period is new by the fiscal year
 /// it covers, never by a filing date.
 ///
@@ -60,7 +62,7 @@ impl NewData {
 /// when the study uses a provider figure of that year. So a study typed by hand waits only for
 /// later years, even once it uses a provider figure, and a study that pins nothing yet waits for
 /// nothing.
-pub fn new_data(facts: &[YearlyFact], used: &HashSet<Uuid>) -> NewData {
+pub fn new_data(facts: &[YearlyFact], used: &HashSet<Uuid>, declined: &HashSet<Uuid>) -> NewData {
     let latest_year = facts
         .iter()
         .filter(|f| used.contains(&f.id))
@@ -101,6 +103,9 @@ pub fn new_data(facts: &[YearlyFact], used: &HashSet<Uuid>) -> NewData {
         else {
             continue;
         };
+        if declined.contains(&latest.id) {
+            continue;
+        }
         let in_use = revisions
             .iter()
             .filter(|f| used.contains(&f.id))
@@ -153,10 +158,10 @@ pub(crate) fn yearly(facts: &[Fact]) -> Vec<YearlyFact> {
         .collect()
 }
 
-/// What waits beside a study as stored.
-pub(crate) fn of_study(stored: &StoredStudy) -> NewData {
+/// What waits beside a study as stored, less the revisions declined for it.
+pub(crate) fn of_study(stored: &StoredStudy, declined: &HashSet<Uuid>) -> NewData {
     let used: HashSet<Uuid> = stored.used.iter().copied().collect();
-    new_data(&yearly(&stored.facts), &used)
+    new_data(&yearly(&stored.facts), &used, declined)
 }
 
 /// The study as it would read with the latest data: each waiting fact in place of the revision in
@@ -190,15 +195,17 @@ impl Services {
             .yearly_facts_of_studies()
             .await?
             .into_iter()
-            .map(|(study, (facts, used))| (study, new_data(&facts, &used)))
+            .map(|(study, (facts, used, declined))| (study, new_data(&facts, &used, &declined)))
             .collect())
     }
 
     /// The confirmed result of a study and the result with the latest data, from the same
-    /// judgments and the same price (E04-REQ-69).
+    /// judgments and the same price (E04-REQ-69). While a review is unfinished, the confirmed
+    /// result stays on the facts accepted before it (E04-REQ-77).
     pub async fn study_results(&self, caller: &Caller, id: Uuid) -> Result<StudyResults, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
         let view = self.study(caller, id).await?;
+        let confirmed_study = view.held.as_ref().unwrap_or(&view.stored);
         let latest = with_latest_data(&view.stored, &view.new_data);
         let years = crate::studies::years(&latest);
         let latest_data = crate::figures(
@@ -211,9 +218,9 @@ impl Services {
             self.clock.now(),
         );
         let confirmed = crate::figures(
-            &view.stored,
+            confirmed_study,
             &view.judgment,
-            &view.years,
+            &crate::studies::years(confirmed_study),
             view.price.as_ref(),
             view.trailing_eps.as_ref(),
             view.price_stale,
@@ -254,7 +261,7 @@ mod tests {
             fact(7, "low_price", "2026", 2, "eodhd"),
         ];
         let used: HashSet<Uuid> = [1, 3].map(Uuid::from_u128).into();
-        let data = new_data(&facts, &used);
+        let data = new_data(&facts, &used, &HashSet::new());
         let found: Vec<_> = data
             .facts
             .iter()
@@ -281,18 +288,25 @@ mod tests {
             fact(4, "sales", "2024", 1, "eodhd"),
         ];
         let used: HashSet<Uuid> = [2, 4].map(Uuid::from_u128).into();
-        assert!(!new_data(&typed, &used).waiting());
+        assert!(!new_data(&typed, &used, &HashSet::new()).waiting());
         let restated = [
             typed[0].clone(),
             typed[1].clone(),
             typed[2].clone(),
             fact(3, "eps", "2024", 3, "eodhd"),
         ];
-        let data = new_data(&restated, &used);
+        let data = new_data(&restated, &used, &HashSet::new());
         assert_eq!(data.facts.len(), 1);
         assert_eq!(data.newest_year(), None, "a revised figure, not a new year");
         // A typed figure that the study no longer uses (an undo) is no new result.
-        assert!(!new_data(&[fact(9, "eps", "2023", 1, TYPED)], &HashSet::new()).waiting());
+        assert!(
+            !new_data(
+                &[fact(9, "eps", "2023", 1, TYPED)],
+                &HashSet::new(),
+                &HashSet::new()
+            )
+            .waiting()
+        );
     }
 
     #[test]
@@ -308,12 +322,34 @@ mod tests {
             fact(7, "high_price", "2025", 1, "eodhd"),
         ];
         let used: HashSet<Uuid> = [1, 2].map(Uuid::from_u128).into();
-        let data = new_data(&facts, &used);
+        let data = new_data(&facts, &used, &HashSet::new());
         let found: Vec<_> = data.facts.iter().map(|f| (f.kind, f.year)).collect();
         assert_eq!(found, [("sales", 2025), ("high_price", 2025)]);
         assert_eq!(data.newest_year(), Some(2025));
         // A study that pins nothing yet has no year to follow.
-        assert!(!new_data(&facts, &HashSet::new()).waiting());
+        assert!(!new_data(&facts, &HashSet::new(), &HashSet::new()).waiting());
+    }
+
+    #[test]
+    fn a_declined_revision_waits_no_more_and_a_later_one_waits_again() {
+        let facts = [
+            fact(1, "eps", "2024", 1, "eodhd"),
+            fact(2, "eps", "2024", 2, "eodhd"),
+            fact(3, "sales", "2024", 1, "eodhd"),
+        ];
+        let used: HashSet<Uuid> = [1, 3].map(Uuid::from_u128).into();
+        let declined: HashSet<Uuid> = [Uuid::from_u128(2)].into();
+        assert!(new_data(&facts, &used, &HashSet::new()).waiting());
+        assert!(!new_data(&facts, &used, &declined).waiting());
+        let restated = [
+            facts[0].clone(),
+            facts[1].clone(),
+            facts[2].clone(),
+            fact(4, "eps", "2024", 3, "eodhd"),
+        ];
+        let data = new_data(&restated, &used, &declined);
+        assert_eq!(data.facts.len(), 1);
+        assert_eq!(data.facts[0].fact, Uuid::from_u128(4));
     }
 
     /// Review of PR #333, leftover 4: a study typed by hand that applies one provider figure keeps
@@ -331,7 +367,7 @@ mod tests {
         ];
         // 2025 sales applied: the study now uses one provider figure.
         let used: HashSet<Uuid> = [1, 2, 5].map(Uuid::from_u128).into();
-        let data = new_data(&facts, &used);
+        let data = new_data(&facts, &used, &HashSet::new());
         let found: Vec<_> = data
             .facts
             .iter()
@@ -345,7 +381,7 @@ mod tests {
             fact(3, "sales", "2024", 3, "eodhd"),
         ];
         let used: HashSet<Uuid> = [Uuid::from_u128(2)].into();
-        assert_eq!(new_data(&corrected, &used).facts.len(), 1);
+        assert_eq!(new_data(&corrected, &used, &HashSet::new()).facts.len(), 1);
     }
 
     #[test]
@@ -356,7 +392,7 @@ mod tests {
             fact(3, "sales", "2025", 1, "eodhd"),
         ];
         let used: HashSet<Uuid> = [Uuid::from_u128(1)].into();
-        let data = new_data(&facts, &used);
+        let data = new_data(&facts, &used, &HashSet::new());
         let mut latest = used.clone();
         for f in &data.facts {
             if let Some(old) = f.in_use {

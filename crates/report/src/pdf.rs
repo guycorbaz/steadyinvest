@@ -2372,6 +2372,7 @@ pub(crate) mod tests {
     pub(crate) fn render(study: &Study, facts: &MarketFacts, numbers: NumberStyle) -> Vec<u8> {
         let input = crate::study::StudyPdf {
             waiting_split: false,
+            under_review: false,
             study,
             facts,
             numbers,
@@ -3513,6 +3514,7 @@ pub(crate) mod tests {
         let frame = crate::form::build_frame(&study, &facts).unwrap();
         let input = crate::study::StudyPdf {
             waiting_split: false,
+            under_review: false,
             study: &study,
             facts: &facts,
             numbers: NumberStyle::Comma,

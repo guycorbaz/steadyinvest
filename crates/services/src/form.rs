@@ -75,8 +75,9 @@ fn cell_json(kind: &str, cell: &CellView) -> Value {
     })
 }
 
-/// What waits beside the study (E04-REQ-65 to 67): the newest new year that the band names, and
-/// each waiting value beside the value in use, for "Review". `null` when nothing waits.
+/// What waits beside the study (E04-REQ-65 to 67, 72): the newest new year that the band names,
+/// and each waiting value beside the value in use, with the revision that "Apply" or "Decline"
+/// names. `null` when nothing waits.
 fn new_data_json(view: &StudyView) -> Value {
     if !view.new_data.waiting() {
         return Value::Null;
@@ -96,6 +97,7 @@ fn new_data_json(view: &StudyView) -> Value {
                 "kind": w.kind,
                 "year": w.year,
                 "new_year": w.new_year,
+                "fact": w.fact,
                 "waiting": value(w.fact),
                 "in_use": w.in_use.and_then(value),
             })
@@ -473,7 +475,11 @@ fn validation_json(view: &StudyView) -> Value {
     let Some(v) = &view.validation else {
         return Value::Null;
     };
-    let (differences, rows) = compared(&v.verdict, view.record.as_ref());
+    let (mut differences, rows) = compared(&v.verdict, view.record.as_ref());
+    // E04-REQ-82 — the band names the data that wait beside the study.
+    if view.new_data.waiting() {
+        differences.push("new_data");
+    }
     json!({
         "by": v.by,
         "at": v.at.to_string(),
@@ -837,6 +843,13 @@ pub fn study_json(view: &StudyView) -> Value {
         "price": price,
         "last_update": last_update,
         "new_data": new_data_json(view),
+        // E04-REQ-76, 80 — the review of new data: unfinished or not, the judgments that await
+        // "Confirm" or "Change" and those done.
+        "review": {
+            "unfinished": view.review.unfinished(),
+            "awaiting": view.review.awaiting,
+            "done": view.review.done,
+        },
         "unknown_zone": view.unknown_zone,
         "trailing_eps": trailing,
         "folded": view.folded,

@@ -44,7 +44,14 @@ pub struct YearlyFact {
 
 /// The yearly facts of each study's security and the fact revisions that its latest revision
 /// pins: what "New data waiting" is computed from, never written (E04-REQ-66).
-pub type StudyFacts = HashMap<Uuid, (Vec<YearlyFact>, std::collections::HashSet<Uuid>)>;
+pub type StudyFacts = HashMap<
+    Uuid,
+    (
+        Vec<YearlyFact>,
+        std::collections::HashSet<Uuid>,
+        std::collections::HashSet<Uuid>,
+    ),
+>;
 
 /// What a member asks for when creating a study.
 #[derive(Debug, Clone)]
@@ -271,6 +278,45 @@ pub struct NewEntry<'a> {
     pub undoes: Option<i32>,
     /// The verdict that a validation keeps, as JSON (E03-REQ-98); `None` for any other entry.
     pub validation: Option<&'a str>,
+    /// The fact revision that the entry applies or declines (E04-REQ-74, 75).
+    pub decision: Option<FactDecision>,
+}
+
+/// A member's decision on a fact revision that waited beside a study (E04-REQ-74, 75).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FactDecision {
+    pub fact: Uuid,
+    /// Applied, or declined.
+    pub applied: bool,
+    /// The revision of the same figure that the study used before an apply.
+    pub replaced: Option<Uuid>,
+}
+
+/// A decision of one revision of a study, as the review reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecisionLine {
+    /// The revision that holds it.
+    pub number: i32,
+    pub decision: FactDecision,
+}
+
+/// One revision as the review reads it: what it changed, what it undoes, and its judgments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewRevision {
+    pub number: i32,
+    pub kind: String,
+    pub target: Option<String>,
+    pub undoes: Option<i32>,
+    /// The judgments it records, as JSON.
+    pub judgment: String,
+}
+
+/// What the review of new data reads of a study (E04-REQ-80): its revisions, oldest first, and the
+/// decisions they hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewRecord {
+    pub revisions: Vec<ReviewRevision>,
+    pub decisions: Vec<DecisionLine>,
 }
 
 /// What became of an entry.
@@ -800,6 +846,22 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
+        if let Some(decision) = entry.decision {
+            sqlx::query(
+                "INSERT INTO study_fact_decisions (revision_id, fact_id, decision, \
+                 replaced_fact_id) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(id)
+            .bind(decision.fact)
+            .bind(if decision.applied {
+                "applied"
+            } else {
+                "declined"
+            })
+            .bind(decision.replaced)
+            .execute(&mut *tx)
+            .await?;
+        }
         for pinned in &facts {
             sqlx::query(
                 "INSERT INTO study_revision_facts (revision_id, fact_id, tag) VALUES ($1, $2, $3)",
@@ -865,6 +927,57 @@ impl Store {
             })
             .collect::<Result<_, sqlx::Error>>()
             .map_err(Into::into)
+    }
+
+    /// The revisions of a study, oldest first, and the decisions on new facts that they hold
+    /// (E04-REQ-80).
+    pub async fn review_record(&self, study: Uuid) -> Result<ReviewRecord, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let rows = sqlx::query(
+            "SELECT number, kind, target, undoes, judgment::text AS judgment FROM study_revisions \
+             WHERE study_id = $1 ORDER BY number",
+        )
+        .bind(study)
+        .fetch_all(&mut *db)
+        .await?;
+        let revisions = rows
+            .iter()
+            .map(|r| {
+                Ok(ReviewRevision {
+                    number: r.try_get("number")?,
+                    kind: r.try_get("kind")?,
+                    target: r.try_get("target")?,
+                    undoes: r.try_get("undoes")?,
+                    judgment: r.try_get("judgment")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()?;
+        let rows = sqlx::query(
+            "SELECT r.number, d.fact_id, d.decision, d.replaced_fact_id \
+             FROM study_fact_decisions d JOIN study_revisions r ON r.id = d.revision_id \
+             WHERE r.study_id = $1 ORDER BY r.number",
+        )
+        .bind(study)
+        .fetch_all(&mut *db)
+        .await?;
+        let decisions = rows
+            .iter()
+            .map(|r| {
+                let decision: String = r.try_get("decision")?;
+                Ok(DecisionLine {
+                    number: r.try_get("number")?,
+                    decision: FactDecision {
+                        fact: r.try_get("fact_id")?,
+                        applied: decision == "applied",
+                        replaced: r.try_get("replaced_fact_id")?,
+                    },
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()?;
+        Ok(ReviewRecord {
+            revisions,
+            decisions,
+        })
     }
 
     /// Every editing session of a study, oldest first (E03-REQ-34).
@@ -1160,8 +1273,9 @@ impl Store {
         Ok(lines)
     }
 
-    /// The yearly facts of every study's security, every revision, and the facts that its latest
-    /// revision pins (E04-REQ-66, 68). Two reads, whatever the number of studies.
+    /// The yearly facts of every study's security, every revision, the facts that its latest
+    /// revision pins, and the facts that a member declined for it in a revision not undone
+    /// (E04-REQ-66, 68, 75). Three reads, whatever the number of studies.
     pub async fn yearly_facts_of_studies(&self) -> Result<StudyFacts, StoreError> {
         let mut db = self.pool.acquire().await?;
         let rows = sqlx::query(
@@ -1196,6 +1310,17 @@ impl Store {
         .await?;
         for (study, fact) in pins {
             studies.entry(study).or_default().1.insert(fact);
+        }
+        let declined: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT r.study_id, d.fact_id FROM study_fact_decisions d \
+             JOIN study_revisions r ON r.id = d.revision_id \
+             WHERE d.decision = 'declined' AND NOT EXISTS (SELECT 1 FROM study_revisions u \
+               WHERE u.study_id = r.study_id AND u.kind = 'undo' AND u.undoes = r.number)",
+        )
+        .fetch_all(&mut *db)
+        .await?;
+        for (study, fact) in declined {
+            studies.entry(study).or_default().2.insert(fact);
         }
         Ok(studies)
     }
