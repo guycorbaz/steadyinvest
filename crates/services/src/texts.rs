@@ -67,6 +67,13 @@ pub(crate) fn text(
         .ok_or_else(|| Refusal::Internal(format!("no text {id} in {}", language.code())))
 }
 
+/// The English sentence of the catalogue that the "Agent keys" page shows for a refusal of an
+/// agent's request, by its code. The MCP server gives it beside the code of a tool error.
+pub fn refusal_sentence(code: &str) -> Option<String> {
+    let id = format!("agent-refusal-{}", code.replace('_', "-"));
+    format(Language::English, &id, &FluentArgs::new())
+}
+
 /// The catalogue in one language as the PDF renderer reads it. A text it lacks is printed as its
 /// id and remembered, so that the caller refuses the document instead of serving it
 /// ([`Catalogue::missing`]).

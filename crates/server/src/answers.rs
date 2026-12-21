@@ -38,6 +38,15 @@ impl Answer {
         Self::new(StatusCode::FORBIDDEN, "other_address").with(json!({ "address": own }))
     }
 
+    /// The code and its values, as the body of the answer holds them.
+    pub(crate) fn body(&self) -> Value {
+        json!({ "code": self.code, "params": self.params })
+    }
+
+    pub(crate) fn code(&self) -> &'static str {
+        self.code
+    }
+
     pub(crate) fn invalid_request() -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request")
     }
@@ -205,7 +214,7 @@ impl From<Refusal> for Answer {
 
 impl IntoResponse for Answer {
     fn into_response(self) -> Response {
-        let body = json!({ "code": self.code, "params": self.params });
+        let body = self.body();
         let mut response = (self.status, Json(body)).into_response();
         response.extensions_mut().insert(RefusalCode(self.code));
         // `too_many_requests` says when to come back in the way that HTTP clients read too.

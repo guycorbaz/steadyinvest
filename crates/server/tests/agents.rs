@@ -104,18 +104,19 @@ async fn nothing_answers_an_agent_without_its_key() {
     assert!(known.is_empty());
     assert_eq!(others.len(), 50, "each one was recorded, the page shows 50");
 
-    // With a key, an unknown address is one, and its line names no function.
+    // With a key, an unknown address is one, and its line names no function. `/mcp` itself is the
+    // MCP server (story 3).
     let bearer = here.bearer();
     let unknown = addresses[1..]
         .iter()
-        .filter(|(_, p)| *p != "/api/v1/studies");
+        .filter(|(_, p)| *p != "/api/v1/studies" && *p != "/mcp");
     for (method, path) in unknown {
         let got = here.ask(method, path, &[("authorization", &bearer)]).await;
         let status = if *path == WHO { 405 } else { 404 };
         assert_eq!(got.refusal(), (status, "not_found"), "{method} {path}");
     }
     let (known, _) = here.log().await;
-    assert_eq!(known.len(), addresses.len() - 2);
+    assert_eq!(known.len(), addresses.len() - 5);
     assert_eq!(known.last().unwrap(), "who_am_i 405 not_found");
     assert!(known.iter().rev().skip(1).all(|l| l == "- 404 not_found"));
     here.db.remove().await;

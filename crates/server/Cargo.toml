@@ -13,6 +13,7 @@ description = "The steadyinvest server: HTTP, sign-in and the web application."
 steadyinvest-services = { workspace = true }
 steadyinvest-store = { workspace = true }
 axum = { workspace = true }
+rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
 jiff = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -28,3 +29,4 @@ rust_decimal = { workspace = true }
 steadyinvest-store = { workspace = true, features = ["testing"] }
 steadyinvest-ingestion = { workspace = true, features = ["testing"] }
 tower = { workspace = true }
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }

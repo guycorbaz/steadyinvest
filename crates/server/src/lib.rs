@@ -2,6 +2,7 @@
 
 mod agents;
 mod answers;
+mod mcp;
 mod openapi;
 mod routes;
 

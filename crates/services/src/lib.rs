@@ -49,7 +49,7 @@ pub use form::{
 };
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
-pub use method_rules::MethodRules;
+pub use method_rules::{MethodRules, agent_rules};
 pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
@@ -72,6 +72,7 @@ pub use studies::{
     AtPrice, CellView, Figures, Integrity, LatestPrice, ListedStudy, Opened, PRICE_STALE_DAYS,
     SECTIONS, StudyRequest, StudyView, YearView, figures, range_pct, session_is_stale,
 };
+pub use texts::refusal_sentence;
 pub use updates::{
     Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, LastUpdate, NOT_FOUND_RUNS, OneUpdate,
     RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RateLine, RunKind, RunTask, STATEMENTS_EVERY_DAYS,
