@@ -894,7 +894,6 @@ typed-summary = { $count ->
     [one] 1 chiffre saisi à la main :
    *[other] { $count } chiffres saisis à la main :
 }
-check-still = Toujours inhabituel : confirmez-le avec « Exact » si la valeur est juste.
 typed-summary-many = { $count } chiffres saisis à la main.
 typed-see-list = Voir la liste
 typed-outside = hors des dix ans, non utilisé
@@ -1039,7 +1038,7 @@ glossary-total-return-text = Le rendement annuel que l'étude projette sur cinq 
 glossary-split = Division d'actions (split)
 glossary-split-text = La division de chaque action en plusieurs, par exemple deux pour une : le cours et chaque valeur par action sont divisés par le même nombre, et ce que possède un actionnaire ne change pas. L'étude divise ses valeurs par action antérieures par le split, pour que les années restent comparables.
 glossary-suspicious-figure = Chiffre suspect (!)
-glossary-suspicious-figure-text = Un chiffre que signale un contrôle automatique de vraisemblance : des ventes ou un bénéfice par action qui varient de plus de 50 % par rapport à l'année précédente, un bénéfice par action qui change de signe, des trimestres dont la somme ne fait pas l'année, un chiffre manquant entre deux années qui l'ont, ou un cours haut inférieur au cours bas. Il porte un ! rouge et bloque la validation jusqu'à ce que « Exact » le marque comme contrôlé ; pour un chiffre manquant, « Exact » laisse l'année hors des droites de tendance, comme un membre qui l'en exclut lui-même. Une valeur corrigée lève le signalement seulement si les contrôles ne la signalent plus ; sinon le chiffre reste suspect jusqu'à « Exact ».
+glossary-suspicious-figure-text = Un chiffre que signale un contrôle automatique de vraisemblance : des ventes ou un bénéfice par action qui varient de plus de 50 % par rapport à l'année précédente, un bénéfice par action qui change de signe, des trimestres dont la somme ne fait pas l'année, un chiffre manquant entre deux années qui l'ont, ou un cours haut inférieur au cours bas. Il porte un ! rouge et bloque la validation jusqu'à ce que « Exact » le marque comme contrôlé ou qu'un membre le corrige ; pour un chiffre manquant, « Exact » laisse l'année hors des droites de tendance, comme un membre qui l'en exclut lui-même. Une valeur saisie par un membre compte comme contrôlée : elle n'est jamais suspecte et garde sa marque ✎.
 glossary-typed-figure = Chiffre saisi à la main (✎)
 glossary-typed-figure-text = Un chiffre qu'un membre a saisi à la place de la valeur d'EODHD. Il porte la marque ✎ dans le tableau, sur le graphique et dans le PDF, avec le nom de son auteur.
 glossary-rationale = Justification

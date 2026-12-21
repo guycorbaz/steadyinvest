@@ -152,8 +152,9 @@ async fn a_study_shows_and_calculates_on_the_last_ten_fiscal_years() {
 }
 
 /// E03-REQ-125, 129, 136 — a year without any figure inside the series is a row of missing
-/// figures and a gap; its sales and EPS are suspicious until the year is excluded; a high below
-/// the low and a jump are flagged; a typed figure says which EODHD value it replaces (none here).
+/// figures and a gap; its sales and EPS are suspicious until the year is excluded. E03-REQ-185 —
+/// a typed high below the low and a typed jump count as checked: not flagged. A typed figure says
+/// which EODHD value it replaces (none here).
 #[tokio::test]
 async fn a_gap_and_implausible_figures_are_suspicious_until_answered() {
     let here = here().await;
@@ -205,16 +206,15 @@ async fn a_gap_and_implausible_figures_are_suspicious_until_answered() {
     };
     assert_eq!(
         listed,
-        owned(&[
-            ("sales", 2021, "missing"),
-            ("eps", 2021, "missing"),
-            ("eps", 2022, "change"),
-            ("high_price", 2022, "high_below_low"),
-        ])
+        owned(&[("sales", 2021, "missing"), ("eps", 2021, "missing")])
     );
     assert_eq!(study["suspicious"][0]["before"], 2020);
     assert_eq!(study["suspicious"][0]["after"], 2022);
-    assert_eq!(study["suspicious"][2]["change"], "90.5");
+    assert_eq!(study["years"][3]["cells"]["eps"]["suspicious"], Value::Null);
+    assert_eq!(
+        study["years"][3]["cells"]["high_price"]["suspicious"],
+        Value::Null
+    );
     assert_eq!(study["years"][3]["cells"]["eps"]["replaces"], Value::Null);
     let suspicious = |view: &StudyView| {
         blockers(view)
@@ -222,23 +222,13 @@ async fn a_gap_and_implausible_figures_are_suspicious_until_answered() {
             .filter(|b| matches!(b, Blocker::Suspicious { .. }))
             .count()
     };
-    assert_eq!(suspicious(&view), 4);
+    assert_eq!(suspicious(&view), 2);
     // E03-REQ-136 — "Exact" on a missing figure excludes the year: both gaps are answered.
     let exclude = Entry::Excluded {
         year: 2021,
         excluded: true,
     };
-    let view = enter(&here, &bob, id, &mut lock, exclude).await;
-    assert_eq!(suspicious(&view), 2);
-    // E03-REQ-134 — "Exact" tags each remaining one.
-    for (kind, year) in [("eps", 2022), ("high_price", 2022)] {
-        let check = Entry::Check {
-            figure: kind.to_string(),
-            year,
-            checked: true,
-        };
-        enter(&here, &bob, id, &mut lock, check).await;
-    }
+    enter(&here, &bob, id, &mut lock, exclude).await;
     let view = here.services.study(&bob, id).await.unwrap();
     assert_eq!(suspicious(&view), 0);
     assert_eq!(study_json(&view)["suspicious"], json!([]));
@@ -281,6 +271,116 @@ async fn only_the_lock_holder_checks_or_corrects_a_figure() {
     assert_eq!(after.stored.tags, before.stored.tags);
     let read = study_json(&after);
     assert_eq!(read["typed"].as_array().unwrap().len(), 2);
-    assert_eq!(read["suspicious"][0]["figure"], "eps");
+    // E03-REQ-185 — the typed jump counts as checked.
+    assert_eq!(read["suspicious"], json!([]));
+    here.db.remove().await;
+}
+
+/// The fundamentals of a constructed company quoted in francs with 100 shares: EPS 4, 4.4, 4.8,
+/// then 10 in 2024 (+108.3 %, flagged), then 5.3 in 2025.
+fn jumping_company() -> Value {
+    let years = [
+        ("2021-12-31", "1000", "400"),
+        ("2022-12-31", "1100", "440"),
+        ("2023-12-31", "1210", "480"),
+        ("2024-12-31", "1330", "1000"),
+        ("2025-12-31", "1460", "530"),
+    ];
+    let mut income = serde_json::Map::new();
+    let mut balance = serde_json::Map::new();
+    for (end, sales, net) in years {
+        income.insert(
+            end.to_string(),
+            json!({ "date": end, "currency_symbol": "CHF", "totalRevenue": sales,
+                "incomeBeforeTax": "1200", "netIncome": net }),
+        );
+        balance.insert(
+            end.to_string(),
+            json!({ "date": end, "currency_symbol": "CHF",
+                "totalStockholderEquity": "5000", "commonStockSharesOutstanding": "100" }),
+        );
+    }
+    json!({
+        "General": { "Code": "X", "Name": "Constructed Jump SA", "Exchange": "SW",
+            "CurrencyCode": "CHF" },
+        "Financials": {
+            "Income_Statement": { "yearly": income },
+            "Balance_Sheet": { "yearly": balance },
+        }
+    })
+}
+
+/// E03-REQ-185 (owner decision of 2026-12-21) — a suspicious EODHD value blocks the validation
+/// until « Exact » or a correction; a corrected value counts as checked even when it still trips
+/// the 50 % rule: it no longer blocks, needs no « Exact », and stays marked as typed.
+#[tokio::test]
+async fn a_typed_value_counts_as_checked_and_a_provider_value_still_blocks() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let bars = json!([
+        { "date": "2021-06-15", "high": "80", "low": "50", "close": "70" },
+        { "date": "2022-06-15", "high": "90", "low": "55", "close": "80" },
+        { "date": "2023-06-15", "high": "95", "low": "60", "close": "85" },
+        { "date": "2024-06-15", "high": "100", "low": "65", "close": "90" },
+        { "date": "2025-06-15", "high": "110", "low": "70", "close": "100" },
+    ]);
+    here.eodhd.serve("JUMP.SW", jumping_company(), bars);
+    here.services.look_up(&bob, "JUMP.SW").await.unwrap();
+    let request = StudyRequest {
+        ticker: "JUMP.SW".to_string(),
+        ..Default::default()
+    };
+    let id = here.services.create_study(&bob, &request).await.unwrap().id;
+    let suspicious = |view: &StudyView| -> Vec<(&'static str, i32)> {
+        blockers(view)
+            .into_iter()
+            .filter_map(|b| match b {
+                Blocker::Suspicious { figure, year } => Some((figure, year)),
+                _ => None,
+            })
+            .collect()
+    };
+    // The EODHD value blocks, with its reason.
+    let view = here.services.study(&bob, id).await.unwrap();
+    assert_eq!(suspicious(&view), [("eps", 2024)]);
+    let study = study_json(&view);
+    let eps_2024 = study["years"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|y| y["year"] == 2024)
+        .unwrap()["cells"]["eps"]
+        .clone();
+    assert_eq!(eps_2024["suspicious"]["reason"], "change");
+    assert_eq!(eps_2024["suspicious"]["from"], 2023);
+    assert_eq!(eps_2024["suspicious"]["change"], "108.3");
+    assert_eq!(study["suspicious"].as_array().unwrap().len(), 1);
+
+    // « Correct » with 9: still +87.5 % from 4.8, yet checked by its author.
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    let view = enter(&here, &bob, id, &mut lock, figure("eps", 2024, "9")).await;
+    assert_eq!(suspicious(&view), []);
+    let study = study_json(&view);
+    assert_eq!(study["suspicious"], json!([]));
+    assert_eq!(
+        study["typed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| (t["figure"].as_str().unwrap(), t["year"].as_i64().unwrap()))
+            .collect::<Vec<_>>(),
+        [("eps", 2024)]
+    );
+    // The engine reads it as checked: no open gate on it.
+    use steadyinvest_core::verdict::GatedInput;
+    assert!(
+        !view.open_gates.iter().any(|g| g.input
+            == GatedInput::YearField {
+                year: 2024,
+                field: "eps"
+            }),
+        "{:?}",
+        view.open_gates
+    );
     here.db.remove().await;
 }

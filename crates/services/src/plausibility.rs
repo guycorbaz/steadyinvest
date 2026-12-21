@@ -61,14 +61,28 @@ fn value(year: &YearView, figure: &str) -> Option<Decimal> {
         .map(|c| c.fact.value)
 }
 
+/// The figure of this year was typed by a member.
+fn typed(year: &YearView, figure: &str) -> bool {
+    year.cells
+        .iter()
+        .find(|(k, _)| *k == figure)
+        .and_then(|(_, c)| c.as_ref())
+        .is_some_and(|c| c.fact.provider == steadyinvest_store::TYPED)
+}
+
 /// The flags of the years of a window, in the order of the table: by year, then by figure. One
 /// flag a figure: a gap first, then a high below the low, a sign change, a change, then an
 /// interim period that does not add up. A year that a member excluded is no gap: the exclusion
-/// is the member's answer to it (E03-REQ-136).
+/// is the member's answer to it (E03-REQ-136). A figure typed by a member counts as checked
+/// (owner decision of 2026-12-21, E03-REQ-185): it is never flagged, and it still serves as the
+/// year before or after another figure.
 pub fn flags(years: &[YearView], interims: &[StoredInterim], excluded: &[i32]) -> Vec<Flag> {
     let mut out = Vec::new();
     for (i, year) in years.iter().enumerate() {
         for figure in steadyinvest_store::YEARLY_KINDS {
+            if typed(year, figure) {
+                continue;
+            }
             if let Some(reason) = reason_of(years, i, figure, interims, excluded) {
                 out.push(Flag {
                     figure,
@@ -295,5 +309,26 @@ mod tests {
         ];
         assert_eq!(codes(&flags(&years[1..], &[], &[])), []);
         assert_eq!(codes(&flags(&years, &[], &[])), [("sales", 2011, "change")]);
+    }
+
+    /// E03-REQ-185 — a typed value counts as checked: never flagged, even past the 50 % rule, and
+    /// the provider value after it is still read against it.
+    #[test]
+    fn a_typed_value_is_never_flagged() {
+        let mut years = [
+            year(2010, &[("eps", "4")]),
+            year(2011, &[("eps", "9")]),
+            year(2012, &[("eps", "30")]),
+        ];
+        assert_eq!(
+            codes(&flags(&years, &[], &[])),
+            [("eps", 2011, "change"), ("eps", 2012, "change")]
+        );
+        for (kind, cell) in years[1].cells.iter_mut() {
+            if *kind == "eps" {
+                cell.as_mut().unwrap().fact.provider = steadyinvest_store::TYPED.to_string();
+            }
+        }
+        assert_eq!(codes(&flags(&years, &[], &[])), [("eps", 2012, "change")]);
     }
 }

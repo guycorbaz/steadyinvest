@@ -197,36 +197,17 @@ async fn each_blocker_refuses_the_validation_with_its_reason() {
     let bob = here.member("Bob", AccessLevel::Studies).await;
     let mut editing = complete(&here, &bob, "BLOCK.SW", true).await;
 
-    // E03-REQ-128, 131 — the typed figures are trusted: only the suspicious EPS of 2022 blocks;
-    // no price; no rationale. The study lists the same, and no "unchecked" item.
+    // E03-REQ-128, 131, 185 — the typed figures are trusted, and a typed value counts as checked
+    // even when it trips the 50 % rule (the EPS of 2022, +104.5 %): no price, no rationale block.
+    // The study lists the same, and no "unchecked" item.
     let blockers = editing.blocked().await;
-    assert_eq!(
-        kinds(&blockers),
-        ["suspicious", "rationale", "missing_price"]
-    );
-    assert_eq!(
-        blockers[0],
-        Blocker::Suspicious {
-            figure: "eps",
-            year: 2022
-        }
-    );
+    assert_eq!(kinds(&blockers), ["rationale", "missing_price"]);
     let study = study_json(&here.services.study(&bob, editing.id).await.unwrap());
-    assert_eq!(
-        study["blockers"][0],
-        json!({ "kind": "suspicious", "figure": "eps", "year": 2022 })
-    );
-    assert_eq!(study["blockers"].as_array().unwrap().len(), 3);
+    assert_eq!(study["blockers"].as_array().unwrap().len(), 2);
     assert_eq!(study["state"], "draft");
-    // E03-REQ-133 — the cell says why, in codes the page turns into words.
-    let eps_2022 = &study["years"][2]["cells"]["eps"];
-    assert_eq!(eps_2022["suspicious"]["reason"], "change");
-    assert_eq!(eps_2022["suspicious"]["from"], 2021);
-    assert_eq!(eps_2022["suspicious"]["change"], "104.5");
-    assert_eq!(study["years"][1]["cells"]["eps"]["suspicious"], Value::Null);
+    assert_eq!(study["years"][2]["cells"]["eps"]["suspicious"], Value::Null);
+    assert_eq!(study["suspicious"], json!([]));
 
-    // E03-REQ-134 — "Exact" tags it: it no longer blocks.
-    editing.enter(check("eps", 2022, true)).await;
     editing.enter(price("100")).await;
     // E03-REQ-95 — the rationale alone.
     assert_eq!(editing.blocked().await, vec![Blocker::Rationale]);

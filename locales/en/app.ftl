@@ -895,7 +895,6 @@ typed-summary = { $count ->
     [one] 1 figure typed by hand:
    *[other] { $count } figures typed by hand:
 }
-check-still = Still unusual: confirm it with « Exact » if the value is right.
 typed-summary-many = { $count } figures typed by hand.
 typed-see-list = See the list
 typed-outside = outside the ten years, not used
@@ -1040,7 +1039,7 @@ glossary-total-return-text = The yearly return that the study projects over five
 glossary-split = Split
 glossary-split-text = The division of each share into several, such as two for one: the price and every value per share are divided by the same number, and what a shareholder owns stays the same. The study divides its earlier values per share by the split so that the years compare.
 glossary-suspicious-figure = Suspicious figure (!)
-glossary-suspicious-figure-text = A figure that an automatic plausibility check flags: sales or earnings per share that change by more than 50 % from the year before, earnings per share that change sign, quarters that do not add up to the year, a figure missing between two years that have it, or a high price below the low. It carries a red ! and blocks the validation until « Exact » marks it as checked; for a missing figure, « Exact » leaves the year out of the trend lines, as a member who leaves it out by hand does. A corrected value clears the flag only when the checks no longer flag it; otherwise the figure stays suspicious until « Exact ».
+glossary-suspicious-figure-text = A figure that an automatic plausibility check flags: sales or earnings per share that change by more than 50 % from the year before, earnings per share that change sign, quarters that do not add up to the year, a figure missing between two years that have it, or a high price below the low. It carries a red ! and blocks the validation until « Exact » marks it as checked or a member corrects it; for a missing figure, « Exact » leaves the year out of the trend lines, as a member who leaves it out by hand does. A value typed by a member counts as checked: it is never suspicious and keeps its mark ✎.
 glossary-typed-figure = Figure typed by hand (✎)
 glossary-typed-figure-text = A figure that a member typed in place of the value from EODHD. It carries the mark ✎ in the table, on the chart and in the PDF, with the name of its author.
 glossary-rationale = Rationale

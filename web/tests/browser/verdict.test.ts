@@ -25,7 +25,7 @@ const YEARS = [2020, 2021, 2022, 2023, 2024];
 const FIGURES: Record<keyof typeof KINDS, string[]> = {
 	sales: ['100', '110', '121', '133', '146'],
 	// The last year far below the line (E03-REQ-76); typed first more than 50 % below the year
-	// before, the one suspicious figure of the study (E03-REQ-129), then corrected to 3.
+	// before, which a typed value may be without being suspicious (E03-REQ-185), then typed to 3.
 	eps: ['4', '4,4', '4,8', '5,3', '2,5'],
 	high: ['80', '90', '95', '100', '110'],
 	low: ['50', '55', '60', '65', '70']
@@ -63,87 +63,65 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 		for (const [i, year] of YEARS.entries()) await typeCell(page, kind, year, FIGURES[kind][i]!);
 	}
 
-	// E03-REQ-128, 131 — the typed figures are trusted: of the figures, only the suspicious one
-	// blocks; no "to review" item.
+	// E03-REQ-128, 131, 185 — the typed figures are trusted, and a typed value counts as checked:
+	// the EPS of 2024, 2,50, is more than 50 % below 2023 and yet neither suspicious nor blocking.
 	const blockers = page.getByRole('list', { name: /^Avant de valider \(\d+\) :$/ });
-	await expect(blockers.getByRole('button', { name: 'Chiffres suspects : 1' })).toBeVisible();
-	await expect(blockers.getByRole('button', { name: /^Chiffres à revoir/ })).toHaveCount(0);
-	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(1);
-	await expect(page.locator('#cell-2024-eps [data-suspicious-mark]')).toHaveText('!');
-	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
-		/\(Bénéfice par action 2024, saisi par un membre\) suspect : Bénéfice par action 2024 : −52,8 % depuis 2023$/
-	);
-	// E03-REQ-137 — N goes to the suspicious figure, from anywhere in the table.
-	await page.locator('#cell-2020-sales').focus();
-	await page.keyboard.press('n');
-	await expect(page.locator('#cell-2024-eps')).toBeFocused();
-	// E03-REQ-133 to 137 — the panel: the figure, why, its place, what to do; Escape closes it
-	// and gives the focus back to its item.
-	const item = blockers.getByRole('button', { name: 'Chiffres suspects : 1' });
-	await item.click();
-	await expect(item).toHaveAttribute('aria-expanded', 'true');
-	const panel = page.getByRole('region', { name: 'Vérifier un chiffre suspect' });
-	await expect(panel.getByRole('heading', { name: 'Vérifier un chiffre suspect' })).toBeFocused();
-	await expect(panel.locator('[data-reason]')).toHaveText('Bénéfice par action 2024 : −52,8 % depuis 2023');
-	await expect(panel.locator('[data-position]')).toHaveText('1 sur 1');
-	await expect(panel.locator('[data-value]')).toHaveText('2,50 CHF');
-	await expect(panel).toContainText('Comparez ce chiffre avec le rapport annuel');
-	await expectSoundPage(page);
-	await page.keyboard.press('Escape');
-	await expect(panel).toHaveCount(0);
-	await expect(item).toBeFocused();
-	await expect(item).toHaveAttribute('aria-expanded', 'false');
-	// « Corriger » opens the figure for typing in the table; Escape gives its value back.
-	await item.click();
-	await panel.getByRole('button', { name: 'Corriger' }).click();
-	const field = page.getByRole('textbox', { name: 'Bénéfice par action 2024', exact: true });
-	await expect(field).toBeFocused();
-	await page.keyboard.press('Escape');
-	await expect(field).toHaveCount(0);
-	// A corrected value still more than 50 % below 2023 stays, and the panel says why.
-	await panel.getByRole('button', { name: 'Corriger' }).click();
-	await field.fill('2,4');
-	await saving(page, () => page.keyboard.press('Enter'));
-	await expect(panel.locator('[data-reason]')).toHaveText('Bénéfice par action 2024 : −54,7 % depuis 2023');
-	await expect(panel.locator('[data-still]')).toHaveText(
-		'Toujours inhabituel : confirmez-le avec « Exact » si la valeur est juste.'
-	);
-	// « Exact » checks it: none is left, the focus stays in the panel, nothing blocks for the figures.
-	await saving(page, () => panel.getByRole('button', { name: 'Exact' }).click());
-	await expect(panel.locator('[data-none-left]')).toHaveText('Il ne reste aucun chiffre suspect.');
-	await expect(panel.locator('[data-none-left]')).toBeFocused();
-	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(/, validé\)$/);
-	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(0);
+	await expect(blockers.getByRole('listitem').first()).toBeVisible();
 	await expect(blockers.getByRole('button', { name: /^Chiffres suspects/ })).toHaveCount(0);
-	await panel.getByRole('button', { name: 'Fermer' }).click();
-	await expect(panel).toHaveCount(0);
-	// Set back to review and typed again, 3 (−43,4 %): a figure typed by hand, not suspicious.
-	await page.locator('#cell-2024-eps').focus();
-	await saving(page, () => page.keyboard.press(' '));
-	await page.keyboard.press('Enter');
-	await field.fill('3');
-	await saving(page, () => page.keyboard.press('Enter'));
+	await expect(blockers.getByRole('button', { name: /^Chiffres à revoir/ })).toHaveCount(0);
+	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(0);
+	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
+		/^2,50 \(Bénéfice par action 2024, saisi par un membre\)$/
+	);
+	// Typed again, 3 (−43,4 %), as the later tests expect.
+	await typeCell(page, 'eps', 2024, '3');
 	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
 		/^3,00 \(Bénéfice par action 2024, saisi par un membre\)$/
 	);
-	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(0);
 
-	// E03-REQ-136 — a missing figure between two years: « Exact » leaves its year out of the
-	// lines. Then the year is taken back and the figure typed again, as the later tests expect.
+	// E03-REQ-136 — a missing figure between two years is suspicious: « Exact » leaves its year
+	// out of the lines. Then the year is taken back and the figure typed again, as the later tests
+	// expect.
 	await page.locator('#cell-2022-sales').focus();
 	await page.keyboard.press('Enter');
 	const sales2022 = page.getByRole('textbox', { name: 'Ventes 2022', exact: true });
 	await sales2022.fill('');
 	await saving(page, () => page.keyboard.press('Enter'));
+	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(1);
+	await expect(page.locator('#cell-2022-sales [data-suspicious-mark]')).toHaveText('!');
+	// E03-REQ-137 — N goes to the suspicious figure, from anywhere in the table.
+	await page.locator('#cell-2020-sales').focus();
+	await page.keyboard.press('n');
+	await expect(page.locator('#cell-2022-sales')).toBeFocused();
+	// E03-REQ-133 to 137 — the panel: the figure, why, its place, what to do; Escape closes it
+	// and gives the focus back to its item.
 	const missingItem = blockers.getByRole('button', { name: 'Chiffres suspects : 1' });
 	await missingItem.click();
+	await expect(missingItem).toHaveAttribute('aria-expanded', 'true');
+	const panel = page.getByRole('region', { name: 'Vérifier un chiffre suspect' });
+	await expect(panel.getByRole('heading', { name: 'Vérifier un chiffre suspect' })).toBeFocused();
 	await expect(panel.locator('[data-reason]')).toHaveText('Ventes 2022 : manque entre 2021 et 2023');
+	await expect(panel.locator('[data-position]')).toHaveText('1 sur 1');
 	await expect(panel).toContainText("Ce chiffre manque.");
+	await expectSoundPage(page);
+	await page.keyboard.press('Escape');
+	await expect(panel).toHaveCount(0);
+	await expect(missingItem).toBeFocused();
+	await expect(missingItem).toHaveAttribute('aria-expanded', 'false');
+	// « Corriger » opens the figure for typing in the table; Escape gives its value back.
+	await missingItem.click();
+	await panel.getByRole('button', { name: 'Corriger' }).click();
+	await expect(sales2022).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(sales2022).toHaveCount(0);
 	await saving(page, () => panel.getByRole('button', { name: 'Exact' }).click());
+	await expect(panel.locator('[data-none-left]')).toHaveText('Il ne reste aucun chiffre suspect.');
 	await expect(panel.locator('[data-none-left]')).toBeFocused();
 	const leftOut = page.getByRole('checkbox', { name: 'Laisser 2022 de côté' });
 	await expect(leftOut).toBeChecked();
+	await expect(blockers.getByRole('button', { name: /^Chiffres suspects/ })).toHaveCount(0);
 	await panel.getByRole('button', { name: 'Fermer' }).click();
+	await expect(panel).toHaveCount(0);
 	await saving(page, () => leftOut.uncheck());
 	await page.locator('#cell-2022-sales').focus();
 	await page.keyboard.press('Enter');

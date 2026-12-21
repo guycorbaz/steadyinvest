@@ -3,7 +3,8 @@
      and what to do. « Exact » sets ✓ and goes to the next one (on a missing figure it leaves the
      year out of the growth lines); « Correct » opens the typing of the figure in the table. The
      order and the count are those of the opening, so that « 2 of 3 » keeps its meaning while the
-     figures are answered. -->
+     figures are answered. A corrected value is typed, and a typed value counts as checked
+     (E03-REQ-185): it leaves the panel, which moves on. -->
 <script lang="ts">
 	import Button from '#lib/Button.svelte';
 	import type { FactCell, Study, Suspicious } from '#lib/commands.ts';
@@ -37,14 +38,6 @@
 	const cell = $derived(
 		item ? (study.years.find((y) => y.year === item.year)?.cells[item.figure] ?? null) : null
 	);
-	/** The figure sent to « Correct », and its value then: still suspicious with another value,
-	 * the panel says so (story 3.10 review). */
-	let corrected = $state<{ key: string; exact: string | null } | null>(null);
-	const still = $derived(
-		corrected !== null &&
-			corrected.key === current &&
-			(cell?.exact ?? null) !== corrected.exact
-	);
 	const position = $derived(current ? order.indexOf(current) + 1 : 0);
 
 	/** The next figure still suspicious after `from` in the order of the opening, then any other. */
@@ -56,17 +49,8 @@
 	}
 
 	function say() {
-		said = item
-			? still
-				? `${t('check-still')} ${suspiciousText(item.figure, item.year, item)}`
-				: suspiciousText(item.figure, item.year, item)
-			: t('check-none-left');
+		said = item ? suspiciousText(item.figure, item.year, item) : t('check-none-left');
 	}
-
-	// A corrected value that a check still flags: said once.
-	$effect(() => {
-		if (still) say();
-	});
 
 	onMount(() => {
 		order = study.suspicious.map(key);
@@ -132,9 +116,6 @@
 		<p id="check-panel-reason" class="mt-2 font-medium" data-reason>
 			{suspiciousText(item.figure, item.year, item)}
 		</p>
-		{#if still}
-			<p class="mt-1 text-sm" data-still>{t('check-still')}</p>
-		{/if}
 		<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
 			<dt class="text-muted">{t('study-details-title', { figure: kindName(item.figure), year: String(item.year) })}</dt>
 			<dd data-value>
@@ -166,9 +147,7 @@
 					label={t('check-correct')}
 					reason={busy ? t('button-reason-updating') : null}
 					onclick={() => {
-						if (!item) return;
-						corrected = { key: key(item), exact: cell?.exact ?? null };
-						correct(item, cell);
+						if (item) correct(item, cell);
 					}}
 				/>
 				<Button class="px-3 py-1" label={t('check-close')} onclick={close} />
