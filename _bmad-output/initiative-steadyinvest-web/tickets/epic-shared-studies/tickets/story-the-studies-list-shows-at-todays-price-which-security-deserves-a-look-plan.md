@@ -8,8 +8,8 @@ baseline_revision: '7bca9038d48bf8054812d61161fb5e000edcf839'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
+review: none
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 context:
@@ -92,6 +92,8 @@ context:
 - 2026-12-21, owner (relayed by the lead): the position of today's price in the forecast range -- E03-REQ-186, built in this PR; matrix row added.
 
 ## Review Triage Log
+
+- Review pinned to none by the lead's mandate (the lead runs the independent review on the PR), as for story 3.12.
 
 ## Design Notes
 

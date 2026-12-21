@@ -74,7 +74,10 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 		/^2,50 \(Bénéfice par action 2024, saisi par un membre\)$/
 	);
 	// Typed again, 3 (−43,4 %), as the later tests expect.
-	await typeCell(page, 'eps', 2024, '3');
+	await page.locator('#cell-2024-eps').focus();
+	await page.keyboard.press('Enter');
+	await page.getByRole('textbox', { name: 'Bénéfice par action 2024', exact: true }).fill('3');
+	await saving(page, () => page.keyboard.press('Enter'));
 	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
 		/^3,00 \(Bénéfice par action 2024, saisi par un membre\)$/
 	);
