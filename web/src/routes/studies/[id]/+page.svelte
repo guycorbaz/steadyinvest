@@ -22,6 +22,7 @@
 	import * as server from '#lib/commands.ts';
 	import { editable, typedNumber } from '#lib/decimal.ts';
 	import Entry from '#lib/Entry.svelte';
+	import Help from '#lib/Help.svelte';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
 	import {
@@ -728,6 +729,113 @@
 		}
 	}
 
+	/** E03-REQ-147 — one axis or separate axes on the growth chart, saved for the member. */
+	const axes = $derived(session.installation?.member?.chart_axes ?? 'one');
+	/** The reason of a refusal, said beside the choice by the chart, or `null` once saved. */
+	async function chooseAxes(chosen: server.ChartAxes): Promise<string | null> {
+		const refused = await session.attempt(() => session.chooseChartAxes(chosen));
+		return refused ? refused.text() : null;
+	}
+
+	/** E03-REQ-156 — the help of a judgment, from the catalogue. */
+	const judgmentHelp = (field: server.JudgmentField) => t(`help-j-${field.replaceAll('_', '-')}`);
+	/** The help of a yearly figure. */
+	const figureHelp = (kind: Kind) => t(`help-figure-${kind.replaceAll('_', '-')}`);
+
+	/** E03-REQ-153 — the values the NAIC form uses for a judgment, shown beside it; every one
+	 * from the server, the moved line's preview included. */
+	function references(field: server.JudgmentField): string[] {
+		if (!f) return [];
+		const chart = shown?.chart ?? null;
+		const latestEps = f.s1.latest.eps;
+		const yearly = (title: string, rows: { year: number; value: string | null }[]) => {
+			const known = rows.filter((r) => r.value != null);
+			if (known.length === 0) return `${title} ${t('ref-none')}`;
+			return `${title} ${known
+				.map((r) => t('ref-yearly', { year: String(r.year), value: amount(r.value!) }))
+				.join(' · ')}`;
+		};
+		const horizon = (key: 'sales' | 'eps') => {
+			const p = chart?.[key];
+			if (!p) return [];
+			const text = t(key === 'sales' ? 'ref-horizon-sales' : 'ref-horizon-eps', {
+				year: String(p.to.year),
+				value: amount(p.to.value)
+			});
+			return [p.proposed ? t('ref-horizon-proposed', { text }) : text];
+		};
+		const latest = (key: 'sales' | 'eps') => {
+			const l = key === 'sales' ? f!.s1.latest.sales : latestEps;
+			return l
+				? [
+						t(key === 'sales' ? 'ref-latest-sales' : 'ref-latest-eps', {
+							year: String(l.year),
+							value: amount(l.value)
+						})
+					]
+				: [];
+		};
+		const option = (letter: server.ForecastLowOption) =>
+			t('ref-option', { option: optionName(letter), value: n(f!.s4.candidates[letter]) });
+		switch (field) {
+			case 'projected_sales_growth_pct':
+				return [
+					t('ref-historical', { value: pct(f.s1.sales_growth) }),
+					...latest('sales'),
+					...horizon('sales')
+				];
+			case 'projected_eps_growth_pct':
+				return [
+					t('ref-historical', { value: pct(f.s1.eps_growth) }),
+					...latest('eps'),
+					...horizon('eps')
+				];
+			case 'estimated_high_eps':
+			case 'estimated_low_eps':
+				return [
+					...latest('eps'),
+					...horizon('eps'),
+					t('ref-trailing-eps', { value: n(study?.trailing_eps?.value) })
+				];
+			case 'judged_avg_high_pe':
+				return [
+					t('ref-average-high-pe', { value: n(f.s3.avg_d) }),
+					yearly(
+						t('ref-high-pe-years'),
+						f.s3.rows.map((r) => ({ year: r.year, value: r.d }))
+					)
+				];
+			case 'judged_avg_low_pe':
+				return [
+					t('ref-average-low-pe', { value: n(f.s3.avg_e) }),
+					yearly(
+						t('ref-low-pe-years'),
+						f.s3.rows.map((r) => ({ year: r.year, value: r.e }))
+					)
+				];
+			case 'recent_severe_low':
+				return [
+					yearly(
+						t('ref-low-prices'),
+						f.s3.rows.map((r) => ({ year: r.year, value: r.b }))
+					),
+					t('ref-option-c', { value: n(f.s4.candidates.c) })
+				];
+			case 'present_full_year_dividend':
+				return [
+					yearly(
+						t('ref-dividends'),
+						f.s3.rows.map((r) => ({ year: r.year, value: r.f }))
+					),
+					t('ref-option-d', { value: n(f.s4.candidates.d) })
+				];
+			case 'forecast_low_option':
+				return (['a', 'b', 'c', 'd'] as const).map(option);
+			default:
+				return [];
+		}
+	}
+
 	function optionName(letter: server.ForecastLowOption): string {
 		if (letter === 'a') return t('study-j-option-a');
 		if (letter === 'b') return t('study-j-option-b');
@@ -958,7 +1066,7 @@
      and type stay in step (E03-REQ-85). -->
 {#snippet lineFields(fields: server.LineJudgment[])}
 	{#if fieldsShown}
-		<p class="mt-2 text-muted">{t('chart-edit-hint')}</p>
+		<p class="mt-4 text-muted">{t('chart-edit-hint')}</p>
 		<div class="mt-2 flex flex-wrap gap-4">
 			{#each fields as field (field)}
 				<label class="flex flex-col">
@@ -1519,24 +1627,52 @@
 		{/if}
 	{/snippet}
 
+	<!-- E03-REQ-153 — beside a judgment, the values the NAIC form uses for it, from the server. -->
+	{#snippet refs(field: server.JudgmentField)}
+		{@const lines = references(field)}
+		{#if lines.length > 0}
+			<dd class="col-span-3 -mt-1 text-sm text-muted max-sm:col-span-2 lg:col-span-2" data-ref={field}>
+				<ul aria-label={t('ref-title')} class="flex flex-col gap-0.5">
+					{#each lines as line (line)}<li>{line}</li>{/each}
+				</ul>
+			</dd>
+		{/if}
+	{/snippet}
+
 	<!-- E03-REQ-45 to 51 — the judgments of the study, typed by the lock holder. -->
-	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
+	<!-- Story 3.11 (E03-REQ-154, 155) — the judgments and the values they need in one panel: at
+	     desktop width a column beside the chart and the table that stays in view as the page
+	     scrolls (sticky under the verdict bar, scrolling on its own when taller than the window);
+	     below, in the flow above the sections; on a phone, the list to read. One panel rather than
+	     a judgment in each section: one keyboard order, one place for « Before validating », the
+	     review marks and the details, and nothing lost when a section is folded or hidden. -->
+	<!-- Wider than the page's column when the window allows, so that the chart and the table keep
+	     their room beside the panel. -->
+	<div
+		class="mt-6 flex flex-col gap-6 lg:mx-[min(0px,calc(50%_-_min(44rem,50vw_-_2.5rem)))] lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start"
+		data-study-body
+	>
+	<section
+		class="rounded-lg border border-line bg-white px-4 py-3 lg:sticky lg:col-start-2 lg:row-start-1 lg:top-[calc(var(--sticky-height,0px)_+_0.5rem)] lg:max-h-[calc(100vh_-_var(--sticky-height,0px)_-_1rem)] lg:overflow-y-auto"
+		aria-labelledby="judgments-title"
+		data-judgments
+	>
 		<h2 id="judgments-title" class="text-lg font-semibold">{t('study-judgments')}</h2>
 		<p class="text-sm text-muted">{t('study-judgments-rule')}</p>
 		<!-- E03-REQ-116 — on a narrow screen the judgments are for reading, even for the lock holder,
 		     whose tools are hidden there: each value under its name, so a long one does not wrap word
 		     by word; the fields are for a wide screen. -->
 		<dl
-			class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm max-sm:grid-cols-[1fr_auto] max-sm:gap-y-0"
+			class="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-sm max-sm:grid-cols-[1fr_auto] max-sm:gap-y-0 lg:grid-cols-[1fr_auto] lg:gap-y-1"
 		>
 			{#each server.DECIMAL_JUDGMENTS as field (field)}
 				{@const value = lineValue(field)}
-				<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">
+				<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
 					{#if fieldsShown}
 						<label for="j-{field}">{judgmentName(field)}</label>
 					{:else}
 						{judgmentName(field)}
-					{/if}
+					{/if}<Help label={judgmentName(field)} text={judgmentHelp(field)} />
 				</dt>
 				<dd>
 					{#if fieldsShown}
@@ -1560,6 +1696,7 @@
 						onclick={() => showDetails(field)}>{t('study-j-details')}</button
 					>
 				</dd>
+				{@render refs(field)}
 				{@render reviewRow(field, value != null)}
 				{#if f && (field === 'projected_sales_growth_pct' || field === 'projected_eps_growth_pct')}
 					<!-- E03-REQ-68 to 76 — while the growth is not judged, the line's growth is proposed
@@ -1571,7 +1708,7 @@
 					{@const gap = earnings ? f.s1.eps_gap : null}
 					{@const reason = value == null && !proposal && !('growth' in line)}
 					{#if (value == null && proposal) || reason || gap != null}
-						<dd class="col-span-3 -mt-1 flex flex-wrap max-sm:col-span-2 max-sm:mt-0 items-center gap-x-3 gap-y-1 text-sm">
+						<dd class="col-span-3 -mt-1 flex flex-wrap max-sm:col-span-2 lg:col-span-2 max-sm:mt-0 items-center gap-x-3 gap-y-1 text-sm">
 							{#if value == null && proposal}
 								<span class="underline decoration-dotted underline-offset-4">{proposalText(proposal)}</span>
 								{#if editing}
@@ -1595,7 +1732,12 @@
 					{/if}
 				{/if}
 			{/each}
-			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">{judgmentName('forecast_low_option')}</dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
+				{judgmentName('forecast_low_option')}<Help
+					label={judgmentName('forecast_low_option')}
+					text={judgmentHelp('forecast_low_option')}
+				/>
+			</dt>
 			<dd>
 				{#if editing}
 					<span class="sm:hidden" data-judgment="forecast_low_option"
@@ -1630,8 +1772,14 @@
 					onclick={() => showDetails('forecast_low_option')}>{t('study-j-details')}</button
 				>
 			</dd>
+			{@render refs('forecast_low_option')}
 			{@render reviewRow('forecast_low_option', true)}
-			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">{judgmentName('excluded_years')}</dt>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
+				{judgmentName('excluded_years')}<Help
+					label={judgmentName('excluded_years')}
+					text={judgmentHelp('excluded_years')}
+				/>
+			</dt>
 			<dd>
 				{#if editing && study.years.length > 0}
 					<span class="sm:hidden" data-judgment="excluded_years"
@@ -1669,12 +1817,12 @@
 				>
 			</dd>
 			{@render reviewRow('excluded_years', true)}
-			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
 				{#if fieldsShown}
 					<label for="j-rationale">{judgmentName('rationale')}</label>
 				{:else}
 					{judgmentName('rationale')}
-				{/if}
+				{/if}<Help label={judgmentName('rationale')} text={judgmentHelp('rationale')} />
 			</dt>
 			<dd>
 				{#if fieldsShown}
@@ -1754,27 +1902,18 @@
 		</div>
 	</section>
 
-	<!-- E03-REQ-106 to 111 — the notes, read by every member, added by the studies level. -->
-	<Notes
-		study={study.id}
-		notes={study.notes}
-		write={changes}
-		onnotes={(notes) => {
-			if (study) study.notes = notes;
-		}}
-	/>
-
+	<div class="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-1">
 	{#if !f}
-		<p class="mt-4 text-sm max-sm:hidden">{t('study-figures-unavailable')}</p>
+		<p class="text-sm max-sm:hidden">{t('study-figures-unavailable')}</p>
 	{:else if f.low_confidence}
-		<p class="mt-4 text-sm max-sm:hidden">{t('study-low-confidence')}</p>
+		<p class="text-sm max-sm:hidden">{t('study-low-confidence')}</p>
 	{/if}
 
 	{#each sections as section (section.number)}
 		{@const isFolded = folded.includes(section.number)}
 		<!-- E03-REQ-116 — sections 1 to 5, their grid and their charts: not on a narrow screen. -->
 		<section
-			class="mt-6 rounded-lg border border-line bg-white max-sm:hidden"
+			class="rounded-lg border border-line bg-white max-sm:hidden"
 			aria-labelledby="s{section.number}-title"
 		>
 			<h2 id="s{section.number}-title" class="text-lg font-semibold">
@@ -1817,6 +1956,8 @@
 									projected_eps_growth_pct: lineValue('projected_eps_growth_pct')
 								}}
 								{editing}
+								{axes}
+								onaxes={chooseAxes}
 								names={{
 									projected_sales_growth_pct: judgmentName('projected_sales_growth_pct'),
 									projected_eps_growth_pct: judgmentName('projected_eps_growth_pct')
@@ -1864,7 +2005,14 @@
 									<tr>
 										<th scope="col" class="px-2 py-1 text-left font-medium">{t('study-year')}</th>
 										{#each server.YEARLY_KINDS as kind (kind)}
-											<th scope="col" class={th}>{kindName(kind)}</th>
+											<!-- Named by its name only: the "?" stays out of each cell's
+											     header (review of PR #338). -->
+											<th scope="col" class={th} aria-labelledby="column-{kind}"
+												><span id="column-{kind}">{kindName(kind)}</span><Help
+													label={kindName(kind)}
+													text={figureHelp(kind)}
+												/></th
+											>
 										{/each}
 									</tr>
 								</thead>
@@ -2249,6 +2397,16 @@
 		</section>
 	{/each}
 
+	<!-- E03-REQ-106 to 111 — the notes, read by every member, added by the studies level. -->
+	<Notes
+		study={study.id}
+		notes={study.notes}
+		write={changes}
+		onnotes={(notes) => {
+			if (study) study.notes = notes;
+		}}
+	/>
+
 	<div class="max-sm:hidden">
 		<History
 			study={study.id}
@@ -2260,6 +2418,8 @@
 			copy={copyValue}
 			mark={`${study.version}:${study.notes.map((n) => `${n.id}${n.withdrawal ? '-' : ''}`).join()}`}
 		/>
+	</div>
+	</div>
 	</div>
 {:else if !refusal}
 	<p role="status" class="py-10 text-center text-muted">{t('loading')}</p>

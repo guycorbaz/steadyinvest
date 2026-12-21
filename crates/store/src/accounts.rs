@@ -20,6 +20,8 @@ pub struct Member {
     pub password_temporary: bool,
     /// `apostrophe`, `comma` or `space`.
     pub number_format: String,
+    /// `one` or `separate` (story 3.11, E03-REQ-147).
+    pub chart_axes: String,
 }
 
 pub struct NewMember {
@@ -39,6 +41,7 @@ pub(crate) fn member(row: &PgRow) -> Result<Member, sqlx::Error> {
         language: row.try_get("language")?,
         password_temporary: row.try_get("password_temporary")?,
         number_format: row.try_get("number_format")?,
+        chart_axes: row.try_get("chart_axes")?,
     })
 }
 
@@ -294,6 +297,15 @@ impl Store {
         sqlx::query("UPDATE members SET language = $2 WHERE id = $1")
             .bind(member)
             .bind(language)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_chart_axes(&self, member: Uuid, axes: &str) -> Result<(), StoreError> {
+        sqlx::query("UPDATE members SET chart_axes = $2 WHERE id = $1")
+            .bind(member)
+            .bind(axes)
             .execute(&self.pool)
             .await?;
         Ok(())

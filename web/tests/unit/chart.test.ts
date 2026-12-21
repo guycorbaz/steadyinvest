@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
+	fittedDomain,
 	growthAt,
+	sameDecades,
+	spaced,
+	ticks125,
+	yearStride,
 	linearDomain,
 	linearTicks,
 	logDomain,
@@ -25,6 +30,44 @@ describe('the semi-log scale', () => {
 		expect(scale(d, 1, 300, 0)).toBe(300);
 		expect(scale(d, 10, 300, 0)).toBeCloseTo(150);
 		expect(scale.invert(d, 150, 300, 0)).toBeCloseTo(10);
+	});
+});
+
+describe('a fitted axis (story 3.11)', () => {
+	test('E03-REQ-145 — runs from the 1-2-5 tick below the lowest value to the one above the highest', () => {
+		// Nestlé-like: EPS 3.1–4.4, prices 62–118; sales 85'000–95'000 millions.
+		expect(fittedDomain([3.1, 4.4, 62, 118])).toEqual({ lo: 2, hi: 200, log: true });
+		expect(fittedDomain([85_000, 95_000])).toEqual({ lo: 50_000, hi: 100_000, log: true });
+		expect(fittedDomain([2, 5])).toEqual({ lo: 2, hi: 5, log: true });
+		expect(fittedDomain([0, -1, NaN])).toBeNull();
+		const flat = fittedDomain([5, 5])!;
+		expect(flat.hi).toBeGreaterThan(flat.lo);
+	});
+
+	test('E03-REQ-146 — ticks 1, 2 and 5 of each decade inside the axis', () => {
+		expect(ticks125({ lo: 2, hi: 200, log: true })).toEqual([2, 5, 10, 20, 50, 100, 200]);
+		expect(ticks125({ lo: 0.03, hi: 0.3, log: true })).toEqual([0.05, 0.1, 0.2]);
+	});
+
+	test('E03-REQ-146 — a label too close to one kept is left out, from the bottom up', () => {
+		const kept = spaced([300, 295, 280, 250, 249, 200], 12);
+		expect(kept).toEqual([true, false, true, true, false, true]);
+	});
+
+	test('E03-REQ-148 — two axes give a decade the same height', () => {
+		const [sales, share] = sameDecades(
+			{ lo: 50_000, hi: 100_000, log: true },
+			{ lo: 2, hi: 200, log: true }
+		);
+		expect(Math.log10(sales.hi / sales.lo)).toBeCloseTo(2);
+		expect(Math.sqrt(sales.lo * sales.hi)).toBeCloseTo(Math.sqrt(5e9));
+		expect(share).toEqual({ lo: 2, hi: 200, log: true });
+	});
+
+	test('E03-REQ-150 — year labels skip years when the years are too close', () => {
+		expect(yearStride(40, 20)).toBe(1);
+		expect(yearStride(15, 20)).toBe(2);
+		expect(yearStride(6, 20)).toBe(4);
 	});
 });
 

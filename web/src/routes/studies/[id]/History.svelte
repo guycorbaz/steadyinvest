@@ -241,7 +241,7 @@
 	</tr>
 {/snippet}
 
-<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="history-title">
+<section class="rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="history-title">
 	<h2 id="history-title" class="text-lg font-semibold">
 		<button
 			type="button"

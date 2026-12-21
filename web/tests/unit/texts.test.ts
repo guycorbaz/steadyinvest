@@ -68,3 +68,21 @@ test('no page holds a sentence of its own', () => {
 		});
 	expect(found).toEqual([]);
 });
+
+test('E03-REQ-156 — every judgment, every yearly figure and the axes have a help', () => {
+	const commands = read('src/lib/commands.ts');
+	const list = (name: string) => {
+		const [, body] = commands.split(new RegExp(`export const ${name} = \\[`));
+		return [...body!.slice(0, body!.indexOf(']')).matchAll(/'(\w+)'/g)].map((m) => m[1]!);
+	};
+	const judgments = [...list('DECIMAL_JUDGMENTS'), 'forecast_low_option', 'excluded_years', 'rationale'];
+	const kinds = list('YEARLY_KINDS');
+	expect(judgments).toHaveLength(11);
+	expect(kinds).toHaveLength(7);
+	const ids = [
+		...judgments.map((j) => `help-j-${j.replaceAll('_', '-')}`),
+		...kinds.map((k) => `help-figure-${k.replaceAll('_', '-')}`),
+		'help-chart-axes'
+	];
+	expect(ids.filter((id) => !texts.has(id))).toEqual([]);
+});

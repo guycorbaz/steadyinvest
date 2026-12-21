@@ -95,6 +95,9 @@ pub struct StudyPdf<'a> {
     /// The figures that a plausibility check flags and that no member answered yet, by year and
     /// kind: marked « ! » in the annex, so that they never look trusted (E03-REQ-129, 140).
     pub suspicious: &'a [(i32, String)],
+    /// The reader's choice for the growth chart (story 3.11, E03-REQ-147): sales on a left axis
+    /// and the per-share values on a right one; `false`, one shared semi-log axis.
+    pub separate_axes: bool,
 }
 
 /// A figure typed by hand: its kind (`sales`, `eps` …), its year and the member who typed it.
@@ -189,7 +192,7 @@ pub fn render_study_pdf(input: &StudyPdf<'_>, words: &dyn Words) -> Vec<u8> {
 
     match &frame {
         Some(frame) => {
-            section_1(&mut doc, study, frame, nf, say);
+            section_1(&mut doc, study, frame, nf, say, input.separate_axes);
             doc.new_page();
             section_2(&mut doc, frame, nf, say);
             doc.gap(6.0);
@@ -510,11 +513,18 @@ fn judged_growth(
 }
 
 /// §1 — the semi-log chart and the four growth lines.
-fn section_1(doc: &mut Doc<'_>, study: &Study, frame: &StudyFrame, nf: NumberStyle, say: Say<'_>) {
+fn section_1(
+    doc: &mut Doc<'_>,
+    study: &Study,
+    frame: &StudyFrame,
+    nf: NumberStyle,
+    say: Say<'_>,
+    separate_axes: bool,
+) {
     let g = &frame.snapshot.outputs().growth;
     let j = &study.judgment;
     doc.section(&numbered(1, say.t("study-s1-title")));
-    doc.growth_chart(frame, nf);
+    doc.growth_chart(frame, nf, separate_axes);
     doc.gap(2.0);
     doc.two_columns(
         &say.pair(
@@ -1204,6 +1214,7 @@ mod tests {
             typed: &[],
             tags: None,
             suspicious: &[],
+            separate_axes: false,
         }
     }
 
@@ -1512,6 +1523,33 @@ mod tests {
             "{text:?}"
         );
         assert!(text.iter().any(|t| t == "Average low P/E: 10"));
+    }
+
+    /// Story 3.11 (E03-REQ-144, 147, 148) — the chart follows the reader's choice of axes: one
+    /// shared scale titled as such, or sales in millions on the left and the per-share values on
+    /// the right; either way the note says that equal slopes are equal growth.
+    #[test]
+    fn the_chart_follows_the_readers_choice_of_axes() {
+        let (study, facts, state) = (demo_study(), demo_facts(), validated());
+        let setters = BTreeMap::new();
+        let base = input(&study, &facts, NumberStyle::Comma, &state, &[], &setters);
+        let shown = |input| text_of(&render_study_pdf(&input, &Catalogue::new("en"))).join("\n");
+        let one = shown(base);
+        assert!(
+            one.contains("Sales in millions; EPS and price per share"),
+            "{one}"
+        );
+        assert!(!one.contains("Sales, millions"));
+        assert!(one.contains("Sales in millions (thin green line)"));
+        let two = shown(StudyPdf {
+            separate_axes: true,
+            ..base
+        });
+        assert!(
+            two.contains("Sales, millions") && two.contains("Per share: EPS, price"),
+            "{two}"
+        );
+        assert!(two.contains("same height for a decade"), "{two}");
     }
 
     /// E03-REQ-140 — a figure typed by hand carries « ✎ » in the annex, and its author is named

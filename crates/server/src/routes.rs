@@ -20,9 +20,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, DEFAULT_ZONE, Entry, Language, MailSettings, Member, NumberFormat,
-    OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session, StudyRequest,
-    open_splits_json, verdict_position, verdict_ratio,
+    AccessLevel, Caller, ChartAxes, DEFAULT_ZONE, Entry, Language, MailSettings, Member,
+    NumberFormat, OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session,
+    StudyRequest, open_splits_json, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -85,6 +85,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
             get(split_question).post(confirm_split),
         )
         .route("/number-format", put(set_number_format))
+        .route("/chart-axes", put(set_chart_axes))
         .route("/studies", get(studies).post(create_study))
         .route("/studies/{id}", get(study))
         .route("/studies/{id}/pdf", get(study_pdf))
@@ -262,6 +263,7 @@ fn member_json(member: &Member) -> Value {
         "language": member.language.code(),
         "must_change_password": member.must_change_password,
         "number_format": member.number_format.code(),
+        "chart_axes": member.chart_axes.code(),
     })
 }
 
@@ -992,6 +994,23 @@ async fn set_number_format(
     let format =
         NumberFormat::from_code(&body(sent)?.number_format).ok_or_else(Answer::invalid_request)?;
     shared.services.set_number_format(&caller, format).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct SetChartAxes {
+    chart_axes: String,
+}
+
+/// E03-REQ-147 — one axis or separate axes on the growth chart, saved for the member.
+async fn set_chart_axes(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SetChartAxes>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let axes = ChartAxes::from_code(&body(sent)?.chart_axes).ok_or_else(Answer::invalid_request)?;
+    shared.services.set_chart_axes(&caller, axes).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

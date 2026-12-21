@@ -124,12 +124,19 @@ async fn from_the_first_page_to_signing_out() {
         .send("PUT", "/app/number-format", &cookie, unknown)
         .await;
     assert_eq!(refused.body["code"], "invalid_request");
+    // E03-REQ-147 — the axes of the growth chart, saved for the member.
+    let axes = json!({ "chart_axes": "separate" });
+    let changed = here.send("PUT", "/app/chart-axes", &cookie, axes).await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT);
+    let unknown = json!({ "chart_axes": "three" });
+    let refused = here.send("PUT", "/app/chart-axes", &cookie, unknown).await;
+    assert_eq!(refused.body["code"], "invalid_request");
     let state = here.get("/app/state", &format!("other=1; {cookie}")).await;
     assert_eq!(state.body["needs_setup"], false);
     assert_eq!(
         state.body["member"],
         json!({ "name": "Anna", "access_level": "administrator", "language": "fr",
-            "must_change_password": false, "number_format": "space" })
+            "must_change_password": false, "number_format": "space", "chart_axes": "separate" })
     );
 
     let out = here.send("POST", "/app/sign-out", &cookie, json!({})).await;
@@ -381,6 +388,12 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             "PUT",
             app("number-format"),
             json!({ "number_format": "space" }),
+            Some("read_only"),
+        ),
+        (
+            "PUT",
+            app("chart-axes"),
+            json!({ "chart_axes": "separate" }),
             Some("read_only"),
         ),
         ("GET", app("studies"), json!({}), Some("read_only")),

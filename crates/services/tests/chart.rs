@@ -159,10 +159,20 @@ async fn the_chart_draws_the_series_and_each_projection() {
     assert_eq!(chart["series"].as_array().unwrap().len(), FAST.len());
     assert_eq!(
         chart["series"][5],
-        json!({ "year": 2024, "usable": true, "sales": "100", "eps": "3.05",
+        // E03-REQ-144 — sales in millions on the chart (100 is 0.0001 million, never « 0 »).
+        json!({ "year": 2024, "usable": true, "sales": "0.0001", "eps": "3.05",
             "high_price": "100.00", "low_price": "50.00",
             // E03-REQ-139 — typed by hand, each figure: another point shape.
             "typed": ["sales", "eps", "high_price", "low_price"] })
+    );
+    // …while the facts keep their full units.
+    let last = typed["years"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["year"], 2024);
+    assert_eq!(last["cells"]["sales"]["value"], "100");
+    // E03-REQ-153 — the latest usable year's sales (millions) and EPS, beside the judgments.
+    assert_eq!(
+        typed["figures"]["s1"]["latest"],
+        json!({ "sales": { "year": 2024, "value": "0.0001" }, "eps": { "year": 2024, "value": "3.05" } })
     );
     assert_eq!(chart["horizon"], 2029);
     // E03-REQ-84 — not judged: the line itself, proposed.
@@ -173,6 +183,15 @@ async fn the_chart_draws_the_series_and_each_projection() {
     );
     assert_eq!(chart["sales"]["proposed"], true);
     assert_eq!(chart["sales"]["growth"], "0.0");
+    // E03-REQ-144 — the sales line in millions too, from its start to the horizon.
+    assert_eq!(
+        chart["sales"]["from"],
+        json!({ "year": 2024, "value": "0.0001" })
+    );
+    assert_eq!(
+        chart["sales"]["to"],
+        json!({ "year": 2029, "value": "0.0001" })
+    );
 
     // Judged: from the same start, at the member's growth, to the high EPS of the engine.
     let judged = editing
