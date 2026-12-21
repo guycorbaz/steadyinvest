@@ -64,14 +64,17 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	await expect(growth.locator('svg')).toBeVisible();
 	const table = growth.getByRole('table', { name: /^Valeurs du graphique/ });
 	await expect(table.getByRole('row')).toHaveCount(1 + 5 + 2);
-	await expect(table.getByRole('row', { name: /^2024 / })).toContainText('146');
+	// Story 3.11 (E03-REQ-144) — the chart gives sales in millions: 146 typed is 0,000146.
+	await expect(table.getByRole('row', { name: /^2024 / })).toContainText('0,000146');
 	await expect(table.getByRole('row', { name: /^2024 / })).toContainText('3,00');
 	// E03-REQ-139 — every figure of this study is typed by hand: another point, said in the table.
 	await expect(table.getByRole('row', { name: /^2024 / })).toContainText('3,00(Saisi à la main)');
 	await expect(growth.locator('[data-typed-point]')).toHaveCount(5 * 4);
 	await expect(growth.locator('[data-typed-legend]')).toContainText('□ ○ ▯ creux : saisi à la main');
 	// E03-REQ-84 — the sales growth is not judged: its projection is proposed, dotted.
-	await expect(table).toContainText(/Ventes, proposé : \d+ en 2024, \d+ en 2029, \d+,\d % par an/);
+	await expect(table).toContainText(
+		/Ventes, millions, proposé : 0,000\d+ en 2024, 0,000\d+ en 2029, \d+,\d % par an/
+	);
 	// Story 3.11 (E03-REQ-151) — no series is named inside the plot: the legend says what is dotted.
 	await expect(growth.locator('[data-chart-legend]')).toContainText('┅ Proposé');
 	await expect(growth.locator('path[stroke-dasharray="2 4"]')).toHaveCount(1);
