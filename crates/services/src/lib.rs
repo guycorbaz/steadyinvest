@@ -37,7 +37,7 @@ pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
-pub use provider::{Company, ProviderRefusal, ProviderState};
+pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
 pub use schedule::{SUGGESTED_TIME, ScheduleView};
 pub use splits::{PriceAlerts, open_splits_json};
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};

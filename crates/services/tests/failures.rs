@@ -8,8 +8,10 @@ mod common;
 use common::eodhd::{Here, bars, closes, fundamentals, here};
 use jiff::SignedDuration;
 use std::collections::HashMap;
+use std::time::Duration;
 use steadyinvest_services::{
-    AccessLevel, Clock, LastUpdate, NOT_FOUND_RUNS, RunLine, UpdateFailure, study_json,
+    AccessLevel, Clock, Covers, LastUpdate, NOT_FOUND_RUNS, Refusal, RunLine, UpdateFailure,
+    study_json,
 };
 use uuid::Uuid;
 
@@ -270,5 +272,66 @@ async fn a_fetched_security_updated_alone_says_why() {
         !updates(&here).await.contains_key("A.SW"),
         "nothing since the fetch"
     );
+    here.db.remove().await;
+}
+
+/// E04-REQ-42, 48 — a run that started at 08:00, a member's fetch at 08:10: what the run said
+/// before the fetch no longer stands, what it said after it does.
+#[tokio::test]
+async fn a_fetch_during_a_run_clears_only_what_came_before_it() {
+    let here = here().await;
+    here.empty_study("A.SW").await;
+    here.empty_study("B.SW").await;
+    here.db
+        .run_as_owner(
+            "INSERT INTO runs (id, kind, started_at) \
+             VALUES ('00000000-0000-7000-8000-000000000001', 'manual', '2027-03-14T08:00Z'); \
+             INSERT INTO security_fetches (id, security_id, fetched_at) \
+             SELECT gen_random_uuid(), id, '2027-03-14T08:10Z' FROM securities; \
+             INSERT INTO run_results (run_id, phase, security_id, cause, recorded_at) \
+             SELECT '00000000-0000-7000-8000-000000000001', 'splits', id, \
+               CASE symbol WHEN 'B.SW' THEN 'unknown_ticker' END, '2027-03-14T08:05Z' \
+             FROM securities; \
+             INSERT INTO run_results (run_id, phase, security_id, cause, recorded_at) \
+             SELECT '00000000-0000-7000-8000-000000000001', 'prices', id, 'network', \
+               '2027-03-14T08:30Z' FROM securities WHERE symbol = 'A.SW'",
+        )
+        .await;
+    let seen = updates(&here).await;
+    assert_eq!(seen["A.SW"].failed, failure("network", false));
+    assert!(
+        !seen.contains_key("B.SW"),
+        "the split feed failed before the fetch"
+    );
+    here.db.remove().await;
+}
+
+/// E04-REQ-48 — a run of all leaves out a ticker marked "not found": "Update" on it, refused while
+/// that run goes, says that the run does not cover it.
+#[tokio::test]
+async fn a_run_of_all_does_not_cover_a_ticker_not_found() {
+    let here = here().await.with_key().await;
+    here.empty_study("A.SW").await;
+    here.empty_study("B.SW").await;
+    here.eodhd
+        .serve_prices("B.SW", closes(&[("2027-03-12", "50")]));
+    for _ in 0..NOT_FOUND_RUNS {
+        here.update().await;
+        here.clock.advance(SignedDuration::from_hours(1));
+    }
+    assert!(updates(&here).await["A.SW"].not_found_since.is_some());
+    here.pace.stick_after(1);
+    let (_, run) = here.services.start_update(&here.anna).await.unwrap();
+    while here.eodhd.seen().len() == 7 * 3 {
+        tokio::task::yield_now().await;
+    }
+    let covers = async |ticker: &str| match here.services.update_one(&here.anna, ticker).await {
+        Err(Refusal::RunGoing { covers, .. }) => covers,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(covers("A.SW").await, Covers::No);
+    assert_eq!(covers("B.SW").await, Covers::Maybe);
+    assert!(here.services.end_updates(Duration::from_secs(5)).await);
+    run.await.unwrap();
     here.db.remove().await;
 }

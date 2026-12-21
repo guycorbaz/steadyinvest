@@ -107,6 +107,21 @@ context:
 
 ## Review Triage Log
 
+**Pass 1 (lead, two independent reviews of PR #331 at 00e31ec): no important defect; ten points, all fixed.**
+
+| # | Finding | Decision |
+|---|---------|----------|
+| 1 | Stand-in sessions of EXMPL.SW and SPLT.SW fixed on 17/18.12.2026: the image test fails from 25.12 | Fixed: `docker/test-image.sh` dates them D−2 and D−1 (UTC) in the copy; `studies.test.ts` reads them from it. Yearly figures come from earlier years; CUT.SW stays stale. `validation.test.ts` types its prices (no dependency). |
+| 2 | Failed "Refresh price" did not read the study again | Fixed (`read()` before the refusal); browser check in `failures.test.ts` |
+| 3 | `look_up` took the installation's day for split dates | Fixed: `calls::provider_day` (UTC), as runs and the store |
+| 4 | A run that started before a fetch was ignored entirely | Fixed: `recent_outcomes` compares the result's `recorded_at`; test `a_fetch_during_a_run_clears_only_what_came_before_it` |
+| 5 | "Covers" for a not-found security during a run of all | Fixed: `Covers::No`; test `a_run_of_all_does_not_cover_a_ticker_not_found`; admin manual |
+| 6 | Missing checks | Fixed: `http.rs` stale line and study; `Services::watched` gives the line's `stale`, read by `pdf.rs` and the route; browser: not found (HAND.SW), unknown zone (`unknown-zone.test.ts`, zone written by the image test), no cause on EXMPL.SW, banner gone after a run without a stop |
+| 7 | Stop banner not announced | Fixed: in a `role="status"` region kept in the page |
+| 8 | Empty `mt-2` div on cards | Fixed: rendered only with something to say |
+| 9 | "its price" wording | Fixed in EN, FR and the user manual |
+| 10 | Budget comment untrue past midnight UTC | Fixed: the run needs more than one request whatever was used today |
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.

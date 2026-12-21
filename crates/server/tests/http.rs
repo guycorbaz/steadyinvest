@@ -830,6 +830,20 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     );
     let shown = here.get(&format!("/app/studies/{study}"), &admin).await;
     assert_eq!(shown.body["last_update"], cause);
+    // E04-REQ-50, 51 — a price of a session years ago is stale on the line and in the study.
+    here.db
+        .run_as_owner(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at) SELECT gen_random_uuid(), id, 'price', '2020-01-02', 1, \
+             10, 'CHF', 'eodhd', now() FROM securities WHERE symbol = 'HAND.SW'",
+        )
+        .await;
+    let watchlist = here.get("/app/watchlist", &admin).await.body;
+    let line = &watchlist["securities"][0];
+    assert_eq!(line["price"]["date"], "2020-01-02");
+    assert_eq!(line["stale"], true);
+    let shown = here.get(&format!("/app/studies/{study}"), &admin).await;
+    assert_eq!(shown.body["price"]["stale"], true);
     here.db.remove().await;
 }
 

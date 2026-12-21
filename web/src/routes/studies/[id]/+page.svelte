@@ -624,7 +624,11 @@
 		refusal = await edit.attempt(async () => {
 			const symbol = study?.symbol ?? '';
 			const outcome = await server.refreshPrice(id);
-			if (outcome.state === 'failed') throw new server.UpdateFailed(symbol, outcome);
+			if (outcome.state === 'failed') {
+				// The cause of the failure stands beside the price as well (E04-REQ-43).
+				await read();
+				throw new server.UpdateFailed(symbol, outcome);
+			}
 			if (outcome.state === 'going') {
 				done = t('one-going', { symbol });
 				return;

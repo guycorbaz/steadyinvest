@@ -376,12 +376,15 @@
 		<!-- Always there: a screen reader announces a change in a place that it knows already. -->
 		<p class={{ 'mt-2': found.running }} role="status">{found.running ? t('runs-going') : ''}</p>
 		<div class="mt-4"><Form action={t('runs-start')} done={made} send={update} /></div>
-		<!-- E04-REQ-44 — the last update stopped before its end: its cause, above the log. -->
-		{#if !found.running && found.runs[0]?.stop}
-			<p class="mt-6 rounded bg-error-soft px-3 py-2 text-sm text-error" data-last-stop>
-				{t('runs-last-stopped', { cause: cause(found.runs[0].stop) })}
-			</p>
-		{/if}
+		<!-- E04-REQ-44 — the last update stopped before its end: its cause, above the log. The
+		     region stays in the page, so that a stop is announced when it comes. -->
+		<div role="status">
+			{#if !found.running && found.runs[0]?.stop}
+				<p class="mt-6 rounded bg-error-soft px-3 py-2 text-sm text-error" data-last-stop>
+					{t('runs-last-stopped', { cause: cause(found.runs[0].stop) })}
+				</p>
+			{/if}
+		</div>
 		{#if found.runs.length === 0}
 			<p class="mt-6">{t('runs-none')}</p>
 		{:else}

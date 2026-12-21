@@ -1,8 +1,19 @@
 // Anna creates a study from a fetch and an empty one, reads the form, folds a section that stays
 // folded after signing out, changes her number format and refreshes the price. The server asks a
 // stand-in for EODHD (`docker/eodhd-stand-in`), never the real service.
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+
+/** The day of the last session of an answer of the stand-in, as the page writes it: the image test
+ * dates the last sessions of EXMPL.SW from today (`docker/test-image.sh`). */
+function lastSession(answer: string): string {
+	const bars = JSON.parse(readFileSync(`${process.env.EODHD_ANSWERS}/${answer}`, 'utf8'));
+	const [year, month, day] = (bars.at(-1).date as string).split('-');
+	return `${day}.${month}.${year}`;
+}
+const fetched = () => lastSession('eod/EXMPL.SW');
+const refreshed = () => lastSession('refresh/eod/EXMPL.SW');
 
 const ticker = 'Symbole avec le suffixe de sa bourse';
 const emptyTicker = "Symbole de l'étude vide, avec le suffixe de sa bourse";
@@ -32,7 +43,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 	// The header and the five sections, for reading.
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Foods SA');
 	await expect(page.getByText('Brouillon')).toBeVisible();
-	await expect(page.getByText('119.40 CHF du 17.12.2026', { exact: true })).toBeVisible();
+	await expect(page.getByText(`119.40 CHF du ${fetched()}`, { exact: true })).toBeVisible();
 	for (const title of [
 		'1. Analyse visuelle des ventes, bénéfices et cours',
 		'2. Évaluation de la gestion',
@@ -77,7 +88,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 	// The price, refreshed by a run of one security: its split feed, the pause of a run, its prices.
 	await page.getByRole('button', { name: 'Actualiser le cours' }).click();
 	await expect(page.getByText('Le cours est actualisé.')).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByText('121.80 CHF du 18.12.2026', { exact: true })).toBeVisible();
+	await expect(page.getByText(`121.80 CHF du ${refreshed()}`, { exact: true })).toBeVisible();
 
 	// Another number format.
 	await page.getByRole('link', { name: 'Mon compte' }).click();
@@ -86,7 +97,7 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 	await expect(page.getByText('Les nombres suivent désormais ce format.')).toBeVisible();
 	await openStudies(page);
 	await page.getByRole('link', { name: 'Example Foods SA' }).click();
-	await expect(page.getByText('121,80 CHF du 18.12.2026', { exact: true })).toBeVisible();
+	await expect(page.getByText(`121,80 CHF du ${refreshed()}`, { exact: true })).toBeVisible();
 	await expect(
 		page.getByRole('button', {
 			name: /^10\s400(,\d+)? \(Ventes 2024, d'EODHD\)( pas encore vérifié)?$/

@@ -70,9 +70,10 @@ pub struct RunOutcome {
 /// ticker not found, with runs that did not reach it in between.
 const OUTCOMES_READ: i64 = 64;
 
-/// The runs that reached each security since its latest fetch by a member, by symbol, newest first: a fetch
-/// describes the security anew, and what the runs said of it before no longer stands (E04-REQ-48).
-/// A run that started at the moment of the fetch counts.
+/// What the runs said of each security since its latest fetch by a member, by symbol, newest run
+/// first: a fetch describes the security anew, and what the runs said of it before no longer
+/// stands (E04-REQ-48). A result recorded at the moment of the fetch or later counts, even from a
+/// run that started before it.
 async fn recent_outcomes(
     pool: &PgPool,
     symbol: Option<&str>,
@@ -83,7 +84,7 @@ async fn recent_outcomes(
          CROSS JOIN LATERAL (SELECT y.run_id, q.started_at, q.id, y.phase, y.cause \
            FROM run_results y JOIN runs q ON q.id = y.run_id \
            WHERE y.security_id = s.id AND y.phase IN ('splits', 'prices') \
-           AND q.started_at >= coalesce((SELECT max(f.fetched_at) FROM security_fetches f \
+           AND y.recorded_at >= coalesce((SELECT max(f.fetched_at) FROM security_fetches f \
              WHERE f.security_id = s.id), '-infinity') \
            ORDER BY q.started_at DESC, q.id DESC LIMIT $1) x \
          WHERE $2::text IS NULL OR s.symbol = $2 \

@@ -34,6 +34,14 @@ services:
     environment: { STEADYINVEST_EODHD_ADDRESS: "http://eodhd" }
 END
 cp -r eodhd-stand-in "$EODHD_ANSWERS"
+# The last sessions of EXMPL.SW and SPLT.SW, two days and one day before today in universal time:
+# past and at most 7 days old in Zurich and in UTC for the whole test, whatever its day, with one
+# more session for "Refresh price". The yearly figures come from earlier years. CUT.SW stays stale.
+session_2=$(date -u -d '2 days ago' +%F)
+session_1=$(date -u -d '1 day ago' +%F)
+for answer in eod/EXMPL.SW eod/SPLT.SW refresh/eod/EXMPL.SW refresh/eod/SPLT.SW; do
+  sed -i "s/2026-12-17/$session_2/; s/2026-12-18/$session_1/" "$EODHD_ANSWERS/$answer"
+done
 chmod 755 "$files" && chmod 644 "$files/eodhd.yaml"
 # Read whole logs into a variable before searching: `logs | grep -q` can miss what it looks for.
 logs() { compose logs --no-color --no-log-prefix "$@" 2>&1; }
@@ -150,6 +158,17 @@ browse "$http" splits
 
 echo "A failed update keeps the dated price and says why; a stopped run says so above the log"
 browse "$http" failures
+
+echo "A saved time zone that the server does not know is said where today counts"
+# As an update of the image could leave it; a known zone is saved again after the test.
+zone() {
+  compose exec -T database psql -q -v ON_ERROR_STOP=1 -U steadyinvest steadyinvest -c \
+    "INSERT INTO update_schedules SELECT gen_random_uuid(), NULL, '$1', id, now() FROM members ORDER BY id LIMIT 1" \
+    >/dev/null || fail "zone $1"
+}
+zone Mars/Olympus
+browse "$http" unknown-zone
+zone Europe/Zurich
 
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"

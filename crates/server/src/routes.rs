@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, Caller, DEFAULT_ZONE, Entry, Language, MailSettings, Member, NumberFormat,
     OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session, StudyRequest,
-    open_splits_json, session_is_stale, verdict_position, verdict_ratio,
+    open_splits_json, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -801,24 +801,17 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
     let open = shared.services.open_splits(&caller).await?;
     // E04-REQ-42, 49 to 51 — the last update of each line and the age of its price, counted in
     // the installation's zone.
-    let updates = shared.services.last_updates(&caller).await?;
-    let days = shared.services.days().await?;
-    let today = shared.services.today().await?;
-    let lines: Vec<Value> = shared
-        .services
-        .watchlist(&caller)
-        .await?
+    let watched = shared.services.watched(&caller).await?;
+    let days = watched.days;
+    let lines: Vec<Value> = watched
+        .lines
         .into_iter()
-        .map(|line| {
-            let update = updates.get(&line.symbol).cloned().unwrap_or_default();
+        .map(|watched| {
+            let (line, stale, update) = (watched.line, watched.stale, watched.last_update);
             let failed = update
                 .failed
                 .map(|f| json!({ "cause": f.cause, "splits": f.splits }));
             let not_found = update.not_found_since.map(|at| days.of(at).to_string());
-            let stale = line
-                .price
-                .as_ref()
-                .is_some_and(|p| session_is_stale(&p.session_date, today));
             // E03-REQ-13 — the zone of the latest validation, or where the price stood outside
             // the forecast range then.
             let zone = line

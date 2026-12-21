@@ -11,7 +11,6 @@ use common::{caller, member};
 use jiff::SignedDuration;
 use steadyinvest_services::{
     AccessLevel, Caller, Entry, Language, LockTaken, NumberFormat, Refusal, StudyRequest,
-    session_is_stale,
 };
 use uuid::Uuid;
 
@@ -327,9 +326,14 @@ async fn a_price_is_stale_after_seven_calendar_days_in_the_zone() {
     let seen = async |who: &Caller| {
         let view = here.services.study(who, id).await.unwrap();
         let json = steadyinvest_services::study_json(&view);
-        let today = here.services.today().await.unwrap();
-        let line = here.services.watchlist(who).await.unwrap().remove(0);
-        let watched = session_is_stale(&line.price.unwrap().session_date, today);
+        let watched = here
+            .services
+            .watched(who)
+            .await
+            .unwrap()
+            .lines
+            .remove(0)
+            .stale;
         let pdf = here.services.study_pdf(who, id).await.unwrap().bytes;
         (json, watched, pdf)
     };

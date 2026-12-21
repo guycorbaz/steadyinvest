@@ -449,7 +449,7 @@ error-run-going = { $kind ->
        *[other] Une mise à jour est en cours
     }{ $covers ->
         [yes] {" "}et comprend ce titre. Son résultat paraîtra à la fin.
-        [maybe] . Elle peut comprendre ce titre ; si son prix n'a pas changé quand elle sera terminée, réessayez.
+        [maybe] . Elle peut comprendre ce titre ; si le cours de ce titre n'a pas changé quand elle sera terminée, réessayez.
        *[other] . Réessayez quand elle sera terminée.
     }
 error-empty-selection = Cochez au moins un titre.

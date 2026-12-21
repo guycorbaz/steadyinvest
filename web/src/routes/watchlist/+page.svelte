@@ -215,7 +215,9 @@
 						<dt class="text-muted">{t('watchlist-zone')}</dt>
 						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
 					</dl>
-					<div class="mt-2">{@render lastUpdate(line)}</div>
+					{#if line.not_found_since || line.last_update}
+						<div class="mt-2">{@render lastUpdate(line)}</div>
+					{/if}
 					<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
 					{#if changes}
 						<div class="mt-3 flex flex-wrap items-center gap-3">

@@ -855,15 +855,18 @@ impl Services {
     /// security (`asked`), whether it covers that security (lead, 2026-12-21).
     async fn run_going(&self, asked: Option<&HashSet<Uuid>>) -> Refusal {
         let place = self.run_place.lock().await;
-        let Some((kind, going)) = place.going_what.as_ref() else {
+        let Some((kind, going)) = place.going_what.clone() else {
             // Between the start of a run and its record: its kind is not known yet.
             return Refusal::RunGoing {
                 kind: None,
                 covers: Covers::No,
             };
         };
-        let covers = match (asked, going) {
+        drop(place);
+        let covers = match (asked, &going) {
             (None, _) => Covers::No,
+            // A run of all leaves out a ticker marked "not found" (E04-REQ-48).
+            (Some(asked), None) if self.marked_not_found(asked).await => Covers::No,
             (Some(_), None) => Covers::Maybe,
             (Some(asked), Some(going)) if asked.is_subset(going) => Covers::Yes,
             (Some(_), Some(_)) => Covers::No,
@@ -872,6 +875,21 @@ impl Services {
             kind: Some(kind.code()),
             covers,
         }
+    }
+
+    /// Whether one of these securities is marked "not found"; a failure to read says no, and the
+    /// refusal then says that the run may cover them.
+    async fn marked_not_found(&self, securities: &HashSet<Uuid>) -> bool {
+        let job = self.store.job();
+        let (Ok(served), Ok(outcomes)) = (
+            job.securities_to_update().await,
+            job.recent_outcomes().await,
+        ) else {
+            return false;
+        };
+        served
+            .iter()
+            .any(|s| securities.contains(&s.id) && not_found(&outcomes, &s.symbol))
     }
 
     fn work_of(&self, run: Uuid, pause: Duration) -> Work {
