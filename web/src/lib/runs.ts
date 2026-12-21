@@ -19,9 +19,10 @@ export function failures(run: Run): Failures[] {
 	return gathered;
 }
 
-/** A rate as the page shows it: exact as stored up to 6 significant decimals, rounded half up, its
- * trailing zeros trimmed. Below 1, the decimals count from the first one that is not zero, so that
- * 0.0057341234 reads 0.00573412. `0.881500` reads `0.8815`. */
+/** A rate as the page shows it: exact as stored up to 6 decimals, rounded half up, its trailing
+ * zeros trimmed. Below 1, the 6 decimals count from the first one that is not zero, so that
+ * 0.0057341234 reads 0.00573412; at 1 or above, from the decimal point, so that 1.23456789 reads
+ * 1.234568. `0.881500` reads `0.8815`. */
 export function rateText(value: string): string {
 	const [whole = '0', fraction = ''] = value.split('.');
 	const leading = /^0*$/.test(whole) ? (fraction.match(/^0*/)?.[0].length ?? 0) : 0;

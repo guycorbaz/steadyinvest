@@ -1413,6 +1413,10 @@ mod tests {
         let now = SystemClock.now();
         let started = store.job().start_run("manual", None, now).await.unwrap();
         services.run(started.unwrap(), Nothing).await;
+        // The connection of its lock is gone once the end failed: only the guard may refuse now.
+        while store.run_going().await.unwrap() {
+            tokio::task::yield_now().await;
+        }
         let day = provider_day(now);
         let refused = services
             .start_run(RunKind::Scheduled, None, Some(day), None)
