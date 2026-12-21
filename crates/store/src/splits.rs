@@ -172,10 +172,18 @@ pub struct StudyRescale<'a> {
     /// Each typed per-share fact that the study uses, with its value on the new shares: a new
     /// typed fact by the member takes its place, with its tag; the old one stays (INV-4).
     pub typed: Vec<(Uuid, Decimal)>,
-    /// The per-share kinds whose provider facts in use move to the latest provider revision of
-    /// their period, restated by the fetch of this transaction, each with its tag.
-    pub restated: &'a [&'a str],
+    /// Each per-share provider fact that the study uses (review of #335, INV-2), with its tag kept:
+    /// `None` when the provider restated exactly its value divided by the factor, so that the pin
+    /// moves to the latest provider revision of its period, stored by this transaction; or
+    /// `Some(v)`, the exact rescale of the value the member accepted, stored as a new fact that
+    /// names the pinned revision and the split ([`SPLIT_RESCALE`]): the provider's other value
+    /// then comes after it, and waits beside the study as new data.
+    pub provider: Vec<(Uuid, Option<Decimal>)>,
 }
+
+/// The provider of a fact that a confirmed split made: the exact rescale of a fact a member
+/// accepted, named by `rescaled_from` and `split_id` (review of #335).
+pub const SPLIT_RESCALE: &str = "split";
 
 /// Everything a confirmation records, in one transaction.
 #[derive(Debug, Clone)]
@@ -345,14 +353,22 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
             .or_else(|| used.iter().copied().find(|&i| entries[i].history))
             .or_else(|| used.first().copied());
         let decided_winner = winner.is_some_and(|w| decided(w).is_some());
+        // Confirmed while listed, or kept: the group's split is settled. A winner that the
+        // provider no longer lists may have moved: the new date waits, and a member confirms it.
+        let settled =
+            decided_winner && winner.is_some_and(|w| judged[w].0 == SplitState::Confirmed);
         for &i in &members {
             if Some(i) == winner {
                 continue;
             }
-            // Another in-use candidate; or an entry no longer listed that nothing uses, beside a
-            // split a member decided: it is the same split, moved.
+            // Another in-use candidate; an entry no longer listed that nothing uses, beside a split
+            // a member decided: it is the same split, moved; or, beside a settled split, any entry
+            // of the group that nothing uses and that would still wait: it suspends nothing
+            // (story 2 rule; review of #335).
+            use SplitState::{Announced, Unlisted, Waiting};
+            let open = matches!(judged[i].0, Waiting | Unlisted | Announced) && !judged[i].1;
             let lone = judged[i] == (SplitState::Unlisted, false) && decided_winner;
-            if judged[i].1 || lone {
+            if judged[i].1 || lone || (open && settled) {
                 judged[i] = (SplitState::Replaced, false);
             }
         }
@@ -914,10 +930,15 @@ impl Store {
         if factor.is_some_and(|f| f != plan.factor) {
             return Ok(Confirmation::Changed);
         }
+        // A study made or gone during the fetch: the services prepared another confirmation.
+        if factor.is_some() && plan.study != study.as_ref().map(|r| r.study) {
+            return Ok(Confirmation::Changed);
+        }
         if let Some(rescale) = study {
             let written = crate::studies::add_split_revision(
                 &mut tx,
                 security,
+                *split,
                 rescale,
                 *member,
                 *at,
