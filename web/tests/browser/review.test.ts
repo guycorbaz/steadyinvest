@@ -205,7 +205,7 @@ test('a member applies the new data line by line and confirms each judgment', as
 	publish2026('11900');
 	await updateElsewhere(page);
 	await band.getByRole('button', { name: 'Appliquer Ventes 2026' }).click();
-	await expect(page.getByText(/^Cette valeur n'attend plus/).first()).toBeVisible();
+	await expect(page.getByText(/^Non enregistré — Cette valeur n'attend plus/)).toBeVisible();
 	await expect(band.locator('[data-apply]').first()).toBeFocused();
 
 	// While a split waits, Apply and Decline stay in the tab order, disabled, with the reason
