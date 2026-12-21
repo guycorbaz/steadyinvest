@@ -16,8 +16,8 @@ use std::str::FromStr;
 use steadyinvest_contract::{ForecastLowOption, Judgment, Money};
 use steadyinvest_core::METHOD_VERSION;
 use steadyinvest_store::{
-    AdminEnd, Fact, LockTaking, LockTime, NewEntry, NewFact, OpenSplit, Pinned, SessionEnd, Signal,
-    StoredStudy, Written, YEARLY_KINDS,
+    AdminEnd, Fact, FactDecision, LockTaking, LockTime, NewEntry, NewFact, OpenSplit, Pinned,
+    SessionEnd, Signal, StoredStudy, Written, YEARLY_KINDS,
 };
 use uuid::Uuid;
 
@@ -97,6 +97,21 @@ pub enum Entry {
     /// The proposed growth of a line taken as the member's judgment (E03-REQ-72): the server
     /// calculates it again; the page names only the field.
     Accept { field: String },
+    /// A waiting fact revision applied: the study uses it in place of the one before (E04-REQ-74).
+    /// `fact` names the revision the member saw: a newer one is refused, never applied unseen.
+    Apply {
+        figure: String,
+        year: i32,
+        fact: Uuid,
+    },
+    /// A waiting fact revision declined: it waits no more (E04-REQ-75).
+    Decline {
+        figure: String,
+        year: i32,
+        fact: Uuid,
+    },
+    /// A judgment that the verdict uses, confirmed unchanged after new data (E04-REQ-79).
+    Confirm { field: String },
 }
 
 /// The lock given to a member.
@@ -312,6 +327,16 @@ struct Change {
     judged: Option<&'static str>,
     /// That judgment is now empty.
     cleared: bool,
+    /// The fact revision applied or declined (E04-REQ-74, 75).
+    decision: Option<FactDecision>,
+}
+
+/// What the entries of the review of new data are checked against (E04-REQ-73 to 79): what waits
+/// beside the study, where its review stands, and whether a split suspends its security.
+pub(crate) struct Reviewing<'a> {
+    new_data: &'a crate::NewData,
+    review: &'a crate::Review,
+    suspended: bool,
 }
 
 impl Services {
@@ -458,7 +483,18 @@ impl Services {
         let (stored, _) = self.stored_study(id).await?;
         self.holds(&stored, member.id, token, version)?;
         let today = self.today().await?;
-        let Some(change) = self.change(&stored, entry, today)? else {
+        let reviewing = match entry {
+            Entry::Apply { .. } | Entry::Decline { .. } | Entry::Confirm { .. } => {
+                Some(self.study(caller, id).await?)
+            }
+            _ => None,
+        };
+        let reviewing = reviewing.as_ref().map(|view| Reviewing {
+            new_data: &view.new_data,
+            review: &view.review,
+            suspended: view.suspended(),
+        });
+        let Some(change) = self.change(&stored, entry, today, reviewing.as_ref())? else {
             return self.study(caller, id).await;
         };
         let mut bases = bases(&stored.revision.basis)?;
@@ -491,6 +527,7 @@ impl Services {
             pin_typed: change.pin_typed,
             undoes: None,
             validation: None,
+            decision: change.decision,
         };
         self.write(caller, id, member.id, token, version, &new)
             .await
@@ -519,7 +556,7 @@ impl Services {
             _ => return Err(Refusal::InvalidEntry),
         }
         let today = self.today().await?;
-        let judgment = match self.change(&stored, entry, today)? {
+        let judgment = match self.change(&stored, entry, today, None)? {
             Some(change) => change.judgment,
             None => serde_json::from_str(&stored.revision.judgment)
                 .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?,
@@ -576,6 +613,7 @@ impl Services {
             pin_typed: false,
             undoes: Some(last.number),
             validation: None,
+            decision: None,
         };
         self.write(caller, id, member, token, version, &new).await
     }
@@ -663,6 +701,7 @@ impl Services {
         stored: &StoredStudy,
         entry: &Entry,
         today: jiff::civil::Date,
+        reviewing: Option<&Reviewing<'_>>,
     ) -> Result<Option<Change>, Refusal> {
         // Unreadable judgments are refused: an entry never writes them back empty.
         let mut judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
@@ -681,6 +720,7 @@ impl Services {
         let mut pin_typed = false;
         let mut judged: Option<&'static str> = None;
         let mut cleared = false;
+        let mut decision = None;
         let target = match entry {
             Entry::Figure {
                 figure,
@@ -817,6 +857,65 @@ impl Services {
                 judged = Some(*field);
                 format!("accept:{field}")
             }
+            Entry::Apply { figure, year, fact } | Entry::Decline { figure, year, fact } => {
+                let kind = yearly(figure, *year)?;
+                let reviewing = reviewing.ok_or(Refusal::InvalidEntry)?;
+                // Per-share figures of two share bases never meet: the split is decided first
+                // (story 8).
+                if reviewing.suspended {
+                    return Err(Refusal::SplitWaiting);
+                }
+                let line = reviewing
+                    .new_data
+                    .facts
+                    .iter()
+                    .find(|w| w.kind == kind && w.year == *year && w.fact == *fact)
+                    .ok_or(Refusal::NotWaiting)?;
+                if matches!(entry, Entry::Apply { .. }) {
+                    // The applied revision is checked like any fetched cell (E03-REQ-39); the one
+                    // it replaces stays a fact, with its history (INV-4).
+                    if let Some(old) = line.in_use {
+                        facts.retain(|p| p.fact != old);
+                    }
+                    facts.push(Pinned {
+                        fact: *fact,
+                        tag: None,
+                    });
+                    decision = Some(FactDecision {
+                        fact: *fact,
+                        applied: true,
+                        replaced: line.in_use,
+                    });
+                    format!("apply:{kind}:{year}")
+                } else {
+                    decision = Some(FactDecision {
+                        fact: *fact,
+                        applied: false,
+                        replaced: None,
+                    });
+                    format!("decline:{kind}:{year}")
+                }
+            }
+            Entry::Confirm { field } => {
+                let reviewing = reviewing.ok_or(Refusal::InvalidEntry)?;
+                let field = reviewing
+                    .review
+                    .awaiting
+                    .iter()
+                    .copied()
+                    .find(|f| f == field)
+                    .ok_or(Refusal::NothingToConfirm)?;
+                // Each line is applied or declined first (E04-REQ-76).
+                if reviewing.new_data.waiting() {
+                    return Err(Refusal::NewDataWaiting);
+                }
+                // An empty judgment is changed, never confirmed.
+                if slot(&mut judgment.clone(), field).is_some_and(|v| v.is_none()) {
+                    return Err(Refusal::NothingToConfirm);
+                }
+                judged = Some(field);
+                format!("confirm:{field}")
+            }
             Entry::Price { value } => {
                 let value = number(value)?;
                 if value <= Decimal::ZERO {
@@ -841,6 +940,7 @@ impl Services {
             pin_typed,
             judged,
             cleared,
+            decision,
         }))
     }
 }

@@ -32,9 +32,10 @@ pub use splits::{
     Confirmation, FeedSplit, MOVED_WITHIN_DAYS, OpenSplit, Rejection, SplitState, StoredSplit,
 };
 pub use studies::{
-    AdminEnd, Creation, EditSession, Editor, LockState, LockTaking, LockTime, NewEntry, NewStudy,
-    Pinned, Revision, RevisionState, STATEMENT_KINDS, SessionEnd, SessionRevision, Signal,
-    StoredStudy, StudyFacts, StudyLine, TYPED, Validation, Written, YEARLY_KINDS, YearlyFact,
+    AdminEnd, Creation, DecisionLine, EditSession, Editor, FactDecision, LockState, LockTaking,
+    LockTime, NewEntry, NewStudy, Pinned, ReviewRecord, ReviewRevision, Revision, RevisionState,
+    STATEMENT_KINDS, SessionEnd, SessionRevision, Signal, StoredStudy, StudyFacts, StudyLine,
+    TYPED, Validation, Written, YEARLY_KINDS, YearlyFact,
 };
 pub use updates::{
     FailedRate, FailedSecurity, JobStore, NewInterim, RATE_QUOTE, RunLine, RunOutcome, RunSecurity,

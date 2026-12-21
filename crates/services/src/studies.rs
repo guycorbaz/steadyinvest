@@ -126,6 +126,12 @@ pub struct StudyView {
     /// The saved time zone that the server does not know: the age of the price is counted in
     /// Europe/Zurich, and the page says so.
     pub unknown_zone: Option<String>,
+    /// The review of new data (E04-REQ-76 to 80). None unfinished for an earlier revision.
+    pub review: crate::Review,
+    /// While a review is unfinished, the study as its confirmed result reads it: the facts
+    /// accepted before the review (E04-REQ-77). The outputs, the verdict and the comparison come
+    /// from it; the cells show the study's facts.
+    pub held: Option<StoredStudy>,
 }
 
 impl StudyView {
@@ -155,6 +161,16 @@ impl Integrity {
     fn of(verdict: &Verdict) -> Self {
         let (full, reasons) = steadyinvest_report::form::integrity(verdict);
         Integrity { full, reasons }
+    }
+
+    /// While a review of new data is unfinished, the verdict stays on the facts accepted before it:
+    /// provisional, "New data under review" (E04-REQ-77).
+    fn with_review(mut self, unfinished: bool) -> Self {
+        if unfinished {
+            self.full = false;
+            self.reasons.insert(0, "review");
+        }
+        self
     }
 
     /// While a split waits, the price and the yearly prices may be on two scales: the verdict is
@@ -590,6 +606,34 @@ impl Services {
         reading: Reading,
     ) -> Result<StudyView, Refusal> {
         let years = years(&stored);
+        // The review and what waits belong to the present: an earlier revision is read as it was.
+        let (review, held, new_data) = match reading {
+            Reading::Present | Reading::Preview => {
+                let record = self.store.review_record(stored.id).await?;
+                let review = crate::review::walk(&record).map_err(Refusal::Internal)?;
+                let new_data =
+                    crate::new_data::of_study(&stored, &crate::review::declined(&record));
+                let held = match review.start {
+                    Some(start) => {
+                        let before = self
+                            .store
+                            .revision_state(stored.id, start - 1)
+                            .await?
+                            .map(|r| r.facts)
+                            .unwrap_or_default();
+                        Some(crate::review::held(&stored, &record, start, &before))
+                    }
+                    None => None,
+                };
+                (review, held, new_data)
+            }
+            Reading::Earlier => Default::default(),
+        };
+        let confirmed = held.as_ref().unwrap_or(&stored);
+        let confirmed_years = match &held {
+            Some(held) => crate::studies::years(held),
+            None => years.clone(),
+        };
         let price = latest(&stored.facts, "price");
         let trailing_eps = latest(&stored.facts, "trailing_eps");
         let days = self.days().await?;
@@ -598,9 +642,9 @@ impl Services {
             .as_ref()
             .is_some_and(|p| session_is_stale(&p.period, today));
         let figures = figures(
-            &stored,
+            confirmed,
             &judgment,
-            &years,
+            &confirmed_years,
             price.as_ref(),
             trailing_eps.as_ref(),
             price_stale,
@@ -645,12 +689,9 @@ impl Services {
             Reading::Present | Reading::Preview => self.last_update_of(&stored.symbol).await?,
             Reading::Earlier => crate::LastUpdate::default(),
         };
-        let new_data = match reading {
-            Reading::Present | Reading::Preview => crate::new_data::of_study(&stored),
-            Reading::Earlier => crate::NewData::default(),
-        };
         let suspended = open_splits.iter().any(OpenSplit::suspends);
-        let integrity = integrity.map(|i| i.with_waiting(suspended));
+        let integrity =
+            integrity.map(|i| i.with_review(review.unfinished()).with_waiting(suspended));
         Ok(StudyView {
             stored,
             judgment,
@@ -673,6 +714,8 @@ impl Services {
             last_update,
             new_data,
             unknown_zone: days.unknown,
+            review,
+            held,
         })
     }
 

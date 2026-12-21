@@ -1,0 +1,19 @@
+[package]
+name = "steadyinvest-eodhd-gonogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+description = "Manual GO/NO-GO of the EODHD adapter against the live API; never run by the tests or CI."
+
+# A crate of its own, not an example of `ingestion`: the examples of a crate take its
+# dev-dependencies, and the self dev-dependency of `ingestion` turns on its `testing` feature, under
+# which a request to eodhd.com panics. Built alone (`cargo run -p steadyinvest-eodhd-gonogo`),
+# `ingestion` comes without that feature.
+[dependencies]
+steadyinvest-ingestion = { workspace = true }
+rust_decimal = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

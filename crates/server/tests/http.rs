@@ -513,6 +513,19 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
             assert_eq!(got.body["code"], "not_allowed", "{method} {path}");
         }
     }
+    // E04-REQ-74, 75, 78 — nor may they apply, decline or confirm (story 7).
+    let fact = &ids[0];
+    for entry in [
+        json!({ "kind": "apply", "figure": "sales", "year": 2026, "fact": fact }),
+        json!({ "kind": "decline", "figure": "sales", "year": 2026, "fact": fact }),
+        json!({ "kind": "confirm", "field": "judged_avg_high_pe" }),
+    ] {
+        let path = format!("/app/studies/{}/entries", ids[0]);
+        let body = json!({ "token": ids[0], "version": 1, "entry": entry });
+        let got = here.send("POST", &path, &sessions[0], body).await;
+        assert_eq!(got.status, StatusCode::FORBIDDEN, "{entry}");
+        assert_eq!(got.body["code"], "not_allowed", "{entry}");
+    }
     for (method, path, body, level) in commands(&ids[0]) {
         if level.is_some() {
             let got = here.send(method, &path, "", body).await;

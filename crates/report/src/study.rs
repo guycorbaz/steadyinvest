@@ -77,6 +77,9 @@ pub struct StudyPdf<'a> {
     pub setters: &'a BTreeMap<String, Setter>,
     /// A split of the security awaits confirmation: the verdict is provisional (E04-REQ-30).
     pub waiting_split: bool,
+    /// A review of new data is unfinished: the verdict stays on the facts accepted before it,
+    /// provisional (E04-REQ-77).
+    pub under_review: bool,
     /// The number of the revision printed, and the day it is printed: each page's footer names
     /// them beside its number.
     pub revision: u64,
@@ -337,11 +340,16 @@ fn verdict(doc: &mut Doc<'_>, input: &StudyPdf<'_>, frame: &StudyFrame, say: Say
     let nf = input.numbers;
     let out = frame.snapshot.outputs();
     let (complete, mut reasons) = integrity(frame.snapshot.verdict());
+    if input.under_review {
+        reasons.insert(0, "review");
+    }
     if input.waiting_split {
         reasons.insert(0, "waiting_split");
     }
-    let full =
-        complete && !input.waiting_split && matches!(input.state, StudyState::Validated { .. });
+    let full = complete
+        && !input.waiting_split
+        && !input.under_review
+        && matches!(input.state, StudyState::Validated { .. });
     let place = position(frame);
     let head = match place {
         Position::Zone(zone) => say.t(zone_id(zone)),
@@ -1111,6 +1119,7 @@ mod tests {
             concerns,
             setters,
             waiting_split: false,
+            under_review: false,
             revision: 12,
             printed_on: jiff::civil::date(2026, 3, 12),
             unknown_zone: None,
@@ -1168,10 +1177,19 @@ mod tests {
         let shown = |input| text_of(&render_study_pdf(&input, &Catalogue::new("en"))).join("\n");
         let reason = "a split awaits a decision";
         assert!(!shown(plain).contains(reason));
-        let shown = shown(waiting);
+        let shown_waiting = shown(waiting);
         assert!(
-            shown.contains("Provisional") && shown.contains(reason),
-            "{shown}"
+            shown_waiting.contains("Provisional") && shown_waiting.contains(reason),
+            "{shown_waiting}"
+        );
+        // E04-REQ-77 — an unfinished review of new data does the same, in its own words.
+        let reviewed = shown(StudyPdf {
+            under_review: true,
+            ..plain
+        });
+        assert!(
+            reviewed.contains("Provisional") && reviewed.contains("new data under review"),
+            "{reviewed}"
         );
     }
 

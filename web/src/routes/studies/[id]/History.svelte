@@ -116,6 +116,14 @@
 				return t('history-accept', { judgment: judgmentName(a as server.JudgmentField) });
 			case 'fact':
 				return t('history-figure', { figure: figureName(a), year: b ?? '' });
+			// E04-REQ-83 — the review of new data: each line applied or declined, each judgment
+			// confirmed.
+			case 'apply':
+				return t('history-apply', { figure: figureName(a), year: b ?? '' });
+			case 'decline':
+				return t('history-decline', { figure: figureName(a), year: b ?? '' });
+			case 'confirm':
+				return t('history-confirm', { judgment: judgmentName(a as server.JudgmentField) });
 			case 'tag':
 				return t('history-check', { figure: figureName(a), year: b ?? '' });
 			case 'price':
@@ -140,9 +148,14 @@
 		// An undo keeps the target of what it undoes: the undo of a judgment is a judgment line.
 		if (item.type !== 'revision' || (item.kind !== 'entry' && item.kind !== 'undo')) return false;
 		const kind = (item.target ?? '').split(':')[0];
-		return ['judgment', 'forecast_low_option', 'excluded_years', 'rationale', 'accept'].includes(
-			kind ?? ''
-		);
+		return [
+			'judgment',
+			'forecast_low_option',
+			'excluded_years',
+			'rationale',
+			'accept',
+			'confirm'
+		].includes(kind ?? '');
 	}
 
 	/** The lines shown, a run of two or more checks in a row by one member as one group. Keyed by

@@ -1,0 +1,6 @@
+{
+  "note": "CONSTRUCTED for the tests of this repository, never recorded: a 4xx without a meaning of its own here (review of PR #334, point 5).",
+  "status": 422,
+  "headers": {},
+  "body": "{\"errors\":\"The request cannot be processed.\"}"
+}

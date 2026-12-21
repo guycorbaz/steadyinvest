@@ -146,3 +146,19 @@ test('a split is named in the number format of the member, with what it suspends
 	);
 	useNumberFormat('apostrophe');
 });
+
+test('a review of new data blocks, hatches the verdict and the band names the data waiting', () => {
+	useLanguage('en');
+	expect(blockerItems([{ kind: 'review' }], String)[0]?.text).toBe('Review of new data');
+	expect(reasonsText(['review', 'to_review'])).toBe('new data under review · figures not checked');
+	const waiting = (year: number | null) =>
+		({ ...study('validated', ['new_data']), new_data: { year, lines: [] } }) as Study;
+	expect(bandText(waiting(2026))).toBe('Since the validation of 18.12.2026: 2026 results wait.');
+	expect(bandText(waiting(null))).toBe('Since the validation of 18.12.2026: revised figures wait.');
+	useLanguage('fr');
+	expect(blockerItems([{ kind: 'review' }], String)[0]?.text).toBe('Examen des nouvelles données');
+	expect(reasonsText(['review'])).toBe("nouvelles données en cours d'examen");
+	expect(bandText(waiting(2026))).toBe(
+		'Depuis la validation du 18.12.2026 : les résultats 2026 attendent.'
+	);
+});

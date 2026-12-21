@@ -5,10 +5,14 @@
 //! it never lands in source, history, or a process arg list.
 //!
 //! Run:
-//!     EODHD_API_KEY=your_key cargo run -p steadyinvest-ingestion --example eodhd_gonogo -- AAPL.US
+//!     EODHD_API_KEY=your_key cargo run -p steadyinvest-eodhd-gonogo -- AAPL.US
 //!
 //! `AAPL.US` works with EODHD's `demo` key too, so a smoke test needs no paid key:
-//!     EODHD_API_KEY=demo cargo run -p steadyinvest-ingestion --example eodhd_gonogo -- AAPL.US
+//!     EODHD_API_KEY=demo cargo run -p steadyinvest-eodhd-gonogo -- AAPL.US
+//!
+//! Build it alone, as above: built together with the tests of `ingestion` (`cargo test --all`), it
+//! takes their `testing` feature and panics before any request, which keeps the tests away from the
+//! real provider. Never run by the tests or by CI.
 
 use steadyinvest_ingestion::adapters::eodhd::{EODHD_ADDRESS, EodhdProvider};
 use steadyinvest_ingestion::{Provider, fetch_canonical, install_crypto_provider};

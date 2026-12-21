@@ -109,6 +109,7 @@ flowchart TD
 - **Prevents:** a new fiscal year that changes a confirmed verdict (INV-2).
 - **Rule:** A study records which fact revisions a member accepted. `services` calculates the **confirmed** result from those, and the **with latest data** result from all facts.
 - **Rule:** Zones, verdicts and zone alerts use the confirmed result with the latest price. Zone alerts use the last validated forecast band (INV-10).
+- **Built (epic 4, story 7, 2026-12-21):** applying, declining and confirming are entries of the lock holder (`apply`, `decline`, `confirm`), each one revision; `study_fact_decisions` names the fact revision applied or declined and the one it replaced. `services::review::walk` reads the review from the revisions that are not undone: unfinished from the first line until each judgment that the verdict uses is confirmed or changed. Meanwhile the confirmed result swaps each fact applied in it back to the one it replaced. A declined revision no longer waits; a later one does. A split that waits holds the lines.
 
 ### AD-6 — A default is a result until accepted
 - **Binds:** method rules, shared studies, local AI agents

@@ -38,7 +38,12 @@ impl Services {
         // (E04-REQ-39).
         let days = self.days().await?;
         let day = |at: jiff::Timestamp| days.of(at);
-        let study = engine_study(&view.stored, &view.judgment, &view.years);
+        // While a review of new data is unfinished, the verdict stays on the facts accepted before
+        // it, as on the page (E04-REQ-77).
+        let study = match &view.held {
+            Some(held) => engine_study(held, &view.judgment, &crate::studies::years(held)),
+            None => engine_study(&view.stored, &view.judgment, &view.years),
+        };
         let facts = market_facts(
             view.price.as_ref(),
             view.trailing_eps.as_ref(),
@@ -93,6 +98,7 @@ impl Services {
             concerns: &concerns,
             setters: &setters,
             waiting_split: view.suspended(),
+            under_review: view.review.unfinished(),
             revision: u64::try_from(view.stored.revision.number).unwrap_or(0),
             printed_on: day(self.clock.now()),
             unknown_zone: days.unknown.as_deref(),

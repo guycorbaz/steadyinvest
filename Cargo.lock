@@ -2214,6 +2214,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "steadyinvest-eodhd-gonogo"
+version = "0.1.0-rc.2"
+dependencies = [
+ "rust_decimal",
+ "steadyinvest-ingestion",
+ "tokio",
+]
+
+[[package]]
 name = "steadyinvest-ingestion"
 version = "0.1.0-rc.2"
 dependencies = [

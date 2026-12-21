@@ -159,6 +159,7 @@ fn kinds(blockers: &[Blocker]) -> Vec<&'static str> {
         .iter()
         .map(|b| match b {
             Blocker::WaitingSplit { .. } => "waiting_split",
+            Blocker::Review => "review",
             Blocker::Unchecked { .. } => "unchecked",
             Blocker::ToReview { .. } => "to_review",
             Blocker::Missing { .. } => "missing",

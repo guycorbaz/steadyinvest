@@ -14,6 +14,7 @@ mod new_data;
 mod notes;
 mod pdf;
 mod provider;
+mod review;
 mod schedule;
 mod secret;
 mod secrets;
@@ -40,6 +41,7 @@ pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
+pub use review::{Review, used_judgments};
 pub use schedule::{SUGGESTED_TIME, ScheduleView};
 pub use splits::{PriceAlerts, open_splits_json};
 pub use steadyinvest_ingestion::adapters::eodhd::EODHD_ADDRESS;
@@ -204,6 +206,20 @@ pub enum Refusal {
     /// "Accept" on a growth without a line: there is no proposal to accept (E03-REQ-75).
     #[error("no proposal")]
     NoProposal,
+    /// The line names a fact revision that no longer waits beside the study: applied, declined,
+    /// or followed by a newer one, which the member has not seen (E04-REQ-74, 75).
+    #[error("the value no longer waits")]
+    NotWaiting,
+    /// A split of the security awaits a member: its new data are applied or declined once it is
+    /// decided, so that per-share figures of two share bases never meet.
+    #[error("a split of the security awaits a member")]
+    SplitWaiting,
+    /// "Confirm" while a line of new data still waits (E04-REQ-76).
+    #[error("new data still wait")]
+    NewDataWaiting,
+    /// "Confirm" on a judgment that awaits no confirmation, or that is empty (E04-REQ-76).
+    #[error("nothing to confirm")]
+    NothingToConfirm,
     /// A ✓ cell is protected: its figure is typed or cleared only once the ✓ is cleared (E03-REQ-40).
     #[error("the figure is checked")]
     CheckedCell,
