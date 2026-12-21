@@ -2,6 +2,7 @@
 //! stands before both, and records every request that passes or not.
 
 use crate::answers::{Answer, RefusalCode};
+use crate::mcp::{LARGEST_MESSAGE, MCP_NAME, ToolRefusal};
 use crate::routes::{Reply, Shared, header};
 use axum::extract::{Extension, MatchedPath, RawPathParams, Request, State};
 use axum::http::Method;
@@ -52,17 +53,24 @@ fn answer(function: AgentFunction) -> MethodRouter<Shared> {
     )
 }
 
-/// Both surfaces of the agents, every unknown address of them included. `/mcp` holds nothing yet, and
-/// its gate is there already. `nest` would leave `/api/v1/` to the pages of the web application.
+/// Both surfaces of the agents, every unknown address of them included: `/api/v1` and its functions,
+/// and `/mcp`, where the same functions are MCP tools (story 3). `nest` would leave `/api/v1/` to
+/// the pages of the web application.
 pub(crate) fn surfaces(shared: &Shared) -> Router<Shared> {
-    let mut all = Router::new().route(OPENAPI, get(crate::openapi::document));
+    let mut all = Router::new()
+        .route(OPENAPI, get(crate::openapi::document))
+        .route_service(MCP, crate::mcp::service(shared.services.clone()));
     for function in AgentFunction::ALL {
         all = all.route(path(function), answer(function));
     }
     for surface in [API, MCP] {
         for rest in ["", "/", "/{*rest}"] {
+            let address = format!("{surface}{rest}");
+            if address == MCP {
+                continue;
+            }
             let unknown = any(async || Answer::new(StatusCode::NOT_FOUND, "not_found"));
-            all = all.route(&format!("{surface}{rest}"), unknown);
+            all = all.route(&address, unknown);
         }
     }
     gated(all, shared)
@@ -100,6 +108,9 @@ fn asked(request: &Request) -> Option<&'static str> {
     if matched == OPENAPI {
         return Some(OPENAPI_NAME);
     }
+    if matched == MCP {
+        return Some(MCP_NAME);
+    }
     let mut all = AgentFunction::ALL.into_iter();
     all.find(|f| path(*f) == matched).map(AgentFunction::name)
 }
@@ -115,8 +126,33 @@ async fn gate(State(shared): State<Shared>, request: Request, next: Next) -> Res
     }
 }
 
+/// What an MCP message asks: the function of a tool call, `None` for any other message. The body is
+/// read whole, then given back: an MCP request is one small JSON-RPC message.
+async fn mcp_message(request: Request) -> (Request, Result<Option<&'static str>, Refusal>) {
+    if request.method() != Method::POST {
+        return (request, Ok(None));
+    }
+    let (parts, body) = request.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, LARGEST_MESSAGE).await else {
+        let refused = Err(Refusal::InvalidInput { name: "body" });
+        return (
+            Request::from_parts(parts, axum::body::Body::empty()),
+            refused,
+        );
+    };
+    let message: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let called = (message["method"] == "tools/call").then(|| {
+        let mut all = AgentFunction::ALL.into_iter();
+        let tool = &message["params"]["name"];
+        all.find(|f| *tool == f.name())
+            .map_or(MCP_NAME, AgentFunction::name)
+    });
+    let request = Request::from_parts(parts, axum::body::Body::from(bytes));
+    (request, Ok(called))
+}
+
 async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Response, Refusal> {
-    let function = asked(&request);
+    let mut function = asked(&request);
     let arrival = shared
         .services
         .agent_arrives(bearer(request.headers()))
@@ -127,6 +163,29 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
         // Too many requests without a known key: no write for these.
         return Err(arrival.caller.err().unwrap_or(Refusal::SessionEnded));
     }
+    // An MCP message leaves a line when it calls a tool or is refused (E07-REQ-38): the messages
+    // that open a conversation and list the tools are no function, and would hide the calls.
+    let mut tool = None;
+    let mut unreadable = None;
+    if function == Some(MCP_NAME) {
+        let (read, called) = mcp_message(request).await;
+        request = read;
+        match called {
+            Ok(Some(called)) => {
+                function = Some(called);
+                let refusal = ToolRefusal::default();
+                // rmcp answers a tool that it does not list before any of ours runs.
+                if called == MCP_NAME {
+                    refusal.set("not_found");
+                }
+                request.extensions_mut().insert(refusal.clone());
+                tool = Some(refusal);
+            }
+            Ok(None) => {}
+            Err(refused) => unreadable = Some(refused),
+        }
+    }
+    let quiet = function == Some(MCP_NAME) && tool.is_none();
     let crowd =
         arrival.key.is_none() && matches!(arrival.caller, Err(Refusal::TooManyRequests { .. }));
     let response = if !crowd && from_elsewhere(&shared, request.headers()) {
@@ -140,6 +199,11 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
             Err(Refusal::SessionEnded) if open && arrival.key.is_none() => Ok(None),
             Ok(caller) => Ok(Some(caller)),
             Err(refusal) => Err(refusal),
+        };
+        // A message too large to read is refused once the key is known good.
+        let caller = match (caller, unreadable) {
+            (Ok(_), Some(refused)) => Err(refused),
+            (caller, _) => caller,
         };
         match caller {
             Ok(caller) => {
@@ -155,10 +219,15 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
             Err(refusal) => Answer::from(refusal).into_response(),
         }
     };
+    let refusal = response.extensions().get::<RefusalCode>().map(|c| c.0);
+    let refusal = refusal.or_else(|| tool.and_then(|t| t.get()));
+    if quiet && response.status().is_success() {
+        return Ok(response);
+    }
     let answer = AgentAnswer {
         function,
         status: response.status().as_u16(),
-        refusal: response.extensions().get::<RefusalCode>().map(|c| c.0),
+        refusal,
     };
     shared
         .services

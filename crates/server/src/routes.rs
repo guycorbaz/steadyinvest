@@ -13,7 +13,7 @@ use axum::http::header::{
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{AppendHeaders, IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{any, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -127,6 +127,12 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
 
     Router::new()
         .route("/health", get(health))
+        // No sign-in by OAuth: an MCP client that looks for it there learns that there is none,
+        // instead of reading the page of the web application.
+        .route(
+            "/.well-known/{*rest}",
+            any(async || Answer::new(StatusCode::NOT_FOUND, "not_found")),
+        )
         .nest("/app", commands)
         .merge(agents::surfaces(&shared))
         .merge(files)

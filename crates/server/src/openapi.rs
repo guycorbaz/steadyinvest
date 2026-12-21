@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use steadyinvest_services::{AgentFunction, Schemas};
 
 /// The version of the interface, not of the program: it changes when an answer loses a field.
-const API_VERSION: &str = "1";
+pub(crate) const API_VERSION: &str = "1";
 
 const DESCRIPTION: &str = "Read the studies of a steadyinvest installation by the NAIC method: the \
 list of studies, one study in full, its notes, and the rules of the method. Every function only \
