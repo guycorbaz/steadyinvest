@@ -1212,6 +1212,19 @@ impl Store {
         Ok(crate::splits::accepted_splits(&mut db, id, now).await?)
     }
 
+    /// The splits in use of a security, each with the moment a member decided it, if any.
+    pub async fn decided_splits(
+        &self,
+        symbol: &str,
+        now: Timestamp,
+    ) -> Result<Vec<(crate::FeedSplit, Option<Timestamp>)>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let Some(id) = security(&mut db, symbol).await? else {
+            return Ok(Vec::new());
+        };
+        Ok(crate::splits::decided_splits(&mut db, id, now).await?)
+    }
+
     /// Every editing session of a study, oldest first (E03-REQ-34).
     pub async fn edit_sessions(&self, study: Uuid) -> Result<Vec<EditSession>, StoreError> {
         let rows = sqlx::query(

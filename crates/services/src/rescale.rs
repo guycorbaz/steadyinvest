@@ -73,6 +73,35 @@ pub fn after_day(splits: &[FeedSplit], day: &str) -> Option<Factor> {
     Some(factor)
 }
 
+/// What a trailing EPS reads as on the shares of now (review of #335): `Some(Some(v))` its value,
+/// `Some(None)` when it is left out, `None` when it does not fit. For each split in use:
+/// - first seen on or before the split's UTC day, it is on the old shares, and is divided: on the
+///   split day itself, the provider may not have moved yet;
+/// - first seen after that day but before a member confirmed the split, its basis is not known
+///   (the provider restates later than the split): it is left out until a TTM stored at or after
+///   the confirmation, by its fetch or a later one;
+/// - otherwise it is the provider's on the new shares. A history entry, decided by nobody, is
+///   older than the figures.
+pub fn trailing_on_new_shares(
+    value: Decimal,
+    seen: jiff::Timestamp,
+    splits: &[(FeedSplit, Option<jiff::Timestamp>)],
+) -> Option<Option<Decimal>> {
+    let day = jiff::tz::TimeZone::UTC.to_datetime(seen).date();
+    let mut factor = Factor::ONE;
+    for (split, decided) in splits {
+        if day <= split.date {
+            factor = Factor {
+                new: factor.new.checked_mul(split.new_shares)?,
+                old: factor.old.checked_mul(split.old_shares)?,
+            };
+        } else if decided.is_some_and(|at| seen < at) {
+            return Some(None);
+        }
+    }
+    rescale(value, factor).map(Some)
+}
+
 /// The slot of each per-share judgment.
 fn per_share_slots(judgment: &mut Judgment) -> [&mut Option<Money>; 4] {
     [
@@ -360,5 +389,36 @@ mod tests {
         assert_eq!(after.inputs["j.recent_severe_low"], "absent");
         assert_eq!(after.upside_downside, verdict.upside_downside);
         assert_eq!(after.present_zone, verdict.present_zone);
+    }
+
+    /// Review of #335 — a trailing EPS taken before or on the split day is divided; one taken
+    /// after it but before the confirmation is left out; one taken at or after it, or after a
+    /// history split, is the provider's.
+    #[test]
+    fn a_trailing_eps_reads_on_the_new_shares_by_when_it_was_taken() {
+        let split = FeedSplit {
+            date: "2027-03-13".parse().unwrap(),
+            new_shares: Decimal::from(2),
+            old_shares: Decimal::ONE,
+        };
+        let at = |t: &str| t.parse::<jiff::Timestamp>().unwrap();
+        let confirmed = [(split.clone(), Some(at("2027-03-15T09:00:00Z")))];
+        let ttm = Decimal::new(84, 1);
+        let read = |seen: &str, splits: &[(FeedSplit, Option<jiff::Timestamp>)]| {
+            trailing_on_new_shares(ttm, at(seen), splits).unwrap()
+        };
+        assert_eq!(
+            read("2027-03-12T18:00:00Z", &confirmed),
+            Some(Decimal::new(42, 1))
+        );
+        assert_eq!(
+            read("2027-03-13T23:59:00Z", &confirmed),
+            Some(Decimal::new(42, 1))
+        );
+        assert_eq!(read("2027-03-14T08:00:00Z", &confirmed), None);
+        assert_eq!(read("2027-03-15T09:00:00Z", &confirmed), Some(ttm));
+        assert_eq!(read("2027-03-16T08:00:00Z", &confirmed), Some(ttm));
+        let history = [(split, None)];
+        assert_eq!(read("2027-03-14T08:00:00Z", &history), Some(ttm));
     }
 }

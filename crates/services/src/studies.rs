@@ -661,10 +661,10 @@ impl Services {
         let mut price = latest(&stored.facts, "price");
         let mut trailing_eps = latest(&stored.facts, "trailing_eps");
         // A close is stored as traded: one older than a split in use is on the old shares, and
-        // reads on the new ones (story 8). So does a trailing EPS stored before the day of a split
-        // in use: the provider gave it on the old shares; one fetched later, by the confirmation or
-        // after it, is the provider's on the new ones (review of #335). An earlier revision reads
-        // them as they were, beside the judgments of its time.
+        // reads on the new ones (story 8). A trailing EPS follows `trailing_on_new_shares`: divided
+        // when taken on or before a split's day, left out when taken after it but before its
+        // confirmation (review of #335). An earlier revision reads them as they were, beside the
+        // judgments of its time.
         if let Reading::Present | Reading::Preview = reading {
             let splits = self.store.splits_in_use(&stored.symbol, now).await?;
             let on_new_shares = |value: rust_decimal::Decimal, day: &str| {
@@ -675,9 +675,14 @@ impl Services {
             if let Some(p) = price.as_mut() {
                 p.value = on_new_shares(p.value, &p.period)?;
             }
-            if let Some(t) = trailing_eps.as_mut() {
-                let seen = t.first_seen_at.to_string();
-                t.value = on_new_shares(t.value, seen.get(..10).unwrap_or(&seen))?;
+            if let Some(t) = trailing_eps.take() {
+                let decided = self.store.decided_splits(&stored.symbol, now).await?;
+                let read =
+                    crate::rescale::trailing_on_new_shares(t.value, t.first_seen_at, &decided)
+                        .ok_or_else(|| {
+                            Refusal::Internal("a trailing EPS does not fit".to_string())
+                        })?;
+                trailing_eps = read.map(|value| Fact { value, ..t });
             }
         }
         let days = self.days().await?;
