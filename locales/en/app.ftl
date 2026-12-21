@@ -145,7 +145,10 @@ pause-save = Save the pause
 pause-saved = The pause is saved. It applies from the next update.
 pause-length-seconds = An update of the { $securities } followed or studied securities takes about { $seconds } seconds.
 pause-length-minutes = An update of the { $securities } followed or studied securities takes about { $minutes } minutes.
-pause-length-rates = This includes one request for the rate of each of the { $currencies } currencies in use.
+pause-length-rates = { $currencies ->
+        [one] This includes one request for the rate of the currency in use.
+       *[other] This includes one request for the rate of each of the { $currencies } currencies in use.
+    }
 
 schedule-title = Scheduled update
 schedule-off = Off. Updates start only when you choose "Update now". Time zone of the installation: { $zone }.
@@ -166,6 +169,14 @@ runs-explanation = An update reads the new closing prices of every followed or s
 runs-start = Update now
 runs-going = An update is under way. This page shows its result when it ends.
 runs-done = The update has ended: { $updated } updated, { $failed } not updated.
+runs-done-rates = { $count ->
+        [one] One rate to CHF was not updated.
+       *[other] { $count } rates to CHF were not updated.
+    }
+runs-failed-rates = { $count ->
+        [one] and 1 rate
+       *[other] and { $count } rates
+    }
 runs-log = Last 30 updates
 runs-none = There is no update yet.
 runs-start-time = Start
@@ -214,6 +225,7 @@ cause-no-key = no key
 cause-key-refused = key refused
 cause-not-in-plan = not in the EODHD subscription
 cause-splits-not-in-plan = split feeds not in the EODHD subscription
+cause-rates-not-in-plan = exchange rates not in the EODHD subscription
 cause-unknown-ticker = unknown ticker
 cause-limit-reached = limit of the EODHD account reached
 cause-budget-reached = daily budget reached

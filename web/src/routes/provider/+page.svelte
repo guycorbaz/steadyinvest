@@ -20,7 +20,7 @@
 	} from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
-	import { failedCount, failures, runLength } from '#lib/runs.ts';
+	import { failedCount, failures, rateText, runLength } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { splitText } from '#lib/verdict.ts';
 	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
@@ -114,7 +114,8 @@
 				? t('pause-length-seconds', { securities, seconds: count(seconds) })
 				: t('pause-length-minutes', { securities, minutes: count(Math.ceil(seconds / 60)) });
 		if (state.rates.length === 0) return length;
-		return `${length} ${t('pause-length-rates', { currencies: count(state.rates.length) })}`;
+		// A number, not text: the sentence takes its plural from it.
+		return `${length} ${t('pause-length-rates', { currencies: state.rates.length })}`;
 	}
 
 	async function saveBudget() {
@@ -198,9 +199,12 @@
 		// The discriminator rule: the result is this run's only if it bears its identifier.
 		const run = found?.runs.find((r) => r.id === started);
 		if (!run) return;
-		made = run.stop
+		// Securities and rates are counted apart (E04-REQ-55).
+		const rates = run.rates_failed.length;
+		const ended = run.stop
 			? t('runs-stopped', { cause: cause(run.stop) })
 			: t('runs-done', { updated: run.updated, failed: failedCount(run) });
+		made = rates === 0 ? ended : `${ended} ${t('runs-done-rates', { count: rates })}`;
 	}
 
 	const cause = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
@@ -394,7 +398,7 @@
 						<tr data-rate={line.currency}>
 							<th scope="row" class="px-3 py-2 font-medium">{line.currency}</th>
 							{#if line.rate !== null && line.session !== null}
-								<td class="px-3 py-2 text-right">{amount(line.rate)}</td>
+								<td class="px-3 py-2 text-right">{amount(rateText(line.rate))}</td>
 								<td class="px-3 py-2 whitespace-nowrap">{shortDay(line.session)}</td>
 							{:else}
 								<td class="px-3 py-2" colspan="2">{t('rates-missing')}</td>
@@ -464,8 +468,12 @@
 										{count(0)}
 									{:else}
 										<details>
+											<!-- Securities, then the rates apart (E04-REQ-55). -->
 											<summary class="cursor-pointer">
-												{count(failedCount(run) + run.rates_failed.length)}
+												{count(failedCount(run))}
+												{#if run.rates_failed.length > 0}
+													{t('runs-failed-rates', { count: run.rates_failed.length })}
+												{/if}
 											</summary>
 											<ul class="mt-1 space-y-1">
 												{#each failures(run) as one (`${one.splits}:${one.cause}`)}

@@ -141,6 +141,9 @@ pub enum Cause {
     /// Three split feeds in a row refused with an answer 403: the subscription covers no split
     /// feed, whatever the key (lead, 2026-12-20). An answer 401 stays `KeyRefused`.
     SplitsNotInPlan,
+    /// Three rates in a row refused with an answer 403: the subscription covers no exchange rate.
+    /// It ends the rates phase only; the key still serves prices and statements.
+    RatesNotInPlan,
     UnknownTicker,
     LimitReached,
     BudgetReached,
@@ -158,11 +161,12 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::NoKey,
         Self::KeyRefused,
         Self::NotInPlan,
         Self::SplitsNotInPlan,
+        Self::RatesNotInPlan,
         Self::UnknownTicker,
         Self::LimitReached,
         Self::BudgetReached,
@@ -181,6 +185,7 @@ impl Cause {
             Self::KeyRefused => "key_refused",
             Self::NotInPlan => "not_in_plan",
             Self::SplitsNotInPlan => "splits_not_in_plan",
+            Self::RatesNotInPlan => "rates_not_in_plan",
             Self::UnknownTicker => "unknown_ticker",
             Self::LimitReached => "limit_reached",
             Self::BudgetReached => "budget_reached",
@@ -205,6 +210,7 @@ impl Cause {
             | Self::Server
             | Self::ServerStopped => true,
             Self::NotInPlan
+            | Self::RatesNotInPlan
             | Self::UnknownTicker
             | Self::Network
             | Self::ProviderError
@@ -227,6 +233,7 @@ impl Cause {
             Self::NoKey
             | Self::KeyRefused
             | Self::SplitsNotInPlan
+            | Self::RatesNotInPlan
             | Self::LimitReached
             | Self::BudgetReached
             | Self::Network
@@ -620,7 +627,10 @@ impl Work {
         if closes.is_empty() {
             return Err(Cause::NoClose);
         }
-        let brought = brought(&closes, since);
+        // The sessions that a member's fetch stored before this run are not brought by it.
+        let latest = security.latest.as_deref();
+        let latest = latest.and_then(|s| Date::strptime("%Y-%m-%d", s).ok());
+        let brought = brought(&closes, latest);
         let facts: Vec<NewFact> = closes
             .into_iter()
             .map(|c| NewFact {
@@ -653,7 +663,9 @@ impl Work {
 
     /// The rates phase (E04-REQ-52, 55): one request for each currency in use, from its latest
     /// stored session, under every rule of the run. A failed rate keeps the last one stored and
-    /// records its cause; a cause that stops the run gives its cause to the currencies left.
+    /// records its cause; a cause that stops the run gives its cause to the currencies left. Three
+    /// rates refused in a row as outside the subscription end this phase alone: the currencies
+    /// left bear `rates_not_in_plan`, and the run goes on to the statements.
     async fn each_rate(&self) -> Result<(), Cause> {
         let failure = own_failure(self.run);
         let currencies = self.currencies().await.map_err(&failure)?;
@@ -667,13 +679,14 @@ impl Work {
             .collect();
         let mut refused = 0;
         let mut done = self.key.as_ref().map(|_| ()).map_err(|cause| *cause);
+        let mut phase_ended = None;
         for currency in &currencies {
-            let result = match done {
-                Ok(()) => {
+            let result = match (done, phase_ended) {
+                (Err(cause), _) | (Ok(()), Some(cause)) => Err(cause),
+                (Ok(()), None) => {
                     self.store_rates(currency, stored.get(currency).copied())
                         .await
                 }
-                Err(cause) => Err(cause),
             };
             let (brought, cause) = match result {
                 Ok(brought) => (brought, None),
@@ -692,7 +705,7 @@ impl Work {
             if let Some(cause) = cause.filter(|c| c.stops_the_run()) {
                 done = Err(cause);
             } else if refused == REFUSED_IN_A_ROW {
-                done = Err(Cause::KeyRefused);
+                phase_ended = Some(Cause::RatesNotInPlan);
             }
         }
         done
@@ -706,7 +719,17 @@ impl Work {
         let from = stored.unwrap_or_else(|| today.saturating_sub(FIRST_YEARS.years()));
         let closes = fetch_rate_closes(&self.provider, currency, Some(key), from)
             .await
-            .map_err(|e| self.not_updated(currency, key, &e))?;
+            .map_err(|e| {
+                let cause = Cause::of(&e);
+                tracing::warn!(
+                    run = %self.run,
+                    currency,
+                    cause = cause.code(),
+                    error = without_key(&e.to_string(), key),
+                    "a rate to CHF is not updated"
+                );
+                cause
+            })?;
         if closes.is_empty() {
             return Err(Cause::NoClose);
         }
@@ -1372,6 +1395,37 @@ mod tests {
         let runs = store.last_runs(2).await.unwrap();
         let stops: Vec<_> = runs.iter().map(|r| r.stop.as_deref()).collect();
         assert_eq!(stops, [Some("server"), None], "the last one first");
+        assert!(runs.iter().all(|r| r.ended_at.is_some()));
+        db.remove().await;
+    }
+
+    /// A scheduled run waits while an end that the database refused is not written: it may be the
+    /// end of the day's run, which would else be served twice.
+    #[tokio::test]
+    async fn a_scheduled_run_waits_for_an_unwritten_end() {
+        let db = TestDatabase::create().await;
+        let store = db.store().await;
+        let clock = Arc::new(SystemClock);
+        let services = Services::new(store.clone(), clock, db.private_folder.clone()).unwrap();
+        let job = format!("{}_job", db.access.database);
+        db.run_as_owner(&format!("REVOKE INSERT ON run_ends FROM {job}"))
+            .await;
+        let now = SystemClock.now();
+        let started = store.job().start_run("manual", None, now).await.unwrap();
+        services.run(started.unwrap(), Nothing).await;
+        let day = provider_day(now);
+        let refused = services
+            .start_run(RunKind::Scheduled, None, Some(day), None)
+            .await;
+        assert!(matches!(refused, Err(Refusal::RunGoing { .. })), "it waits");
+        db.run_as_owner(&format!("GRANT INSERT ON run_ends TO {job}"))
+            .await;
+        let (_, task) = services
+            .start_run(RunKind::Scheduled, None, Some(day), None)
+            .await
+            .expect("the end is written first, then the run starts");
+        task.await.unwrap();
+        let runs = store.last_runs(2).await.unwrap();
         assert!(runs.iter().all(|r| r.ended_at.is_some()));
         db.remove().await;
     }

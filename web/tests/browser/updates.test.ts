@@ -29,8 +29,15 @@ function nextSix(): string {
 }
 
 const moment = /^\s*\d\d\.\d\d\.\d{4} \d\d:\d\d\s*$/;
-/** The sessions a run brought (E04-REQ-60): a day, two days, or none when it stored no new session. */
-const sessions = /^\s*(—|\d\d\.\d\d\.\d{4}|(du )?\d\d\.\d\d\.\d{4} (au|to) \d\d\.\d\d\.\d{4})\s*$/;
+/** The sessions a run brought (E04-REQ-60). The member's fetch of EXMPL.SW stored up to the day
+ * before yesterday (universal time, as `docker/test-image.sh` writes the stand-in): "Refresh price"
+ * brings yesterday alone, and the runs after it bring nothing new. */
+const yesterday = (() => {
+	const day = new Date(Date.now() - 86_400_000);
+	const two = (n: number) => String(n).padStart(2, '0');
+	return `${two(day.getUTCDate())}.${two(day.getUTCMonth() + 1)}.${day.getUTCFullYear()}`;
+})();
+const none = '—';
 
 /** What the page says, in its status or its alert. */
 const said = (page: Page, role: 'status' | 'alert', text: string) =>
@@ -70,9 +77,9 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	await first.reload();
 	const rows = first.getByRole('row');
 	await expect(rows).toHaveCount(4);
-	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'tous les titres', '1', /^1/, sessions, '3']);
-	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', sessions, '2']);
-	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'tous les titres', '0', '0', sessions, '0']);
+	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'tous les titres', '1', /^1/, none, '3']);
+	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', yesterday, '2']);
+	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'tous les titres', '0', '0', none, '0']);
 	await rows.nth(1).locator('summary').click();
 	await expect(first.getByText('Liste des splits, symbole inconnu : HAND.SW')).toBeVisible();
 
@@ -243,9 +250,9 @@ test('a member updates one security, and an administrator a selection', async ({
 			{ timeout: 30_000, intervals: [2_000] }
 		)
 		.toMatch(moment);
-	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'sélection', '1', /^1/, sessions, '3']);
-	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '0', /^1/, sessions, '1']);
-	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', sessions, '2']);
+	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'sélection', '1', /^1/, none, '3']);
+	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '0', /^1/, none, '1']);
+	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', yesterday, '2']);
 	await anna.getByLabel('Langue').selectOption('en');
 	await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('selection');
 	await expect(rows.nth(2).getByRole('cell').nth(2)).toHaveText('one security');

@@ -45,6 +45,8 @@ pub struct RunSecurity {
     pub listing_subunit: Option<String>,
     /// The session to fetch from: the latest stored once a run read its prices; `None` before.
     pub since: Option<String>,
+    /// The latest session stored, by a run or a member's fetch: a run brings only later ones.
+    pub latest: Option<String>,
 }
 
 /// A run as the log shows it.
@@ -271,7 +273,7 @@ impl JobStore {
         let rows = sqlx::query(
             "SELECT s.id, s.symbol, p.listing_subunit, p.quote_currency IS NOT NULL AS fetched, \
              coalesce(p.quote_currency, t.quote_currency) AS quote_currency, \
-             f.by_run AS since \
+             f.by_run AS since, f.latest \
              FROM securities s \
              LEFT JOIN studies t ON t.security_id = s.id \
              LEFT JOIN LATERAL (SELECT kind FROM watchlist_events e WHERE e.security_id = s.id \
@@ -281,7 +283,8 @@ impl JobStore {
              CROSS JOIN LATERAL (SELECT max(r.recorded_at) AS at FROM run_results r \
                WHERE r.security_id = s.id AND r.phase = 'prices' AND r.cause IS NULL) ok \
              CROSS JOIN LATERAL (SELECT max(period) \
-               FILTER (WHERE run_id IS NOT NULL OR first_seen_at <= ok.at) AS by_run \
+               FILTER (WHERE run_id IS NOT NULL OR first_seen_at <= ok.at) AS by_run, \
+               max(period) AS latest \
                FROM facts y \
                WHERE y.security_id = s.id AND y.kind = 'price' AND y.provider <> $1) f \
              WHERE (w.kind = 'follow' OR t.id IS NOT NULL) \
@@ -300,6 +303,7 @@ impl JobStore {
                     fetched: r.try_get("fetched")?,
                     listing_subunit: r.try_get("listing_subunit")?,
                     since: r.try_get("since")?,
+                    latest: r.try_get("latest")?,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()

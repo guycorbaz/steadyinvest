@@ -105,6 +105,12 @@ async fn each_currency_in_use_gets_its_rate_to_chf() {
         assert_eq!(pair[1].under_way, 1);
     }
     assert_eq!(run.calls, 9, "three split feeds, three closes, three rates");
+    // The closes repeat what the members' fetches stored: only the rates are brought.
+    let (first, last) = run.sessions.unwrap();
+    assert_eq!(
+        (first.to_string(), last.to_string()),
+        ("2027-03-10".into(), "2027-03-12".into())
+    );
     assert_eq!(
         shown(&here).await,
         [
@@ -277,5 +283,69 @@ async fn a_run_stopped_by_the_budget_resumes_from_the_latest_stored_sessions() {
     assert_eq!(from("eod/C.SW"), "2027-03-12", "its latest stored session");
     assert_eq!(from("eod/USDCHF.FOREX"), "2027-03-12");
     assert_eq!(from("eod/A.SW"), "2027-03-15", "stored by the stopped run");
+    here.db.remove().await;
+}
+
+/// Three rates refused in a row as outside the subscription end the rates phase alone: the
+/// currency left bears `rates_not_in_plan` without a request, and the run ends without a stop.
+#[tokio::test]
+async fn three_refused_rates_end_the_rates_phase_alone() {
+    let here = here().await.with_key().await;
+    followed(&here, "ASML.AS", "EUR", "GBP").await;
+    followed(&here, "TYO.T", "JPY", "USD").await;
+    for currency in ["EUR", "GBP", "JPY"] {
+        here.eodhd.fail(&pair(currency), Some(403));
+    }
+    here.eodhd
+        .serve_prices(&pair("USD"), closes(&[("2027-03-12", "0.8815")]));
+    let run = here.update().await;
+    assert_eq!(
+        rates_failed(&run),
+        [
+            ("EUR", "not_in_plan"),
+            ("GBP", "not_in_plan"),
+            ("JPY", "not_in_plan"),
+            ("USD", "rates_not_in_plan"),
+        ]
+    );
+    assert_eq!(run.stop, None, "the key still serves the prices");
+    assert_eq!(run.updated, 2);
+    assert_eq!(here.eodhd.count("eod/USDCHF.FOREX"), 0);
+    here.db.remove().await;
+}
+
+/// The budget, then the limit of the account, stop a run in its rates phase: the currencies left
+/// bear the cause and get no request.
+#[tokio::test]
+async fn the_budget_or_the_limit_stops_the_rates_phase() {
+    let here = here().await.with_key().await;
+    followed(&here, "NOVN.SW", "CHF", "USD").await;
+    followed(&here, "ASML.AS", "EUR", "EUR").await;
+    for currency in ["EUR", "USD"] {
+        let rate = closes(&[("2027-03-12", "0.9")]);
+        here.eodhd.serve_prices(&pair(currency), rate);
+    }
+    // Two split feeds, two prices and one rate.
+    here.clock.advance(SignedDuration::from_hours(24));
+    here.services
+        .save_daily_budget(&here.anna, 5)
+        .await
+        .unwrap();
+    let run = here.update().await;
+    assert_eq!(run.stop.as_deref(), Some("budget_reached"));
+    assert_eq!(rates_failed(&run), [("USD", "budget_reached")]);
+    assert_eq!(here.eodhd.count("eod/USDCHF.FOREX"), 0);
+
+    here.clock.advance(SignedDuration::from_hours(24));
+    let saved = here.services.save_daily_budget(&here.anna, 10_000).await;
+    saved.unwrap();
+    here.eodhd.fail(&pair("EUR"), Some(429));
+    let run = here.update().await;
+    assert_eq!(run.stop.as_deref(), Some("limit_reached"));
+    assert_eq!(
+        rates_failed(&run),
+        [("EUR", "limit_reached"), ("USD", "limit_reached")]
+    );
+    assert_eq!(here.eodhd.count("eod/USDCHF.FOREX"), 0);
     here.db.remove().await;
 }

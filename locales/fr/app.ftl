@@ -144,7 +144,10 @@ pause-save = Enregistrer la pause
 pause-saved = La pause est enregistrée. Elle s'applique dès la prochaine mise à jour.
 pause-length-seconds = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $seconds } secondes.
 pause-length-minutes = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $minutes } minutes.
-pause-length-rates = Ce temps compte une requête pour le cours de chacune des { $currencies } monnaies utilisées.
+pause-length-rates = { $currencies ->
+        [one] Ce temps compte une requête pour le cours de la monnaie utilisée.
+       *[other] Ce temps compte une requête pour le cours de chacune des { $currencies } monnaies utilisées.
+    }
 
 schedule-title = Mise à jour planifiée
 schedule-off = Désactivée. Les mises à jour ne partent que lorsque vous choisissez « Mettre à jour maintenant ». Fuseau horaire de l'installation : { $zone }.
@@ -165,6 +168,14 @@ runs-explanation = Une mise à jour lit les nouveaux cours de clôture de chaque
 runs-start = Mettre à jour maintenant
 runs-going = Une mise à jour est en cours. Cette page montre son résultat à la fin.
 runs-done = La mise à jour est terminée. Titres mis à jour : { $updated } ; non mis à jour : { $failed }.
+runs-done-rates = { $count ->
+        [one] Un cours en CHF n'est pas mis à jour.
+       *[other] { $count } cours en CHF ne sont pas mis à jour.
+    }
+runs-failed-rates = { $count ->
+        [one] et 1 cours
+       *[other] et { $count } cours
+    }
 runs-log = Les 30 dernières mises à jour
 runs-none = Il n'y a encore aucune mise à jour.
 runs-start-time = Début
@@ -213,6 +224,7 @@ cause-no-key = aucune clé
 cause-key-refused = clé refusée
 cause-not-in-plan = hors de l'abonnement EODHD
 cause-splits-not-in-plan = listes de splits hors de l'abonnement EODHD
+cause-rates-not-in-plan = cours de change hors de l'abonnement EODHD
 cause-unknown-ticker = symbole inconnu
 cause-limit-reached = limite du compte EODHD atteinte
 cause-budget-reached = budget du jour atteint

@@ -8,10 +8,10 @@ baseline_revision: '0d47911868c5c0d69106599c47aec7a6f527e2be'
 route: full
 route_source: auto
 risk: medium
-review: none
+review: external
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -102,6 +102,20 @@ context:
 ## Plan Change Log
 
 ## Review Triage Log
+
+### Pass 1 (2026-12-21): two independent reviews of PR #332 at 77e3fe5, run by the lead
+
+No important defect. Nine points, each checked against the code, all fixed:
+
+1. Three 403s on rates ended the run as `key_refused` (false; would skip statements). New cause `rates_not_in_plan`: it ends the rates phase only, the currencies left bear it, the run goes on. Texts EN/FR, administrator manual; test `three_refused_rates_end_the_rates_phase_alone`.
+2. The end message counted securities only while the Not updated column added rates. Rates are now counted apart in both: column "N and M rates", end message plus a sentence on rates not updated (`runs-failed-rates`, `runs-done-rates`). Manual says so.
+3. Sessions brought counted sessions a member's fetch had stored (first run, `since` None). `RunSecurity.latest` (max stored price session) is now the base; services test pins the sessions of a run whose closes repeat the fetches; updates.test.ts rows pinned to "—" or yesterday.
+4. `pause-length-rates` takes a raw number with a Fluent plural (one/other) in EN and FR.
+5. Rates show at most 6 significant decimals (from the first non-zero one below 1), half up, trailing zeros trimmed, through `amount()`; storage unchanged. `rateText` with a unit test.
+6. User manual: "one request for each such currency". Administrator manual: currencies of "not found" securities are still asked in a run of all; a process killed mid-run runs the day again at the next start, within the budget; one server process per database only.
+7. A failed rate logs "a rate to CHF is not updated" with `currency`, without the key.
+8. Run of one past `ONE_WAIT`: the wait covers the whole task, rates included, and answers `OneUpdate::Going` (test at tests/updates.rs, "Going"); the run shows in the log. No change.
+9. Tests added: `the_budget_or_the_limit_stops_the_rates_phase` (rates.rs) and `a_scheduled_run_waits_for_an_unwritten_end` (services updates.rs unit tests, REVOKE INSERT ON run_ends).
 
 ## Design Notes
 
