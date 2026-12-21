@@ -157,7 +157,7 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	await expect(eps).toHaveAttribute('aria-valuenow', String(Number(after)));
 	await expect(
 		page.getByLabel('Croissance estimée du bénéfice par action, % par an', { exact: true })
-	).toHaveValue(typed(after));
+	).toHaveValue(typed(String(Number(after))));
 
 	// E03-REQ-85 — a typed value moves the line.
 	const lowField = page.getByLabel(LINES.lowPe, { exact: true }).and(page.getByRole('textbox'));
