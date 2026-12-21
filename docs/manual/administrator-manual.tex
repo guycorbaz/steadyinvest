@@ -126,7 +126,7 @@ The database is then in the Docker volume \texttt{steadyinvest-trial\_database}.
 steadyinvest answers only on the machine it runs on. A reverse proxy makes it available to the others and adds HTTPS.
 
 \begin{danger}
-With plain HTTP, passwords and backups cross the network in clear text. Anyone who can listen on this network can read them. Use HTTPS whenever you can get a certificate.
+With plain HTTP, passwords, agent keys and backups cross the network in clear text. Anyone who can listen on this network can read them. Use HTTPS whenever you can get a certificate.
 \end{danger}
 
 \subsection{A proxy on the same machine}
@@ -210,7 +210,7 @@ Every member has an account. Open \textbf{Accounts} in the \textbf{Administratio
     \endhead
     Read-only & Sees everything, changes nothing. \\
     Studies & Also works on studies and records trades. \\
-    Administrator & Also manages accounts, e-mail and backups. \\
+    Administrator & Also manages accounts, agent keys, e-mail and backups. \\
     \bottomrule
 \end{xltabular}
 
@@ -236,7 +236,7 @@ Choose \textbf{Give a temporary password} beside the name. The previous password
 
 \subsection{Close an account}
 
-Choose \textbf{Close} beside the name. Closing is final: the name stays on past records, and no new account can take it. The only administrator cannot be closed or lose that level.
+Choose \textbf{Close} beside the name. Closing is final: the name stays on past records, and no new account can take it. The only administrator cannot be closed or lose that level. The agent keys of the member stop with the account.
 
 \subsection{When no administrator can sign in}
 
@@ -247,6 +247,52 @@ docker compose exec server steadyinvest-server reset-password NAME
 \end{lstlisting}
 
 The command shows a temporary password. With a wrong name, it lists the administrators.
+
+\section{Agent keys}\label{agents}
+
+An AI agent or a script connects to steadyinvest with its own key, never with the name and password of a member. steadyinvest itself calls no AI. Open \textbf{Agent keys} in the \textbf{Administration} menu.
+
+A key belongs to a member and follows this member's access level at every request. It never does more than read and propose: it changes no study and manages nothing, even when its member is an administrator.
+
+\begin{danger}
+An agent sends its key with every request. With plain HTTP, the key crosses the network in clear text, and anyone who can listen on this network can read and use it. That is acceptable on a private network only. Do not open the installation to the Internet: use HTTPS, or keep the agent on your own network.
+\end{danger}
+
+\subsection{Create a key}
+
+\begin{enumerate}
+    \item Type a name that says which agent uses the key, for example \texttt{Claude laptop}. Use one key for each agent, so that you can revoke one without stopping the others.
+    \item Choose the member, then choose \textbf{Create the key}.
+    \item Copy the value now into the settings of the agent. The page shows it once. The server keeps only a hash, from which nobody can find the value again.
+\end{enumerate}
+
+To check the key, ask the server who it is, with your public address and the value of the key:
+
+\begin{lstlisting}
+read -rs KEY
+curl -H "Authorization: Bearer $KEY" \
+  http://invest.example/api/v1/who-am-i
+\end{lstlisting}
+
+The first line waits for the key and shows nothing, so that the key does not stay in the history of the shell. The answer gives the name of the key, its member, the access level and the functions that the key may use. Never write a key in an address: proxies and browsers record addresses.
+
+\subsection{Revoke a key}
+
+Choose \textbf{Revoke} beside the name. The key fails at its very next request. This is final, and the name stays taken. Revoke a key as soon as it is lost, or when its agent is no longer used.
+
+A key also stops when its member's account is closed, and while its member has a temporary password.
+
+\subsection{What the page shows}
+
+Each key shows its member, who created it, its last use and its last 50 requests, with the moment, the function and the answer. Refused requests are listed too, and count as a use. The requests that carried no key, or an unknown one, stand apart at the end of the page.
+
+steadyinvest keeps the last 10,000 requests of each key, and the last 10,000 requests without a known key. It removes older ones by itself. The record holds no key and nothing of what the agent sent.
+
+One key is served at most 60 requests a minute. Past that, the server refuses the others until a minute has passed since the oldest of the 60.
+
+\begin{note}
+Some agents run inside a web page and name its address in their requests. steadyinvest refuses such a request when this address is not its own \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}. Scripts and agents outside a browser are not concerned.
+\end{note}
 
 \section{E-mail}
 
@@ -379,7 +425,7 @@ When EODHD answers that the limit of the account is reached, the server sends no
 The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. If you chose another folder with \texttt{STEADYINVEST\_BACKUPS}, use that one in all commands of this manual. You can also download each file from the page.
 
 \begin{caution}
-A backup contains all data of the group. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env}, nor the SMTP password, nor the EODHD key.
+A backup contains all data of the group. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env}, nor the SMTP password, nor the EODHD key, nor the value of an agent key.
 \end{caution}
 
 \subsection{Copy the backups to another place}\label{copies}
@@ -435,6 +481,8 @@ If the command says ``Permission denied'', you probably copied the file into the
 \begin{lstlisting}
 sudo chown -R 10001 backups
 \end{lstlisting}
+
+Agent keys come back as they were at the time of the backup. Open \textbf{Agent keys} after a restore: a key that you revoked since then is active again, so revoke it again. A key created since then is gone.
 
 Everybody signs in again after a restore. Do not start the server while the command works. If the backup holds other e-mail settings than today, type the SMTP password again on the \textbf{E-mail} page.
 
@@ -527,7 +575,7 @@ docker compose ps
 docker compose logs server
 \end{lstlisting}
 
-The first command shows whether both parts run. The second one shows the log, which contains no password.
+The first command shows whether both parts run. The second one shows the log, which contains no password and no agent key.
 
 \begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.2cm}X@{}}
     \toprule

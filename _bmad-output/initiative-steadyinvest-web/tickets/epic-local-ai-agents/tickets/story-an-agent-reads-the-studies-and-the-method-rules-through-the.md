@@ -73,3 +73,4 @@ Verify: The owner reads the studies list and one study with curl and finds the z
 
 - Assumption: `/api/v1/openapi.json` is served without a key: it describes routes and holds no data.
 - Decision: 2026-12-21, lead: the rules text is a file of the repository read by the server, not a catalogue entry: it is English only, as are agent texts (AD-16). Its content comes from owner-decisions.md (Method) and the Handbook pages cited there.
+- From story 1: a function is a variant of services::AgentFunction and an address in server::agents::route, which also names it in the request log. A bare read command is open to a key only once Permission::open_to_agents says so. The gate asks a key for every address under /api/v1, the OpenAPI file included.

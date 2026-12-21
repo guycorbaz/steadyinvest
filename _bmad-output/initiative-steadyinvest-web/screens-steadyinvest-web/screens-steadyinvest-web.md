@@ -44,6 +44,7 @@ Built (review of 2026-12-18): the administrator's pages (Accounts, E-mail, Backu
 | --- | --- | --- |
 | Sign-in, setup, own password | 2 (built) | — |
 | Accounts, E-mail, Backups | 2 (built) | Administrators only |
+| **Agent keys** | 7 (story 1) | Administrators: each key with its name, member, creator, creation date, last use, state and last 50 requests; create (value shown once), revoke; requests without a known key |
 | **Data provider** | 3, 4 | Administrators: EODHD key (typed, never shown again, kept outside the database; epic 3), update time and last runs (epic 4) |
 | **Studies** | 3 | List: company, zone, position in the forecast range, upside/downside, projected total return, judged EPS growth, price date, ticker, study state (section 4), last validation, who edits (« Edited by »), notes count; every column sortable (story 3.13) |
 | **Study** | 3 | The SSG form (section 4 below) |
@@ -54,6 +55,8 @@ Built (review of 2026-12-18): the administrator's pages (Accounts, E-mail, Backu
 | **Glossary** | 3 (story 12) | Every term of a study in one to three plain sentences, in the member's language, one anchor per term (`/glossary#pe`); linked from the studies list, the study and each help bubble, not from the top bar |
 
 The AI keys and Proposals screens come in 1.1 (section 7). Owner, 2026-12-21: they enter 1.0, without portfolio access: « Agent keys » under « Administration », and « Proposals » in the top bar for every member (epic-local-ai-agents).
+
+Built (epic 7, story 1, 2026-12-21): « Agent keys » stands after « Accounts » under « Administration ». Each key is a card of a list, one column on a phone: name, « active » or « revoked », member with the level of now, creation and revocation with their moment and author, last use (« never »), and « Last 50 requests », folded, with moment, function and « served (200) » or « refused (401): key_revoked ». The code of a refusal is shown as the agent receives it. An active key whose member is closed or has a temporary password says that it is refused, and why. « Create a key » asks a name and a member; the value then stands in a frame at the top with « It will not be shown again », in one block that a click selects whole (no copy button: a browser gives a page over plain HTTP no access to the clipboard). « Revoke » asks first. « Requests without a known key » appears once there is one.
 
 Built (story 3.12, owner's request after rc.3, 2026-12-21): a « Glossary » link stands beside the title of the studies list and at the top of a study, beside « Download as PDF »; each help bubble ends with a « Glossary » link to its own term. The page `/glossary`, open to every signed-in member and in the member's language, gives the list of terms at the top (each a link to its anchor) and then each term under its own heading, one to three plain sentences; the anchor is the term's id (`/glossary#pe`), and the heading of the term reached takes the focus. It is not in the top bar, which holds on one line in French at 1280 px.
 
