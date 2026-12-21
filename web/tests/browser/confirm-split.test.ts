@@ -120,7 +120,6 @@ test('a member confirms a split and the study moves to the new shares', async ({
 	}
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	const ratio = page.locator('#study-verdict').getByText(/^Hausse\/baisse /);
-	const before = await ratio.textContent();
 
 	// A 2:1 split dated today in universal time, listed after the first feed: a run makes it wait.
 	// The price of the last session, before it, reads on the new shares once it is confirmed.
@@ -136,6 +135,8 @@ test('a member confirms a split and the study moves to the new shares', async ({
 		name: `Confirmer le split 2:1 du ${shown}, CNF.SW`
 	});
 	await expect(confirm).toBeVisible();
+	// The verdict before the split, with the price of the run (a later session than the fetch's).
+	const before = await ratio.textContent();
 
 	// A read-only member, and a phone, decide nothing.
 	irisContext = await browser.newContext();
