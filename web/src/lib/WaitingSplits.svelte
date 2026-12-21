@@ -18,8 +18,17 @@
 		attempt?: (work: () => Promise<void>) => Promise<server.Refusal | null>;
 		/** What the splits belong to, such as the study: a message never outlives it. */
 		owner?: string;
+		/** Open the review of the new data of the study shown (`split_review_first`); elsewhere, the
+		 * question leads to the study. */
+		review?: () => Promise<void>;
 	};
-	let { splits, read, attempt = (work) => session.attempt(work), owner = '' }: Props = $props();
+	let {
+		splits,
+		read,
+		attempt = (work) => session.attempt(work),
+		owner = '',
+		review
+	}: Props = $props();
 
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
 	/** The question asked: a rejection, or a confirmation with what it does. */
@@ -148,13 +157,17 @@
 		await sayAndRead(text);
 	}
 
-	/** "Keep": an entry no longer listed whose figures rest on it already, so that nothing moves.
-	 * What rescales is a confirmation, listed or not (review of #335). */
-	const keeps = (question: server.SplitQuestion) => !question.rescales && !question.listed;
+	/** "Keep": an entry no longer listed whose figures rest on it already, so that nothing moves;
+	 * one rule, the server's, for the line and its question (review of #335). */
+	const keeps = (question: server.SplitQuestion) => question.keeps;
+	const keepable = (split: server.OpenSplit) => split.keeps;
 
-	/** A split no longer listed that the stored figures rest on: "Keep", which moves nothing.
-	 * Before the question is read, its state says it. */
-	const keepable = (split: server.OpenSplit) => split.state === 'unlisted' && split.in_use;
+	/** The question closes and the review of the new data opens, with the focus on it. */
+	async function toReview() {
+		dialog?.close();
+		await tick();
+		await review?.();
+	}
 
 	/** What the confirmation does, in plain words; what rescales is read first. */
 	function consequences(question: server.SplitQuestion): string[] {
@@ -262,6 +275,18 @@
 		<div role="alert">
 			{#if refusal}
 				<p class="mt-3 rounded bg-error-soft px-3 py-2 text-error">{splitRefusalText(refusal)}</p>
+				{#if refusal.code === 'split_review_first'}
+					<!-- Review of #335 — the way to what blocks the confirmation. -->
+					{#if review}
+						<button type="button" class="{button} mt-2" onclick={toReview}
+							>{t('split-review-new-data')}</button
+						>
+					{:else if asking.split.study}
+						<a class="mt-2 inline-block underline" href="/studies/{asking.split.study}"
+							>{t('split-review-new-data')}</a
+						>
+					{/if}
+				{/if}
 			{/if}
 		</div>
 		<div class="mt-4 flex justify-end gap-2">

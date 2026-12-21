@@ -256,6 +256,7 @@ split-keep-final = Le maintien est définitif : rien ne l'annule.
 split-confirm-unlisted = Le fournisseur ne liste plus ce split ; le confirmer l'applique tout de même.
 split-error-study-locked = { $name } modifie cette étude. Attendez que { $name } ait terminé, puis confirmez le split.
 split-error-stale-version = Le split ou l'étude a changé entre-temps. Fermez cette question et ouvrez-la à nouveau.
+split-review-new-data = Examiner les nouvelles données
 split-values = Valeurs par action, avant et après le split { $ratio } du { $date }
 split-value = Valeur
 split-before = Avant

@@ -6,8 +6,9 @@
 // wait. Iris (read-only, created by `shared.test.ts`) has no Confirm button, nor has a phone. The
 // provider then lists neither split: Anna keeps the old one, which moves nothing ("Maintenir"),
 // and confirms today's, which rescales ("Confirmer", the provider no longer listing it). The
-// question shows each value before and after in her number format; it is refused with the reason
-// while the provider has not restated its figures, while it misses a figure that the study uses,
+// question shows each value before and after in her number format (set by the test); it is
+// refused while other earnings of 2024 wait beside the study, and leads to their review, where Anna
+// declines them; then while the provider has not restated its figures, while it misses a figure that the study uses,
 // and while Gina (studies, created by `shared.test.ts`) edits the study. Once the statements are
 // restated and Gina has finished, Anna confirms: the focus goes to what happened, her estimates are
 // halved, the upside/downside stays the same, and the history names the split and Anna in both
@@ -17,7 +18,7 @@
 // browsers close, the locks end and Anna reads French after the test, whether it passed or not.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
 test.skip(
 	!process.env.EODHD_ANSWERS,
@@ -47,9 +48,41 @@ function restate(without2025 = false) {
 	writeFileSync(file, JSON.stringify(company, null, 1));
 }
 
+/** The statements of CNF.SW on the old shares, with other earnings for 2024: a value that waits
+ * beside a per-share figure of the study. */
+function revise2024() {
+	const file = statementsFile();
+	if (served === '') served = readFileSync(file, 'utf8');
+	const company = JSON.parse(served);
+	company.Financials.Income_Statement.yearly['2024-12-31'].netIncome = '990';
+	writeFileSync(file, JSON.stringify(company, null, 1));
+}
+
+async function statementsAtEveryUpdate(page: Page, daily: boolean) {
+	await openAdministration(page, 'Fournisseur de données');
+	await page
+		.getByLabel('Lire les comptes')
+		.selectOption(daily ? 'À chaque mise à jour' : 'Une fois par semaine');
+	await page.getByRole('button', { name: 'Enregistrer la fréquence' }).click();
+	await expect(page.getByText(/^La fréquence est enregistrée\./)).toBeVisible();
+}
+
 let study = '';
 /** The browsers of Iris and Gina, closed after the test whatever happened. */
 let others: BrowserContext[] = [];
+/** Anna's number format before the test, saved again after it. */
+let formatBefore = '';
+
+/** Anna's number format, saved from "Mon compte"; the format it replaces. */
+async function saveFormat(page: Page, chosen: { label: string } | string): Promise<string> {
+	await page.getByRole('link', { name: 'Mon compte' }).click();
+	const select = page.getByLabel('Format des nombres');
+	const before = await select.inputValue();
+	await select.selectOption(chosen);
+	await page.getByRole('button', { name: 'Enregistrer le format des nombres' }).click();
+	await expect(page.getByText('Les nombres suivent désormais ce format.')).toBeVisible();
+	return before;
+}
 
 async function signedIn(context: BrowserContext, name: string): Promise<Page> {
 	const page = await context.newPage();
@@ -78,6 +111,9 @@ test.afterEach(async ({ browser }) => {
 	await signIn(page, 'Anna', PASSWORD);
 	await page.getByLabel(/^(Langue|Language)$/).selectOption('fr');
 	await expect(page.getByLabel('Langue')).toBeVisible();
+	if (formatBefore !== '') await saveFormat(page, formatBefore);
+	formatBefore = '';
+	await statementsAtEveryUpdate(page, false);
 	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
 	const remove = page.getByRole('button', { name: 'Retirer CNF.SW de la liste de suivi' });
 	await page.waitForLoadState('networkidle');
@@ -110,6 +146,8 @@ test('a member keeps a split, confirms another and the study moves to the new sh
 	await signIn(page, 'Anna', PASSWORD);
 	await page.getByLabel(/^(Langue|Language)$/).selectOption('fr');
 	const menu = page.getByRole('navigation');
+	// Whatever the earlier tests left: a space between thousands, a decimal comma.
+	formatBefore = await saveFormat(page, { label: '1\u00a0234,56' });
 	const run = async () => {
 		await menu.getByRole('link', { name: 'Liste de suivi' }).click();
 		await page.getByRole('button', { name: 'Mettre à jour CNF.SW' }).click();
@@ -135,8 +173,7 @@ test('a member keeps a split, confirms another and the study moves to the new sh
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Split Confirmed SA');
 	study = page.url();
 
-	// The judgments that the verdict uses, two of them per share, in Anna's number format (a
-	// decimal comma, as the verdict bar shows it).
+	// The judgments that the verdict uses, two of them per share, in Anna's number format.
 	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
 	for (const [label, value] of [
 		['C/B moyen haut', '20'],
@@ -151,6 +188,12 @@ test('a member keeps a split, confirms another and the study moves to the new sh
 	}
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	const ratio = page.locator('#study-verdict').getByText(/^Hausse\/baisse /);
+
+	// Other earnings for 2024, on the old shares, wait beside the study: a run brings them.
+	await statementsAtEveryUpdate(page, true);
+	revise2024();
+	await run();
+	await expect(page.locator('[data-new-data-band]')).toBeVisible({ timeout: 30_000 });
 
 	// A 2:1 split dated today in universal time, listed after the first feed: a run makes it wait.
 	// The price of the last session, before it, reads on the new shares once it is confirmed.
@@ -196,7 +239,27 @@ test('a member keeps a split, confirms another and the study moves to the new sh
 	await expect(ratio).toHaveText(before!);
 
 	// Today's, no longer listed and not in use, rescales: "Confirmer", which says so. The question
-	// shows each value per share before and after, in Anna's number format.
+	// shows each value per share before and after, in Anna's number format. The value that waits
+	// beside the EPS of 2024 is reviewed first: the question leads to it, and Anna declines it.
+	await confirm.click();
+	const first = page.getByRole('dialog', {
+		name: `Confirmer le split 2:1 du ${shown}, CNF.SW ?`
+	});
+	await first.getByRole('button', { name: 'Confirmer', exact: true }).click();
+	await expect(first.getByRole('alert')).toContainText(
+		"Examinez d'abord les nouvelles données de cette étude, puis confirmez le split."
+	);
+	await first.getByRole('button', { name: 'Examiner les nouvelles données' }).click();
+	await expect(first).toHaveCount(0);
+	const review = page.locator('#new-data-review');
+	await expect(review).toBeFocused();
+	await expect(review).toHaveAttribute('aria-expanded', 'true');
+	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+	const decline = page.getByRole('button', { name: 'Écarter Bénéfice par action 2024' });
+	const declined = page.waitForResponse((r) => /\/entries$/.test(r.url()));
+	await decline.click();
+	expect((await declined).status()).toBe(200);
+	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	await confirm.click();
 	const asked = page.getByRole('dialog', {
 		name: `Confirmer le split 2:1 du ${shown}, CNF.SW ?`

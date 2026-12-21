@@ -257,6 +257,7 @@ split-keep-final = Keeping it is final: nothing takes it back.
 split-confirm-unlisted = The provider no longer lists this split; confirming it applies it all the same.
 split-error-study-locked = { $name } is editing this study. Wait until { $name } has finished, then confirm the split.
 split-error-stale-version = The split or the study changed meanwhile. Close this question and open it again.
+split-review-new-data = Review the new data
 split-values = Values per share, before and after the split { $ratio } of { $date }
 split-value = Value
 split-before = Before

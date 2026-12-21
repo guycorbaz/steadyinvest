@@ -14,7 +14,8 @@
 		kindName,
 		editing,
 		suspended,
-		decide
+		decide,
+		open = $bindable(false)
 	}: {
 		data: server.NewData;
 		kindName: (kind: server.YearlyKind) => string;
@@ -24,8 +25,9 @@
 		suspended: boolean;
 		/** Apply or decline a line; true once the study that comes back is shown. */
 		decide: (line: Line, apply: boolean) => Promise<boolean>;
+		/** The lines are shown; the page opens them for a split that waits on them. */
+		open?: boolean;
 	} = $props();
-	let open = $state(false);
 	/** What the last decision did, said to screen readers. */
 	let said = $state('');
 	const band = $derived(bandText(data));

@@ -200,6 +200,8 @@ export type OpenSplit = {
 	state: 'announced' | 'waiting' | 'unlisted';
 	/** It rebases the yearly highs and lows until a member decides. */
 	in_use: boolean;
+	/** "Keep": no longer listed and in use, so that nothing moves (the server's rule). */
+	keeps: boolean;
 };
 /** E04-REQ-32 */
 export const rejectSplit = (id: string) =>
@@ -217,6 +219,8 @@ export type SplitQuestion = {
 	listed: boolean;
 	/** `false`: the figures are on the new shares already, nothing is fetched nor divided. */
 	rescales: boolean;
+	/** "Keep", the rule of the line: no longer listed and in use. */
+	keeps: boolean;
 	values: { name: string; year: number | null; before: string; after: string }[];
 };
 export const readSplitQuestion = (id: string) =>

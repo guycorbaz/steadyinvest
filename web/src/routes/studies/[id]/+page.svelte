@@ -723,6 +723,15 @@
 	}
 
 	/** A split starts or stops waiting: the verdict and the blockers change, and are said once. */
+	/** The lines of new data are shown. */
+	let reviewOpen = $state(false);
+	/** A split waits on the new data (`split_review_first`): Review opens, with the focus on it. */
+	async function openReview() {
+		reviewOpen = true;
+		await tick();
+		document.getElementById('new-data-review')?.focus();
+	}
+
 	async function readSplits() {
 		const before = study ? verdictSummary(study) : '';
 		await read();
@@ -1135,6 +1144,7 @@
 			{editing}
 			suspended={study.open_splits.some((s) => s.state !== 'announced')}
 			decide={decideLine}
+			bind:open={reviewOpen}
 		/>
 	{:else if study.review.unfinished}
 		<!-- E04-REQ-76, 77 — every line handled: each judgment marked below awaits "Confirm" or
@@ -1167,6 +1177,7 @@
 				owner={study.id}
 				read={readSplits}
 				attempt={(work) => edit.attempt(work)}
+				review={openReview}
 			/>
 		</div>
 		{#if concerns.length > 0}

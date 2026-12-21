@@ -122,6 +122,7 @@ test('a split is named in the number format of the member, with what it suspends
 		symbol: 'ABBN.SW',
 		study: null,
 		in_use: false,
+		keeps: false,
 		...shares
 	};
 	useLanguage('en');

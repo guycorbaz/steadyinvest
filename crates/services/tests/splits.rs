@@ -541,7 +541,7 @@ async fn the_study_names_its_waiting_split() {
     let id = view.open_splits[0].id;
     let split = serde_json::json!({ "id": id, "symbol": "ABCD.SW", "study": study,
         "date": "2027-03-14", "new_shares": "2", "old_shares": "1", "state": "waiting",
-        "in_use": false });
+        "in_use": false, "keeps": false });
     assert_eq!(shown["open_splits"], serde_json::json!([split]));
     let lock = here.services.lock_state(&here.anna, study, None).await;
     assert_eq!(
