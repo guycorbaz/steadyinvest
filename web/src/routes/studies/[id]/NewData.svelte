@@ -4,19 +4,13 @@
      applies a line (story 7). Neutral words (INV-8). -->
 <script lang="ts">
 	import type * as server from '#lib/commands.ts';
-	import { amount, t } from '#lib/text.svelte.ts';
+	import { bandText, shownValue as shown } from '#lib/newData.ts';
+	import { t } from '#lib/text.svelte.ts';
 
 	let { data, kindName }: { data: server.NewData; kindName: (kind: server.YearlyKind) => string } =
 		$props();
 	let open = $state(false);
-
-	const band = $derived(
-		data.year === null ? t('new-data-revised') : t('new-data-year', { year: String(data.year) })
-	);
-
-	function shown(value: server.ShownValue | null): string {
-		return value ? `${amount(value.value)} ${value.currency}` : t('new-data-none');
-	}
+	const band = $derived(bandText(data));
 </script>
 
 <section
@@ -36,27 +30,26 @@
 			{t('new-data-review')}
 		</button>
 	</div>
-	{#if open}
-		<div id="new-data-lines" class="mt-3 overflow-x-auto">
-			<p class="max-w-prose text-sm text-muted">{t('new-data-explanation')}</p>
-			<table class="mt-2 text-left text-sm">
-				<thead class="border-b border-line">
-					<tr>
-						<th scope="col" class="px-3 py-1">{t('new-data-figure')}</th>
-						<th scope="col" class="px-3 py-1 text-right">{t('new-data-in-use')}</th>
-						<th scope="col" class="px-3 py-1 text-right">{t('new-data-waiting')}</th>
+	<!-- The target of aria-controls stays in the page, hidden while closed. -->
+	<div id="new-data-lines" class="mt-3 overflow-x-auto" hidden={!open}>
+		<p class="max-w-prose text-sm text-muted">{t('new-data-explanation')}</p>
+		<table class="mt-2 text-left text-sm">
+			<thead class="border-b border-line">
+				<tr>
+					<th scope="col" class="px-3 py-1">{t('new-data-figure')}</th>
+					<th scope="col" class="px-3 py-1 text-right">{t('new-data-in-use')}</th>
+					<th scope="col" class="px-3 py-1 text-right">{t('new-data-waiting')}</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-line">
+				{#each data.lines as line (`${line.kind} ${line.year}`)}
+					<tr data-line="{line.kind} {line.year}">
+						<th scope="row" class="px-3 py-1 font-normal">{kindName(line.kind)} {line.year}</th>
+						<td class="px-3 py-1 text-right tabular-nums">{shown(line.in_use)}</td>
+						<td class="px-3 py-1 text-right tabular-nums">{shown(line.waiting)}</td>
 					</tr>
-				</thead>
-				<tbody class="divide-y divide-line">
-					{#each data.lines as line (`${line.kind} ${line.year}`)}
-						<tr data-line="{line.kind} {line.year}">
-							<th scope="row" class="px-3 py-1 font-normal">{kindName(line.kind)} {line.year}</th>
-							<td class="px-3 py-1 text-right tabular-nums">{shown(line.in_use)}</td>
-							<td class="px-3 py-1 text-right tabular-nums">{shown(line.waiting)}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{/if}
+				{/each}
+			</tbody>
+		</table>
+	</div>
 </section>

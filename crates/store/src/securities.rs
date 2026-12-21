@@ -195,24 +195,35 @@ pub(crate) async fn add_facts(
         );
         latest.insert(key, value);
     }
-    // A yearly figure that only a member typed has no provider revision to compare with: the
-    // fetched one comes after the typed ones.
-    let typed: Vec<(String, String, i32)> = sqlx::query_as(
-        "SELECT kind, period, max(revision) FROM facts \
-         WHERE security_id = $1 AND provider = $2 AND kind = ANY($3) GROUP BY kind, period",
+    // The latest typed revision of each yearly figure. One that only a member typed has no
+    // provider revision to compare with: the fetched one comes after the typed ones.
+    let typed: Vec<(String, String, i32, Decimal, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (kind, period) kind, period, revision, value, currency FROM facts \
+         WHERE security_id = $1 AND provider = $2 AND kind = ANY($3) \
+         ORDER BY kind, period, revision DESC",
     )
     .bind(security)
     .bind(TYPED)
     .bind(&YEARLY_KINDS[..])
     .fetch_all(&mut *db)
     .await?;
-    let typed: HashMap<(String, String), i32> = typed
+    let typed: HashMap<(String, String), (i32, Decimal, String)> = typed
         .into_iter()
-        .map(|(kind, period, last)| ((kind, period), last))
+        .map(|(kind, period, last, value, currency)| ((kind, period), (last, value, currency)))
         .collect();
     for fact in facts {
         let key = (fact.kind.clone(), fact.period.clone());
-        let last_typed = typed.get(&key).copied().unwrap_or(0);
+        let (last_typed, typed_value) = typed
+            .get(&key)
+            .map_or((0, None), |(r, v, c)| (*r, Some((v, c))));
+        let provider_revision = latest.get(&key).map_or(0, |(r, _, _)| *r);
+        // A provider that now says what a member typed after its latest revision: the typed
+        // figure in use already holds the value, and nothing is new.
+        if last_typed > provider_revision
+            && typed_value.is_some_and(|(v, c)| *v == fact.value && *c == fact.currency)
+        {
+            continue;
+        }
         let revision = match latest.get(&key) {
             // Decimal equality is by value: 1.50 and 1.5 are one fact.
             Some((_, value, currency)) if *value == fact.value && *currency == fact.currency => {

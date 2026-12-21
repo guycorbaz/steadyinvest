@@ -149,9 +149,11 @@ pause-length-rates = { $currencies ->
         [one] This includes one request for the rate of the currency in use.
        *[other] This includes one request for the rate of each of the { $currencies } currencies in use.
     }
+pause-length-daily = This includes the statements of each security, two requests each, read at every update.
+pause-length-weekly = The statements read once a week add two requests for each security whose statements are due.
 
 statements-title = Statements of the companies
-statements-explanation = An update fetches the statements of a security once a week: 7 days after its last fetch. They cost 10 calls each. New results wait beside each study until a member reviews them; they never change a study.
+statements-explanation = Once a week, an update reads the statements of each security 7 days after their last reading; at every update, it reads them each time. The statements of a security take two requests, 11 calls of the daily budget (10 for the fundamentals, 1 for the daily prices). New results wait beside each study until a member reviews them; they never change a study.
 statements-label = Fetch the statements
 statements-weekly = Once a week
 statements-daily = At every update
@@ -185,6 +187,14 @@ runs-failed-rates = { $count ->
         [one] and 1 rate
        *[other] and { $count } rates
     }
+runs-done-statements = { $count ->
+        [one] The statements of one security were not read.
+       *[other] The statements of { $count } securities were not read.
+    }
+runs-failed-statements-count = { $count ->
+        [one] and the statements of 1 security
+       *[other] and the statements of { $count } securities
+    }
 runs-log = Last 30 updates
 runs-none = There is no update yet.
 runs-start-time = Start
@@ -204,6 +214,7 @@ runs-last-stopped = Last update stopped before its end: { $cause }.
 runs-failed-with = { $cause }: { $symbols }
 runs-failed-splits = Split feed, { $cause }: { $symbols }
 runs-failed-statements = Statements, { $cause }: { $symbols }
+runs-failed-statements-plan = Statements not in the EODHD subscription: { $symbols }
 runs-failed-rate = Rate { $currency } to CHF, { $cause }
 runs-sessions = Sessions brought
 runs-sessions-range = { $first } to { $last }

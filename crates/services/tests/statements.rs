@@ -218,6 +218,16 @@ async fn the_budget_holds_the_statements_before_they_leave() {
         .map(|f| (f.symbol.as_str(), f.phase.as_str(), f.cause.as_str()))
         .collect();
     assert_eq!(failed, [("BUDG.SW", "statements", "budget_reached")]);
+    // Its prices were read: a failure of the statements alone leaves it updated.
+    assert_eq!(run.updated, 1);
+    // E04-REQ-46 — "budget reached" says nothing of the ticker: the next run asks again.
+    here.services
+        .save_daily_budget(&here.anna, 10_000)
+        .await
+        .unwrap();
+    let run = here.update().await;
+    assert_eq!(run.stop, None);
+    assert_eq!(fundamentals_asked(&here, "BUDG.SW"), 2);
     here.db.remove().await;
 }
 
@@ -548,6 +558,35 @@ async fn a_typed_figure_fetched_again_unchanged_waits_for_nothing() {
         .collect();
     assert_eq!(waiting, [("sales", 2023)]);
     assert_eq!(view.new_data.newest_year(), None, "a revised figure");
+
+    // A member types 1300; the provider then says 1300 too: no revision, nothing waits.
+    let lock = here.services.take_lock(&here.anna, id).await.unwrap();
+    let figure = Entry::Figure {
+        figure: "sales".to_string(),
+        year: 2023,
+        value: Some("1300".to_string()),
+    };
+    here.services
+        .enter(&here.anna, id, lock.token, lock.version, &figure)
+        .await
+        .unwrap();
+    here.services
+        .end_lock(&here.anna, id, lock.token)
+        .await
+        .unwrap();
+    assert_eq!(revisions().await, 4);
+    years[2] = ("2023-12-31", "1300", "480", "CHF");
+    here.eodhd
+        .serve("TYPE.SW", company(&years, &[], &[]), yearly_bars());
+    a_week_later(&here);
+    here.update().await;
+    assert_eq!(
+        revisions().await,
+        4,
+        "the provider says what the member typed"
+    );
+    let view = here.services.study(&here.anna, id).await.unwrap();
+    assert!(!view.new_data.waiting(), "{:?}", view.new_data);
     here.db.remove().await;
 }
 
@@ -600,7 +639,9 @@ async fn statements_wait_for_the_split_feed_and_a_refused_plan_ends_their_phase(
             ("FFF.SW", "statements_not_in_plan"),
         ]
     );
-    // A failure is due again at the next run (E04-REQ-46); a success is not.
+    // A security whose statements were not asked, or whose phase ended before it, is due again
+    // at the next run (E04-REQ-46). An answer about the ticker counts as a reading: a lasting
+    // refusal costs its 11 calls once a week, not at every run.
     for ticker in ["CCC.SW", "DDD.SW", "EEE.SW"] {
         here.eodhd.fail_fundamentals(ticker, None);
     }
@@ -610,12 +651,24 @@ async fn statements_wait_for_the_split_feed_and_a_refused_plan_ends_their_phase(
     for ticker in ["AAA.SW", "FFF.SW"] {
         assert_eq!(fundamentals_asked(&here, ticker), 2, "{ticker}");
     }
-    // A refused request was sent and counts.
-    assert_eq!(fundamentals_asked(&here, "CCC.SW"), 3);
+    for ticker in ["CCC.SW", "DDD.SW", "EEE.SW"] {
+        assert_eq!(
+            fundamentals_asked(&here, ticker),
+            2,
+            "{ticker}: refused a day ago"
+        );
+    }
     assert_eq!(
         fundamentals_asked(&here, "BBB.SW"),
         1,
         "its split still waits"
+    );
+    here.clock.advance(SignedDuration::from_hours(6 * 24));
+    here.update().await;
+    assert_eq!(
+        fundamentals_asked(&here, "CCC.SW"),
+        3,
+        "7 days after the refusal"
     );
     here.db.remove().await;
 }

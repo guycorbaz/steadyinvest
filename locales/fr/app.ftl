@@ -148,9 +148,11 @@ pause-length-rates = { $currencies ->
         [one] Ce temps compte une requête pour le cours de la monnaie utilisée.
        *[other] Ce temps compte une requête pour le cours de chacune des { $currencies } monnaies utilisées.
     }
+pause-length-daily = Ce temps compte les comptes de chaque titre, deux requêtes chacun, lus à chaque mise à jour.
+pause-length-weekly = Les comptes lus une fois par semaine ajoutent deux requêtes pour chaque titre dont les comptes sont dus.
 
 statements-title = Comptes des sociétés
-statements-explanation = Une mise à jour lit les comptes d'un titre une fois par semaine : 7 jours après leur dernière lecture. Ils coûtent 10 appels chacun. Les nouveaux résultats attendent à côté de chaque étude qu'un membre les examine ; ils ne changent jamais une étude.
+statements-explanation = Une fois par semaine, une mise à jour lit les comptes de chaque titre 7 jours après leur dernière lecture ; à chaque mise à jour, elle les lit chaque fois. Les comptes d'un titre demandent deux requêtes, 11 appels du budget quotidien (10 pour les comptes, 1 pour les cours quotidiens). Les nouveaux résultats attendent à côté de chaque étude qu'un membre les examine ; ils ne changent jamais une étude.
 statements-label = Lire les comptes
 statements-weekly = Une fois par semaine
 statements-daily = À chaque mise à jour
@@ -184,6 +186,14 @@ runs-failed-rates = { $count ->
         [one] et 1 cours
        *[other] et { $count } cours
     }
+runs-done-statements = { $count ->
+        [one] Les comptes d'un titre n'ont pas été lus.
+       *[other] Les comptes de { $count } titres n'ont pas été lus.
+    }
+runs-failed-statements-count = { $count ->
+        [one] et les comptes d'un titre
+       *[other] et les comptes de { $count } titres
+    }
 runs-log = Les 30 dernières mises à jour
 runs-none = Il n'y a encore aucune mise à jour.
 runs-start-time = Début
@@ -203,6 +213,7 @@ runs-last-stopped = La dernière mise à jour s'est arrêtée avant la fin : { $
 runs-failed-with = { $cause } : { $symbols }
 runs-failed-splits = Liste des splits, { $cause } : { $symbols }
 runs-failed-statements = Comptes, { $cause } : { $symbols }
+runs-failed-statements-plan = Comptes hors de l'abonnement EODHD : { $symbols }
 runs-failed-rate = Cours { $currency } en CHF, { $cause }
 runs-sessions = Séances apportées
 runs-sessions-range = du { $first } au { $last }

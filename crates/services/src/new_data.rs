@@ -52,7 +52,18 @@ impl NewData {
 /// counts as used. A yearly high or low waits only for a year that has a statement figure: the
 /// price range of the year under way moves with every run and is no result. A period is new by
 /// the fiscal year it covers, never by a filing date.
+///
+/// A study typed by hand pins no provider fact: there, a year waits only when it is later than the
+/// latest year of the study, and its typed figures are not compared with the provider's.
 pub fn new_data(facts: &[YearlyFact], used: &HashSet<Uuid>) -> NewData {
+    let typed_by_hand = !facts
+        .iter()
+        .any(|f| f.provider != TYPED && used.contains(&f.id));
+    let latest_year = facts
+        .iter()
+        .filter(|f| used.contains(&f.id))
+        .filter_map(|f| f.period.parse::<i32>().ok())
+        .max();
     let mut figures: BTreeMap<(i32, usize), Vec<&YearlyFact>> = BTreeMap::new();
     let mut statement_years = HashSet::new();
     let mut used_statement_years = HashSet::new();
@@ -91,6 +102,9 @@ pub fn new_data(facts: &[YearlyFact], used: &HashSet<Uuid>) -> NewData {
             continue;
         }
         if !STATEMENT_KINDS.contains(&kind) && !statement_years.contains(year) {
+            continue;
+        }
+        if typed_by_hand && latest_year.is_none_or(|latest| *year <= latest) {
             continue;
         }
         waiting.push(WaitingFact {
@@ -245,15 +259,18 @@ mod tests {
 
     #[test]
     fn a_typed_figure_counts_as_used_and_a_later_provider_revision_waits() {
+        // A study from a fetch: it pins the provider's sales.
         let typed = [
             fact(1, "eps", "2024", 1, "eodhd"),
             fact(2, "eps", "2024", 2, TYPED),
+            fact(4, "sales", "2024", 1, "eodhd"),
         ];
-        let used: HashSet<Uuid> = [Uuid::from_u128(2)].into();
+        let used: HashSet<Uuid> = [2, 4].map(Uuid::from_u128).into();
         assert!(!new_data(&typed, &used).waiting());
         let restated = [
             typed[0].clone(),
             typed[1].clone(),
+            typed[2].clone(),
             fact(3, "eps", "2024", 3, "eodhd"),
         ];
         let data = new_data(&restated, &used);
@@ -261,6 +278,27 @@ mod tests {
         assert_eq!(data.newest_year(), None, "a revised figure, not a new year");
         // A typed figure that the study no longer uses (an undo) is no new result.
         assert!(!new_data(&[fact(9, "eps", "2023", 1, TYPED)], &HashSet::new()).waiting());
+    }
+
+    #[test]
+    fn a_study_typed_by_hand_waits_only_for_a_later_year() {
+        let facts = [
+            fact(1, "sales", "2023", 1, TYPED),
+            fact(2, "sales", "2024", 1, TYPED),
+            // Fetched later by another member: other values for the years the study typed.
+            fact(3, "sales", "2022", 1, "eodhd"),
+            fact(4, "sales", "2023", 2, "eodhd"),
+            fact(5, "sales", "2024", 2, "eodhd"),
+            fact(6, "sales", "2025", 1, "eodhd"),
+            fact(7, "high_price", "2025", 1, "eodhd"),
+        ];
+        let used: HashSet<Uuid> = [1, 2].map(Uuid::from_u128).into();
+        let data = new_data(&facts, &used);
+        let found: Vec<_> = data.facts.iter().map(|f| (f.kind, f.year)).collect();
+        assert_eq!(found, [("sales", 2025), ("high_price", 2025)]);
+        assert_eq!(data.newest_year(), Some(2025));
+        // A study that pins nothing yet has no year to follow.
+        assert!(!new_data(&facts, &HashSet::new()).waiting());
     }
 
     #[test]

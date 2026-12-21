@@ -1,8 +1,14 @@
 // The log of the runs in words (E04-REQ-19, 20): each security once, whatever its phases say.
 import type { Run } from './commands.ts';
 
-/** How many securities were not updated: one that failed in two phases counts once. */
-export const failedCount = (run: Run): number => new Set(run.failed.map((f) => f.symbol)).size;
+/** How many securities were not updated: one that failed in two phases counts once. A failure of
+ * the statements alone leaves the security updated: it counts apart, as the rates do. */
+export const failedCount = (run: Run): number =>
+	new Set(run.failed.filter((f) => f.phase !== 'statements').map((f) => f.symbol)).size;
+
+/** How many securities did not get their statements (E04-REQ-61). */
+export const statementsFailedCount = (run: Run): number =>
+	new Set(run.failed.filter((f) => f.phase === 'statements').map((f) => f.symbol)).size;
 
 export type Failures = { cause: string; splits: boolean; statements: boolean; symbols: string[] };
 
@@ -42,9 +48,14 @@ function trim(whole: string, fraction: string): string {
 	return shown === '' ? whole : `${whole}.${shown}`;
 }
 
-/** E04-REQ-101 — the length of a run: two requests a security (its split feed, its prices) and
- * one a currency in use (its rate to CHF), each after the pause of a run; the answers themselves are
- * left out. In seconds. */
-export function runLength(securities: number, pause: number, currencies = 0): number {
-	return (securities * 2 + currencies) * pause;
+/** E04-REQ-101 — the length of a run: two requests a security (its split feed, its prices), two
+ * more when its statements are read at every run (E04-REQ-62), and one a currency in use (its rate
+ * to CHF), each after the pause of a run; the answers themselves are left out. In seconds. */
+export function runLength(
+	securities: number,
+	pause: number,
+	currencies = 0,
+	statementsDaily = false
+): number {
+	return (securities * (statementsDaily ? 4 : 2) + currencies) * pause;
 }

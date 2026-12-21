@@ -23,7 +23,7 @@
 	import Choice from '#lib/Choice.svelte';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
-	import { failedCount, failures, rateText, runLength } from '#lib/runs.ts';
+	import { failedCount, failures, rateText, runLength, statementsFailedCount } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { splitText } from '#lib/verdict.ts';
 	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
@@ -109,9 +109,11 @@
 		await session.attempt(read);
 	}
 
-	/** The words of a group of failures: the split feed, the statements, or the prices. */
-	function failureId(one: { splits: boolean; statements: boolean }): string {
+	/** The words of a group of failures: the split feed, the statements, or the prices. The end
+	 * of the statements phase reads as one sentence, not as "Statements, statements…". */
+	function failureId(one: { splits: boolean; statements: boolean; cause: string }): string {
 		if (one.splits) return 'runs-failed-splits';
+		if (one.statements && one.cause === 'statements_not_in_plan') return 'runs-failed-statements-plan';
 		return one.statements ? 'runs-failed-statements' : 'runs-failed-with';
 	}
 
@@ -125,15 +127,22 @@
 	/** E04-REQ-101 — about how long a run lasts, in minutes from one minute on, rounded up as in
 	 * the administrator manual. */
 	function lengthText(state: RunState): string {
-		const seconds = runLength(state.securities, state.run_pause, state.rates.length);
+		const seconds = runLength(
+			state.securities,
+			state.run_pause,
+			state.rates.length,
+			state.statements_daily
+		);
 		const securities = count(state.securities);
 		const length =
 			seconds < 60
 				? t('pause-length-seconds', { securities, seconds: count(seconds) })
 				: t('pause-length-minutes', { securities, minutes: count(Math.ceil(seconds / 60)) });
-		if (state.rates.length === 0) return length;
 		// A number, not text: the sentence takes its plural from it.
-		return `${length} ${t('pause-length-rates', { currencies: state.rates.length })}`;
+		const rates =
+			state.rates.length === 0 ? '' : t('pause-length-rates', { currencies: state.rates.length });
+		const statements = t(state.statements_daily ? 'pause-length-daily' : 'pause-length-weekly');
+		return [length, rates, statements].filter((part) => part !== '').join(' ');
 	}
 
 	async function saveBudget() {
@@ -218,12 +227,19 @@
 		// The discriminator rule: the result is this run's only if it bears its identifier.
 		const run = found?.runs.find((r) => r.id === started);
 		if (!run) return;
-		// Securities and rates are counted apart (E04-REQ-55).
+		// Securities, rates and statements are counted apart (E04-REQ-55, 61).
 		const rates = run.rates_failed.length;
+		const statements = statementsFailedCount(run);
 		const ended = run.stop
 			? t('runs-stopped', { cause: cause(run.stop) })
 			: t('runs-done', { updated: run.updated, failed: failedCount(run) });
-		made = rates === 0 ? ended : `${ended} ${t('runs-done-rates', { count: rates })}`;
+		made = [
+			ended,
+			rates === 0 ? '' : t('runs-done-rates', { count: rates }),
+			statements === 0 ? '' : t('runs-done-statements', { count: statements })
+		]
+			.filter((part) => part !== '')
+			.join(' ');
 	}
 
 	const cause = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
@@ -503,11 +519,14 @@
 										{count(0)}
 									{:else}
 										<details>
-											<!-- Securities, then the rates apart (E04-REQ-55). -->
+											<!-- Securities, then the rates and the statements apart (E04-REQ-55, 61). -->
 											<summary class="cursor-pointer">
 												{count(failedCount(run))}
 												{#if run.rates_failed.length > 0}
 													{t('runs-failed-rates', { count: run.rates_failed.length })}
+												{/if}
+												{#if statementsFailedCount(run) > 0}
+													{t('runs-failed-statements-count', { count: statementsFailedCount(run) })}
 												{/if}
 											</summary>
 											<ul class="mt-1 space-y-1">

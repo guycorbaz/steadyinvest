@@ -3,7 +3,8 @@
 // copy of `docker/eodhd-stand-in`). With the statements at every update, a run of RSLT.SW brings
 // 2026: the draft study keeps its values and says that 2026 results are available, "Review" lists
 // them, and the studies and the watchlist mark it, in both languages (E04-REQ-62, 67, 68, 71).
-// The statements go back to once a week and RSLT.SW leaves the watchlist at the end.
+// The statements go back to once a week, RSLT.SW leaves the watchlist and the stand-in serves
+// its first statements again after the test, whether it passed or not.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
@@ -13,9 +14,14 @@ test.skip(
 	'EODHD_ANSWERS names the copy of docker/eodhd-stand-in that this test changes: run it with docker/test-image.sh'
 );
 
+const statementsFile = () => `${process.env.EODHD_ANSWERS}/fundamentals/RSLT.SW`;
+/** The statements of RSLT.SW as the stand-in serves them before the test. */
+let served = '';
+
 /** The statements of RSLT.SW with the year 2026 added, constructed as the earlier years. */
 function publish2026() {
-	const file = `${process.env.EODHD_ANSWERS}/fundamentals/RSLT.SW`;
+	const file = statementsFile();
+	served = readFileSync(file, 'utf8');
 	const company = JSON.parse(readFileSync(file, 'utf8'));
 	const end = '2026-12-31';
 	const financials = company.Financials;
@@ -45,6 +51,27 @@ async function statementsAtEveryUpdate(page: Page, daily: boolean) {
 	await page.getByRole('button', { name: 'Enregistrer la fréquence' }).click();
 	await expect(page.getByText(/^La fréquence est enregistrée\./)).toBeVisible();
 }
+
+// Whatever happened, the later tests meet what they met before: the statements of RSLT.SW as
+// served, once a week, RSLT.SW out of the watchlist, Anna in French.
+test.afterEach(async ({ browser }) => {
+	if (served !== '') writeFileSync(statementsFile(), served);
+	const page = await browser.newPage();
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+	await page.getByLabel(/^(Langue|Language)$/).selectOption('fr');
+	await expect(page.getByLabel('Langue')).toBeVisible();
+	await statementsAtEveryUpdate(page, false);
+	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
+	const remove = page.getByRole('button', { name: 'Retirer RSLT.SW de la liste de suivi' });
+	// The list is read once the page shows: count its button only after that.
+	await page.waitForLoadState('networkidle');
+	if ((await remove.count()) > 0) {
+		await remove.click();
+		await expect(page.getByText(/^RSLT\.SW n'est plus dans la liste de suivi/)).toBeVisible();
+	}
+	await page.close();
+});
 
 /** The marks that the page shows: a list holds one form for phones and one for wider screens. */
 const marks = (page: Page) => page.locator('[data-new-data]').filter({ visible: true });
@@ -114,9 +141,5 @@ test('new results wait beside a study and change nothing', async ({ page }) => {
 	await expect(band.getByRole('columnheader', { name: 'Waiting' })).toBeVisible();
 	await page.getByLabel('Language').selectOption('fr');
 
-	// Once a week again, and out of the watchlist.
-	await statementsAtEveryUpdate(page, false);
-	await menu.getByRole('link', { name: 'Liste de suivi' }).click();
-	await page.getByRole('button', { name: 'Retirer RSLT.SW de la liste de suivi' }).click();
-	await expect(page.getByText(/^RSLT\.SW n'est plus dans la liste de suivi/)).toBeVisible();
+	// Once a week again and out of the watchlist: after the test, whatever happened.
 });

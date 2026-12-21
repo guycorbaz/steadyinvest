@@ -944,4 +944,3 @@ mod guard {
         refuse_a_real_provider("https://api.twelvedata.com/time_series?symbol=X");
     }
 }
-

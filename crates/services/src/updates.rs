@@ -569,7 +569,16 @@ impl Work {
             // profile, and its statements stay with the members.
             securities.retain(|s| s.fetched);
             if !self.job.statements_daily().await.map_err(&failure)? {
-                let fetched = self.job.statements_fetched().await.map_err(&failure)?;
+                let answered: Vec<&str> = Cause::ALL
+                    .into_iter()
+                    .filter(|c| c.answers_for_the_ticker())
+                    .map(Cause::code)
+                    .collect();
+                let fetched = self
+                    .job
+                    .statements_fetched(&answered)
+                    .await
+                    .map_err(&failure)?;
                 let days = self.services.days().await.map_err(|e| {
                     tracing::error!(run = %self.run, error = %e, "the days of a run cannot be read");
                     Cause::Server

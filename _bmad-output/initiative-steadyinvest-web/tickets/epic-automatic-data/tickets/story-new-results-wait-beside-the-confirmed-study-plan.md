@@ -11,7 +11,7 @@ risk: high
 review: external
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -89,6 +89,14 @@ context:
 - 2026-12-21: the Statements cause in the run log is a third group of `failures()` (`runs-failed-statements`), so that "Split feed" keeps its meaning.
 
 ## Review Triage Log
+
+- 2026-12-21, pass 1: two independent reviews of PR #333 at 84b7a61 found no important defect. The lead's list was fixed:
+  - Guard (own commit): `Services::new` takes the EODHD address, so there is no default. The `testing` feature of ingestion (enabled by the tests only, not by the release build) panics on eodhd.com and api.twelvedata.com. CI maps both hosts to 127.0.0.1.
+  - Counts: a statements failure alone leaves its security updated. It counts apart in the log and the end message; the watchlist is unchanged.
+  - Run length counts the daily statements and names the weekly ones. The statements text says both choices and 11 calls.
+  - A hand-typed study waits only for a year later than its latest year (unit test). A provider value equal to the latest typed value adds no revision (`statements.rs`).
+  - An answer about the ticker counts as a reading for the 7-day rule. Budget and the end of the phase retry (tests).
+  - `aria-controls` target always rendered. Browser test reset in `afterEach`. `bandText` unit test with `year: null`. One sentence for `statements_not_in_plan`. Manuals updated (not found, order after the rates, counts, length).
 
 ## Design Notes
 

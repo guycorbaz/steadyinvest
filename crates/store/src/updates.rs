@@ -507,15 +507,22 @@ impl JobStore {
     }
 
     /// When the statements of each security were last fetched: by a member's fetch, or by a
-    /// statements phase without failure (E04-REQ-61). A security never fetched is not listed.
-    pub async fn statements_fetched(&self) -> Result<HashMap<Uuid, Timestamp>, StoreError> {
+    /// statements phase without failure or whose failure is an answer about the ticker, one of
+    /// `answered` (E04-REQ-61): a lasting refusal costs 11 calls once a week, not at every run. A
+    /// security never fetched is not listed.
+    pub async fn statements_fetched(
+        &self,
+        answered: &[&str],
+    ) -> Result<HashMap<Uuid, Timestamp>, StoreError> {
         let rows: Vec<(Uuid, Option<jiff_sqlx::Timestamp>)> = sqlx::query_as(
             "SELECT s.id, GREATEST( \
                (SELECT max(f.fetched_at) FROM security_fetches f WHERE f.security_id = s.id), \
                (SELECT max(r.recorded_at) FROM run_results r WHERE r.security_id = s.id \
-                 AND r.phase = 'statements' AND r.cause IS NULL)) AS at \
+                 AND r.phase = 'statements' \
+                 AND (r.cause IS NULL OR r.cause = ANY($1)))) AS at \
              FROM securities s",
         )
+        .bind(answered)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -783,13 +790,17 @@ impl Store {
     }
 
     /// The last runs, the latest first (E04-REQ-20).
+    /// "Updated" counts the splits and the prices: a failure of the statements alone leaves its
+    /// security updated, and is counted apart (E04-REQ-61).
     pub async fn last_runs(&self, count: i64) -> Result<Vec<RunLine>, StoreError> {
         let rows = sqlx::query(
             "SELECT r.id, r.kind, r.started_at, e.ended_at, e.stop, \
              (SELECT coalesce(sum(c.calls), 0) FROM provider_calls c WHERE c.run_id = r.id) \
                AS calls, \
              (SELECT count(*) FROM (SELECT FROM run_results x WHERE x.run_id = r.id \
-               GROUP BY x.security_id HAVING count(x.cause) = 0 AND bool_or(x.phase = 'prices')) y) \
+               GROUP BY x.security_id \
+               HAVING count(x.cause) FILTER (WHERE x.phase <> 'statements') = 0 \
+               AND bool_or(x.phase = 'prices')) y) \
                AS updated, \
              (SELECT min(b.first_session) FROM (SELECT first_session FROM run_results x \
                WHERE x.run_id = r.id UNION ALL SELECT first_session FROM rate_results z \
