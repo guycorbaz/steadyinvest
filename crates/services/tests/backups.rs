@@ -55,9 +55,10 @@ async fn thirty_nights_are_kept_and_requested_backups_stay() {
     assert!(services.nightly_backup().await.unwrap().is_none());
     let requested = services.request_backup(&anna).await.unwrap();
     for _ in 0..30 {
-        clock.advance(SignedDuration::from_hours(17)); // 01:00
+        // 00:00 UTC: before 03:00 in Zurich, in winter and in summer (E04-REQ-39).
+        clock.advance(SignedDuration::from_hours(16));
         assert!(services.nightly_backup().await.unwrap().is_none());
-        clock.advance(SignedDuration::from_hours(7));
+        clock.advance(SignedDuration::from_hours(8));
         services.nightly_backup().await.unwrap().unwrap();
     }
     let files = backups.list().await.unwrap();
@@ -65,6 +66,36 @@ async fn thirty_nights_are_kept_and_requested_backups_stay() {
     assert_eq!(nightly.len(), 30);
     assert!(!files.contains(&first), "the oldest is gone");
     assert!(files.contains(&requested));
+    db.remove().await;
+}
+
+/// E04-REQ-39 — the nightly backup is due at 03:00 in the installation's zone: Europe/Zurich
+/// until an administrator saves one, then the saved zone.
+#[tokio::test]
+async fn the_nightly_backup_follows_the_installation_zone() {
+    let (db, services, clock) = installation().await;
+    let services = services.with_backups(quick(db.backups()));
+    let anna = caller(&services, &set_up(&services).await).await;
+    // 08:00 UTC on 14.03.2027: the night is made up for.
+    services.nightly_backup().await.unwrap().unwrap();
+    // 03:00 in Tokyo is 18:00 UTC; Zurich waits until 02:00 UTC.
+    clock.advance(SignedDuration::from_hours(10));
+    assert!(services.nightly_backup().await.unwrap().is_none());
+    services
+        .save_schedule(&anna, None, "Asia/Tokyo")
+        .await
+        .unwrap();
+    assert!(services.nightly_backup().await.unwrap().is_some());
+    assert!(services.nightly_backup().await.unwrap().is_none());
+    // Back to Zurich: the backup of 18:00 UTC serves its night there too, until 02:00 UTC.
+    services
+        .save_schedule(&anna, None, "Europe/Zurich")
+        .await
+        .unwrap();
+    clock.advance(SignedDuration::from_hours(7)); // 01:00 UTC
+    assert!(services.nightly_backup().await.unwrap().is_none());
+    clock.advance(SignedDuration::from_hours(1));
+    assert!(services.nightly_backup().await.unwrap().is_some());
     db.remove().await;
 }
 

@@ -10,8 +10,11 @@ use steadyinvest_store::{BackupFile, BackupRun, Backups, Kind, latest_structure}
 use tokio::task::JoinHandle;
 
 pub const NIGHTLY_KEPT: usize = 30;
-/// Universal time: three or four in the morning in Switzerland.
-const NIGHTLY_HOUR: i8 = 2;
+/// The hour of the nightly backup in the installation's zone (E04-REQ-39): before the 06:00 that
+/// the scheduled run suggests, and an hour that exists once on both nights the clock changes in
+/// Europe (02:00 to 02:59 is skipped in spring and repeated in autumn). It was 02:00 UTC, three or
+/// four in the morning in Switzerland.
+const NIGHTLY_HOUR: i8 = 3;
 /// The reason of a backup that the server's stop cut short. The page names it in its language.
 pub const STOPPED: &str = "stopped with the server";
 /// After a failed nightly backup.
@@ -29,11 +32,14 @@ pub struct BackupState {
 /// A requested backup on its way: the file, or why there is none.
 pub type StartedBackup = JoinHandle<Result<BackupFile, Refusal>>;
 
-/// The latest moment at which a nightly backup was due. Its own schedule, in universal time, on
-/// the helper of the scheduled run; story 4 moves it to the installation's zone (E04-REQ-39).
-fn last_due(now: Timestamp) -> Option<Timestamp> {
+/// PURE: the latest moment at which a nightly backup was due, in the installation's zone, on the
+/// helper of the scheduled run: the first moment at or after 03:00 of a day. A backup at or after
+/// it serves the night, so a night without the server is made up for at the next start, and a
+/// change of zone moves the due moment by at most a day: at worst one backup more, never a night
+/// left out.
+fn last_due(now: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
     let at = jiff::civil::time(NIGHTLY_HOUR, 0, 0, 0);
-    crate::days::last_arrival(at, &TimeZone::UTC, now).map(|(_, due)| due)
+    crate::days::last_arrival(at, zone, now).map(|(_, due)| due)
 }
 
 impl Services {
@@ -162,8 +168,9 @@ impl Services {
         let now = self.clock.now();
         let files = self.backups()?.list().await.unwrap_or_default();
         let last = self.find_last_run(Some(Kind::Nightly), &files).await?;
+        let zone = self.days().await?.zone;
         let wait = last.is_some_and(|run| {
-            let done = last_due(now).is_none_or(|due| run.at >= due);
+            let done = last_due(now, &zone).is_none_or(|due| run.at >= due);
             match run.result {
                 Ok(_) => done,
                 // It did not fail: the next server writes it at once.
@@ -242,16 +249,59 @@ impl Services {
 mod tests {
     use super::*;
 
+    fn zone(name: &str) -> TimeZone {
+        TimeZone::get(name).unwrap()
+    }
+
+    /// E04-REQ-39 — 03:00 in the installation's zone, in winter, in summer and on both nights the
+    /// clock changes; a leap day; another zone.
     #[test]
-    fn a_backup_is_due_at_two_every_night() {
+    fn a_backup_is_due_at_three_every_night_in_the_zone() {
+        let zurich = zone("Europe/Zurich");
         for (now, due) in [
-            ("2027-03-14T01:59:59Z", "2027-03-13T02:00:00Z"),
-            ("2027-03-14T02:00:00Z", "2027-03-14T02:00:00Z"),
-            ("2027-03-14T23:00:00Z", "2027-03-14T02:00:00Z"),
+            // Winter: 03:00 is 02:00 UTC.
+            ("2027-01-15T01:59:59Z", "2027-01-14T02:00:00Z"),
+            ("2027-01-15T02:00:00Z", "2027-01-15T02:00:00Z"),
+            ("2027-01-15T23:30:00Z", "2027-01-15T02:00:00Z"),
+            // Summer: 01:00 UTC.
+            ("2027-07-15T01:00:00Z", "2027-07-15T01:00:00Z"),
+            // 28 March 2027: 02:00 to 02:59 is skipped, 03:00 summer time comes once.
+            ("2027-03-28T01:00:00Z", "2027-03-28T01:00:00Z"),
+            ("2027-03-28T00:59:59Z", "2027-03-27T02:00:00Z"),
+            // 31 October 2027: 02:00 to 02:59 is repeated, 03:00 winter time comes once.
+            ("2027-10-31T01:59:59Z", "2027-10-30T01:00:00Z"),
+            ("2027-10-31T02:00:00Z", "2027-10-31T02:00:00Z"),
             ("2028-03-01T00:30:00Z", "2028-02-29T02:00:00Z"),
         ] {
-            let found = last_due(now.parse().unwrap()).unwrap();
+            let found = last_due(now.parse().unwrap(), &zurich).unwrap();
             assert_eq!(found, due.parse::<Timestamp>().unwrap(), "{now}");
+        }
+        let york = zone("America/New_York");
+        let found = last_due("2027-01-15T07:59:59Z".parse().unwrap(), &york).unwrap();
+        assert_eq!(found, "2027-01-14T08:00:00Z".parse::<Timestamp>().unwrap());
+    }
+
+    /// A change of zone moves the due moment by at most a day: a backup made under the old zone
+    /// serves the night or the next one is due within a day, never two nights later.
+    #[test]
+    fn a_change_of_zone_leaves_no_night_out() {
+        let (zurich, york) = (zone("Europe/Zurich"), zone("America/New_York"));
+        let start: Timestamp = "2027-01-15T02:00:00Z".parse().unwrap();
+        for minutes in (0..72 * 60).step_by(17) {
+            let backup = start + jiff::SignedDuration::from_mins(minutes);
+            for (old, new) in [(&zurich, &york), (&york, &zurich)] {
+                // The backup served the night of the old zone at that moment.
+                assert!(last_due(backup, old).is_some_and(|due| due <= backup));
+                // Under the new zone, the next backup is due within a day and an hour of it.
+                let mut later = backup;
+                while last_due(later, new).is_some_and(|due| due <= backup) {
+                    later += jiff::SignedDuration::from_mins(10);
+                }
+                assert!(
+                    later - backup <= jiff::SignedDuration::from_hours(25),
+                    "{backup}"
+                );
+            }
         }
     }
 }

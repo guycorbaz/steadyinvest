@@ -95,7 +95,12 @@ pub struct Failure {
 impl Failure {
     /// `eodhd-<status>-constructed.json`: written from the documented statuses, never recorded.
     pub fn constructed(status: u16) -> Self {
-        let file = format!("tests/fixtures/eodhd-{status}-constructed.json");
+        Self::named(&status.to_string())
+    }
+
+    /// `eodhd-<name>-constructed.json`, such as `unreadable`: a 200 whose body is no JSON.
+    pub fn named(name: &str) -> Self {
+        let file = format!("tests/fixtures/eodhd-{name}-constructed.json");
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
@@ -323,6 +328,29 @@ impl Eodhd {
             }
             None => inner.failing.remove(symbol),
         };
+    }
+
+    /// Answer the next price requests for `symbol` with a body that is no JSON.
+    pub fn fail_unreadable(&self, symbol: &str) {
+        let failure = Failure::named("unreadable");
+        let mut inner = self.inner.lock().unwrap();
+        inner.failing.insert(symbol.to_string(), failure);
+    }
+
+    /// EODHD no longer knows `symbol`: its prices and its split feed answer 404, or knows it
+    /// again with `bars`.
+    pub fn know(&self, symbol: &str, bars: Option<Value>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.splits.remove(symbol);
+        match bars {
+            Some(bars) => inner.eod.insert(symbol.to_string(), bars),
+            None => inner.eod.remove(symbol),
+        };
+    }
+
+    /// The connection of the price requests for `symbol` is answered again.
+    pub fn reconnect(&self, symbol: &str) {
+        self.inner.lock().unwrap().dropped.remove(symbol);
     }
 
     /// Close the connection of the price requests for `symbol`: a failure of the network.

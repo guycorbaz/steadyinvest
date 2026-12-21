@@ -624,7 +624,11 @@
 		refusal = await edit.attempt(async () => {
 			const symbol = study?.symbol ?? '';
 			const outcome = await server.refreshPrice(id);
-			if (outcome.state === 'failed') throw new server.UpdateFailed(symbol, outcome);
+			if (outcome.state === 'failed') {
+				// The cause of the failure stands beside the price as well (E04-REQ-43).
+				await read();
+				throw new server.UpdateFailed(symbol, outcome);
+			}
 			if (outcome.state === 'going') {
 				done = t('one-going', { symbol });
 				return;
@@ -777,7 +781,9 @@
 	{/if}
 </div>
 <div role="status">
-	{#if done}<p class="mb-4 text-sm">{done}</p>{/if}
+	{#if refreshing && study}
+		<p class="mb-4 text-sm">{t('one-updating', { symbol: study.symbol })}</p>
+	{:else if done}<p class="mb-4 text-sm">{done}</p>{/if}
 </div>
 
 {#if study}
@@ -821,7 +827,7 @@
 			<dt class="text-muted">{t('study-price')}</dt>
 			<dd>
 				{#if study.price}
-					{t('study-price-of', {
+					{t(study.price.stale ? 'study-price-of-stale' : 'study-price-of', {
 						value: amount(study.price.value),
 						currency: study.price.currency,
 						date: shortDay(study.price.date)
@@ -853,6 +859,10 @@
 				})}
 			</p>
 		{/if}
+		{#if study.unknown_zone}
+			<!-- The age of the price counts from today in Europe/Zurich (story 3). -->
+			<p class="mt-3 text-sm">{t('days-zone-unknown', { zone: study.unknown_zone })}</p>
+		{/if}
 		{#if study.typed_currency}
 			<p class="mt-3 text-sm max-sm:hidden">
 				{t('study-typed-currency', { quote: study.quote_currency, typed: study.typed_currency })}
@@ -861,11 +871,13 @@
 		{#if changes}
 			<!-- E03-REQ-116 — no entry on a narrow screen: no "Edit", no typed price. -->
 			<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:hidden">
+				<!-- `aria-disabled`, not disabled, during the wait: the focus stays on the button, as on
+				     the watchlist; the status above says what goes on. -->
 				<button
 					type="button"
 					onclick={refresh}
-					disabled={refreshing}
-					class="rounded border border-field px-3 py-1 text-sm hover:bg-surface disabled:opacity-60"
+					aria-disabled={refreshing}
+					class="rounded border border-field px-3 py-1 text-sm hover:bg-surface aria-disabled:opacity-60"
 				>
 					{t('study-refresh-price')}
 				</button>
@@ -1159,8 +1171,8 @@
 										<button
 											type="button"
 											onclick={refresh}
-											disabled={refreshing}
-											class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface disabled:opacity-60"
+											aria-disabled={refreshing}
+											class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface aria-disabled:opacity-60"
 										>
 											{t('study-refresh-price')}
 										</button>

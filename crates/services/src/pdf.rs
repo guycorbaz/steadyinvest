@@ -10,12 +10,6 @@ use std::collections::BTreeMap;
 use steadyinvest_report::{Concern, NumberStyle, Setter, StudyPdf, render_study_pdf};
 use uuid::Uuid;
 
-/// The day of an instant, as the PDF dates recorded events: the UTC day, as every day the server
-/// states until an installation time zone exists (deferred-work).
-fn utc_day(at: jiff::Timestamp) -> jiff::civil::Date {
-    jiff::tz::TimeZone::UTC.to_datetime(at).date()
-}
-
 fn number_style(format: NumberFormat) -> NumberStyle {
     match format {
         NumberFormat::Apostrophe => NumberStyle::Apostrophe,
@@ -40,6 +34,10 @@ impl Services {
     pub async fn study_pdf(&self, caller: &Caller, id: Uuid) -> Result<StudyDocument, Refusal> {
         let member = caller.allowed(Permission::ReadStudies)?;
         let view = self.study(caller, id).await?;
+        // Every day of the PDF, the day it is printed included, in the installation's zone
+        // (E04-REQ-39).
+        let days = self.days().await?;
+        let day = |at: jiff::Timestamp| days.of(at);
         let study = engine_study(&view.stored, &view.judgment, &view.years);
         let facts = market_facts(
             view.price.as_ref(),
@@ -49,13 +47,13 @@ impl Services {
         let state = match (&view.validation, view.state()) {
             (Some(v), StudyState::Validated) => steadyinvest_report::StudyState::Validated {
                 by: v.by.clone(),
-                on: utc_day(v.at),
+                on: day(v.at),
             },
             (Some(v), StudyState::Changed) => steadyinvest_report::StudyState::Changed {
                 by: v.by.clone(),
-                on: utc_day(v.at),
+                on: day(v.at),
                 changed_by: view.stored.revision.author.clone(),
-                changed_on: utc_day(view.stored.revision.at),
+                changed_on: day(view.stored.revision.at),
             },
             _ => steadyinvest_report::StudyState::Draft,
         };
@@ -65,7 +63,7 @@ impl Services {
             .filter(|n| n.open_concern())
             .map(|n| Concern {
                 author: n.note.author.clone(),
-                on: utc_day(n.note.at),
+                on: day(n.note.at),
                 text: n.note.text.clone(),
             })
             .collect();
@@ -78,7 +76,7 @@ impl Services {
                     field.clone(),
                     Setter {
                         name: basis.author.clone(),
-                        on: utc_day(at),
+                        on: day(at),
                     },
                 ))
             })
@@ -90,13 +88,14 @@ impl Services {
             exchange: view.stored.exchange.as_deref(),
             statement_currency: view.stored.statement_currency.as_deref(),
             created_by: &view.stored.created_by,
-            created_on: utc_day(view.stored.created_at),
+            created_on: day(view.stored.created_at),
             state: &state,
             concerns: &concerns,
             setters: &setters,
             waiting_split: view.suspended(),
             revision: u64::try_from(view.stored.revision.number).unwrap_or(0),
-            printed_on: utc_day(self.clock.now()),
+            printed_on: day(self.clock.now()),
+            unknown_zone: days.unknown.as_deref(),
         };
         let catalogue = Catalogue::new(member.language);
         let bytes = render_study_pdf(&input, &catalogue);

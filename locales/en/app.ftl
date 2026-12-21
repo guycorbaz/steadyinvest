@@ -180,6 +180,7 @@ runs-calls = Calls
 runs-under-way = under way
 runs-unknown = —
 runs-stopped = Stopped: { $cause }
+runs-last-stopped = Last update stopped before its end: { $cause }.
 runs-failed-with = { $cause }: { $symbols }
 runs-failed-splits = Split feed, { $cause }: { $symbols }
 
@@ -229,6 +230,11 @@ watchlist-empty = No security is on the watchlist yet.
 watchlist-security = Security
 watchlist-price = Price
 watchlist-price-date = Date of the price
+watchlist-date-stale = { $date }, stale
+update-failed = Last update failed: { $cause }
+update-failed-splits = Last update failed: split feed, { $cause }
+update-not-found = Not found by the provider since { $date }. Updates of all securities leave it out until a member chooses "Fetch the company" for it again; "Update" still asks for it.
+days-zone-unknown = The saved time zone { $zone } is unknown to this server: days are counted in Europe/Zurich.
 watchlist-zone = Zone of the last validation
 watchlist-added = Added
 watchlist-added-by = By { $name }, { $date }
@@ -283,6 +289,7 @@ study-state-validated = Validated
 study-state-changed = Changed since validation
 study-price = Price
 study-price-of = { $value } { $currency } of { $date }
+study-price-of-stale = { $value } { $currency } of { $date }, stale
 study-trailing-eps = Earnings per share, last 12 months
 study-trailing-eps-of = { $value } { $currency }, to { $end }
 study-prepared = Created
@@ -443,6 +450,7 @@ error-run-going = { $kind ->
        *[other] A run is going
     }{ $covers ->
         [yes] , and it covers this security. Its result appears when it ends.
+        [maybe] . It may cover this security; if the price of this security has not changed once it has ended, try again.
        *[other] . Try again once it has ended.
     }
 error-empty-selection = Tick at least one security.
@@ -564,6 +572,7 @@ verdict-below-low = Forecast to review
 verdict-above-high = Above the forecast high
 verdict-zone-unknown = Zone unknown
 verdict-price = Price { $value } { $currency } of { $date }
+verdict-price-stale = Price { $value } { $currency } of { $date }, stale
 verdict-no-price = No price
 verdict-ratio = Upside/downside { $ratio }
 verdict-return = Projected return { $value } a year

@@ -38,7 +38,7 @@ pub struct RunSecurity {
     pub fetched: bool,
     /// The provider's code when it quotes in hundredths.
     pub listing_subunit: Option<String>,
-    /// The session to fetch from: the latest that a run stored; `None` while no run stored one.
+    /// The session to fetch from: the latest stored once a run read its prices; `None` before.
     pub since: Option<String>,
 }
 
@@ -55,6 +55,61 @@ pub struct RunLine {
     pub updated: i64,
     pub failed: Vec<FailedSecurity>,
     pub calls: i64,
+}
+
+/// What one run did for a security: each of its phases splits and prices, with the code of its
+/// cause, none when it went through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunOutcome {
+    pub run: Uuid,
+    pub started_at: Timestamp,
+    pub results: Vec<(String, Option<String>)>,
+}
+
+/// So many results of a security are read, newest first: enough for the runs in a row that mark a
+/// ticker not found, with runs that did not reach it in between.
+const OUTCOMES_READ: i64 = 64;
+
+/// What the runs said of each security since its latest fetch by a member, by symbol, newest run
+/// first: a fetch describes the security anew, and what the runs said of it before no longer
+/// stands (E04-REQ-48). A result recorded at the moment of the fetch or later counts, even from a
+/// run that started before it.
+async fn recent_outcomes(
+    pool: &PgPool,
+    symbol: Option<&str>,
+) -> Result<HashMap<String, Vec<RunOutcome>>, StoreError> {
+    let rows = sqlx::query(
+        "SELECT s.symbol, x.run_id, x.started_at, x.phase, x.cause \
+         FROM securities s \
+         CROSS JOIN LATERAL (SELECT y.run_id, q.started_at, q.id, y.phase, y.cause \
+           FROM run_results y JOIN runs q ON q.id = y.run_id \
+           WHERE y.security_id = s.id AND y.phase IN ('splits', 'prices') \
+           AND y.recorded_at >= coalesce((SELECT max(f.fetched_at) FROM security_fetches f \
+             WHERE f.security_id = s.id), '-infinity') \
+           ORDER BY q.started_at DESC, q.id DESC LIMIT $1) x \
+         WHERE $2::text IS NULL OR s.symbol = $2 \
+         ORDER BY s.symbol, x.started_at DESC, x.id DESC",
+    )
+    .bind(OUTCOMES_READ)
+    .bind(symbol)
+    .fetch_all(pool)
+    .await?;
+    let mut outcomes: HashMap<String, Vec<RunOutcome>> = HashMap::new();
+    for r in &rows {
+        let run: Uuid = r.try_get("run_id")?;
+        let started: jiff_sqlx::Timestamp = r.try_get("started_at")?;
+        let result = (r.try_get("phase")?, r.try_get("cause")?);
+        let runs = outcomes.entry(r.try_get("symbol")?).or_default();
+        match runs.last_mut() {
+            Some(last) if last.run == run => last.results.push(result),
+            _ => runs.push(RunOutcome {
+                run,
+                started_at: started.to_jiff(),
+                results: vec![result],
+            }),
+        }
+    }
+    Ok(outcomes)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,10 +221,12 @@ impl JobStore {
     /// Every followed or studied security, by symbol (E04-REQ-01): a study keeps its security in
     /// the runs even when the watchlist hides it.
     ///
-    /// `since` is the latest session that a run stored; `None` while no run stored a close for the
-    /// security, whose run then reaches 10 years back (E04-REQ-06; lead, 2026-12-21). A member's
-    /// fetch stores one session alone, whatever lies before it: starting there would leave the
-    /// years before it out for good. A typed price is no close.
+    /// `since` is the latest session stored once a run of the security has ended its price phase
+    /// without failure: the sessions that a run stored, and those stored before such a run, which
+    /// its answer covered whether or not it wrote a new row. `None` while no run did, and the run
+    /// then reaches 10 years back (E04-REQ-06; lead, 2026-12-21). A member's fetch stores one
+    /// session alone, whatever lies before it: starting there would leave the years before it out
+    /// for good. A typed price is no close.
     pub async fn securities_to_update(&self) -> Result<Vec<RunSecurity>, StoreError> {
         let rows = sqlx::query(
             "SELECT s.id, s.symbol, p.listing_subunit, p.quote_currency IS NOT NULL AS fetched, \
@@ -181,8 +238,11 @@ impl JobStore {
                ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
              LEFT JOIN LATERAL (SELECT quote_currency, listing_subunit FROM security_profiles x \
                WHERE x.security_id = s.id ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
-             CROSS JOIN LATERAL (SELECT \
-               max(period) FILTER (WHERE run_id IS NOT NULL) AS by_run FROM facts y \
+             CROSS JOIN LATERAL (SELECT max(r.recorded_at) AS at FROM run_results r \
+               WHERE r.security_id = s.id AND r.phase = 'prices' AND r.cause IS NULL) ok \
+             CROSS JOIN LATERAL (SELECT max(period) \
+               FILTER (WHERE run_id IS NOT NULL OR first_seen_at <= ok.at) AS by_run \
+               FROM facts y \
                WHERE y.security_id = s.id AND y.kind = 'price' AND y.provider <> $1) f \
              WHERE (w.kind = 'follow' OR t.id IS NOT NULL) \
              AND coalesce(p.quote_currency, t.quote_currency) IS NOT NULL \
@@ -204,6 +264,11 @@ impl JobStore {
             })
             .collect::<Result<_, sqlx::Error>>()
             .map_err(Into::into)
+    }
+
+    /// The recent runs of each security, newest first (`recent_outcomes`).
+    pub async fn recent_outcomes(&self) -> Result<HashMap<String, Vec<RunOutcome>>, StoreError> {
+        recent_outcomes(&self.pool, None).await
     }
 
     /// Store the facts that a run brought for a security: a new revision of each one whose value
@@ -271,6 +336,15 @@ impl Store {
     /// The database under the role of the job.
     pub fn job(&self) -> &JobStore {
         &self.job
+    }
+
+    /// The recent runs of each security, or of the one of `symbol`, newest first, for the
+    /// watchlist and the study.
+    pub async fn recent_outcomes(
+        &self,
+        symbol: Option<&str>,
+    ) -> Result<HashMap<String, Vec<RunOutcome>>, StoreError> {
+        recent_outcomes(&self.pool, symbol).await
     }
 
     /// What each phase of a run did for one security: the phase and the code of its cause, none

@@ -172,11 +172,11 @@ pub fn judgment_to_gate_state(value: Option<Money>) -> GateState {
 
 /// The current price → [`GateState`] (Guy's on-screen test 2026-10-01, FR12 / FR23): no price the
 /// engine can use ([`usable_price`]) → `Missing`; a price whose origin is stale — flagged by a
-/// failed refresh, or older than the age horizon on this read ([`crate::price_age`], marked by the
+/// failed refresh, or older than 7 calendar days on this read (E04-REQ-50, marked by the
 /// caller's read) — → `Stale` (the verdict degrades, as for a stale provider cell); a price whose
 /// date cannot be read has an unknown date → `Stale` too (owner decision C, Guy 2026-10-03 — its
 /// open gate is named « date inconnue », apart from « périmé »:
-/// [`crate::price_age::PriceAge::UnknownDate`]); otherwise `ValidatedFresh` — a fetched price is
+/// [`crate::price_age::price_date_known`]); otherwise `ValidatedFresh` — a fetched price is
 /// the owner's own gesture (he asked for the fetch), a typed one his own number.
 pub fn price_to_gate_state(price: Option<&PriceFact>) -> GateState {
     match price.map(|p| &p.origin) {
@@ -652,8 +652,8 @@ pub(crate) mod tests {
             GateState::Stale,
             "date unknown, stale (decision C)"
         );
-        // FR23 age horizon (2026-10-01): an origin the read marked aged is stale too, whatever
-        // its source — a typed price ages like a fetched one.
+        // E04-REQ-50: an origin the read marked aged is stale too, whatever its source — a typed
+        // price ages like a fetched one.
         assert_eq!(
             gate(Source::Manual, Freshness::Current, at, true),
             GateState::Stale

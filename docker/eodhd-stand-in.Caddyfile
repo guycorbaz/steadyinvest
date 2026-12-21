@@ -1,11 +1,19 @@
 # The stand-in for EODHD of the image test. "Refresh price" asks /eod from a date: it gets the
-# answer of refresh/, one session later than the fetch.
+# answer of refresh/, one session later than the fetch. A request of a run for the prices of CUT.SW
+# (with a date) gets no answer: the connection is closed, as on a cut network (epic 4, story 4).
 :80 {
-	root * /srv
+	@cut {
+		path /eod/CUT.SW
+		query from=*
+	}
 	@refresh {
 		path /eod/*
 		query from=*
 	}
-	rewrite @refresh /refresh{path}
-	file_server
+	route {
+		abort @cut
+		rewrite @refresh /refresh{path}
+		root * /srv
+		file_server
+	}
 }

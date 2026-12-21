@@ -64,11 +64,9 @@ pub struct PriceOrigin {
     pub session_date: Option<String>,
     /// `Stale` after a failed refresh (FR23); a successful refresh or a typed price is `Current`.
     pub freshness: Freshness,
-    /// The FR23 **age horizon**, applied at read time (owner decision 2026-10-01): `true` when the
-    /// price is older than the configured number of trading days on the day it is read
-    /// (`report::price_age::apply_price_age`). **Never serialized** — the age depends on today and
-    /// on a setting the owner can change, so it is recomputed on every read and can never be
-    /// persisted.
+    /// Stale on the day it is read (E04-REQ-50: its session more than 7 calendar days before
+    /// today in the installation's zone, `services::session_is_stale`). **Never serialized** — the
+    /// age depends on today, so it is recomputed on every read and can never be persisted.
     #[serde(skip)]
     pub aged: bool,
 }

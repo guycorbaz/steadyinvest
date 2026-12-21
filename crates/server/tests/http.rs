@@ -521,7 +521,10 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
     let provider = here.get("/app/provider", &admin).await;
     assert_eq!(provider.body, json!({ "key_saved": false }));
     let watchlist = here.get("/app/watchlist", &admin).await;
-    assert_eq!(watchlist.body, json!({ "securities": [] }));
+    assert_eq!(
+        watchlist.body,
+        json!({ "securities": [], "unknown_zone": null })
+    );
     let studies = here.get("/app/studies", &admin).await;
     assert_eq!(studies.body, json!({ "studies": [] }));
     here.db.remove().await;
@@ -812,6 +815,35 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     }
     assert_eq!(state["running"], false);
     assert_eq!(kinds, json!(["selection", "one", "one", "manual"]));
+    // E04-REQ-42, 45 — the watchlist line says why its last update failed.
+    let watchlist = here.get("/app/watchlist", &admin).await.body;
+    let line = &watchlist["securities"][0];
+    assert_eq!(line["symbol"], "HAND.SW");
+    let cause = json!({ "cause": "no_key", "splits": true });
+    assert_eq!(
+        (
+            &line["last_update"],
+            &line["stale"],
+            &line["not_found_since"]
+        ),
+        (&cause, &json!(false), &Value::Null)
+    );
+    let shown = here.get(&format!("/app/studies/{study}"), &admin).await;
+    assert_eq!(shown.body["last_update"], cause);
+    // E04-REQ-50, 51 — a price of a session years ago is stale on the line and in the study.
+    here.db
+        .run_as_owner(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at) SELECT gen_random_uuid(), id, 'price', '2020-01-02', 1, \
+             10, 'CHF', 'eodhd', now() FROM securities WHERE symbol = 'HAND.SW'",
+        )
+        .await;
+    let watchlist = here.get("/app/watchlist", &admin).await.body;
+    let line = &watchlist["securities"][0];
+    assert_eq!(line["price"]["date"], "2020-01-02");
+    assert_eq!(line["stale"], true);
+    let shown = here.get(&format!("/app/studies/{study}"), &admin).await;
+    assert_eq!(shown.body["price"]["stale"], true);
     here.db.remove().await;
 }
 

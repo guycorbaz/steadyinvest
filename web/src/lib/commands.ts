@@ -226,11 +226,20 @@ export type Company = {
 	quote_currency: string;
 	statement_currency: string | null;
 };
+/** Why the last update of a security failed (E04-REQ-41): the code of its cause, and whether
+ * its split feed failed, so that no price was asked. */
+export type UpdateFailure = { cause: string; splits: boolean };
 /** Decimals travel as strings: the browser calculates nothing. */
 export type WatchedSecurity = {
 	symbol: string;
 	company: Company | null;
 	price: { value: string; currency: string; date: string } | null;
+	/** The session of the price is more than 7 calendar days before today (E04-REQ-50). */
+	stale: boolean;
+	/** The last update of the security failed, and why (E04-REQ-42). */
+	last_update: UpdateFailure | null;
+	/** The day from which EODHD did not know the ticker on 7 runs in a row (E04-REQ-49). */
+	not_found_since: string | null;
 	/** Where the price stood at the latest validation of its study (E03-REQ-13). */
 	zone: Position;
 	followed_by: string;
@@ -241,7 +250,10 @@ export type WatchedSecurity = {
 /** `study`: the study the security already has. */
 export const lookUp = (ticker: string) =>
 	ask<Company & { symbol: string; study: string | null }>('POST', 'securities/fetch', { ticker });
-export const readWatchlist = () => ask<{ securities: WatchedSecurity[] }>('GET', 'watchlist');
+/** `unknown_zone`: the saved time zone that the server does not know; days count in
+ * Europe/Zurich. */
+export const readWatchlist = () =>
+	ask<{ securities: WatchedSecurity[]; unknown_zone: string | null }>('GET', 'watchlist');
 export const follow = (ticker: string) => ask<void>('POST', 'watchlist', { ticker });
 export const stopFollowing = (ticker: string) => ask<void>('POST', 'watchlist/remove', { ticker });
 /** "Update the selection" (E04-REQ-102): starts a run and answers at once with its identifier. */
@@ -578,6 +590,11 @@ export type Study = {
 		/** Older than 7 days: the verdict is provisional. */
 		stale: boolean;
 	} | null;
+	/** The last update of the security failed, and why (E04-REQ-43). */
+	last_update: UpdateFailure | null;
+	/** The saved time zone that the server does not know: the age of the price counts in
+	 * Europe/Zurich. */
+	unknown_zone: string | null;
 	trailing_eps: {
 		value: string;
 		currency: string;

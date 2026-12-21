@@ -82,7 +82,7 @@ impl From<Refusal> for Answer {
             Refusal::RunGoing { kind, covers } => Self::new(StatusCode::CONFLICT, "run_going")
                 .with(json!({
                     "kind": kind.unwrap_or("unknown"),
-                    "covers": if covers { "yes" } else { "no" },
+                    "covers": covers.code(),
                 })),
             Refusal::EmptySelection => bad("empty_selection"),
             Refusal::NoWaitingSplit => Self::new(StatusCode::CONFLICT, "no_waiting_split"),

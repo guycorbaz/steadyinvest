@@ -17,8 +17,9 @@ use steadyinvest_store::{
 use uuid::Uuid;
 
 const NAME_MAX: usize = 100;
-/// A price is stale when its session is more than this many calendar days before today (epic
-/// Notes): the verdict is then provisional (E03-REQ-82).
+/// A price is stale when its session is more than this many calendar days before today in the
+/// installation's zone (E04-REQ-50; epic Notes, "one stale rule"): the verdict is then provisional
+/// (E03-REQ-82) and validation is refused. The one rule of the watchlist, the study and the PDF.
 pub const PRICE_STALE_DAYS: i64 = 7;
 /// The sections of the form, which a member folds (E03-REQ-22).
 pub const SECTIONS: std::ops::RangeInclusive<i16> = 1..=5;
@@ -115,6 +116,11 @@ pub struct StudyView {
     /// The splits of the security that await a member (E04-REQ-29 to 31). Empty for an earlier
     /// revision.
     pub open_splits: Vec<OpenSplit>,
+    /// How the last update of the security went (E04-REQ-43). Empty for an earlier revision.
+    pub last_update: crate::LastUpdate,
+    /// The saved time zone that the server does not know: the age of the price is counted in
+    /// Europe/Zurich, and the page says so.
+    pub unknown_zone: Option<String>,
 }
 
 impl StudyView {
@@ -157,11 +163,11 @@ impl Integrity {
     }
 }
 
-/// A price session more than [`PRICE_STALE_DAYS`] before the UTC day of `now`, the day basis of
-/// "Refresh price" and of a typed price. A date that does not read is stale too.
-pub(crate) fn price_is_stale(price: &Fact, now: jiff::Timestamp) -> bool {
-    let today = jiff::tz::TimeZone::UTC.to_datetime(now).date();
-    match jiff::civil::Date::strptime("%Y-%m-%d", &price.period) {
+/// PURE (E04-REQ-50): a price session more than [`PRICE_STALE_DAYS`] calendar days before
+/// `today`, the day of the installation's zone; holidays and weekends count as any day. A date
+/// that does not read is stale too.
+pub fn session_is_stale(session: &str, today: jiff::civil::Date) -> bool {
+    match jiff::civil::Date::strptime("%Y-%m-%d", session) {
         Ok(session) => session
             .until(today)
             .ok()
@@ -579,7 +585,11 @@ impl Services {
         let years = years(&stored);
         let price = latest(&stored.facts, "price");
         let trailing_eps = latest(&stored.facts, "trailing_eps");
-        let price_stale = price.as_ref().is_some_and(|p| price_is_stale(p, now));
+        let days = self.days().await?;
+        let today = days.of(now);
+        let price_stale = price
+            .as_ref()
+            .is_some_and(|p| session_is_stale(&p.period, today));
         let figures = figures(
             &stored,
             &judgment,
@@ -624,6 +634,10 @@ impl Services {
             }
             Reading::Earlier => Vec::new(),
         };
+        let last_update = match reading {
+            Reading::Present | Reading::Preview => self.last_update_of(&stored.symbol).await?,
+            Reading::Earlier => crate::LastUpdate::default(),
+        };
         let suspended = open_splits.iter().any(OpenSplit::suspends);
         let integrity = integrity.map(|i| i.with_waiting(suspended));
         Ok(StudyView {
@@ -645,6 +659,8 @@ impl Services {
             validation,
             notes,
             open_splits,
+            last_update,
+            unknown_zone: days.unknown,
         })
     }
 
@@ -694,5 +710,30 @@ impl Services {
         let security = security.into_iter().find(|s| s.symbol == stored.symbol);
         let security = security.ok_or(Refusal::UnknownSecurity)?;
         self.update_security(member, [security.id].into()).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::civil::date;
+
+    /// E04-REQ-50 — 7 calendar days are fresh, 8 stale, holidays and weekends counted as any day:
+    /// the closes of 25 and 24 December, read on 1 January.
+    #[test]
+    fn a_session_is_stale_after_seven_calendar_days() {
+        let new_year = date(2027, 1, 1);
+        assert!(
+            !session_is_stale("2026-12-25", new_year),
+            "7 days, over Christmas"
+        );
+        assert!(session_is_stale("2026-12-24", new_year), "8 days");
+        assert!(!session_is_stale("2026-12-24", date(2026, 12, 31)));
+        assert!(!session_is_stale("2027-01-01", new_year), "today");
+        assert!(
+            !session_is_stale("2027-01-02", new_year),
+            "a session after today"
+        );
+        assert!(session_is_stale("not a date", new_year));
     }
 }

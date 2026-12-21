@@ -2384,6 +2384,7 @@ pub(crate) mod tests {
             setters: &std::collections::BTreeMap::new(),
             revision: 1,
             printed_on: jiff::civil::date(2026, 3, 12),
+            unknown_zone: None,
         };
         crate::study::render_study_pdf(&input, english().0)
     }
@@ -3524,6 +3525,7 @@ pub(crate) mod tests {
             setters: &std::collections::BTreeMap::new(),
             revision: 1,
             printed_on: jiff::civil::date(2026, 3, 12),
+            unknown_zone: None,
         };
         let mut doc = Doc::new(english());
         doc.y = PAGE_H - BOTTOM - (HEAD_FONT + 5.0 * LINE_H + 20.0);

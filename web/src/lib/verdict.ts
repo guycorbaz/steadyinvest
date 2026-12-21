@@ -12,9 +12,10 @@ import type {
 	Proposal,
 	Ratio,
 	Study,
+	UpdateFailure,
 	Verdict
 } from './commands.ts';
-import { amount, momentDay, shortDay, t } from './text.svelte.ts';
+import { amount, causeText, momentDay, shortDay, t } from './text.svelte.ts';
 
 /** The zone name, or where the price stands outside the forecast range. */
 export function positionText(position: Position): string {
@@ -78,15 +79,21 @@ export function integrityText(
 	return parts.join(' · ');
 }
 
-/** The price and its date, or that there is none. */
+/** The price and its date, marked in text when it is stale (E04-REQ-51), or that there is none. */
 export function priceText(price: Study['price']): string {
 	return price
-		? t('verdict-price', {
+		? t(price.stale ? 'verdict-price-stale' : 'verdict-price', {
 				value: amount(price.value),
 				currency: price.currency,
 				date: shortDay(price.date)
 			})
 		: t('verdict-no-price');
+}
+
+/** "Last update failed" with its cause (E04-REQ-42, 43): neutral, a fact about the data. */
+export function updateFailedText(failure: UpdateFailure): string {
+	const id = failure.splits ? 'update-failed-splits' : 'update-failed';
+	return t(id, { cause: causeText(failure.cause) });
 }
 
 /** The projected total return a year, or `—`. */
@@ -102,6 +109,7 @@ export function verdictSummary(study: Study): string {
 	const parts = [
 		positionText(verdict.position),
 		priceText(study.price),
+		...(study.last_update ? [updateFailedText(study.last_update)] : []),
 		t('verdict-ratio', { ratio: ratioText(verdict.ratio) }),
 		returnText(verdict),
 		integrityText(verdict, study.price, study.state)

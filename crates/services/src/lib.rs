@@ -27,7 +27,7 @@ pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupC
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};
-pub use days::{DEFAULT_ZONE, arrival, day_of, last_arrival, next_arrival};
+pub use days::{DEFAULT_ZONE, Days, arrival, day_of, last_arrival, next_arrival};
 pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
     SIGNAL_GAP, lock_json,
@@ -37,7 +37,7 @@ pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
-pub use provider::{Company, ProviderRefusal, ProviderState};
+pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
 pub use schedule::{SUGGESTED_TIME, ScheduleView};
 pub use splits::{PriceAlerts, open_splits_json};
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
@@ -49,11 +49,11 @@ pub use steadyinvest_store::{
 };
 pub use studies::{
     CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
-    YearView, figures,
+    YearView, figures, session_is_stale,
 };
 pub use updates::{
-    Cause, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, OneUpdate, RUN_PAUSE_MAX, RUN_PAUSE_MIN,
-    RUNS_SHOWN, RunKind, RunTask, UpdateState,
+    Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, LastUpdate, NOT_FOUND_RUNS, OneUpdate,
+    RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RunKind, RunTask, UpdateFailure, UpdateState,
 };
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
@@ -129,11 +129,11 @@ pub enum Refusal {
     #[error("not a pause of a run")]
     InvalidRunPause { min: i32, max: i32 },
     /// The kind of the run going (`manual`, `selection`, `one`, `scheduled`) when this server
-    /// knows it, and whether it covers a security that was asked for.
+    /// knows it, and, for a run of one security asked for, whether that run covers it.
     #[error("a run is going")]
     RunGoing {
         kind: Option<&'static str>,
-        covers: bool,
+        covers: Covers,
     },
     /// A selection to update that names no security (E04-REQ-109).
     #[error("no security selected")]

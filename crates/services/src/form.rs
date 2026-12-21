@@ -756,6 +756,12 @@ pub fn study_json(view: &StudyView) -> Value {
             "stale": view.price_stale,
         })
     });
+    // E04-REQ-43 — the cause of the last update when it failed, beside the price date.
+    let last_update = view
+        .last_update
+        .failed
+        .as_ref()
+        .map(|f| json!({ "cause": f.cause, "splits": f.splits }));
     let trailing = view.trailing_eps.as_ref().map(|t| {
         let (start, end) = t.period.split_once('/').unwrap_or(("", ""));
         json!({
@@ -800,6 +806,8 @@ pub fn study_json(view: &StudyView) -> Value {
             .collect::<Vec<_>>(),
         "open_splits": crate::splits::open_splits_json(&view.open_splits),
         "price": price,
+        "last_update": last_update,
+        "unknown_zone": view.unknown_zone,
         "trailing_eps": trailing,
         "folded": view.folded,
         "years": years,

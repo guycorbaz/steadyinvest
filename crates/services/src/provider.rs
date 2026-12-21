@@ -235,7 +235,9 @@ impl Services {
         let company = self.within_wait(&symbol, &key, fetching).await?;
         let feed = to_store(company.splits());
         let now = self.clock.now();
-        let today = jiff::tz::TimeZone::system().to_datetime(now).date();
+        // The splits of the feed count from their date in universal time, as in the runs and the
+        // store (`splits::utc_day`): the provider's day, not the installation's.
+        let today = crate::calls::provider_day(now);
         // The new entries of the feed wait: only the splits stored as history or confirmed rebase
         // the yearly highs and lows (E04-REQ-26).
         let figures = |accepted: &[FeedSplit]| {
@@ -312,6 +314,27 @@ impl Services {
         Ok(self.store.watchlist().await?)
     }
 
+    /// The followed securities as the watchlist shows them: each with the age of its price,
+    /// counted in the installation's zone, and its last update (E04-REQ-42, 49 to 51).
+    pub async fn watched(&self, caller: &Caller) -> Result<Watched, Refusal> {
+        let lines = self.watchlist(caller).await?;
+        let mut updates = self.last_updates(caller).await?;
+        let days = self.days().await?;
+        let today = days.of(self.clock.now());
+        let lines = lines
+            .into_iter()
+            .map(|line| WatchedLine {
+                stale: line
+                    .price
+                    .as_ref()
+                    .is_some_and(|p| crate::session_is_stale(&p.session_date, today)),
+                last_update: updates.remove(&line.symbol).unwrap_or_default(),
+                line,
+            })
+            .collect();
+        Ok(Watched { lines, days })
+    }
+
     /// Where the price stood at the latest validation of each validated study: its zone, or
     /// outside the forecast range (E03-REQ-13). A study without a validation is not listed.
     pub async fn validated_positions(
@@ -330,6 +353,22 @@ impl Services {
             })
             .collect()
     }
+}
+
+/// A line of the watchlist as members read it.
+#[derive(Debug, Clone)]
+pub struct WatchedLine {
+    pub line: WatchLine,
+    /// The session of its price is more than 7 calendar days before today (E04-REQ-50).
+    pub stale: bool,
+    pub last_update: crate::LastUpdate,
+}
+
+/// The watchlist, with the zone in which its days are counted.
+#[derive(Debug, Clone)]
+pub struct Watched {
+    pub lines: Vec<WatchedLine>,
+    pub days: crate::Days,
 }
 
 #[cfg(test)]

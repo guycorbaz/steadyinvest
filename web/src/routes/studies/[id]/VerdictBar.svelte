@@ -3,7 +3,8 @@
      the projected return. Saturated colour goes to the three zones only (screens, section 1), and
      in full only when the study is validated and every input is checked and fresh (screens §4);
      otherwise the box is hatched and says "Provisional" in text with the date of its data and why. Text on a zone is dark ink. The state of the
-     study follows in text (E03-REQ-101). -->
+     study follows in text (E03-REQ-101). A stale price says so beside its date, and a failed last
+     update gives its cause (E04-REQ-43, 51). -->
 <script lang="ts">
 	import type { Study } from '#lib/commands.ts';
 	import { t } from '#lib/text.svelte.ts';
@@ -14,7 +15,8 @@
 		priceText,
 		ratioText,
 		returnText,
-		stateText
+		stateText,
+		updateFailedText
 	} from '#lib/verdict.ts';
 
 	/** `label` names a second bar on the page, such as that of an earlier revision. */
@@ -59,12 +61,15 @@
 				{positionText(verdict.position)}
 			</p>
 			<p>{priceText(study.price)}</p>
+			<!-- E04-REQ-43 — the cause of a failed last update, beside the price date. -->
+			{#if study.last_update}<p data-update-failed>{updateFailedText(study.last_update)}</p>{/if}
 			<p>{t('verdict-ratio', { ratio: ratioText(verdict.ratio) })}</p>
 			<p>{returnText(verdict)}</p>
 			<p class:font-semibold={!full}>{integrityText(verdict, study.price, study.state)}</p>
 		</div>
 	{:else}
 		<p>{t('verdict-unavailable')}</p>
+		{#if study.last_update}<p data-update-failed>{updateFailedText(study.last_update)}</p>{/if}
 	{/if}
 	<!-- E03-REQ-101 — who validated it and when, or since which validation it changed; a draft
 	     says so in the header. -->

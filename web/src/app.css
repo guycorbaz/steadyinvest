@@ -45,7 +45,8 @@
 	}
 }
 
-/* The place of the splits to decide: kept in the page while it has nothing to say. */
-.splits:not(:has([data-split])) {
+/* The place of the splits to decide and of the last update of a line: kept in the page while it
+   has nothing to say. */
+.splits:not(:has([data-split], [data-update-failed], [data-not-found])) {
 	display: none;
 }

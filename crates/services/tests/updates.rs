@@ -8,8 +8,8 @@ use common::{PASSWORD, caller, sign_in};
 use jiff::SignedDuration;
 use std::time::Duration;
 use steadyinvest_services::{
-    AccessLevel, CUT_PAUSE, Clock, EODHD_PAUSE, Fact, OneUpdate, ProviderRefusal, Refusal, RunLine,
-    Services, StudyRequest, study_json,
+    AccessLevel, CUT_PAUSE, Clock, Covers, EODHD_PAUSE, Fact, OneUpdate, ProviderRefusal, Refusal,
+    RunLine, Services, StudyRequest, study_json,
 };
 
 /// The pause of a run while no administrator saved one (E04-REQ-100).
@@ -100,6 +100,31 @@ async fn an_update_stores_the_new_closes_and_the_pages_follow() {
     assert_eq!(prices(&here, "NESN.SW").await.len(), 5);
     let last = here.eodhd.seen().pop().unwrap();
     assert_eq!(last.from.as_deref(), Some("2026-12-22"));
+    here.db.remove().await;
+}
+
+/// E04-REQ-06 — a run whose answer holds only what a fetch stored writes no row, and still starts
+/// the security: the next run asks from the latest stored session, not 10 years again (review of
+/// PR #329).
+#[tokio::test]
+async fn a_run_that_stores_nothing_new_still_starts_its_security() {
+    let here = here().await.with_key().await;
+    here.services.look_up(&here.anna, "NESN.SW").await.unwrap();
+    here.services.follow(&here.anna, "NESN.SW").await.unwrap();
+    // A price phase that fails starts nothing.
+    here.eodhd.fail("NESN.SW", Some(500));
+    here.update().await;
+    here.eodhd.fail("NESN.SW", None);
+    here.eodhd
+        .serve_prices("NESN.SW", closes(&[("2026-12-17", "84.50")]));
+    let run = here.update().await;
+    assert_eq!((run.updated, failed(&run)), (1, vec![]));
+    let asked = here.eodhd.seen().pop().unwrap();
+    assert_eq!(asked.from.as_deref(), Some("2017-03-14"));
+    assert_eq!(prices(&here, "NESN.SW").await.len(), 1, "no new row");
+    here.update().await;
+    let asked = here.eodhd.seen().pop().unwrap();
+    assert_eq!(asked.from.as_deref(), Some("2026-12-17"));
     here.db.remove().await;
 }
 
@@ -331,7 +356,8 @@ async fn a_second_run_is_refused_and_a_stop_ends_the_first() {
     }
     let again = here.services.start_update(&here.anna).await;
     let manual = Some("manual");
-    let refused = matches!(again, Err(Refusal::RunGoing { kind, covers: false }) if kind == manual);
+    let refused =
+        matches!(again, Err(Refusal::RunGoing { kind, covers: Covers::No }) if kind == manual);
     assert!(refused, "{again:?}");
     let going = state().await;
     assert!(going.running);
@@ -822,22 +848,15 @@ async fn one_or_a_selection_waits_for_the_run_going() {
     }
     let services = &here.services;
     let one = services.update_one(&here.anna, "A.SW").await;
-    // The run of all covers each security, and says so (lead, 2026-12-21).
-    let covered = |r: &Result<(), Refusal>| {
-        matches!(
-            r,
-            Err(Refusal::RunGoing {
-                kind: Some("manual"),
-                covers: true
-            })
-        )
-    };
-    assert!(covered(&one.map(drop)));
+    // The run of all may cover a security: one added after it read the split feeds gets no price
+    // from it. Only a run of one is told (lead, 2026-12-21; review of PR #329).
+    let going = |r: &Result<(), Refusal>, covers: Covers| matches!(r, Err(Refusal::RunGoing { kind: Some("manual"), covers: c }) if *c == covers);
+    assert!(going(&one.map(drop), Covers::Maybe));
     let a = tickers(&["A.SW"]);
     let selection = services.update_selection(&here.anna, &a).await;
-    assert!(covered(&selection.map(drop)));
+    assert!(going(&selection.map(drop), Covers::No));
     let refreshed = services.refresh_price(&here.anna, study).await;
-    assert!(covered(&refreshed.map(drop)));
+    assert!(going(&refreshed.map(drop), Covers::Maybe));
     assert_eq!(
         services.update_state(&here.anna).await.unwrap().runs.len(),
         1
@@ -964,11 +983,15 @@ async fn a_refused_run_names_the_run_going_and_whether_it_covers_the_security() 
     };
     let selection = Some("selection");
     let one = services.update_one(&here.anna, "A.SW").await.map(drop);
-    assert_eq!(going(one), (selection, true));
+    assert_eq!(going(one), (selection, Covers::Yes));
     let other = services.update_one(&here.anna, "B.SW").await.map(drop);
-    assert_eq!(going(other), (selection, false));
+    assert_eq!(going(other), (selection, Covers::No));
+    // A selection that overlaps in part is told nothing of it.
+    let ab = tickers(&["A.SW", "B.SW"]);
+    let overlapping = services.update_selection(&here.anna, &ab).await.map(drop);
+    assert_eq!(going(overlapping), (selection, Covers::No));
     let all = services.start_update(&here.anna).await.map(drop);
-    assert_eq!(going(all), (selection, false));
+    assert_eq!(going(all), (selection, Covers::No));
     assert!(services.end_updates(Duration::from_secs(5)).await);
     run.await.unwrap();
     here.db.remove().await;
