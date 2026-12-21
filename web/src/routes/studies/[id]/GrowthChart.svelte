@@ -1,7 +1,7 @@
 <!-- E03-REQ-83 to 89 — the chart of section 1, as on the NAIC form: sales, earnings per share and
      the yearly price range on a semi-log scale, where equal slopes are equal growth. Each growth
      runs dashed from the latest point of its line to the horizon; while it is not judged it is
-     dotted and labelled "Proposed" (AD-6). The lock holder drags the growth lines or moves them
+     dotted, as the legend says, and its slider says "Proposed" (AD-6). The lock holder drags the growth lines or moves them
      with the arrow keys. Only zones carry colour: lines differ by weight, dash and marks
      (screens, section 1). A table gives the same values to screen readers.
      Story 3.11 — sales in millions; each axis fitted to what it draws on 1-2-5 ticks whose labels
