@@ -72,6 +72,14 @@ test.afterEach(async ({ browser }) => {
 	await signIn(page, 'Anna', PASSWORD);
 	await page.getByLabel(/^(Langue|Language)$/).selectOption('fr');
 	await expect(page.getByLabel('Langue')).toBeVisible();
+	await statementsAtEveryUpdate(page, false);
+	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
+	const remove = page.getByRole('button', { name: 'Retirer RVW.SW de la liste de suivi' });
+	await page.waitForLoadState('networkidle');
+	if ((await remove.count()) > 0) {
+		await remove.click();
+		await expect(page.getByText(/^RVW\.SW n'est plus dans la liste de suivi/)).toBeVisible();
+	}
 	if (study !== '') {
 		// A lock left by a failed test ends; "Terminer la modification" shows only to its holder.
 		await page.goto(study);
@@ -82,14 +90,6 @@ test.afterEach(async ({ browser }) => {
 			await edit.click();
 			await finish.click();
 		}
-	}
-	await statementsAtEveryUpdate(page, false);
-	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
-	const remove = page.getByRole('button', { name: 'Retirer RVW.SW de la liste de suivi' });
-	await page.waitForLoadState('networkidle');
-	if ((await remove.count()) > 0) {
-		await remove.click();
-		await expect(page.getByText(/^RVW\.SW n'est plus dans la liste de suivi/)).toBeVisible();
 	}
 	await page.close();
 });
@@ -209,9 +209,10 @@ test('a member applies the new data line by line and confirms each judgment', as
 		history.getByRole('row', { name: /Jugement confirmé : C\/B moyen haut/ })
 	).toContainText('Anna');
 	await page.getByLabel('Langue').selectOption('en');
-	await expect(history.getByRole('row', { name: /Value applied: Sales 2026/ })).toBeVisible();
+	const english = page.getByRole('table', { name: 'History' });
+	await expect(english.getByRole('row', { name: /Value applied: Sales 2026/ })).toBeVisible();
 	await expect(
-		history.getByRole('row', { name: /Judgment confirmed: Average high P\/E/ })
+		english.getByRole('row', { name: /Judgment confirmed: Average high P\/E/ })
 	).toBeVisible();
 	await page.getByLabel('Language').selectOption('fr');
 });
