@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, any, get};
 use axum::{Json, Router};
 use std::borrow::Cow;
+use std::time::Duration;
 use steadyinvest_services::{AgentAnswer, AgentFunction, AgentReading, Caller, KEY_MARK, Refusal};
 use tracing::Instrument;
 
@@ -126,29 +127,74 @@ async fn gate(State(shared): State<Shared>, request: Request, next: Next) -> Res
     }
 }
 
-/// What an MCP message asks: the function of a tool call, `None` for any other message. The body is
-/// read whole, then given back: an MCP request is one small JSON-RPC message.
-async fn mcp_message(request: Request) -> (Request, Result<Option<&'static str>, Refusal>) {
+/// What an MCP message is, for the log of the agents.
+#[derive(Debug, PartialEq, Eq)]
+enum Message {
+    /// A message that opens a conversation or lists the tools: no function, no line when served.
+    Protocol,
+    /// A call of this function, or of a tool that does not exist (`MCP_NAME`).
+    Tool(&'static str),
+    /// Anything else, unreadable ones included: a line, as any request.
+    Other,
+}
+
+/// What `/mcp` reads of a message. A field written twice makes it unreadable: the log must not name
+/// one method while rmcp reads another.
+#[derive(serde::Deserialize)]
+struct Read {
+    method: String,
+    params: Option<ReadParams>,
+}
+
+#[derive(serde::Deserialize)]
+struct ReadParams {
+    name: Option<String>,
+}
+
+/// The messages that are no function: opening a conversation (`initialize`, or `server/discover`
+/// from the version 2026-07-28 of MCP, which Claude Code sends), its notifications, a ping, the list.
+fn is_protocol(method: &str) -> bool {
+    matches!(
+        method,
+        "initialize" | "server/discover" | "ping" | "tools/list"
+    ) || method.starts_with("notifications/")
+}
+
+fn classify(bytes: &[u8]) -> Message {
+    let Ok(read) = serde_json::from_slice::<Read>(bytes) else {
+        return Message::Other;
+    };
+    if read.method == "tools/call" {
+        let name = read.params.and_then(|p| p.name);
+        let mut all = AgentFunction::ALL.into_iter();
+        let function = all.find(|f| name.as_deref() == Some(f.name()));
+        Message::Tool(function.map_or(MCP_NAME, AgentFunction::name))
+    } else if is_protocol(&read.method) {
+        Message::Protocol
+    } else {
+        Message::Other
+    }
+}
+
+/// How long a client may take to send one message.
+const MESSAGE_WAIT: Duration = Duration::from_secs(10);
+
+/// Read an MCP message, once its key is known good: at most `LARGEST_MESSAGE` bytes, within
+/// `MESSAGE_WAIT`, then given back to rmcp.
+async fn mcp_message(request: Request) -> Result<(Request, Message), Refusal> {
     if request.method() != Method::POST {
-        return (request, Ok(None));
+        return Ok((request, Message::Other));
     }
     let (parts, body) = request.into_parts();
-    let Ok(bytes) = axum::body::to_bytes(body, LARGEST_MESSAGE).await else {
-        let refused = Err(Refusal::InvalidInput { name: "body" });
-        return (
-            Request::from_parts(parts, axum::body::Body::empty()),
-            refused,
-        );
+    let read = tokio::time::timeout(MESSAGE_WAIT, axum::body::to_bytes(body, LARGEST_MESSAGE));
+    let Ok(Ok(bytes)) = read.await else {
+        return Err(Refusal::InvalidInput { name: "body" });
     };
-    let message: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    let called = (message["method"] == "tools/call").then(|| {
-        let mut all = AgentFunction::ALL.into_iter();
-        let tool = &message["params"]["name"];
-        all.find(|f| *tool == f.name())
-            .map_or(MCP_NAME, AgentFunction::name)
-    });
-    let request = Request::from_parts(parts, axum::body::Body::from(bytes));
-    (request, Ok(called))
+    let message = classify(&bytes);
+    Ok((
+        Request::from_parts(parts, axum::body::Body::from(bytes)),
+        message,
+    ))
 }
 
 async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Response, Refusal> {
@@ -163,29 +209,10 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
         // Too many requests without a known key: no write for these.
         return Err(arrival.caller.err().unwrap_or(Refusal::SessionEnded));
     }
-    // An MCP message leaves a line when it calls a tool or is refused (E07-REQ-38): the messages
-    // that open a conversation and list the tools are no function, and would hide the calls.
+    // A served MCP message that opens a conversation or lists the tools leaves no line: it is no
+    // function, and would hide the calls. Every other request leaves one (E07-REQ-17, 38).
+    let mut quiet = false;
     let mut tool = None;
-    let mut unreadable = None;
-    if function == Some(MCP_NAME) {
-        let (read, called) = mcp_message(request).await;
-        request = read;
-        match called {
-            Ok(Some(called)) => {
-                function = Some(called);
-                let refusal = ToolRefusal::default();
-                // rmcp answers a tool that it does not list before any of ours runs.
-                if called == MCP_NAME {
-                    refusal.set("not_found");
-                }
-                request.extensions_mut().insert(refusal.clone());
-                tool = Some(refusal);
-            }
-            Ok(None) => {}
-            Err(refused) => unreadable = Some(refused),
-        }
-    }
-    let quiet = function == Some(MCP_NAME) && tool.is_none();
     let crowd =
         arrival.key.is_none() && matches!(arrival.caller, Err(Refusal::TooManyRequests { .. }));
     let response = if !crowd && from_elsewhere(&shared, request.headers()) {
@@ -195,16 +222,37 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
         // requests without a known key, all the same.
         let open = function == Some(OPENAPI_NAME)
             && [Method::GET, Method::HEAD].contains(request.method());
-        let caller = match arrival.caller {
+        let mut caller = match arrival.caller {
             Err(Refusal::SessionEnded) if open && arrival.key.is_none() => Ok(None),
             Ok(caller) => Ok(Some(caller)),
             Err(refusal) => Err(refusal),
         };
-        // A message too large to read is refused once the key is known good.
-        let caller = match (caller, unreadable) {
-            (Ok(_), Some(refused)) => Err(refused),
-            (caller, _) => caller,
-        };
+        // An MCP message is read only with a good key: nobody else makes the server wait.
+        if caller.is_ok() && function == Some(MCP_NAME) {
+            match mcp_message(request).await {
+                Ok((read, message)) => {
+                    request = read;
+                    match message {
+                        Message::Protocol => quiet = true,
+                        Message::Tool(called) => {
+                            function = Some(called);
+                            let refusal = ToolRefusal::default();
+                            // rmcp answers a tool that it does not list before any of ours runs.
+                            if called == MCP_NAME {
+                                refusal.set("not_found");
+                            }
+                            request.extensions_mut().insert(refusal.clone());
+                            tool = Some(refusal);
+                        }
+                        Message::Other => {}
+                    }
+                }
+                Err(refused) => {
+                    caller = Err(refused);
+                    request = Request::new(axum::body::Body::empty());
+                }
+            }
+        }
         match caller {
             Ok(caller) => {
                 if let Some(caller) = caller {
@@ -370,6 +418,40 @@ mod tests {
         );
         assert_eq!(line.function.as_deref(), Some("who_am_i"));
         db.remove().await;
+    }
+
+    /// Only the messages known to be no function are silent; a field written twice, a batch or
+    /// anything unread leaves a line.
+    #[test]
+    fn a_message_is_silent_only_when_it_is_known() {
+        let read = |text: &str| classify(text.as_bytes());
+        for method in [
+            "initialize",
+            "server/discover",
+            "ping",
+            "tools/list",
+            "notifications/initialized",
+            "notifications/cancelled",
+        ] {
+            let text = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}"}}"#);
+            assert_eq!(read(&text), Message::Protocol, "{method}");
+        }
+        let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_study","arguments":{}}}"#;
+        assert_eq!(read(call), Message::Tool("read_study"));
+        let unknown = r#"{"method":"tools/call","params":{"name":"accept_proposal"}}"#;
+        assert_eq!(read(unknown), Message::Tool(MCP_NAME));
+        for other in [
+            r#"{"method":"tools/list","method":"tools/call","params":{"name":"who_am_i"}}"#,
+            r#"{"method":"tools/call","method":"tools/list"}"#,
+            r#"{"method":"tools/call","params":{"name":"who_am_i","name":"read_study"}}"#,
+            r#"[{"method":"tools/list"},{"method":"tools/call","params":{"name":"who_am_i"}}]"#,
+            r#"{"method":"resources/list"}"#,
+            r#"{"id":1,"result":{}}"#,
+            "tools/list",
+            "",
+        ] {
+            assert_eq!(read(other), Message::Other, "{other}");
+        }
     }
 
     #[test]

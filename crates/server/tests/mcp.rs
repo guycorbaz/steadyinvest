@@ -74,22 +74,36 @@ fn text(result: &CallToolResult) -> Value {
     serde_json::from_str(&text.text).unwrap()
 }
 
-/// A JSON-RPC message posted as an MCP client posts it, with these headers.
-async fn post(here: &Here, headers: &[(&str, &str)], message: &Value) -> (u16, Value) {
-    let mut request = Request::post("/mcp")
+/// A request to `/mcp` with this method, type of content, headers and body.
+async fn send(
+    here: &Here,
+    method: &str,
+    kind: &str,
+    headers: &[(&str, &str)],
+    body: String,
+) -> (u16, Value) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri("/mcp")
         .header("host", "invest.home.arpa")
-        .header("content-type", "application/json")
+        .header("content-type", kind)
         .header("accept", "application/json, text/event-stream");
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let request = request.body(Body::from(message.to_string())).unwrap();
+    let request = request.body(Body::from(body)).unwrap();
     let answer = here.app.clone().oneshot(request).await.unwrap();
     let status = answer.status().as_u16();
     let bytes = to_bytes(answer.into_body(), 1 << 20).await.unwrap();
     let body = serde_json::from_slice(&bytes)
         .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
     (status, body)
+}
+
+/// A JSON-RPC message posted as an MCP client posts it, with these headers.
+async fn post(here: &Here, headers: &[(&str, &str)], message: &Value) -> (u16, Value) {
+    let json = "application/json";
+    send(here, "POST", json, headers, message.to_string()).await
 }
 
 fn who_am_i_call(id: u32) -> Value {
@@ -154,9 +168,6 @@ async fn an_mcp_client_reads_what_the_api_reads() {
         let info = client.peer_info().unwrap();
         let instructions = info.instructions.clone().unwrap();
         assert!(instructions.contains("An agent proposes and members decide"));
-        assert!(
-            instructions.contains("A candidate security that an agent proposes carries no figure")
-        );
         assert!(instructions.contains(agent_rules()));
         assert!(!instructions.contains(HOME) && !instructions.contains("127.0.0.1"));
         let server = info.server_info.clone().unwrap();
@@ -298,10 +309,7 @@ async fn a_key_revoked_during_a_conversation_fails_at_its_next_call() {
     assert!(refused.is_err(), "{refused:?}");
     assert!(client.list_all_tools().await.is_err());
     let (known, _) = here.log().await;
-    assert_eq!(
-        known[..2],
-        ["mcp 401 key_revoked", "who_am_i 401 key_revoked"]
-    );
+    assert_eq!(known[..2], ["mcp 401 key_revoked", "mcp 401 key_revoked"]);
     assert_eq!(known[2], "who_am_i 200 -");
     // A new conversation fails as well.
     let config = StreamableHttpClientTransportConfig::with_uri(url).auth_header(here.key.clone());
@@ -358,13 +366,10 @@ async fn the_gate_of_the_api_stands_before_each_message() {
         [
             "mcp 400 invalid_request",
             "who_am_i 200 -",
-            "who_am_i 403 other_address"
+            "mcp 403 other_address"
         ]
     );
-    assert_eq!(
-        others,
-        ["who_am_i 401 not_signed_in", "who_am_i 401 not_signed_in"]
-    );
+    assert_eq!(others, ["mcp 401 not_signed_in", "mcp 401 not_signed_in"]);
     // E07-REQ-16 — every message counts in the 60 a minute.
     for i in 0..57 {
         let (status, _) = post(&here, &[("authorization", &bearer)], &who_am_i_call(i)).await;
@@ -376,10 +381,7 @@ async fn the_gate_of_the_api_stands_before_each_message() {
         (429, Some("too_many_requests"))
     );
     let (known, _) = here.log().await;
-    assert_eq!(
-        known[..2],
-        ["who_am_i 429 too_many_requests", "who_am_i 200 -"]
-    );
+    assert_eq!(known[..2], ["mcp 429 too_many_requests", "who_am_i 200 -"]);
     *here.clock.0.lock().unwrap() += SignedDuration::from_mins(1);
     let (status, _) = post(&here, &[("authorization", &bearer)], &call).await;
     assert_eq!(status, 200);
@@ -433,9 +435,116 @@ async fn there_is_no_oauth_to_find() {
         "/.well-known/oauth-protected-resource",
         "/.well-known/oauth-protected-resource/mcp",
         "/.well-known/oauth-authorization-server",
+        "/.well-known/oauth-authorization-server/mcp",
+        "/.well-known/openid-configuration",
     ] {
         let got = here.ask("GET", path, &[]).await;
         assert_eq!(got.refusal(), (404, "not_found"), "{path}");
     }
+    // The other files of the folder are left to the files of the application.
+    let page = here.ask("GET", "/", &[]).await.body;
+    let other = here.ask("GET", "/.well-known/security.txt", &[]).await;
+    assert_eq!(other.body, page);
+    here.db.remove().await;
+}
+
+/// E07-REQ-16, 17 — every message counts in the pace, a notification and a ping included, and only
+/// a served message known to be no function goes unlogged: a batch, a field written twice, another
+/// type of content and the other methods leave their line.
+#[tokio::test]
+async fn only_known_messages_go_unlogged_and_all_count() {
+    let here = Here::new().await;
+    let bearer = here.bearer();
+    let key = [("authorization", bearer.as_str())];
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    let (status, body) = post(&here, &key, &ping).await;
+    assert_eq!(status, 200, "{body}");
+    let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+    let (status, _) = post(&here, &key, &note).await;
+    assert_eq!(status, 202);
+    assert!(here.log().await.0.is_empty());
+
+    let twice = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","method":"tools/call","params":{"name":"who_am_i","arguments":{}}}"#;
+    let (status, _) = send(&here, "POST", "application/json", &key, twice.to_string()).await;
+    let batch = json!([{ "jsonrpc": "2.0", "id": 3, "method": "tools/list" },
+        { "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+          "params": { "name": "who_am_i", "arguments": {} } }]);
+    let (batch_status, _) = post(&here, &key, &batch).await;
+    let list = json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }).to_string();
+    let (plain, _) = send(&here, "POST", "text/plain", &key, list).await;
+    let mut statuses = vec![status, batch_status, plain];
+    for method in ["GET", "DELETE", "OPTIONS"] {
+        let (status, _) = send(&here, method, "application/json", &key, String::new()).await;
+        assert_eq!(status, 405, "{method}");
+        statuses.push(status);
+    }
+    let (known, _) = here.log().await;
+    assert_eq!(known.len(), 6, "{known:?}");
+    let mut lines: Vec<String> = known.iter().rev().cloned().collect();
+    lines
+        .iter_mut()
+        .for_each(|l| l.truncate(l.rfind(' ').unwrap()));
+    let expected: Vec<String> = statuses.iter().map(|s| format!("mcp {s}")).collect();
+    assert_eq!(lines, expected);
+
+    // 2 + 6 messages so far: 52 pings more reach the limit.
+    for _ in 0..52 {
+        assert_eq!(post(&here, &key, &ping).await.0, 200);
+    }
+    let (status, body) = post(&here, &key, &note).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (429, Some("too_many_requests"))
+    );
+    assert_eq!(here.log().await.0[0], "mcp 429 too_many_requests");
+    here.db.remove().await;
+}
+
+/// E07-REQ-37, 43 — a client of the version 2026-07-28, as Claude Code 2.1 is: `server/discover`
+/// gives the instructions, then `tools/list` and a call, each with its metadata; only the call
+/// leaves a line.
+#[tokio::test]
+async fn a_client_without_initialize_is_served() {
+    let here = Here::new().await;
+    let bearer = here.bearer();
+    let version = "2026-07-28";
+    let headers = |method| {
+        [
+            ("authorization", bearer.as_str()),
+            ("mcp-protocol-version", version),
+            ("mcp-method", method),
+        ]
+    };
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": version,
+        "io.modelcontextprotocol/clientInfo": { "name": "claude-code", "version": "2.1.354" },
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let discover = json!({ "jsonrpc": "2.0", "id": "probe", "method": "server/discover",
+        "params": { "_meta": meta } });
+    let (status, body) = post(&here, &headers("server/discover"), &discover).await;
+    assert_eq!(status, 200, "{body}");
+    let instructions = body["result"]["instructions"].as_str().unwrap_or_default();
+    assert!(
+        instructions.contains("An agent proposes and members decide"),
+        "{body}"
+    );
+    assert!(instructions.contains(agent_rules()));
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list",
+        "params": { "_meta": meta } });
+    let (status, body) = post(&here, &headers("tools/list"), &list).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["result"]["tools"].as_array().unwrap().len(),
+        AgentFunction::ALL.len()
+    );
+    let call = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "who_am_i", "arguments": {}, "_meta": meta } });
+    let mut named = headers("tools/call").to_vec();
+    named.push(("mcp-name", "who_am_i"));
+    let (status, body) = post(&here, &named, &call).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["result"]["isError"], false, "{body}");
+    assert_eq!(here.log().await.0, ["who_am_i 200 -"]);
     here.db.remove().await;
 }
