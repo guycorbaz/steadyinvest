@@ -316,6 +316,7 @@ pub fn at_price_json(a: &crate::studies::AtPrice) -> Value {
         "eps_growth": opt(a.eps_growth, DisplayField::Percent),
         "range": opt(a.range_pct, DisplayField::Percent),
         "provisional": a.provisional,
+        "split_waiting": a.split_waiting,
     })
 }
 

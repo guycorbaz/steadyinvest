@@ -2,17 +2,18 @@
 // server (AD-10); this file only orders the lines by them. No figure is calculated here.
 import type { Position, Ratio, StudyLine } from './commands.ts';
 
-/** The sortable columns of the list, in the order of the table. */
+/** The sortable columns of the list, in the order of the table (review of #342): what says which
+ * security deserves a look first, the administration of the study last. */
 export const COLUMNS = [
 	'company',
-	'ticker',
-	'state',
 	'zone',
 	'range',
 	'ratio',
-	'eps_growth',
 	'return',
+	'eps_growth',
 	'price_date',
+	'ticker',
+	'state',
 	'validated',
 	'editor',
 	'notes'
@@ -140,6 +141,13 @@ export function sorted(
 		if (vb === null) return -1;
 		return sign * compare(va, vb) || tie(a, b);
 	});
+}
+
+/** Where the price stands against the range: from the zone of the server, never from the rounded
+ * percentage, so that the bar and the zone agree at 100.04 % and just under 0 % (E03-REQ-186). */
+export function sideOf(position: Position): 'below' | 'above' | 'in' {
+	if (position === 'forecast_to_review') return 'below';
+	return position === 'above_forecast_high' ? 'above' : 'in';
 }
 
 /** The marker of the position in the range, in percent of the bar's width: held inside it, so

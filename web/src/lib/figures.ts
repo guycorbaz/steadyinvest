@@ -50,7 +50,11 @@ export function suspiciousText(figure: YearlyKind, year: number, reason: Suspici
 		case 'does_not_add_up':
 			return t('suspicious-does-not-add-up', name);
 		default:
-			return t('suspicious-high-below-low', name);
+			// The low is flagged when a member typed the high: each says its own side.
+			return t(
+				figure === 'low_price' ? 'suspicious-low-above-high' : 'suspicious-high-below-low',
+				name
+			);
 	}
 }
 

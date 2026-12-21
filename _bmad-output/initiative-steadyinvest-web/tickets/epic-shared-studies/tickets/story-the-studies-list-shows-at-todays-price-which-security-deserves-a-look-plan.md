@@ -86,6 +86,9 @@ context:
 - `JMP.SW` added to the stand-in (provider EPS 2024 +124 %), its sessions rewritten to D−2/D−1 by `docker/test-image.sh`; `list.test.ts` runs after `glossary.test.ts` and gives back the price of HAND.SW it moves.
 - Catalogue: "garde" in the glossary text of 3.13's typed-value sentence (commit of E03-REQ-185) read as advice; reworded here.
 
+- Review of #342: `pins_in_use` reads each pinned fact through the splits (a step swaps only the facts in use at that moment); its test fails on the old code (total return 17.7 % instead of 16.7 %). The bar's side comes from the zone, not from the rounded percentage. An `Internal` refusal of one study is logged and leaves its cells empty; a database that does not answer still fails the list.
+- The clock was laid out again after the review: 24 px target, tooltip hidden from screen readers (the name says it), closed by a touch elsewhere.
+
 ## Plan Change Log
 
 - 2026-12-21, owner (relayed by the lead): a value typed by a member counts as checked -- E03-REQ-185, own commit.
@@ -94,6 +97,7 @@ context:
 ## Review Triage Log
 
 - Review pinned to none by the lead's mandate (the lead runs the independent review on the PR), as for story 3.12.
+- Review pass 1 (lead, two reviewers, on 749c408), all fixed: 1 table too wide (12 columns at 1280 px, order recorded in the screens document, company sticky, browser test); 2 validated figures left on the old shares after a split (`pins_in_use`, two tests); 3 bar and zone disagreeing at the ends; 4 « Prévision à revoir » in a frame with the Handbook rule, its place in the sort unchanged; 5 a waiting split says its reason; 6 study page: titled readings, no repetition, « par an »; 7 clock: no double reading, 24 px, touch elsewhere; 8 « Date du cours »; 9 manual: sorting is on the table; 10 the provider's low flagged against a typed high; 11 one failing study no longer fails the list; 12 browser tests of the stale validated study, of « Exact » on a present EODHD figure, and of the next figure after « Correct ». Found on the screenshots and fixed: « ◀ » shown as an orange emoji, now drawn.
 
 ## Design Notes
 
@@ -111,4 +115,4 @@ context:
 - full `cargo test --all -- --test-threads=4`, clippy, fmt at the end -- green (golden included)
 - browser tests: CI image build
 
-**Results (2026-12-21):** full local suite, clippy and fmt green; `npm run check` and `npm test` green; CI of the PR green, browser tests included. Not covered in a browser: a validated study with a stale price (the clock's « zone provisoire » and « provisoire » beside the zone and the bar); the service test covers the flag, no test the words.
+**Results (2026-12-21):** full local suite, clippy and fmt green; `npm run check` and `npm test` green; CI of the PR green, browser tests included.

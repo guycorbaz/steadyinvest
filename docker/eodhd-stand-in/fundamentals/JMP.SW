@@ -46,7 +46,7 @@
     "2024-12-31": {
      "date": "2024-12-31",
      "currency_symbol": "CHF",
-     "totalRevenue": "6400",
+     "totalRevenue": "12000",
      "incomeBeforeTax": "850",
      "netIncome": "1300"
     }

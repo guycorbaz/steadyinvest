@@ -146,17 +146,17 @@ test('a member creates an empty study for figures typed by hand', async ({ page 
 	await expect(cards).toHaveCount(2);
 	const hand = cards.filter({ hasText: 'Example Hand AG' });
 	await expect(hand.getByRole('term')).toHaveText([
-		'État',
 		'Zone',
 		'Position dans la fourchette',
 		'Hausse/baisse',
-		'Croissance du BPA, % par an',
 		'Rendement total, % par an',
-		'Cours du',
+		'Croissance du BPA, % par an',
+		'Date du cours',
+		'État',
 		'Dernière validation',
 		'Notes'
 	]);
-	await expect(hand.getByRole('definition').first()).toHaveText('Brouillon');
+	await expect(hand.getByRole('definition').nth(6)).toHaveText('Brouillon');
 	await expect(page.getByRole('link', { name: 'Nouvelle étude' })).toHaveCount(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 	await expectSoundPage(page);

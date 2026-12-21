@@ -13,7 +13,8 @@ import {
 	ratioText,
 	updateFailedText,
 	verdictSummary,
-	warningTexts
+	warningTexts,
+	zoneNowText
 } from '../../src/lib/verdict';
 
 const price: Study['price'] = {
@@ -109,5 +110,18 @@ test('a stale price and a failed last update are said in text, in both languages
 	expect(priceText({ ...price, stale: true })).toBe('Cours 101.50 CHF du 15.12.2026, périmé');
 	expect(updateFailedText({ cause: 'network', splits: false })).toBe(
 		'Dernière mise à jour échouée : EODHD ne répond pas'
+	);
+});
+
+test('E03-REQ-180 — the zone at the latest price is provisional, and a waiting split is the reason', () => {
+	useLanguage('fr');
+	expect(zoneNowText('buy', false, false)).toBe("Zone d'achat");
+	expect(zoneNowText('buy', true, false)).toBe("Zone d'achat, provisoire");
+	expect(zoneNowText('buy', true, true)).toBe(
+		"Zone d'achat, provisoire : split en attente de confirmation"
+	);
+	useLanguage('en');
+	expect(zoneNowText('hold', true, true)).toBe(
+		'Hold zone, provisional: split waiting for confirmation'
 	);
 });

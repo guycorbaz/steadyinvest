@@ -344,7 +344,8 @@ export type StudyLine = {
 	id: string;
 	symbol: string;
 	company_name: string | null;
-	state: 'draft' | 'validated' | 'changed';
+	/** `null`: the study could not be calculated; the server's log says why. */
+	state: 'draft' | 'validated' | 'changed' | null;
 	/** The latest validation at the latest price (story 3.13); `null` for a draft. */
 	zone: Position;
 	ratio: Ratio | null;
@@ -352,6 +353,8 @@ export type StudyLine = {
 	eps_growth: Figure;
 	range: Figure;
 	provisional: boolean | null;
+	/** Why it is provisional: a split waits for a member. */
+	split_waiting: boolean | null;
 	/** The session of the latest known price, `YYYY-MM-DD`, and whether it is stale. */
 	price_date: string | null;
 	price_stale: boolean;
@@ -544,6 +547,8 @@ export type AtPrice = {
 	range: Figure;
 	/** The price is stale or a split waits. */
 	provisional: boolean;
+	/** Why it is provisional: a split waits for a member. */
+	split_waiting: boolean;
 };
 export type Validation = {
 	by: string;

@@ -3,11 +3,12 @@
      25 % of the range), a marker at the price, and the position in words beside it. Never by colour
      alone: the words say the percentage and the zone, or that the price is above the forecast high
      price (marker held at the right end) or below the forecast low price (marker at the left end
-     with an arrow outside the bar). One image for a screen reader, named by the same words. The
+     with an arrow outside the bar). `compact`, beside a zone already written: the percentage alone,
+     or that the price is below the forecast low price; the name keeps every word. One image for a screen reader, named by the same words. The
      server gives the percentage (AD-10); this component only places the marker. -->
 <script lang="ts">
 	import type { Position } from './commands.ts';
-	import { markerAt } from './studies.ts';
+	import { markerAt, sideOf } from './studies.ts';
 	import { amount, t } from './text.svelte.ts';
 	import { positionText } from './verdict.ts';
 
@@ -16,11 +17,13 @@
 		range: string | null;
 		position: Position;
 		provisional: boolean;
+		compact?: boolean;
 	};
-	let { range, position, provisional }: Props = $props();
+	let { range, position, provisional, compact = false }: Props = $props();
 
-	const below = $derived(range !== null && Number(range) < 0);
-	const above = $derived(range !== null && Number(range) > 100);
+	const side = $derived(sideOf(position));
+	const below = $derived(side === 'below');
+	const above = $derived(side === 'above');
 	const words = $derived.by(() => {
 		if (range === null) return t('study-none');
 		let text: string;
@@ -31,6 +34,9 @@
 		else text = t('range-in', { pct: amount(range) });
 		return provisional ? t('range-provisional', { text }) : text;
 	});
+	const shown = $derived(
+		!compact || range === null ? words : below ? t('range-below') : `${amount(range)}\u00a0%`
+	);
 </script>
 
 {#if range === null}
@@ -38,17 +44,21 @@
 {:else}
 	<span
 		class="range"
+		class:compact
 		role="img"
 		aria-label={words}
-		data-range={below ? 'below' : above ? 'above' : 'in'}
+		data-range={side}
 	>
-		<span class="arrow" aria-hidden="true">{below ? '◀' : ''}</span>
+		<span class="arrow" aria-hidden="true"
+			>{#if below}<svg viewBox="0 0 8 10" width="8" height="10" data-arrow><path d="M8 0v10L0 5z" /></svg
+				>{/if}</span
+		>
 		<span class="bar" aria-hidden="true">
 			<span class="zone buy"></span><span class="zone hold"></span><span class="zone sell"></span>
 			<span class="marker" class:outside={below || above} style:left="{markerAt(range)}%" data-marker
 			></span>
 		</span>
-		<span class="words" aria-hidden="true">{words}</span>
+		<span class="words" aria-hidden="true">{shown}</span>
 	</span>
 {/if}
 
@@ -60,16 +70,15 @@
 		white-space: nowrap;
 	}
 	.arrow {
-		display: inline-block;
-		width: 0.75rem;
-		font-size: 0.75rem;
-		line-height: 1;
-		color: var(--color-ink);
-		text-align: right;
+		display: inline-flex;
+		flex: none;
+		width: 0.5rem;
+		fill: var(--color-ink);
 	}
 	.bar {
 		position: relative;
 		display: inline-flex;
+		flex: none;
 		width: 4.5rem;
 		height: 0.625rem;
 		border: 1px solid var(--color-ink);
@@ -108,6 +117,14 @@
 		margin-left: -2.5px;
 		background: white;
 		border: 2px solid var(--color-ink);
+	}
+	/* In a column: the longer words wrap, the bar keeps its width. */
+	.range.compact {
+		white-space: normal;
+	}
+	/* « Below the forecast low price » on two lines or so, never a word a line. */
+	.range.compact[data-range='below'] .words {
+		min-width: 5rem;
 	}
 	.words {
 		font-size: 0.875rem;

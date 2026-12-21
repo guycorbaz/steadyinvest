@@ -1,12 +1,13 @@
 <!-- Story 3.13 (E03-REQ-180) — a small clock before the company name when the latest price of the
      security is stale (E04-REQ-50): never a row colour (owner, for colour-blind members). Its text
      is the name of its button for a screen reader, and a tooltip shows the same words on hover and
-     on keyboard focus; Escape closes it (WCAG 1.4.13). Placed like the help bubbles: fixed, outside the
+     on keyboard focus; Escape or a touch elsewhere closes it (WCAG 1.4.13). The tooltip is hidden
+     from a screen reader, which would read the name twice. Placed like the help bubbles: fixed, outside the
      scrolling table. -->
 <script lang="ts">
 	let { text }: { text: string } = $props();
 
-	const id = $props.id();
+	let tip = $state<HTMLElement | null>(null);
 	let icon = $state<HTMLButtonElement | null>(null);
 	let open = $state(false);
 	let place = $state({ x: 0, y: 0 });
@@ -42,11 +43,18 @@
 		clearTimeout(leaving);
 		open = false;
 	}
+
+	/** A touch does not always move the focus: one elsewhere closes it. */
+	function elsewhere(e: PointerEvent) {
+		const target = e.target as Node | null;
+		if (open && !icon?.contains(target) && !tip?.contains(target)) open = false;
+	}
 </script>
 
 <!-- The focus itself may scroll the page to the clock: the tooltip follows, it does not close. -->
 <svelte:window
 	onkeydowncapture={anyKey}
+	onpointerdown={elsewhere}
 	onscrollcapture={() => open && follow()}
 	onresize={() => open && follow()}
 />
@@ -56,7 +64,6 @@
 	type="button"
 	class="clock"
 	aria-label={text}
-	aria-describedby="{id}-tip"
 	data-stale-clock
 	onmouseenter={show}
 	onmouseleave={leave}
@@ -74,8 +81,8 @@
 		<path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
 	</svg></button
 ><span
-	id="{id}-tip"
-	role="tooltip"
+	bind:this={tip}
+	aria-hidden="true"
 	class="tip"
 	hidden={!open}
 	style="left: {place.x}px; top: {place.y}px"
@@ -87,11 +94,15 @@
 <style>
 	.clock {
 		display: inline-flex;
+		/* A target of 24 px (WCAG 2.5.8), which does not make the line taller. */
+		width: 1.5rem;
+		height: 1.5rem;
+		margin: -0.25rem 0.125rem -0.25rem -0.25rem;
 		padding: 0;
 		border: 0;
 		background: none;
 		align-items: center;
-		margin-right: 0.25rem;
+		justify-content: center;
 		color: var(--color-ink);
 		vertical-align: middle;
 		cursor: help;

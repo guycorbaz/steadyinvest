@@ -43,7 +43,7 @@ cp -r eodhd-stand-in "$EODHD_ANSWERS"
 # The rates of EUR and USD to CHF, and FXCO.AS (quoted in EUR, reports in USD), the same way;
 # RSLT.SW too, whose statements gain a year during the test (epic 4, story 6), and RVW.SW, its
 # copy, whose new year a member reviews (story 7), and CNF.SW, another copy, whose split a member
-# confirms (story 8); and JMP.SW, whose EPS of 2024 a member corrects (story 3.13).
+# confirms (story 8); and JMP.SW, whose figures of 2024 a member checks (story 3.13).
 session_2=$(date -u -d '2 days ago' +%F)
 session_1=$(date -u -d '1 day ago' +%F)
 for answer in eod/EXMPL.SW eod/SPLT.SW eod/FXCO.AS eod/RSLT.SW eod/RVW.SW eod/CNF.SW eod/JMP.SW \
@@ -191,6 +191,13 @@ browse "$http" glossary
 
 echo "The studies list shows the latest validation at today's price, sorted, with stale prices said"
 browse "$http" list
+
+echo "A validated study whose price became stale has a provisional zone, in words"
+# Time alone would do it: the price of JMP.SW, validated by the test before, is dated earlier.
+compose exec -T database psql -q -v ON_ERROR_STOP=1 -U steadyinvest steadyinvest -c \
+  "UPDATE facts SET period = '2026-11-29' WHERE kind = 'price' AND security_id =
+   (SELECT id FROM securities WHERE symbol = 'JMP.SW')" >/dev/null || fail "stale price"
+browse "$http" stale
 
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.

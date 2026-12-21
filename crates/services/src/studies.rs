@@ -34,6 +34,8 @@ pub struct ListedStudy {
     /// What waits beside it (E04-REQ-68).
     pub new_data: crate::NewData,
     pub validation: Option<crate::validation::ValidationView>,
+    /// The study could not be calculated: its state and figures are not known, the log says why.
+    pub unreadable: bool,
     /// The member who edits it now.
     pub editor: Option<String>,
     /// The latest known price of its security, on the shares of now (E03-REQ-172, 180).
@@ -73,6 +75,8 @@ pub struct AtPrice {
     pub range_pct: Option<Decimal>,
     /// The price is stale, or a split waits: the zone may not hold (E03-REQ-180).
     pub provisional: bool,
+    /// A split of the security waits for a member: said as the reason, beside a stale price.
+    pub split_waiting: bool,
 }
 
 /// PURE (E03-REQ-186): `price` in the range of `zones`, in percent of the range from its low; `None`
@@ -112,9 +116,8 @@ pub(crate) fn validated_at_price(
     let judgment = crate::rescale::judgment_through(&judgment, &since)
         .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?;
     let mut at = stored.clone();
-    at.used = crate::rescale::facts_through(validation.facts.iter().copied(), &since)
-        .into_iter()
-        .collect();
+    crate::rescale::pins_in_use(&mut at, &validation.facts, &since)
+        .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?;
     let years = years(&at);
     let figures =
         price.and_then(|p| figures(&at, &judgment, &years, Some(p), trailing, price_stale, now));
@@ -142,8 +145,16 @@ pub(crate) fn validated_at_price(
         eps_growth: judgment.projected_eps_growth_pct.map(Money::as_decimal),
         range_pct: range,
         provisional: price_stale || waiting,
+        split_waiting: waiting,
     })
 }
+
+/// What the list reads of a study now: its validation, the latest price and the validation at it.
+type LineNow = (
+    Option<crate::validation::ValidationView>,
+    Option<LatestPrice>,
+    Option<AtPrice>,
+);
 
 impl ListedStudy {
     /// Draft, validated, or changed since its validation (E03-REQ-101).
@@ -715,87 +726,97 @@ impl Services {
         let today = self.days().await?.of(now);
         let mut waiting = self.new_data_of_studies().await?;
         let lines = self.store.studies().await?;
-        // The split revisions of each validated study: its validation reads through them.
-        let mut steps = std::collections::HashMap::new();
-        for line in lines.iter().filter(|l| l.validation.is_some()) {
-            let of = crate::rescale::SplitStep::of(self.store.split_revisions(line.id).await?)
-                .map_err(Refusal::Internal)?;
-            steps.insert(line.id, of);
-        }
-        // Each study at the latest price of its security (story 3.13), as the study page reads it.
-        let mut market = std::collections::HashMap::new();
-        for line in &lines {
-            let Some(mut stored) = self.store.study(line.id).await? else {
-                continue;
-            };
-            currencies(&mut stored);
-            let (price, trailing) = self.present_market(&stored, now).await?;
-            let stale = price
-                .as_ref()
-                .is_some_and(|p| session_is_stale(&p.period, today));
-            let at_price = match &stored.validation {
-                Some(v) => {
-                    let all = steps.get(&line.id).map(Vec::as_slice).unwrap_or_default();
-                    let all: Vec<&crate::rescale::SplitStep> = all.iter().collect();
-                    let waiting = self
-                        .store
-                        .open_splits(Some(&stored.symbol), now)
-                        .await?
-                        .iter()
-                        .any(OpenSplit::suspends);
-                    Some(validated_at_price(
-                        &stored,
-                        v,
-                        &all,
-                        price.as_ref(),
-                        trailing.as_ref(),
-                        stale,
-                        waiting,
-                        now,
-                    )?)
+        let mut listed = Vec::with_capacity(lines.len());
+        for line in lines {
+            // One study that does not calculate leaves its own cells empty, never the whole list;
+            // a database that does not answer still fails it.
+            let read = match self.line_now(&line, today, now).await {
+                Ok(read) => Some(read),
+                Err(Refusal::Internal(why)) => {
+                    tracing::error!(study = %line.id, %why, "a study of the list is not calculated");
+                    None
                 }
-                None => None,
+                Err(refusal) => return Err(refusal),
             };
-            let latest = price.map(|p| LatestPrice {
-                session: p.period,
-                stale,
+            let unreadable = read.is_none();
+            let (validation, price, at_price) = read.unwrap_or_default();
+            // A lock past its idle time has ended, recorded or not (E03-REQ-57).
+            let editor = line
+                .editor
+                .as_ref()
+                .filter(|e| e.last_input + crate::entry::IDLE > now)
+                .map(|e| e.name.clone());
+            listed.push(ListedStudy {
+                new_data: waiting.remove(&line.id).unwrap_or_default(),
+                line,
+                validation,
+                unreadable,
+                editor,
+                price,
+                at_price,
             });
-            market.insert(line.id, (latest, at_price));
         }
-        lines
-            .into_iter()
-            .map(|line| {
-                let (price, at_price) = market.remove(&line.id).unwrap_or_default();
-                let validation = match &line.validation {
-                    Some(v) => {
-                        let steps = steps.get(&line.id).map(Vec::as_slice).unwrap_or_default();
-                        let steps: Vec<&crate::rescale::SplitStep> = steps.iter().collect();
-                        Some(crate::validation::ValidationView::of(
-                            v,
-                            &line.latest.judgment,
-                            line.latest.rationale.as_ref(),
-                            line.latest.facts.iter().map(|p| p.fact),
-                            &steps,
-                        )?)
-                    }
-                    None => None,
-                };
-                // A lock past its idle time has ended, recorded or not (E03-REQ-57).
-                let editor = line
-                    .editor
-                    .as_ref()
-                    .filter(|e| e.last_input + crate::entry::IDLE > now)
-                    .map(|e| e.name.clone());
-                Ok(ListedStudy {
-                    new_data: waiting.remove(&line.id).unwrap_or_default(),
-                    line,
-                    validation,
-                    editor,
-                    price,
-                    at_price,
-                })
-            })
-            .collect()
+        Ok(listed)
+    }
+
+    /// A line of the list now: its validation through the splits confirmed since, the latest price
+    /// of its security, and the validation at that price (story 3.13), as the study page reads them.
+    async fn line_now(
+        &self,
+        line: &steadyinvest_store::StudyLine,
+        today: jiff::civil::Date,
+        now: jiff::Timestamp,
+    ) -> Result<LineNow, Refusal> {
+        let steps = match &line.validation {
+            Some(_) => crate::rescale::SplitStep::of(self.store.split_revisions(line.id).await?)
+                .map_err(Refusal::Internal)?,
+            None => Vec::new(),
+        };
+        let steps: Vec<&crate::rescale::SplitStep> = steps.iter().collect();
+        let validation = match &line.validation {
+            Some(v) => Some(crate::validation::ValidationView::of(
+                v,
+                &line.latest.judgment,
+                line.latest.rationale.as_ref(),
+                line.latest.facts.iter().map(|p| p.fact),
+                &steps,
+            )?),
+            None => None,
+        };
+        let Some(mut stored) = self.store.study(line.id).await? else {
+            return Ok((validation, None, None));
+        };
+        currencies(&mut stored);
+        let (price, trailing) = self.present_market(&stored, now).await?;
+        let stale = price
+            .as_ref()
+            .is_some_and(|p| session_is_stale(&p.period, today));
+        let at_price = match &stored.validation {
+            Some(v) => {
+                let waiting = self
+                    .store
+                    .open_splits(Some(&stored.symbol), now)
+                    .await?
+                    .iter()
+                    .any(OpenSplit::suspends);
+                Some(validated_at_price(
+                    &stored,
+                    v,
+                    &steps,
+                    price.as_ref(),
+                    trailing.as_ref(),
+                    stale,
+                    waiting,
+                    now,
+                )?)
+            }
+            None => None,
+        };
+        let latest = price.map(|p| LatestPrice {
+            session: p.period,
+            stale,
+        });
+        Ok((validation, latest, at_price))
     }
 
     /// A study for reading, with the figures the server calculates (E03-REQ-21 to 28).
@@ -961,7 +982,8 @@ impl Services {
         let suspended = open_splits.iter().any(OpenSplit::suspends);
         // E03-REQ-183 — the validation at the latest price, from the computation of the list.
         let validated_at_price = match (&stored.validation, reading) {
-            (Some(v), Reading::Present | Reading::Preview) => Some(validated_at_price(
+            // A line of the bar: when it does not calculate, the study still opens without it.
+            (Some(v), Reading::Present | Reading::Preview) => validated_at_price(
                 &stored,
                 v,
                 &steps,
@@ -970,7 +992,11 @@ impl Services {
                 price_stale,
                 suspended,
                 now,
-            )?),
+            )
+            .inspect_err(|why| {
+                tracing::error!(study = %stored.id, %why, "the validation is not read at the price")
+            })
+            .ok(),
             _ => None,
         };
         let flags = crate::plausibility::flags(&years, &stored.interims, &judgment.excluded_years);

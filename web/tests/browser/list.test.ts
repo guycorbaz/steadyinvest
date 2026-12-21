@@ -1,7 +1,7 @@
 // Story 3.13 — the studies list shows, at today's price, which security deserves a look. Anna
 // (studies level, French, number format `1 234,56`) creates the study of JMP.SW from the stand-in,
-// whose EPS of 2024 is suspicious, corrects it with a value still far from 2023 and validates
-// without « Exact » (E03-REQ-185). She moves the typed price of Example Hand AG, validated by
+// whose sales and EPS of 2024 are suspicious, corrects the sales with a value still far from 2023,
+// which needs no « Exact » (E03-REQ-185), confirms the EPS of EODHD with « Exact » and validates. She moves the typed price of Example Hand AG, validated by
 // `validation.test.ts`, above the forecast high and below the forecast low (E03-REQ-186), then
 // gives it back. The list: the default sort, sorting by company, by total return and by position,
 // `aria-sort`, the sort kept for the session, the clock of CUT.SW (always stale, its last session
@@ -25,12 +25,12 @@ async function studies(page: Page) {
 
 /** The cells of the table, by column: their index after the row header. */
 const CELL = {
-	zone: 2,
-	range: 3,
-	ratio: 4,
-	growth: 5,
-	return: 6,
-	price: 7,
+	zone: 0,
+	range: 1,
+	ratio: 2,
+	return: 3,
+	growth: 4,
+	price: 5,
 	editor: 9
 } as const;
 
@@ -108,7 +108,8 @@ test('a typed correction counts as checked, and the list reads the validation at
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
 
-	// E03-REQ-185 — the study of JMP.SW: the EPS of 2024 (13,00, +124 %) is suspicious.
+	// E03-REQ-185 — the study of JMP.SW: its sales (+107 %) and its EPS (+124 %) of 2024
+	// are suspicious.
 	await studies(page);
 	await page.getByRole('link', { name: 'Nouvelle étude' }).click();
 	const fromFetch = page.getByRole('region', {
@@ -123,27 +124,34 @@ test('a typed correction counts as checked, and the list reads the validation at
 	const blockers = page.getByRole('list', {
 		name: /^Avant de valider \(\d+\) :$/
 	});
-	const item = blockers.getByRole('button', { name: 'Chiffres suspects : 1' });
+	const item = blockers.getByRole('button', { name: 'Chiffres suspects : 2' });
 	await expect(item).toBeVisible();
 	await item.click();
 	const panel = page.getByRole('region', {
 		name: 'Vérifier un chiffre suspect'
 	});
-	await expect(panel.locator('[data-reason]')).toHaveText(
-		/^Bénéfice par action 2024 : \+?124,1 % depuis 2023$/
-	);
-	// « Corriger » with 9: still +55,2 % from 5,80, yet checked by its author; no « Exact ».
+	const reason = panel.locator('[data-reason]');
+	await expect(reason).toHaveText(/^Ventes 2024 : \+?106,9 % depuis 2023$/);
+	await expect(panel.locator('[data-position]')).toHaveText('1 sur 2');
+	// « Corriger » with 9500: still +63,8 % from 5800, yet checked by its author; no « Exact ». The
+	// panel moves on to the next figure.
 	await panel.getByRole('button', { name: 'Corriger' }).click();
-	const field = page.getByRole('textbox', {
-		name: 'Bénéfice par action 2024',
-		exact: true
-	});
-	await field.fill('9');
+	const field = page.getByRole('textbox', { name: 'Ventes 2024', exact: true });
+	await field.fill('9500');
 	await saving(page, () => page.keyboard.press('Enter'));
+	await expect(reason).toHaveText(/^Bénéfice par action 2024 : \+?124,1 % depuis 2023$/);
+	await expect(panel.locator('[data-position]')).toHaveText('2 sur 2');
+	await expect(blockers.getByRole('button', { name: 'Chiffres suspects : 1' })).toBeVisible();
+	await expect(page.locator('#cell-2024-sales [data-typed-mark]')).toHaveCount(1);
+	// « Exact » on a figure of EODHD that is there: checked, its value and its source unchanged.
+	await panel.getByRole('button', { name: 'Exact' }).click();
 	await expect(panel.locator('[data-none-left]')).toHaveText('Il ne reste aucun chiffre suspect.');
 	await expect(blockers.getByRole('button', { name: /^Chiffres suspects/ })).toHaveCount(0);
 	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(0);
-	await expect(page.locator('#cell-2024-eps [data-typed-mark]')).toHaveCount(1);
+	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
+		/^13,00 \(Bénéfice par action 2024, validé\)$/
+	);
+	await expect(page.locator('#cell-2024-eps [data-typed-mark]')).toHaveCount(0);
 	await panel.getByRole('button', { name: 'Fermer' }).click();
 	// The judgments: a range from 10 × 5 = 50 to 20 × 12 = 240; the price, 60, in the buy zone.
 	for (const [label, value] of [
@@ -163,11 +171,13 @@ test('a typed correction counts as checked, and the list reads the validation at
 	const validate = page.getByRole('button', { name: 'Valider' });
 	await expect(validate).toBeEnabled();
 	await saving(page, () => validate.click(), /\/validation$/);
-	await expect(page.locator('#cell-2024-eps [data-typed-mark]')).toHaveCount(1);
+	await expect(page.locator('#cell-2024-sales [data-typed-mark]')).toHaveCount(1);
 	// E03-REQ-183, 186 — the validation at today's price on the study page.
 	const bar = page.getByRole('region', { name: "Verdict de l'étude" });
-	const atPrice = bar.locator('[data-at-price-text]');
-	await expect(atPrice).toContainText("Zone d'achat");
+	// Unchanged since: the bar says it once, without the line of a changed study.
+	await expect(bar.locator('[data-position]')).toHaveText("Zone d'achat");
+	await expect(bar.locator('[data-at-price-text]')).toHaveCount(0);
+	await expect(bar.locator('[data-current-judgments]')).toHaveCount(0);
 	await expect(bar.locator('[data-at-price]').getByRole('img')).toHaveAccessibleName(
 		"5,3 % de la fourchette · Zone d'achat"
 	);
@@ -184,6 +194,14 @@ test('a typed correction counts as checked, and the list reads the validation at
 		.getByRole('region', { name: "Verdict de l'étude" })
 		.locator('[data-at-price]');
 	await expect(handBar.getByRole('img')).toHaveAccessibleName('Au-dessus du prix haut prévu');
+	// Changed since its validation: each reading says its judgments.
+	const handVerdict = page.getByRole('region', { name: "Verdict de l'étude" });
+	await expect(handVerdict.locator('[data-current-judgments]')).toHaveText(
+		'Avec les jugements actuels'
+	);
+	await expect(handVerdict.locator('[data-at-price-text]')).toHaveText(
+		/^Avec les jugements validés, au cours du .+ · rendement total .+ par an$/
+	);
 	// The marker is held at the right end.
 	await expect(handBar.locator('[data-marker]')).toHaveAttribute('style', /left: 100%/);
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
@@ -200,14 +218,20 @@ test('a typed correction counts as checked, and the list reads the validation at
 	await saving(page, () => page.keyboard.press('Enter'));
 	await expect(handBar.getByRole('img')).toHaveAccessibleName('Sous le prix bas prévu');
 	// Below the forecast low: the marker at the left end, and an arrow outside the bar.
-	await expect(handBar.locator('[data-range="below"]')).toContainText('◀');
+	await expect(handBar.locator('[data-range="below"] [data-arrow]')).toBeVisible();
 	await expect(handBar.locator('[data-marker]')).toHaveAttribute('style', /left: 0%/);
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	await studies(page);
 	await expect(handRow.getByRole('cell').nth(CELL.range).getByRole('img')).toHaveAccessibleName(
 		'Sous le prix bas prévu'
 	);
-	await expect(handRow.getByRole('cell').nth(CELL.zone)).toHaveText('Prévision à revoir');
+	await expect(handRow.locator('[data-to-review]')).toHaveText('Prévision à revoir');
+	const zoneHelp = header(page, 'zone').getByRole('button', { name: 'Aide : Zone' });
+	await zoneHelp.focus();
+	await expect(
+		page.getByRole('tooltip').filter({ hasText: "demande alors une révision de l'étude" })
+	).toBeVisible();
+	await page.keyboard.press('Escape');
 	// E03-REQ-186 — by position, low to high: the price below the forecast low first.
 	await sortButton(page, 'range').click();
 	await expect(header(page, 'range')).toHaveAttribute('aria-sort', 'ascending');
@@ -227,6 +251,28 @@ test('a typed correction counts as checked, and the list reads the validation at
 	await expect(header(page, 'return')).toHaveAttribute('aria-sort', 'descending');
 	await expect(header(page, 'company')).toHaveAttribute('aria-sort', 'none');
 	expectOrdered((await columnTexts(page, CELL.return)).map(figure), 'descending');
+	// At 1280 px, every column stands in view: nothing scrolls sideways (review of #342).
+	await page.setViewportSize({ width: 1280, height: 900 });
+	const cells = rows(page).locator(`td:nth-of-type(${CELL.return + 1})`);
+	for (let i = 0; i < (await cells.count()); i += 1) {
+		const box = (await cells.nth(i).boundingBox())!;
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(1280);
+	}
+	const sideways = () =>
+		page
+			.locator('[data-studies-table]')
+			.evaluate((t) => [t.scrollWidth - t.clientWidth, t.scrollLeft]);
+	expect(await sideways()).toEqual([0, 0]);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+	// Narrower, the table scrolls beside the company, which stays.
+	await page.setViewportSize({ width: 800, height: 900 });
+	const companyCell = rows(page).first().getByRole('rowheader');
+	const at = (await companyCell.boundingBox())!.x;
+	await page.locator('[data-studies-table]').evaluate((t) => (t.scrollLeft = 200));
+	expect((await sideways())[1]).toBe(200);
+	expect((await companyCell.boundingBox())!.x).toBeCloseTo(at, 0);
+	await page.setViewportSize({ width: 1400, height: 900 });
 	// E03-REQ-176 — the header turns the order; sorted by total return, lowest first.
 	await sortButton(page, 'return').click();
 	await expect(header(page, 'return')).toHaveAttribute('aria-sort', 'ascending');
@@ -284,6 +330,13 @@ test('a typed correction counts as checked, and the list reads the validation at
 	await expect(tip).toBeVisible();
 	await clock.blur();
 	await expect(tip).toBeHidden();
+	// A touch elsewhere closes it too; its target is 24 px.
+	await clock.click();
+	await expect(tip).toBeVisible();
+	await page.getByRole('heading', { level: 1 }).click();
+	await expect(tip).toBeHidden();
+	const target = (await clock.boundingBox())!;
+	expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(24);
 	await page.mouse.move(0, 0);
 	await clock.hover();
 	await expect(tip).toBeVisible();
@@ -311,16 +364,9 @@ test('a typed correction counts as checked, and the list reads the validation at
 		'10,0 %'
 	);
 	await page.goto(study);
-	const said = page
-		.getByRole('region', { name: "Verdict de l'étude" })
-		.locator('[data-at-price-text]');
-	await expect(said).toContainText(jump.zone);
-	await expect(said).toContainText(`hausse/baisse ${jump.ratio}`);
-	await expect(said).toContainText(`rendement total ${jump.total}`);
-	await expect(
-		page
-			.getByRole('region', { name: "Verdict de l'étude" })
-			.locator('[data-at-price]')
-			.getByRole('img')
-	).toHaveAccessibleName(jump.range);
+	const said = page.getByRole('region', { name: "Verdict de l'étude" });
+	await expect(said.locator('[data-position]')).toHaveText(jump.zone);
+	await expect(said).toContainText(`Hausse/baisse ${jump.ratio}`);
+	await expect(said).toContainText(`Rendement prévu ${jump.total} par an`);
+	await expect(said.locator('[data-at-price]').getByRole('img')).toHaveAccessibleName(jump.range);
 });

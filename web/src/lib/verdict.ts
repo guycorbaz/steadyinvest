@@ -36,6 +36,14 @@ export function positionText(position: Position): string {
 	}
 }
 
+/** The zone at the latest price (story 3.13): « provisional » beside it while the price is stale or
+ * a split waits, which is then said as the reason. */
+export function zoneNowText(zone: Position, provisional: boolean, splitWaiting: boolean): string {
+	const shown = positionText(zone);
+	if (splitWaiting) return t('studies-zone-split', { zone: shown });
+	return provisional ? t('studies-zone-provisional', { zone: shown }) : shown;
+}
+
 /** `∞` for a ratio without downside, `—` for an unknown one (E03-REQ-81). */
 export function ratioText(ratio: Ratio): string {
 	if (ratio.kind === 'ratio') return amount(ratio.value);

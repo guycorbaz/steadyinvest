@@ -1025,24 +1025,26 @@ async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
             // E03-REQ-20 — the state, the date of the latest validation, who edits now, the number
             // of notes. Story 3.13 — the latest validation at the latest price (zone, ratio,
             // total return, EPS growth, position in the range), and the date of that price.
-            let validated = listed.validation.as_ref();
+            let validated = listed.line.validation.as_ref();
             let at = listed.at_price.as_ref().map(at_price_json);
             let field = |key: &str| at.as_ref().map_or(Value::Null, |a| a[key].clone());
             json!({
                 "id": listed.line.id,
                 "symbol": listed.line.symbol,
                 "company_name": listed.line.company_name,
-                "state": listed.state().code(),
+                // `null` when the study could not be calculated: the log says why.
+                "state": (!listed.unreadable).then(|| listed.state().code()),
                 "zone": field("position"),
                 "ratio": field("ratio"),
                 "return": field("return"),
                 "eps_growth": field("eps_growth"),
                 "range": field("range"),
                 "provisional": field("provisional"),
+                "split_waiting": field("split_waiting"),
                 "price_date": listed.price.as_ref().map(|p| p.session.clone()),
                 "price_stale": listed.price.as_ref().is_some_and(|p| p.stale),
                 "validated_at": validated.map(|v| v.at.to_string()),
-                "validated_by": validated.map(|v| v.by.clone()),
+                "validated_by": validated.map(|v| v.author.clone()),
                 "editor": listed.editor,
                 "notes": listed.line.notes,
                 // E04-REQ-68 — new data waits beside it.

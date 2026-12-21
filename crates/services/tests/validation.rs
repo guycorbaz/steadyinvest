@@ -1007,3 +1007,29 @@ async fn the_list_reads_the_validation_at_the_latest_price() {
     assert_eq!(none.price, None);
     here.db.remove().await;
 }
+
+/// Story 3.13 (review of #342) — a study that cannot be calculated leaves its own cells empty: the
+/// rest of the list is read as before.
+#[tokio::test]
+async fn a_study_that_does_not_calculate_does_not_fail_the_list() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (good, _) = validated(&here, &bob, "GOOD.SW").await;
+    let (broken, _) = validated(&here, &bob, "BROKEN.SW").await;
+    here.db
+        .run_as_owner(&format!(
+            "UPDATE study_validations SET verdict = '{{}}' WHERE revision_id = (SELECT v.revision_id FROM study_validations v \
+             JOIN study_revisions r ON r.id = v.revision_id WHERE r.study_id = '{}')",
+            broken.id
+        ))
+        .await;
+    let line = listed(&here, &bob, broken.id).await;
+    assert!(line.unreadable);
+    assert_eq!((line.at_price, line.price), (None, None));
+    assert!(line.line.validation.is_some(), "still said as validated");
+    let line = listed(&here, &bob, good.id).await;
+    assert!(!line.unreadable);
+    assert!(line.at_price.is_some());
+    assert_eq!(line.state(), StudyState::Validated);
+    here.db.remove().await;
+}

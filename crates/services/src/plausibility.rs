@@ -28,7 +28,8 @@ pub enum Reason {
     DoesNotAddUp,
     /// Missing between two years that have the figure.
     Missing { before: i32, after: i32 },
-    /// The yearly high is below the yearly low (the high is flagged).
+    /// The yearly high is below the yearly low. The high is flagged, or the low when a member typed
+    /// the high: the provider's figure is then the one to check (E03-REQ-185).
     HighBelowLow,
 }
 
@@ -123,6 +124,12 @@ fn reason_of(
         return Some(Reason::Missing { before, after });
     };
     if figure == "high_price" && value(year, "low_price").is_some_and(|low| now < low) {
+        return Some(Reason::HighBelowLow);
+    }
+    if figure == "low_price"
+        && typed(year, "high_price")
+        && value(year, "high_price").is_some_and(|high| high < now)
+    {
         return Some(Reason::HighBelowLow);
     }
     if !SERIES.contains(&figure) {
@@ -279,6 +286,22 @@ mod tests {
             codes(&flags(&years, &[], &[])),
             [("high_price", 2024, "high_below_low")]
         );
+    }
+
+    /// E03-REQ-185 — the high typed, the provider's low above it is flagged; both typed, neither.
+    #[test]
+    fn a_typed_high_below_the_low_of_the_provider_flags_the_low() {
+        let mut years = [year(2024, &[("high_price", "9"), ("low_price", "10")])];
+        let mut type_in = |figure: &str| {
+            let cell = years[0].cells.iter_mut().find(|(k, _)| *k == figure);
+            cell.unwrap().1.as_mut().unwrap().fact.provider = steadyinvest_store::TYPED.to_string();
+            codes(&flags(&years, &[], &[]))
+        };
+        assert_eq!(
+            type_in("high_price"),
+            [("low_price", 2024, "high_below_low")]
+        );
+        assert_eq!(type_in("low_price"), []);
     }
 
     #[test]

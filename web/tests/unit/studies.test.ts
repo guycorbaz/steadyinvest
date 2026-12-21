@@ -7,6 +7,7 @@ import {
 	markerAt,
 	nextSort,
 	readSort,
+	sideOf,
 	sorted,
 	type Column
 } from '../../src/lib/studies.ts';
@@ -23,6 +24,7 @@ function line(symbol: string, values: Partial<StudyLine> = {}): StudyLine {
 		eps_growth: null,
 		range: null,
 		provisional: null,
+		split_waiting: null,
 		price_date: null,
 		price_stale: false,
 		validated_at: null,
@@ -37,7 +39,11 @@ function line(symbol: string, values: Partial<StudyLine> = {}): StudyLine {
 }
 
 const text = (l: StudyLine, column: Column) =>
-	column === 'ticker' ? l.symbol : column === 'state' ? l.state : (l.company_name ?? l.symbol);
+	column === 'ticker'
+		? l.symbol
+		: column === 'state'
+			? (l.state ?? '')
+			: (l.company_name ?? l.symbol);
 const symbols = (lines: StudyLine[]) => lines.map((l) => l.symbol);
 
 const LINES = [
@@ -134,4 +140,11 @@ test('An unbounded ratio stands above every number', () => {
 	expect(symbols(sorted(ratios, { column: 'ratio', direction: 'descending' }, 'en', text))).toEqual(
 		['R2.SW', 'R4.SW', 'R1.SW', 'R3.SW']
 	);
+});
+
+test('E03-REQ-186 — the bar and the zone agree at the ends, whatever the rounded percentage', () => {
+	// 100.04 % is sent as 100.0 and -0.04 % as -0.0: only the zone of the server says the side.
+	expect(sideOf('above_forecast_high')).toBe('above');
+	expect(sideOf('forecast_to_review')).toBe('below');
+	for (const inside of ['buy', 'hold', 'sell', null] as const) expect(sideOf(inside)).toBe('in');
 });

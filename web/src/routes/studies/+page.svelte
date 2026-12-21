@@ -22,7 +22,7 @@
 		type Sort
 	} from '#lib/studies.ts';
 	import { amount, language, momentDay, shortDay, t } from '#lib/text.svelte.ts';
-	import { positionText, ratioText } from '#lib/verdict.ts';
+	import { ratioText, zoneNowText } from '#lib/verdict.ts';
 
 	let studies = $state<server.StudyLine[] | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
@@ -30,6 +30,7 @@
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
 
 	function stateOf(line: server.StudyLine): string {
+		if (line.state === null) return t('study-none');
 		if (line.state === 'validated') return t('study-state-validated');
 		if (line.state === 'changed') return t('study-state-changed');
 		return t('study-state-draft');
@@ -53,11 +54,10 @@
 	}
 
 	/** The zone, « provisional » beside it when the price is stale or a split waits. */
-	function zoneText(line: server.StudyLine): string {
-		if (!line.zone) return t('study-none');
-		const zone = positionText(line.zone);
-		return line.provisional ? t('studies-zone-provisional', { zone }) : zone;
-	}
+	const zoneText = (line: server.StudyLine) =>
+		line.zone
+			? zoneNowText(line.zone, line.provisional ?? false, line.split_waiting ?? false)
+			: t('study-none');
 
 	const percent = (value: string | null) => (value === null ? t('study-none') : `${amount(value)} %`);
 
@@ -89,14 +89,14 @@
 	/** The columns of the table: the header's words, and its help when it has one. */
 	const columns = $derived<{ column: Column; label: string; help?: string }[]>([
 		{ column: 'company', label: t('studies-company') },
-		{ column: 'ticker', label: t('studies-ticker') },
-		{ column: 'state', label: t('studies-state') },
 		{ column: 'zone', label: t('studies-zone'), help: 'help-studies-zone' },
 		{ column: 'range', label: t('studies-range'), help: 'help-studies-range' },
 		{ column: 'ratio', label: t('studies-ratio'), help: 'help-studies-ratio' },
-		{ column: 'eps_growth', label: t('studies-eps-growth'), help: 'help-studies-eps-growth' },
 		{ column: 'return', label: t('studies-return'), help: 'help-studies-return' },
+		{ column: 'eps_growth', label: t('studies-eps-growth'), help: 'help-studies-eps-growth' },
 		{ column: 'price_date', label: t('studies-price-date'), help: 'help-studies-price-date' },
+		{ column: 'ticker', label: t('studies-ticker') },
+		{ column: 'state', label: t('studies-state') },
 		{ column: 'validated', label: t('studies-validated') },
 		{ column: 'editor', label: t('studies-editor'), help: 'help-studies-editor' },
 		{ column: 'notes', label: t('studies-notes') }
@@ -112,6 +112,16 @@
 			{t('study-new-data-mark')}
 		</span>
 	{/if}
+{/snippet}
+
+<!-- Below the forecast low price, the row says in a frame that the forecast is to be reviewed: such
+     a study keeps its place in every order, and may well stand first (NAIC Handbook, p. 52). -->
+{#snippet zone(line: server.StudyLine)}
+	{#if line.zone === 'forecast_to_review'}
+		<span class="inline-block rounded border-2 border-ink px-1.5 font-semibold" data-to-review
+			>{zoneText(line)}</span
+		>
+	{:else}{zoneText(line)}{/if}
 {/snippet}
 
 {#snippet company(line: server.StudyLine)}
@@ -153,20 +163,20 @@
 					{@render company(line)}
 					<span class="text-muted">· {line.symbol}</span>
 					<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-						<dt class="text-muted">{t('studies-state')}</dt>
-						<dd>{stateOf(line)}{@render waiting(line)}</dd>
 						<dt class="text-muted">{t('studies-zone')}</dt>
-						<dd>{zoneText(line)}</dd>
+						<dd>{@render zone(line)}</dd>
 						<dt class="text-muted">{t('studies-range')}</dt>
-						<dd><RangeBar range={line.range} position={line.zone} provisional={line.provisional ?? false} /></dd>
+						<dd><RangeBar compact range={line.range} position={line.zone} provisional={line.provisional ?? false} /></dd>
 						<dt class="text-muted">{t('studies-ratio')}</dt>
 						<dd>{line.ratio ? ratioText(line.ratio) : t('study-none')}</dd>
-						<dt class="text-muted">{t('studies-eps-growth')}</dt>
-						<dd class="tabular-nums">{percent(line.eps_growth)}</dd>
 						<dt class="text-muted">{t('studies-return')}</dt>
 						<dd class="tabular-nums">{percent(line.return)}</dd>
+						<dt class="text-muted">{t('studies-eps-growth')}</dt>
+						<dd class="tabular-nums">{percent(line.eps_growth)}</dd>
 						<dt class="text-muted">{t('studies-price-date')}</dt>
 						<dd>{priceDate(line)}</dd>
+						<dt class="text-muted">{t('studies-state')}</dt>
+						<dd>{stateOf(line)}{@render waiting(line)}</dd>
 						<dt class="text-muted">{t('studies-validated')}</dt>
 						<dd>{validatedText(line)}</dd>
 						{#if line.editor}
@@ -179,23 +189,32 @@
 				</li>
 			{/each}
 		</ul>
-		<div class="mt-8 overflow-x-auto max-sm:hidden">
+		<!-- Wider than the page from 1024 px on, as the working area of a study, so that every column
+		     stands in view at 1280 px; narrower, the table scrolls beside the company, which stays. -->
+		<div
+			class="mt-8 scroll-pl-44 overflow-x-auto max-sm:hidden lg:mx-[min(0px,calc(50%_-_min(44rem,50vw_-_1.5rem)))]"
+			data-studies-table
+		>
 			<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
 				<thead class="border-b border-line">
 					<tr>
 						<!-- E03-REQ-176 — a sort button inside each header (the shared Button), and
-						     `aria-sort` on the header in force. -->
+						     `aria-sort` on the header in force. Its words wrap, after a « / » too, and
+						     its help stands below, so that the twelve columns hold at 1280 px. -->
 						{#each columns as c (c.column)}
 							<th
 								scope="col"
-								class="px-2 py-2 align-bottom"
+								class={[
+									'px-1.5 py-2 align-bottom',
+									c.column === 'company' && 'sticky left-0 z-10 bg-white'
+								]}
 								aria-sort={sort.column === c.column ? sort.direction : 'none'}
 								data-column={c.column}
 							>
-								<span class="inline-flex items-center gap-0.5 whitespace-nowrap">
+								<span class="inline-flex flex-col items-start gap-1">
 									<Button
 										class="px-1.5 py-0.5 text-left font-semibold"
-										label={`${c.label}${sort.column === c.column ? (sort.direction === 'ascending' ? ' ▲' : ' ▼') : ''}`}
+										label={`${c.label.replace('/', '/\u200b')}${sort.column === c.column ? (sort.direction === 'ascending' ? '\u00a0▲' : '\u00a0▼') : ''}`}
 										ariaLabel={c.label}
 										onclick={() => choose(c.column)}
 									/>
@@ -208,20 +227,22 @@
 				<tbody class="divide-y divide-line">
 					{#each lines as line (line.id)}
 						<tr>
-							<th scope="row" class="px-3 py-2 font-normal whitespace-nowrap">{@render company(line)}</th>
-							<td class="px-3 py-2">{line.symbol}</td>
-							<td class="px-3 py-2">{stateOf(line)}{@render waiting(line)}</td>
-							<td class="px-3 py-2">{zoneText(line)}</td>
-							<td class="px-3 py-2">
-								<RangeBar range={line.range} position={line.zone} provisional={line.provisional ?? false} />
+							<th scope="row" class="sticky left-0 z-10 min-w-36 bg-white px-2 py-2 font-normal"
+								>{@render company(line)}</th
+							>
+							<td class="px-2 py-2">{@render zone(line)}</td>
+							<td class="px-2 py-2">
+								<RangeBar compact range={line.range} position={line.zone} provisional={line.provisional ?? false} />
 							</td>
-							<td class="px-3 py-2 tabular-nums">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
-							<td class="px-3 py-2 tabular-nums">{percent(line.eps_growth)}</td>
-							<td class="px-3 py-2 tabular-nums">{percent(line.return)}</td>
-							<td class="px-3 py-2 whitespace-nowrap">{priceDate(line)}</td>
-							<td class="px-3 py-2">{validatedText(line)}</td>
-							<td class="px-3 py-2">{line.editor ?? t('study-none')}</td>
-							<td class="px-3 py-2 tabular-nums">{line.notes}</td>
+							<td class="px-2 py-2 tabular-nums">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
+							<td class="px-2 py-2 whitespace-nowrap tabular-nums">{percent(line.return)}</td>
+							<td class="px-2 py-2 whitespace-nowrap tabular-nums">{percent(line.eps_growth)}</td>
+							<td class="px-2 py-2">{priceDate(line)}</td>
+							<td class="px-2 py-2 whitespace-nowrap">{line.symbol}</td>
+							<td class="px-2 py-2">{stateOf(line)}{@render waiting(line)}</td>
+							<td class="px-2 py-2">{validatedText(line)}</td>
+							<td class="px-2 py-2">{line.editor ?? t('study-none')}</td>
+							<td class="px-2 py-2 tabular-nums">{line.notes}</td>
 						</tr>
 					{/each}
 				</tbody>

@@ -189,14 +189,14 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	// which is the price of the validation (story 3.13).
 	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
 	await expect(row.getByRole('cell')).toHaveText([
-		'HAND.SW',
-		'Modifiée depuis la validation',
 		zone,
-		/^\s*(\S.* de la fourchette.*|Sous le prix bas prévu|Au-dessus du prix haut prévu)\s*$/,
+		/^\s*(-?[\d\s]+,\d\s%|Sous le prix bas prévu)\s*$/,
 		/^(\d+,\d|∞|—)$/,
 		/^(-?\d+,\d %|—)$/,
 		/^(-?\d+,\d %|—)$/,
 		/^\d\d\.\d\d\.\d{4}$/,
+		'HAND.SW',
+		'Modifiée depuis la validation',
 		`${today()}, Anna`,
 		'Gina',
 		'0'
