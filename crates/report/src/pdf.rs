@@ -874,10 +874,15 @@ impl<'w> Doc<'w> {
                 })
                 .collect::<Vec<(i32, f64)>>()
         };
-        // E03-REQ-144 — sales in millions, as on the NAIC form; the facts keep full units.
-        let sales: Vec<(i32, f64)> = pts_of(&|cy| cy.sales)
-            .into_iter()
-            .map(|(y, v)| (y, v / 1e6))
+        // E03-REQ-144 — sales in millions, as on the NAIC form; the facts keep full units. One
+        // source for the scale and the line: drawn in other units, the line leaves its axis.
+        let sales_points: Vec<(i32, Option<f64>)> = series
+            .iter()
+            .map(|cy| (cy.year, cy.sales.and_then(|d| d.to_f64()).map(|v| v / 1e6)))
+            .collect();
+        let sales: Vec<(i32, f64)> = sales_points
+            .iter()
+            .filter_map(|&(y, v)| v.filter(|v| v.is_finite() && *v > 0.0).map(|v| (y, v)))
             .collect();
         let eps = pts_of(&|cy| cy.eps);
         let highs = pts_of(&|cy| cy.high_price);
@@ -1232,7 +1237,7 @@ impl<'w> Doc<'w> {
         };
         draw(
             &mut self.cur,
-            &runs_of(&|cy| cy.sales),
+            &plot_runs(&sales_points),
             sales_b,
             0.8,
             SALES_INK,
@@ -2971,6 +2976,50 @@ pub(crate) mod tests {
             rest = &rest[end + 9..];
         }
         out
+    }
+
+    /// The heights of the sales line on the first page: the points of the paths stroked in the
+    /// sales ink.
+    fn sales_line_ys(bytes: &[u8]) -> Vec<f32> {
+        let page = String::from_utf8_lossy(&page_streams(bytes)[0]).to_string();
+        let mut ys = Vec::new();
+        for drawn in page.split("0.05 0.45 0.22 RG").skip(1) {
+            let path = &drawn[..drawn.find("\nS").unwrap_or(drawn.len())];
+            let words: Vec<&str> = path.split_whitespace().collect();
+            for w in words.windows(3) {
+                if w[2] == "m" || w[2] == "l" {
+                    ys.extend(w[1].parse::<f32>());
+                }
+            }
+        }
+        ys
+    }
+
+    /// E03-REQ-144 — Nestlé-sized sales are drawn in millions on the axis fitted to them, one
+    /// axis or separate: each year at its own height, none pressed against the frame.
+    #[test]
+    fn large_sales_are_drawn_on_their_axis_not_pressed_against_its_edge() {
+        let mut study = demo_study();
+        let sales = [
+            "88800000000",
+            "91400000000",
+            "84300000000",
+            "94400000000",
+            "91000000000",
+        ];
+        for (y, s) in study.years.iter_mut().zip(sales) {
+            y.sales = cell(s);
+        }
+        for separate in [false, true] {
+            let frame = crate::form::build_frame(&study, &demo_facts()).unwrap();
+            let mut doc = Doc::new(english());
+            doc.growth_chart(&frame, NumberStyle::Comma, separate);
+            let ys = sales_line_ys(&doc.finish());
+            let mut distinct = ys.clone();
+            distinct.sort_by(f32::total_cmp);
+            distinct.dedup();
+            assert!(distinct.len() >= 4, "separate {separate}: {ys:?}");
+        }
     }
 
     #[test]
