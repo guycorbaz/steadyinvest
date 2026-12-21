@@ -149,6 +149,14 @@ pause-length-rates = { $currencies ->
        *[other] Ce temps compte une requête pour le cours de chacune des { $currencies } monnaies utilisées.
     }
 
+statements-title = Comptes des sociétés
+statements-explanation = Une mise à jour lit les comptes d'un titre une fois par semaine : 7 jours après leur dernière lecture. Ils coûtent 10 appels chacun. Les nouveaux résultats attendent à côté de chaque étude qu'un membre les examine ; ils ne changent jamais une étude.
+statements-label = Lire les comptes
+statements-weekly = Une fois par semaine
+statements-daily = À chaque mise à jour
+statements-save = Enregistrer la fréquence
+statements-saved = La fréquence est enregistrée. Elle s'applique dès la prochaine mise à jour.
+
 schedule-title = Mise à jour planifiée
 schedule-off = Désactivée. Les mises à jour ne partent que lorsque vous choisissez « Mettre à jour maintenant ». Fuseau horaire de l'installation : { $zone }.
 schedule-zone-unknown = Le fuseau horaire enregistré { $zone } est inconnu de ce serveur : aucune mise à jour planifiée ne part tant qu'un fuseau horaire qu'il connaît n'est pas enregistré.
@@ -194,6 +202,7 @@ runs-stopped = Arrêtée : { $cause }
 runs-last-stopped = La dernière mise à jour s'est arrêtée avant la fin : { $cause }.
 runs-failed-with = { $cause } : { $symbols }
 runs-failed-splits = Liste des splits, { $cause } : { $symbols }
+runs-failed-statements = Comptes, { $cause } : { $symbols }
 runs-failed-rate = Cours { $currency } en CHF, { $cause }
 runs-sessions = Séances apportées
 runs-sessions-range = du { $first } au { $last }
@@ -225,6 +234,7 @@ cause-key-refused = clé refusée
 cause-not-in-plan = hors de l'abonnement EODHD
 cause-splits-not-in-plan = listes de splits hors de l'abonnement EODHD
 cause-rates-not-in-plan = cours de change hors de l'abonnement EODHD
+cause-statements-not-in-plan = comptes hors de l'abonnement EODHD
 cause-unknown-ticker = symbole inconnu
 cause-limit-reached = limite du compte EODHD atteinte
 cause-budget-reached = budget du jour atteint
@@ -308,6 +318,15 @@ study-none = —
 study-state-draft = Brouillon
 study-state-validated = Validée
 study-state-changed = Modifiée depuis la validation
+study-new-data-mark = Nouvelles données en attente
+new-data-year = Les résultats { $year } sont disponibles. Vos jugements sont inchangés.
+new-data-revised = Des chiffres révisés sont disponibles. Vos jugements sont inchangés.
+new-data-review = Examiner
+new-data-explanation = L'étude continue d'utiliser ses valeurs. Chaque ligne montre la valeur qui attend à côté.
+new-data-figure = Chiffre
+new-data-in-use = Utilisé
+new-data-waiting = En attente
+new-data-none = —
 study-price = Cours
 study-price-of = { $value } { $currency } du { $date }
 study-price-of-stale = { $value } { $currency } du { $date }, périmé

@@ -171,6 +171,15 @@
 	{/if}
 {/snippet}
 
+<!-- E04-REQ-68 — the study of the line has new data waiting: a mark in words beside its zone. -->
+{#snippet waiting(line: server.WatchedSecurity)}
+	{#if line.new_data}
+		<span class="ml-2 rounded border border-primary px-1.5 text-xs text-primary" data-new-data>
+			{t('study-new-data-mark')}
+		</span>
+	{/if}
+{/snippet}
+
 {#if securities}
 	{#if securities.length === 0}
 		<p class="mt-8">{t('watchlist-empty')}</p>
@@ -213,7 +222,7 @@
 								: t('watchlist-unknown')}
 						</dd>
 						<dt class="text-muted">{t('watchlist-zone')}</dt>
-						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
+						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}{@render waiting(line)}</dd>
 					</dl>
 					{#if line.not_found_since || line.last_update}
 						<div class="mt-2">{@render lastUpdate(line)}</div>
@@ -291,7 +300,9 @@
 							<td class="px-3 py-2 whitespace-nowrap">
 								{line.price ? dateText(line, line.price.date) : t('watchlist-unknown')}
 							</td>
-							<td class="px-3 py-2">{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</td>
+							<td class="px-3 py-2">
+								{line.zone ? positionText(line.zone) : t('watchlist-unknown')}{@render waiting(line)}
+							</td>
 							<td class="px-3 py-2 text-muted">
 								{t('watchlist-added-by', { name: line.followed_by, date: shortMoment(line.followed_at) })}
 							</td>

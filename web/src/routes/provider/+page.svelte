@@ -2,7 +2,8 @@
      and 20 — "Update now", the daily call budget and the log of the runs; E04-REQ-44 — the cause of
      a stop above it. E04-REQ-33 to 38 — the
      update time, the installation's time zone and the next scheduled run. E04-REQ-54, 55, 60 — the
-     latest rate of each currency in use, the rates not updated and the sessions a run brought. -->
+     latest rate of each currency in use, the rates not updated and the sessions a run brought.
+     E04-REQ-62 — the statements once a week or at every run. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import {
@@ -14,10 +15,12 @@
 		saveProviderKey,
 		saveRunPause,
 		saveSchedule,
+		saveStatementFrequency,
 		startRun,
 		type RunState,
 		type Schedule
 	} from '#lib/commands.ts';
+	import Choice from '#lib/Choice.svelte';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
 	import { failedCount, failures, rateText, runLength } from '#lib/runs.ts';
@@ -33,6 +36,8 @@
 	let found = $state<RunState | null>(null);
 	let budget = $state('');
 	let pause = $state('');
+	/** `weekly` or `daily`, as the field shows it. */
+	let statements = $state('weekly');
 	let schedule = $state<Schedule | null>(null);
 	/** The fields of the schedule: shown while on, or once "Turn on" is chosen. */
 	let scheduling = $state(false);
@@ -104,6 +109,19 @@
 		await session.attempt(read);
 	}
 
+	/** The words of a group of failures: the split feed, the statements, or the prices. */
+	function failureId(one: { splits: boolean; statements: boolean }): string {
+		if (one.splits) return 'runs-failed-splits';
+		return one.statements ? 'runs-failed-statements' : 'runs-failed-with';
+	}
+
+	async function saveStatements() {
+		const daily = statements === 'daily';
+		await saveStatementFrequency(daily);
+		if (found) found.statements_daily = daily;
+		await session.attempt(read);
+	}
+
 	/** E04-REQ-101 — about how long a run lasts, in minutes from one minute on, rounded up as in
 	 * the administrator manual. */
 	function lengthText(state: RunState): string {
@@ -164,6 +182,7 @@
 		keySaved = (await readProvider()).key_saved;
 		budget = String(found?.budget ?? '');
 		pause = String(found?.run_pause ?? '');
+		statements = found?.statements_daily ? 'daily' : 'weekly';
 		loaded = true;
 	}
 
@@ -283,6 +302,22 @@
 				min="1"
 				max="60"
 				step="1"
+			/>
+		</Form>
+	</section>
+
+	<!-- E04-REQ-61, 62 — the statements of a security once a week, or at every run. -->
+	<section class="mt-10 max-w-md space-y-5" aria-labelledby="statements">
+		<h2 id="statements" class="text-lg font-semibold">{t('statements-title')}</h2>
+		<p>{t('statements-explanation')}</p>
+		<Form action={t('statements-save')} done={t('statements-saved')} send={saveStatements}>
+			<Choice
+				label={t('statements-label')}
+				bind:value={statements}
+				options={[
+					{ value: 'weekly', text: t('statements-weekly') },
+					{ value: 'daily', text: t('statements-daily') }
+				]}
 			/>
 		</Form>
 	</section>
@@ -476,9 +511,9 @@
 												{/if}
 											</summary>
 											<ul class="mt-1 space-y-1">
-												{#each failures(run) as one (`${one.splits}:${one.cause}`)}
+												{#each failures(run) as one (`${one.splits}:${one.statements}:${one.cause}`)}
 													<li class="wrap-anywhere">
-														{t(one.splits ? 'runs-failed-splits' : 'runs-failed-with', {
+														{t(failureId(one), {
 															cause: cause(one.cause),
 															symbols: one.symbols.join(', ')
 														})}

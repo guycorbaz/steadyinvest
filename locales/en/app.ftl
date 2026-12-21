@@ -150,6 +150,14 @@ pause-length-rates = { $currencies ->
        *[other] This includes one request for the rate of each of the { $currencies } currencies in use.
     }
 
+statements-title = Statements of the companies
+statements-explanation = An update fetches the statements of a security once a week: 7 days after its last fetch. They cost 10 calls each. New results wait beside each study until a member reviews them; they never change a study.
+statements-label = Fetch the statements
+statements-weekly = Once a week
+statements-daily = At every update
+statements-save = Save the frequency
+statements-saved = The frequency is saved. It applies from the next update.
+
 schedule-title = Scheduled update
 schedule-off = Off. Updates start only when you choose "Update now". Time zone of the installation: { $zone }.
 schedule-zone-unknown = The saved time zone { $zone } is unknown to this server: no scheduled update starts until a time zone it knows is saved.
@@ -195,6 +203,7 @@ runs-stopped = Stopped: { $cause }
 runs-last-stopped = Last update stopped before its end: { $cause }.
 runs-failed-with = { $cause }: { $symbols }
 runs-failed-splits = Split feed, { $cause }: { $symbols }
+runs-failed-statements = Statements, { $cause }: { $symbols }
 runs-failed-rate = Rate { $currency } to CHF, { $cause }
 runs-sessions = Sessions brought
 runs-sessions-range = { $first } to { $last }
@@ -226,6 +235,7 @@ cause-key-refused = key refused
 cause-not-in-plan = not in the EODHD subscription
 cause-splits-not-in-plan = split feeds not in the EODHD subscription
 cause-rates-not-in-plan = exchange rates not in the EODHD subscription
+cause-statements-not-in-plan = statements not in the EODHD subscription
 cause-unknown-ticker = unknown ticker
 cause-limit-reached = limit of the EODHD account reached
 cause-budget-reached = daily budget reached
@@ -309,6 +319,15 @@ study-none = —
 study-state-draft = Draft
 study-state-validated = Validated
 study-state-changed = Changed since validation
+study-new-data-mark = New data waiting
+new-data-year = { $year } results are available. Your judgments are unchanged.
+new-data-revised = Revised figures are available. Your judgments are unchanged.
+new-data-review = Review
+new-data-explanation = The study keeps the values it uses. Each line shows the value that waits beside it.
+new-data-figure = Figure
+new-data-in-use = In use
+new-data-waiting = Waiting
+new-data-none = —
 study-price = Price
 study-price-of = { $value } { $currency } of { $date }
 study-price-of-stale = { $value } { $currency } of { $date }, stale
