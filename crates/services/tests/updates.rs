@@ -836,6 +836,76 @@ async fn a_reached_limit_or_budget_stops_one_and_a_selection() {
     here.db.remove().await;
 }
 
+/// E04-REQ-115 — with the calls of the provider day at the budget, "Update now", a selection, one
+/// security and "Refresh price" are refused at once with the count, and no run is created. The
+/// level is checked first: a read-only member and a studies member asking for all learn nothing
+/// of the budget. The scheduled run keeps starting (E04-REQ-116, `schedule.rs`).
+#[tokio::test]
+async fn a_spent_budget_refuses_a_run_by_hand_before_it_starts() {
+    let here = here().await.with_key().await;
+    let mut studies = Vec::new();
+    for ticker in ["A.SW", "B.SW"] {
+        studies.push(here.empty_study(ticker).await);
+        here.eodhd
+            .serve_prices(ticker, closes(&[("2027-03-12", "50")]));
+    }
+    let done = here.services.update_one(&here.anna, "A.SW").await.unwrap();
+    assert_eq!(done, OneUpdate::Done);
+    let used = here
+        .services
+        .update_state(&here.anna)
+        .await
+        .unwrap()
+        .calls_today;
+    let budget = i32::try_from(used).unwrap();
+    here.services
+        .save_daily_budget(&here.anna, i64::from(budget))
+        .await
+        .unwrap();
+    let sent = here.eodhd.seen().len();
+    let spent = |refused: &Refusal| {
+        matches!(refused, Refusal::DailyBudgetReached { used: u, budget: b }
+            if *u == used && *b == budget)
+    };
+    let all = here.services.start_update(&here.anna).await;
+    assert!(spent(all.as_ref().err().unwrap()), "{:?}", all.err());
+    let selection = here
+        .services
+        .update_selection(&here.anna, &tickers(&["A.SW", "B.SW"]))
+        .await;
+    assert!(spent(selection.as_ref().err().unwrap()));
+    let one = here.services.update_one(&here.anna, "B.SW").await;
+    assert!(spent(one.as_ref().err().unwrap()), "{one:?}");
+    let refresh = here.services.refresh_price(&here.anna, studies[1]).await;
+    assert!(spent(refresh.as_ref().err().unwrap()), "{refresh:?}");
+
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let rita = here.member("Rita", AccessLevel::ReadOnly).await;
+    let one = here.services.update_one(&bob, "B.SW").await;
+    assert!(
+        spent(one.as_ref().err().unwrap()),
+        "a studies member may ask"
+    );
+    let all = here.services.start_update(&bob).await;
+    assert!(matches!(all, Err(Refusal::NotAllowed)), "{:?}", all.err());
+    let one = here.services.update_one(&rita, "B.SW").await;
+    assert!(matches!(one, Err(Refusal::NotAllowed)), "{one:?}");
+    let refresh = here.services.refresh_price(&rita, studies[1]).await;
+    assert!(matches!(refresh, Err(Refusal::NotAllowed)), "{refresh:?}");
+
+    let runs = here.services.update_state(&here.anna).await.unwrap().runs;
+    assert_eq!(runs.len(), 1, "no run was created");
+    assert_eq!(here.eodhd.seen().len(), sent);
+    // A larger budget lets the next run start.
+    here.services
+        .save_daily_budget(&here.anna, i64::from(budget) + 2)
+        .await
+        .unwrap();
+    let done = here.services.update_one(&here.anna, "B.SW").await.unwrap();
+    assert_eq!(done, OneUpdate::Done);
+    here.db.remove().await;
+}
+
 /// E04-REQ-104 — while a run goes, one security, a selection and "Refresh price" are refused as a
 /// second run.
 #[tokio::test]

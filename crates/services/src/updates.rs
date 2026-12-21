@@ -1051,6 +1051,7 @@ impl Services {
     /// the administrator closes the page, and `update_state` shows it under that identifier.
     pub async fn start_update(&self, caller: &Caller) -> Result<(Uuid, RunTask), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
+        self.refuse_spent_budget().await?;
         self.start_run(RunKind::Manual, Some(member), None, None)
             .await
     }
@@ -1064,6 +1065,7 @@ impl Services {
     ) -> Result<(Uuid, RunTask), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
         let only = self.securities_named(tickers).await?;
+        self.refuse_spent_budget().await?;
         let kind = RunKind::Selection;
         self.start_run(kind, Some(member), None, Some(only)).await
     }
@@ -1086,6 +1088,7 @@ impl Services {
         let Some(&security) = only.iter().next() else {
             return Err(Refusal::EmptySelection);
         };
+        self.refuse_spent_budget().await?;
         let kind = RunKind::One;
         let (run, task) = self.start_run(kind, Some(member), None, Some(only)).await?;
         // The run goes on without the page: a page that goes away, or a wait that ends, stops
@@ -1116,6 +1119,23 @@ impl Services {
                 None => return Err(Refusal::NotFollowed),
             },
         })
+    }
+
+    /// A run asked for by hand while the calls of the provider day reach the budget would stop at
+    /// its first request: it is refused before it is created, with the count (owner's trial of
+    /// 0.1.0-rc.2, E04-REQ-115). The scheduled run does not ask: it starts, and ends as
+    /// `budget_reached` in the log (E04-REQ-116). Each request is still admitted on its own
+    /// (E04-REQ-12).
+    async fn refuse_spent_budget(&self) -> Result<(), Refusal> {
+        let day = provider_day(self.clock.now());
+        let calls = self.store.day_of_calls(day, DEFAULT_DAILY_BUDGET).await?;
+        if calls.used >= i64::from(calls.budget) {
+            return Err(Refusal::DailyBudgetReached {
+                used: calls.used,
+                budget: calls.budget,
+            });
+        }
+        Ok(())
     }
 
     /// The followed or studied securities of these tickers. None, or one that no run would serve,

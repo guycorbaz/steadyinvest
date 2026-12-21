@@ -893,6 +893,41 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     assert_eq!(line["stale"], true);
     let shown = here.get(&format!("/app/studies/{study}"), &admin).await;
     assert_eq!(shown.body["price"]["stale"], true);
+
+    // E04-REQ-115 — the calls of the day at the budget of 500: each run by hand is refused at
+    // once with the count, and none is created.
+    here.db
+        .run_as_owner(
+            "INSERT INTO provider_calls (id, day, calls, sent_at) VALUES \
+             (gen_random_uuid(), (now() AT TIME ZONE 'UTC')::date, 500, now())",
+        )
+        .await;
+    let spent = json!({ "code": "daily_budget_reached", "params": { "used": 500, "budget": 500 } });
+    let all = here
+        .send("POST", "/app/provider/runs", &admin, json!({}))
+        .await;
+    assert_eq!((all.status, &all.body), (StatusCode::CONFLICT, &spent));
+    let refused = selection(json!(["HAND.SW"])).await;
+    assert_eq!(
+        (refused.status, &refused.body),
+        (StatusCode::CONFLICT, &spent)
+    );
+    let one = json!({ "ticker": "HAND.SW" });
+    let one = here
+        .send("POST", "/app/securities/update", &admin, one)
+        .await;
+    assert_eq!((one.status, &one.body), (StatusCode::CONFLICT, &spent));
+    let refreshed = here.send("POST", &path, &admin, json!({})).await;
+    assert_eq!(
+        (refreshed.status, &refreshed.body),
+        (StatusCode::CONFLICT, &spent)
+    );
+    let state = here.get("/app/provider/runs", &admin).await.body;
+    assert_eq!(
+        state["runs"].as_array().unwrap().len(),
+        4,
+        "no run was created"
+    );
     here.db.remove().await;
 }
 

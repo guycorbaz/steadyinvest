@@ -575,3 +575,42 @@ async fn an_unknown_saved_zone_starts_nothing_and_is_named() {
     assert!(here.services.schedule(&here.anna).await.unwrap().zone_known);
     here.db.remove().await;
 }
+
+/// E04-REQ-116 — with the calls of the day at the budget, the scheduled run still starts, where a
+/// run asked by hand is refused (E04-REQ-115), and it ends as `budget_reached` in the log.
+#[tokio::test]
+async fn a_scheduled_run_starts_with_the_budget_spent_and_ends_as_budget_reached() {
+    let here = here().await.with_key().await;
+    here.empty_study("A.SW").await;
+    here.eodhd
+        .serve_prices("A.SW", closes(&[("2027-01-13", "50")]));
+    set(&here, "2027-01-14T12:00:00Z");
+    save(&here, Some("06:00"), "Europe/Zurich").await;
+    set(&here, "2027-01-15T04:00:00Z");
+    here.services.update_one(&here.anna, "A.SW").await.unwrap();
+    let used = here
+        .services
+        .update_state(&here.anna)
+        .await
+        .unwrap()
+        .calls_today;
+    here.services
+        .save_daily_budget(&here.anna, used)
+        .await
+        .unwrap();
+    let refused = here.services.start_update(&here.anna).await;
+    assert!(
+        matches!(refused, Err(Refusal::DailyBudgetReached { .. })),
+        "{:?}",
+        refused.err()
+    );
+
+    set(&here, "2027-01-15T05:00:00Z");
+    assert!(tick(&here.services).await, "it starts");
+    let runs = here.services.update_state(&here.anna).await.unwrap().runs;
+    assert_eq!(
+        (runs[0].kind.as_str(), runs[0].stop.as_deref()),
+        ("scheduled", Some("budget_reached"))
+    );
+    here.db.remove().await;
+}
