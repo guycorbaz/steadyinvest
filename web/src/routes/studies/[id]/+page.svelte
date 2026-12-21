@@ -18,6 +18,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
+	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
 	import { editable, typedNumber } from '#lib/decimal.ts';
 	import Entry from '#lib/Entry.svelte';
@@ -52,6 +53,10 @@
 	let refusal = $state<server.Refusal | null>(null);
 	let done = $state<string | null>(null);
 	let refreshing = $state(false);
+	/** Which "Refresh price" was chosen, the header's or the one beside a blocker: its refusal
+	 * stands under it (E04-REQ-115). */
+	let refreshFrom = $state<'header' | 'blockers'>('header');
+	let refreshRefusal = $state<server.Refusal | null>(null);
 	let folded = $state<number[]>([]);
 	let opened = $state<{ year: number; kind: Kind } | null>(null);
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
@@ -695,13 +700,15 @@
 		downloading = false;
 	}
 
-	async function refresh() {
+	async function refresh(from: 'header' | 'blockers' = 'header') {
 		if (refreshing) return;
 		refreshing = true;
+		refreshFrom = from;
 		done = null;
+		refreshRefusal = null;
 		// The run of kind "one" of this security (E04-REQ-105, 106): done, failed with its cause, or
 		// still going after 25 seconds.
-		refusal = await edit.attempt(async () => {
+		refreshRefusal = await edit.attempt(async () => {
 			const symbol = study?.symbol ?? '';
 			const outcome = await server.refreshPrice(id);
 			if (outcome.state === 'failed') {
@@ -876,6 +883,18 @@
 	{:else if done}<p class="mb-4 text-sm">{done}</p>{/if}
 </div>
 
+<!-- Why "Refresh price" was refused, the budget of the day for one, under the button chosen
+     (E04-REQ-115). -->
+{#snippet refreshRefused(from: 'header' | 'blockers')}
+	<div role="alert">
+		{#if refreshRefusal && refreshFrom === from}
+			<p class="mt-2 rounded bg-error-soft px-3 py-2 text-sm text-error" data-refusal>
+				{refreshRefusal.text()}
+			</p>
+		{/if}
+	</div>
+{/snippet}
+
 {#if study}
 	<!-- Header of the form -->
 	<header class="rounded-lg border border-line bg-white px-4 py-3">
@@ -890,11 +909,11 @@
 				<button
 					type="button"
 					onclick={downloadPdf}
-					disabled={downloading}
+					aria-disabled={downloading ? 'true' : undefined}
 					title={t('study-pdf-hint')}
-					class="min-h-6 text-sm text-primary underline disabled:opacity-60 max-sm:min-h-8"
+					class="button min-h-6 px-2 text-sm max-sm:min-h-8"
 				>
-					{t('study-pdf')}
+					{downloading ? t('button-downloading') : t('study-pdf')}
 				</button>
 				<!-- The state as a filled tag, not a button (UX review, item 6). -->
 				<p class="rounded-full bg-line px-3 py-0.5 text-sm font-medium max-sm:hidden" data-state-tag>
@@ -962,15 +981,15 @@
 			<!-- E03-REQ-116 — no entry on a narrow screen: no "Edit", no typed price. -->
 			<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:hidden">
 				<!-- `aria-disabled`, not disabled, during the wait: the focus stays on the button, as on
-				     the watchlist; the status above says what goes on. -->
-				<button
-					type="button"
-					onclick={refresh}
-					aria-disabled={refreshing}
-					class="rounded border border-field px-3 py-1 text-sm hover:bg-surface aria-disabled:opacity-60"
-				>
-					{t('study-refresh-price')}
-				</button>
+				     the watchlist; it says that it works, and the status above what goes on. -->
+				<Button
+					class="px-3 py-1 text-sm"
+					label={t('study-refresh-price')}
+					working={refreshing && refreshFrom === 'header'}
+					workingLabel={t('button-updating')}
+					reason={refreshing && refreshFrom !== 'header' ? t('button-reason-updating') : null}
+					onclick={() => refresh('header')}
+				/>
 				{#if fieldsShown}
 					<!-- The label stands on the line of its field and of "Refresh price" (UX review, item 17). -->
 					<label class="flex items-center gap-2 text-sm">
@@ -987,26 +1006,25 @@
 				{#if editing}
 					<!-- The tools of the holder follow below the header. -->
 				{:else if study.editor && !study.editor.you}
-					<!-- E03-REQ-53 — another member holds the lock: "Edit" is there, disabled; its reason
-					     is the holder band just below, said once (UX review 2026-12-18, item 7). -->
-					<button
-						type="button"
-						disabled
-						aria-describedby="holder-band"
-						class="rounded border border-field bg-white px-3 py-1 text-sm text-muted"
-					>
-						{t('study-edit')}
-					</button>
+					<!-- E03-REQ-53 — another member holds the lock: "Edit" is there, inactive, with its
+					     reason beside it; the holder band just below says more (E04-REQ-111). -->
+					<Button
+						class="px-3 py-1 text-sm"
+						label={t('study-edit')}
+						reason={t('button-reason-held', { name: study.editor.name })}
+						describedby="holder-band"
+					/>
 				{:else if !study.editor}
 					<button
 						type="button"
 						onclick={startEditing}
-						class="rounded bg-primary px-3 py-1 text-sm text-white hover:opacity-90"
+						class="button-filled px-3 py-1 text-sm"
 					>
 						{edit.ended ? t('study-edit-again') : t('study-edit')}
 					</button>
 				{/if}
 			</div>
+			{@render refreshRefused('header')}
 		{/if}
 	</header>
 
@@ -1018,7 +1036,7 @@
 				<button
 					type="button"
 					onclick={() => session.noticeEnded(new server.Refusal('not_signed_in'))}
-					class="mt-1 rounded border border-field bg-white px-3 py-1 text-ink hover:bg-surface"
+					class="button mt-1 px-3 py-1"
 				>
 					{t('study-sign-in-here')}
 				</button>
@@ -1044,7 +1062,7 @@
 				<button
 					type="button"
 					onclick={() => edit.keep()}
-					class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					class="button px-3 py-1"
 				>
 					{t('study-keep-editing')}
 				</button>
@@ -1058,7 +1076,7 @@
 				<button
 					type="button"
 					onclick={closeEnded}
-					class="mt-1 rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					class="button mt-1 px-3 py-1"
 				>
 					{t('study-details-close')}
 				</button>
@@ -1072,7 +1090,7 @@
 					<button
 						type="button"
 						onclick={startEditing}
-						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+						class="button px-3 py-1"
 					>
 						{t('study-edit-here')}
 					</button>
@@ -1081,7 +1099,7 @@
 					<button
 						type="button"
 						onclick={endTheirEditing}
-						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+						class="button px-3 py-1"
 					>
 						{t('study-end-editing')}
 					</button>
@@ -1106,14 +1124,14 @@
 					<button
 						type="button"
 						onclick={() => askingDialog?.close()}
-						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+						class="button px-3 py-1"
 					>
 						{t('study-end-cancel')}
 					</button>
 					<button
 						type="button"
 						onclick={endConfirmed}
-						class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+						class="button px-3 py-1"
 					>
 						{t('study-end-confirm')}
 					</button>
@@ -1127,7 +1145,7 @@
 				<button
 					type="button"
 					onclick={showNewer}
-					class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+					class="button px-3 py-1"
 				>
 					{t('study-show-them')}
 				</button>
@@ -1209,21 +1227,21 @@
 					type="button"
 					onclick={() => nextUnchecked()}
 					aria-keyshortcuts="n"
-					class="rounded border border-field px-3 py-1 hover:bg-surface"
+					class="button px-3 py-1"
 				>
 					{t('study-next-unchecked')}
 				</button>
 				<button
 					type="button"
 					onclick={undoLast}
-					class="rounded border border-field px-3 py-1 hover:bg-surface"
+					class="button px-3 py-1"
 				>
 					{t('study-undo')}
 				</button>
 				<button
 					type="button"
 					onclick={finishEditing}
-					class="rounded border border-field px-3 py-1 hover:bg-surface"
+					class="button px-3 py-1"
 				>
 					{t('study-finish')}
 				</button>
@@ -1238,7 +1256,7 @@
 							<button
 								type="button"
 								onclick={edit.status.retry}
-								class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+								class="button min-h-6 px-2 max-sm:min-h-8"
 							>
 								{t('study-retry')}
 							</button>
@@ -1255,15 +1273,14 @@
 			     line, and a disabled "Validate" in grey outline with readable text (UX review
 			     2026-12-18, item 2). -->
 			<div class="mt-2 flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-line pt-2">
-				<button
-					type="button"
+				<Button
+					filled
+					class="px-3 py-1"
+					label={t('validation-validate')}
+					reason={blockers.length > 0 ? t('button-reason-blockers') : null}
+					describedby="validation-blockers"
 					onclick={validateStudy}
-					disabled={blockers.length > 0}
-					aria-describedby="validation-blockers"
-					class="rounded border border-primary bg-primary px-3 py-1 text-white hover:opacity-90 disabled:border-field disabled:bg-white disabled:text-muted disabled:hover:opacity-100"
-				>
-					{t('validation-validate')}
-				</button>
+				/>
 				<div id="validation-blockers">
 					{#if blockers.length === 0}
 						<p>{t('validation-nothing-blocks')}</p>
@@ -1286,14 +1303,17 @@
 										>
 									{/if}
 									{#if item.place.kind === 'stale_price' || item.place.kind === 'missing_price'}
-										<button
-											type="button"
-											onclick={refresh}
-											aria-disabled={refreshing}
-											class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface aria-disabled:opacity-60"
-										>
-											{t('study-refresh-price')}
-										</button>
+										<Button
+											class="min-h-6 px-2 max-sm:min-h-8"
+											label={t('study-refresh-price')}
+											working={refreshing && refreshFrom === 'blockers'}
+											workingLabel={t('button-updating')}
+											reason={refreshing && refreshFrom !== 'blockers'
+												? t('button-reason-updating')
+												: null}
+											onclick={() => refresh('blockers')}
+										/>
+										{@render refreshRefused('blockers')}
 									{/if}
 								</li>
 							{/each}
@@ -1326,7 +1346,7 @@
 					{#if hasValue}
 						<button
 							type="button"
-							class="rounded border border-field min-h-6 px-2 hover:bg-surface max-sm:hidden"
+							class="button min-h-6 px-2 max-sm:hidden"
 							data-confirm
 							aria-label={t('review-confirm-of', { judgment: judgmentName(field) })}
 							onclick={() => confirmReview(field)}>{t('review-confirm')}</button
@@ -1334,7 +1354,7 @@
 					{/if}
 					<button
 						type="button"
-						class="rounded border border-field min-h-6 px-2 hover:bg-surface max-sm:hidden"
+						class="button min-h-6 px-2 max-sm:hidden"
 						data-change
 						aria-label={t('review-change-of', { judgment: judgmentName(field) })}
 						onclick={() => changeReview(field)}>{t('review-change')}</button
@@ -1380,7 +1400,7 @@
 				<dd>
 					<button
 						type="button"
-						class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+						class="button min-h-6 px-2 max-sm:min-h-8"
 						aria-label={t('study-j-details-of', { judgment: judgmentName(field) })}
 						onclick={() => showDetails(field)}>{t('study-j-details')}</button
 					>
@@ -1402,7 +1422,7 @@
 								{#if editing}
 									<button
 										type="button"
-										class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface max-sm:hidden"
+										class="button min-h-6 px-2 max-sm:min-h-8 max-sm:hidden"
 										aria-label={t('study-accept-of', { judgment: judgmentName(field) })}
 										onclick={() => acceptProposal(field)}>{t('study-accept')}</button
 									>
@@ -1450,7 +1470,7 @@
 			<dd>
 				<button
 					type="button"
-					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+					class="button min-h-6 px-2 max-sm:min-h-8"
 					aria-label={t('study-j-details-of', { judgment: judgmentName('forecast_low_option') })}
 					onclick={() => showDetails('forecast_low_option')}>{t('study-j-details')}</button
 				>
@@ -1488,7 +1508,7 @@
 			<dd>
 				<button
 					type="button"
-					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+					class="button min-h-6 px-2 max-sm:min-h-8"
 					aria-label={t('study-j-details-of', { judgment: judgmentName('excluded_years') })}
 					onclick={() => showDetails('excluded_years')}>{t('study-j-details')}</button
 				>
@@ -1519,7 +1539,7 @@
 			<dd>
 				<button
 					type="button"
-					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+					class="button min-h-6 px-2 max-sm:min-h-8"
 					aria-label={t('study-j-details-of', { judgment: judgmentName('rationale') })}
 					onclick={() => showDetails('rationale')}>{t('study-j-details')}</button
 				>
@@ -1537,7 +1557,7 @@
 						</h3>
 						<button
 							type="button"
-							class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-white"
+							class="button min-h-6 px-2 max-sm:min-h-8"
 							onclick={() => (details = null)}>{t('study-details-close')}</button
 						>
 					</div>
@@ -1671,7 +1691,7 @@
 								<button
 									type="button"
 									onclick={addYear}
-									class="rounded border border-field px-3 py-1 hover:bg-surface"
+									class="button px-3 py-1"
 								>
 									{t('study-add-year')}
 								</button>
@@ -1800,7 +1820,7 @@
 											</h4>
 											<button
 												type="button"
-												class="rounded border border-field min-h-6 px-2 text-sm max-sm:min-h-8 hover:bg-white"
+												class="button min-h-6 px-2 text-sm max-sm:min-h-8"
 												onclick={() => (opened = null)}>{t('study-details-close')}</button
 											>
 										</div>

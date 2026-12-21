@@ -3,6 +3,7 @@
      that names the earlier one; a concern stays beside the verdict until it is withdrawn, and a
      withdrawal is said in text. A note is plain text: it is shown as text, never read as HTML. -->
 <script lang="ts">
+	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
 	import { asRefusal } from '#lib/session.svelte.ts';
 	import { shortMoment, t } from '#lib/text.svelte.ts';
@@ -46,6 +47,7 @@
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
+		if (sending) return;
 		const corrects = correcting?.id ?? null;
 		const said = corrects ? t('notes-corrected') : t('notes-added');
 		if (await run(() => server.addNote(study, text, concern, corrects), said)) {
@@ -70,6 +72,7 @@
 	}
 
 	function withdraw(note: server.Note) {
+		if (sending) return;
 		void run(() => server.withdrawConcern(study, note.id), t('notes-withdrawn'));
 	}
 
@@ -123,29 +126,25 @@
 					{#if note.can_correct || note.can_withdraw}
 						<div class="mt-2 flex flex-wrap gap-2">
 							{#if note.can_correct}
-								<button
-									type="button"
+								<Button
+									label={t('notes-correct')}
+									ariaLabel={t('notes-correct-of', { date: shortMoment(note.at) })}
+									reason={sending ? t('button-reason-wait') : null}
 									onclick={() => correct(note)}
-									disabled={sending}
-									aria-label={t('notes-correct-of', { date: shortMoment(note.at) })}
-									class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface disabled:opacity-60"
-								>
-									{t('notes-correct')}
-								</button>
+									class="min-h-6 px-2 max-sm:min-h-8"
+								/>
 							{/if}
 							{#if note.can_withdraw}
-								<button
-									type="button"
-									onclick={() => withdraw(note)}
-									disabled={sending}
-									aria-label={t('notes-withdraw-of', {
+								<Button
+									label={t('notes-withdraw')}
+									ariaLabel={t('notes-withdraw-of', {
 										name: note.author,
 										date: shortMoment(note.at)
 									})}
-									class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface disabled:opacity-60"
-								>
-									{t('notes-withdraw')}
-								</button>
+									reason={sending ? t('button-reason-wait') : null}
+									onclick={() => withdraw(note)}
+									class="min-h-6 px-2 max-sm:min-h-8"
+								/>
 							{/if}
 						</div>
 					{/if}
@@ -190,19 +189,16 @@
 			</label>
 			<p id="concern-hint" class="text-muted">{t('notes-concern-hint')}</p>
 			<div class="flex flex-wrap gap-2">
-				<button
+				<Button
 					type="submit"
-					disabled={sending}
-					class="rounded bg-primary px-3 py-1 text-white hover:opacity-90 disabled:opacity-60"
-				>
-					{correcting ? t('notes-save-correction') : t('notes-add')}
-				</button>
+					filled
+					label={correcting ? t('notes-save-correction') : t('notes-add')}
+					working={sending}
+					workingLabel={t('button-working')}
+					class="px-3 py-1"
+				/>
 				{#if correcting}
-					<button
-						type="button"
-						onclick={cancel}
-						class="rounded border border-field px-3 py-1 hover:bg-surface"
-					>
+					<button type="button" onclick={cancel} class="button px-3 py-1">
 						{t('notes-cancel')}
 					</button>
 				{/if}

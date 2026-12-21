@@ -59,7 +59,7 @@
 			aria-expanded={open}
 			aria-controls="new-data-lines"
 			onclick={() => (open = !open)}
-			class="rounded border border-field bg-white px-3 py-1 hover:bg-surface max-sm:min-h-8"
+			class="button px-3 py-1 max-sm:min-h-8"
 		>
 			{t('new-data-review')}
 		</button>
@@ -70,7 +70,8 @@
 			{editing ? t('new-data-explanation-editing') : t('new-data-explanation')}
 		</p>
 		{#if editing && suspended}
-			<!-- The buttons stay in the tab order, disabled, with the reason beside them. -->
+			<!-- "Apply" stays in the tab order, inactive (`aria-disabled`), with this reason above the
+			     lines and named by each one (E04-REQ-111). -->
 			<p id="new-data-suspended" class="mt-1 max-w-prose text-sm max-sm:hidden" data-suspended>
 				{t('error-split-waiting')}
 			</p>
@@ -104,14 +105,14 @@
 										aria-disabled={suspended}
 										aria-describedby={suspended ? 'new-data-suspended' : undefined}
 										onclick={() => decideLine(line, true, place)}
-										class="min-h-6 rounded border border-field px-2 hover:bg-surface aria-disabled:opacity-60"
+										class="button min-h-6 px-2"
 										>{t('new-data-apply')}</button
 									>
 									<button
 										type="button"
 										aria-label={t('new-data-decline-of', name)}
 										onclick={() => decideLine(line, false, place)}
-										class="min-h-6 rounded border border-field px-2 hover:bg-surface aria-disabled:opacity-60"
+										class="button min-h-6 px-2"
 										>{t('new-data-decline')}</button
 									>
 								</span>

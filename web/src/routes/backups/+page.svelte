@@ -5,6 +5,7 @@
 		readBackups,
 		Refusal,
 		requestBackup,
+		type BackupFile,
 		type BackupState
 	} from '#lib/commands.ts';
 	import Form from '#lib/Form.svelte';
@@ -15,6 +16,9 @@
 	let refusal = $state<Refusal | null>(null);
 	/** Shown once this page's own backup has ended. */
 	let made = $state('');
+	/** The file of the backup that this page asked for, once made: its message links it
+	 * (E04-REQ-119). */
+	let madeFile = $state<BackupFile | null>(null);
 	let open = true;
 	/** The page follows a backup under way, whoever started it. */
 	let following: Promise<void> | null = null;
@@ -58,6 +62,7 @@
 
 	async function make() {
 		made = '';
+		madeFile = null;
 		let started: string;
 		try {
 			started = (await requestBackup()).at;
@@ -78,6 +83,11 @@
 		}
 		if (last.reason !== null) throw new Refusal('backup_failed', { reason: reasonOf(last) });
 		made = t('backups-made');
+		// The discriminator rule again: the file named after the moment of this backup, if listed.
+		// Its name keeps the second, the moment of the backup its microseconds: `…T02:00:00Z`.
+		const second = started.slice(0, 19);
+		madeFile =
+			found?.files.find((f) => f.kind === 'requested' && f.at.slice(0, 19) === second) ?? null;
 	}
 
 	onMount(() => {
@@ -115,7 +125,28 @@
 	{#if found.folder_reason !== null}
 		<p class="mt-2 text-error">{t('backups-folder-failed', { reason: found.folder_reason })}</p>
 	{/if}
-	<div class="mt-4"><Form action={t('backups-make')} done={made} send={make} /></div>
+	<div class="mt-4">
+		<Form
+			action={t('backups-make')}
+			working={t('button-backing-up')}
+			reason={found.running ? t('button-reason-backup-running') : null}
+			done={made}
+			doneLink={madeFile ? madeLink : undefined}
+			send={make}
+		/>
+	</div>
+	<!-- E04-REQ-119 — the message of the backup made holds its download link. -->
+	{#snippet madeLink()}
+		{made}
+		{#if madeFile}
+			<a
+				href={backupAddress(madeFile.name)}
+				download={madeFile.name}
+				class="text-primary underline"
+				data-made-link>{t('backups-made-download')}</a
+			>
+		{/if}
+	{/snippet}
 
 	{#if found.files.length > 0}
 		<ul class="mt-6 divide-y divide-line rounded-lg border border-line bg-white">

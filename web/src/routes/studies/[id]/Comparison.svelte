@@ -19,7 +19,7 @@
 		{/if}
 		<button
 			type="button"
-			class="mt-2 rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+			class="button mt-2 px-3 py-1"
 			aria-expanded={open}
 			aria-controls="comparison"
 			onclick={() => (open = !open)}

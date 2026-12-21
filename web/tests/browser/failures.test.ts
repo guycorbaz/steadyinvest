@@ -6,9 +6,24 @@
 // whose prices EODHD does not know, is marked "not found" after 7 runs in a row (E04-REQ-49).
 // Then a run stopped by the day's budget says so above the log until a run ends without a stop
 // (E04-REQ-44); a reached limit of EODHD would stop the shared installation for the day, so that
-// stop is checked in `crates/services/tests/updates.rs`.
+// stop is checked in `crates/services/tests/updates.rs`. With the calls of the day at the budget,
+// an update asked by hand is refused at once, under its button, with the count (E04-REQ-115).
 import { expect, test } from '@playwright/test';
 import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
+
+// Whatever happened, the later tests meet the budget of 500 and Anna's French.
+test.afterEach(async ({ browser }) => {
+	const page = await (await browser.newContext()).newPage();
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+	await page.goto('/provider');
+	const language = page.getByLabel(/^(Langue|Language)$/);
+	await language.selectOption('fr');
+	await page.getByRole('spinbutton', { name: 'Appels par jour' }).fill('500');
+	await page.getByRole('button', { name: 'Enregistrer le budget' }).click();
+	await expect(page.getByText('Le budget est enregistré.')).toBeVisible();
+	await page.context().close();
+});
 
 test('a failed update keeps the dated price and says why', async ({ page }) => {
 	test.setTimeout(300_000);
@@ -95,12 +110,15 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 	await expect(page.getByRole('cell', { name: '30.11.2026, stale' })).toBeVisible();
 	await expect(notFound).toContainText('Not found by the provider since');
 
-	// A budget of one call: whatever was used today, an update of all securities needs more than
-	// one request (two for each of EXMPL.SW, SPLT.SW and CUT.SW), so "Update now" stops with the
-	// budget, and the page says so above the log, in English then in French.
+	// A budget of one call more than those used today: an update of all securities needs more than
+	// one request (two for each of EXMPL.SW, SPLT.SW and CUT.SW), so "Update now" starts and stops
+	// with the budget, and the page says so above the log, in English then in French.
 	await openAdministration(page, 'Data provider');
+	const calls = page.getByText(/ calls used today\./);
+	const counts = async () => /^(.+) of (.+) calls used today\./.exec((await calls.textContent()) ?? '');
+	const used = Number(((await counts())?.[1] ?? '').replace(/\D/g, ''));
 	const budget = page.getByRole('spinbutton', { name: 'Calls a day' });
-	await budget.fill('1');
+	await budget.fill(String(used + 1));
 	await page.getByRole('button', { name: 'Save the budget' }).click();
 	await expect(page.getByText('The budget is saved.')).toBeVisible();
 	await page.getByRole('button', { name: 'Update now' }).click();
@@ -109,6 +127,26 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 		timeout: 30_000
 	});
 	await expectSoundPage(page);
+
+	// E04-REQ-115 — the calls now reach the budget: "Update now" is refused at once, under the
+	// button, with the counts as the page writes them, and no update is listed.
+	await expect.poll(async () => (await counts())?.[1]).toBe((await counts())?.[2]);
+	const reached = await counts();
+	const spent = `Daily budget reached: ${reached?.[1]} calls of ${reached?.[2]}.`;
+	const rows = await page.getByRole('row').count();
+	await page.getByRole('button', { name: 'Update now' }).click();
+	await expect(page.getByRole('alert').filter({ hasText: spent })).toBeVisible();
+	await page.reload();
+	await expect(page.getByRole('row')).toHaveCount(rows);
+	// On the watchlist, under "Update all securities" and under the line of CUT.SW.
+	await page.goto('/watchlist');
+	await page.getByRole('button', { name: 'Update all securities' }).click();
+	await expect(page.locator('[data-refusal]')).toContainText(spent);
+	await page.getByRole('button', { name: 'Update CUT.SW' }).click();
+	await expect(line('CUT.SW').locator('[data-refusal]')).toContainText(spent);
+	await expect(page.locator('[data-refusal]:visible')).toHaveCount(1);
+	await expectSoundPage(page);
+	await openAdministration(page, 'Data provider');
 	await page.getByLabel('Language').selectOption('fr');
 	await expect(stop).toHaveText(
 		"La dernière mise à jour s'est arrêtée avant la fin : budget du jour atteint."

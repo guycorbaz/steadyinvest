@@ -1,10 +1,13 @@
 <!-- E03-REQ-05, 07, 11 to 14 — fetch a company, follow it, and the securities followed.
      E04-REQ-102, 103, 106 — update one security, or the selection of an administrator.
+     E04-REQ-117, 118 — the run of a selection or of all that this page started, followed to its end.
      E04-REQ-42, 49, 51 — a stale price, a failed last update and a ticker not found, in text. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
+	import { followRuns, watchlistOutcome } from '#lib/follow.ts';
 	import Form from '#lib/Form.svelte';
 	import WaitingSplits from '#lib/WaitingSplits.svelte';
 	import { session } from '#lib/session.svelte.ts';
@@ -25,12 +28,21 @@
 	const selects = $derived(session.installation?.member?.access_level === 'administrator');
 	let selected = $state<string[]>([]);
 	/**
-	 * A symbol, or `selection`, while its update is being asked: one request at a time. The buttons
-	 * of the lines are then `aria-disabled`, not disabled, so that the focus stays on the one chosen.
+	 * A symbol, `selection` or `all`, while its update goes: one at a time. The other update buttons
+	 * are then inactive, with the reason beside them; the one chosen says that it works
+	 * (E04-REQ-111, 113).
 	 */
 	let updating = $state<string | null>(null);
-	const button =
-		'rounded border border-field px-3 py-1 text-sm hover:bg-surface aria-disabled:opacity-60';
+	/** Why an update asked here was refused, under its button: a symbol, or `run` for a selection
+	 * or all (E04-REQ-115). */
+	let updateRefusal = $state<{ at: string; refusal: server.Refusal } | null>(null);
+	/** How the run of a selection or of all that this page started ended (E04-REQ-117). */
+	let outcome = $state('');
+	let open = true;
+	const button = 'button px-3 py-1 text-sm';
+	const lineReason = (symbol: string) =>
+		updating !== null && updating !== symbol ? t('button-reason-updating') : null;
+	const refusedAt = (at: string) => (updateRefusal?.at === at ? updateRefusal.refusal : null);
 
 	async function read() {
 		const read = await server.readWatchlist();
@@ -79,33 +91,67 @@
 		if (updating) return;
 		updating = symbol;
 		done = null;
-		refusal = null;
-		refusal = await session.attempt(async () => {
+		outcome = '';
+		updateRefusal = null;
+		const refused = await session.attempt(async () => {
 			const outcome = await server.updateOne(symbol);
 			await read();
 			if (outcome.state === 'failed') throw new server.UpdateFailed(symbol, outcome);
 			done = t(outcome.state === 'done' ? 'one-done' : 'one-going', { symbol });
 		});
+		if (refused) updateRefusal = { at: symbol, refusal: refused };
 		updating = null;
 	}
 
-	/** "Update the selection": the run starts, and the "Data provider" page follows it. */
-	async function updateSelection() {
-		if (updating) return;
-		updating = 'selection';
+	/** Only the lines still listed: a security removed meanwhile is not sent. */
+	const tickedLines = () => selected.filter((s) => securities?.some((line) => line.symbol === s));
+
+	/**
+	 * "Update the selection" or "Update all securities": the run starts, and the page follows it
+	 * to its end with the loop of the "Data provider" page, says how it ended, and reads its lines
+	 * again (E04-REQ-117, 118).
+	 */
+	async function updateRun(what: 'selection' | 'all') {
+		if (updating || (what === 'selection' && tickedLines().length === 0)) return;
+		updating = what;
 		done = null;
-		// Only the lines still listed: a security removed meanwhile is not sent.
-		const tickers = selected.filter((s) => securities?.some((line) => line.symbol === s));
-		refusal = await session.attempt(async () => {
-			await server.updateSelection(tickers);
-			done = t('watchlist-selection-started', { count: tickers.length });
-			selected = [];
+		outcome = '';
+		updateRefusal = null;
+		const refused = await session.attempt(async () => {
+			const tickers = tickedLines();
+			const { id } =
+				what === 'selection' ? await server.updateSelection(tickers) : await server.startRun();
+			if (what === 'selection') selected = [];
+			const run = await followRun(id);
+			if (!open) return;
+			if (run) outcome = watchlistOutcome(run);
+			await read();
 		});
+		if (refused) updateRefusal = { at: 'run', refusal: refused };
 		updating = null;
 	}
 
-	onMount(async () => {
-		refusal = await session.attempt(read);
+	/** The run of this identifier, once no run goes; `null` when the log does not hold it. Failed
+	 * reads say why under the buttons, and the page keeps asking, less often. */
+	async function followRun(started: string): Promise<server.Run | null> {
+		let state: server.RunState | null = null;
+		await followRuns({
+			open: () => open,
+			underWay: () => state === null || state.running,
+			take: async () => {
+				state = await server.readRuns();
+				if (updateRefusal?.at === 'run') updateRefusal = null;
+			},
+			refused: (refusal) => (updateRefusal = { at: 'run', refusal })
+		});
+		return (state as server.RunState | null)?.runs.find((r) => r.id === started) ?? null;
+	}
+
+	onMount(() => {
+		void (async () => {
+			refusal = await session.attempt(read);
+		})();
+		return () => (open = false);
 	});
 </script>
 
@@ -118,7 +164,7 @@
 	{/if}
 </div>
 <div role="status">
-	{#if updating && updating !== 'selection'}
+	{#if updating && updating !== 'selection' && updating !== 'all'}
 		<!-- No `aria-busy`: it may keep the status from being announced. -->
 		<p class="mt-4 text-sm">{t('one-updating', { symbol: updating })}</p>
 	{:else if done}<p class="mt-4 text-sm">{done}</p>{/if}
@@ -171,6 +217,17 @@
 	{/if}
 {/snippet}
 
+<!-- Why the update of a line was refused, under it (E04-REQ-115). -->
+{#snippet lineRefusal(symbol: string)}
+	<div role="alert">
+		{#if refusedAt(symbol)}
+			<p class="mt-2 rounded bg-error-soft px-3 py-2 text-sm text-error" data-refusal>
+				{refusedAt(symbol)?.text()}
+			</p>
+		{/if}
+	</div>
+{/snippet}
+
 <!-- E04-REQ-68 — the study of the line has new data waiting: a mark in words beside its zone. -->
 {#snippet waiting(line: server.WatchedSecurity)}
 	{#if line.new_data}
@@ -188,12 +245,40 @@
 			<div class="mt-6 space-y-2">
 				<p class="max-w-prose text-sm text-muted">{t('watchlist-update-hint')}</p>
 				{#if selects}
-					<button
-						type="button"
-						class={button}
-						disabled={selected.length === 0 || updating !== null}
-						onclick={updateSelection}>{t('watchlist-update-selection')}</button
-					>
+					<!-- E04-REQ-111, 118 — each inactive one says why beside it; the one chosen says
+					     that it works. -->
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+						<Button
+							class={button}
+							label={t('watchlist-update-selection')}
+							working={updating === 'selection'}
+							workingLabel={t('button-updating')}
+							reason={updating !== null && updating !== 'selection'
+								? t('button-reason-updating')
+								: selected.length === 0
+									? t('button-reason-tick')
+									: null}
+							onclick={() => updateRun('selection')}
+						/>
+						<Button
+							class={button}
+							label={t('watchlist-update-all')}
+							working={updating === 'all'}
+							workingLabel={t('button-updating')}
+							reason={updating !== null && updating !== 'all' ? t('button-reason-updating') : null}
+							onclick={() => updateRun('all')}
+						/>
+					</div>
+					<div role="alert">
+						{#if refusedAt('run')}
+							<p class="max-w-prose rounded bg-error-soft px-3 py-2 text-sm text-error" data-refusal>
+								{refusedAt('run')?.text()}
+							</p>
+						{/if}
+					</div>
+					<div role="status">
+						{#if outcome}<p class="text-sm" data-outcome>{outcome}</p>{/if}
+					</div>
 				{/if}
 			</div>
 		{/if}
@@ -241,14 +326,17 @@
 									<span class="sr-only">{line.symbol}</span>
 								</label>
 							{/if}
-							<button
-								type="button"
+							<Button
 								class={button}
-								aria-disabled={updating !== null}
-								aria-label={t('watchlist-update-of', { symbol: line.symbol })}
-								onclick={() => updateOne(line.symbol)}>{t('watchlist-update')}</button
-							>
+								label={t('watchlist-update')}
+								ariaLabel={t('watchlist-update-of', { symbol: line.symbol })}
+								working={updating === line.symbol}
+								workingLabel={t('button-updating')}
+								reason={lineReason(line.symbol)}
+								onclick={() => updateOne(line.symbol)}
+							/>
 						</div>
+						{@render lineRefusal(line.symbol)}
 					{/if}
 				</li>
 			{/each}
@@ -307,20 +395,24 @@
 								{t('watchlist-added-by', { name: line.followed_by, date: shortMoment(line.followed_at) })}
 							</td>
 							{#if changes}
-								<td class="space-x-2 px-3 py-2 text-right whitespace-nowrap">
-									<button
-										type="button"
-										class={button}
-										aria-disabled={updating !== null}
-										aria-label={t('watchlist-update-of', { symbol: line.symbol })}
-										onclick={() => updateOne(line.symbol)}>{t('watchlist-update')}</button
-									>
-									<button
-										type="button"
-										class={button}
-										aria-label={t('watchlist-remove-of', { symbol: line.symbol })}
-										onclick={() => stopFollowing(line.symbol)}>{t('watchlist-remove')}</button
-									>
+								<td class="px-3 py-2">
+									<div class="flex flex-wrap items-center justify-end gap-2">
+										<Button
+											class="{button} whitespace-nowrap"
+											label={t('watchlist-update')}
+											ariaLabel={t('watchlist-update-of', { symbol: line.symbol })}
+											working={updating === line.symbol}
+											workingLabel={t('button-updating')}
+											reason={lineReason(line.symbol)}
+											onclick={() => updateOne(line.symbol)}
+										/>
+										<button
+											type="button"
+											class="{button} whitespace-nowrap"
+											aria-label={t('watchlist-remove-of', { symbol: line.symbol })}
+											onclick={() => stopFollowing(line.symbol)}>{t('watchlist-remove')}</button
+										>
+									</div>
 								</td>
 							{/if}
 						</tr>
@@ -328,6 +420,7 @@
 						<tr class="splits">
 							<td colspan={5 + (changes ? 1 : 0) + (selects ? 1 : 0)} class="px-3 pb-2">
 								{@render lastUpdate(line)}
+								{@render lineRefusal(line.symbol)}
 								<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
 							</td>
 						</tr>

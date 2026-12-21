@@ -5,6 +5,7 @@
      is shown, so that an answer is always said, also when the last split has gone. -->
 <script lang="ts">
 	import { tick } from 'svelte';
+	import Button from './Button.svelte';
 	import * as server from './commands.ts';
 	import { session } from './session.svelte.ts';
 	import { amount, t } from './text.svelte.ts';
@@ -129,7 +130,7 @@
 
 	async function decide() {
 		const question = asking;
-		if (!question || sending) return;
+		if (!question || sending || changed(refusal?.code)) return;
 		const split = question.split;
 		sending = true;
 		refusal = null;
@@ -179,8 +180,7 @@
 		return lines;
 	}
 
-	const button =
-		'rounded border border-field bg-white px-3 py-1 hover:bg-surface disabled:opacity-60';
+	const button = 'button px-3 py-1';
 </script>
 
 {#each splits as split (split.id)}
@@ -289,19 +289,24 @@
 				{/if}
 			{/if}
 		</div>
-		<div class="mt-4 flex justify-end gap-2">
-			<button type="button" class={button} disabled={sending} onclick={() => dialog?.close()}
-				>{t('study-end-cancel')}</button
-			>
-			<button
-				type="button"
+		<div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+			<!-- Each inactive one says why beside it (E04-REQ-111); the decision says that it works. -->
+			<Button
 				class={button}
-				disabled={sending || changed(refusal?.code)}
-				onclick={decide}
-				>{asking.kind === 'reject'
+				label={t('study-end-cancel')}
+				reason={sending ? t('button-reason-wait') : null}
+				onclick={() => dialog?.close()}
+			/>
+			<Button
+				class={button}
+				label={asking.kind === 'reject'
 					? t('split-reject')
-					: t(keeps(asking.question) ? 'split-keep' : 'split-confirm')}</button
-			>
+					: t(keeps(asking.question) ? 'split-keep' : 'split-confirm')}
+				working={sending}
+				workingLabel={t('button-working')}
+				reason={changed(refusal?.code) ? t('button-reason-split-changed') : null}
+				onclick={decide}
+			/>
 		</div>
 	</dialog>
 {/if}
