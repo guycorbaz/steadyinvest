@@ -234,7 +234,7 @@ async fn a_waiting_split_is_no_failed_update() {
 }
 
 /// E04-REQ-42 — a security fetched by a member, then updated alone while EODHD does not answer:
-/// its line says why.
+/// its line says why, until a member fetches it again.
 #[tokio::test]
 async fn a_fetched_security_updated_alone_says_why() {
     let here = here().await.with_key().await;
@@ -261,6 +261,14 @@ async fn a_fetched_security_updated_alone_says_why() {
     assert_eq!(
         updates(&here).await["A.SW"].failed,
         failure("network", false)
+    );
+    // A member fetches it again, the company unchanged: the cause goes all the same.
+    here.clock.advance(SignedDuration::from_mins(1));
+    here.eodhd.reconnect("A.SW");
+    here.services.look_up(&here.anna, "A.SW").await.unwrap();
+    assert!(
+        !updates(&here).await.contains_key("A.SW"),
+        "nothing since the fetch"
     );
     here.db.remove().await;
 }

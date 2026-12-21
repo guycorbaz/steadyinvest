@@ -54,8 +54,8 @@ context:
 
 ## Code Map
 
-- `crates/store/src/updates.rs` -- `securities_to_update` (`since`, part A1); new `recent_outcomes()` reading the split and price results of each security since its latest fetch (`security_profiles.seen_at`).
-- `crates/store/migrations/0014_results_by_security.sql` -- index of `run_results` by security.
+- `crates/store/src/updates.rs` -- `securities_to_update` (`since`, part A1); new `recent_outcomes()` reading the split and price results of each security since its latest fetch by a member (`security_fetches`).
+- `crates/store/migrations/0014_results_by_security.sql` -- `security_fetches` (each member fetch) and an index of `run_results` by security.
 - `crates/services/src/updates.rs` -- `Cause`, `run_going` (A2, `Covers`), `Work::securities_of` (not found left out of runs of all and scheduled), `UpdateState` (securities count).
 - `crates/services/src/days.rs` -- `Services::today`, `day_zone()`; used by `entry.rs` (typed price), `studies.rs::price_is_stale`, `pdf.rs::utc_day`, `backups.rs::last_due`, `provider.rs::look_up`.
 - `crates/report/src/price_age.rs` -- trading-day rule removed; `Day`, `DayZone`, `price_date_known` stay. `report/src/study.rs` -- PDF price text marks stale.
@@ -81,7 +81,7 @@ context:
 - Implemented directly, not by a coding subagent: the machine allows one cargo command at a time, and each test run needs the shared test database. No independent review here: the lead runs it (`review: none`).
 - Part A is commit 008b14a; part B one commit after it.
 - **Constructed fixtures** (no EODHD request was made; the stand-ins only): `crates/services/tests/fixtures/eodhd-unreadable-constructed.json` (a 200 cut inside its JSON), beside the existing `eodhd-{302,401,402,403,429,500}-constructed.json`; `docker/eodhd-stand-in/{eod,fundamentals,splits}/CUT.SW` (copies of EXMPL.SW with a last session on 2026-11-30, so always stale), and the Caddyfile route that closes the connection of a run's price request for CUT.SW.
-- `last_update` and the not-found row are pure (`services::updates::last_update`), unit-tested; the store returns at most 64 recent runs a security, since its latest fetch.
+- `last_update` and the not-found row are pure (`services::updates::last_update`), unit-tested; the store returns at most 64 recent runs a security, since its latest fetch (`security_fetches`).
 - The trading-day rule of `report::price_age` had no caller left in the web app; removed with its tests. `session_is_stale` is the one rule (verdict, validation, watchlist, PDF).
 - **Not done here, known before the story:** the stand-in sessions of EXMPL.SW (17/18.12.2026) turn stale after 25.12.2026; `studies.test.ts` and `validation.test.ts` assert a fresh price and will fail then. Out of scope; to settle in a story of its own (dates relative to today in the stand-in, or a clock for the image test).
 
@@ -113,7 +113,7 @@ Choices made without a human (lead's mandate); the report names them.
 
 - **Nightly backup at 03:00 in the installation's zone.** 02:00 UTC was 03:00 or 04:00 in Zurich. 03:00 local exists once on both nights the clock changes in Europe (02:00–02:59 is skipped or repeated); elsewhere `days::arrival` gives the first moment at or after it. "Done" stays "a nightly backup at or after the last due moment", so a night without the server is caught up at the next start; a change of zone moves the due moment by at most a day, giving at worst one extra backup, never a skipped night.
 - **The last update** of a security is its latest run with a result for it; the first cause in phase order (split feed, then prices) is shown. A later successful run, or a member's fetch after it, clears it. A run that stopped before reaching it records the stop cause for it (budget, limit, key): shown, as E04-REQ-41 lists them. A server stopped mid-run records nothing: the earlier result stays.
-- **Not found** counts answered runs only: `unknown_ticker` extends the streak, any other answer of EODHD ends it; runs that did not reach the security or got no answer (no result, stop causes, `network`, `no_unit`, `server`) are skipped. Seven make the mark; its date is the day of the first of the seven. Runs of all and scheduled runs leave it out; "Update" and a selection still ask it (a member asked), and their answer counts. A member's fetch after the mark (a new profile) resets it.
+- **Not found** counts answered runs only: `unknown_ticker` extends the streak, any other answer of EODHD ends it; runs that did not reach the security or got no answer (no result, stop causes, `network`, `no_unit`, `server`) are skipped. Seven make the mark; its date is the day of the first of the seven. Runs of all and scheduled runs leave it out; "Update" and a selection still ask it (a member asked), and their answer counts. A member's fetch after the mark (a row of `security_fetches`) resets it.
 - **A waiting split is not a failure:** prices still run, the statements phase records nothing for a held security.
 - Splits announced "from their date (UTC)" and the provider day stay UTC (epic decisions of 2026-12-20 and the EODHD day).
 - An unknown saved zone: days count in Europe/Zurich, and the watchlist, the study and the PDF say so.

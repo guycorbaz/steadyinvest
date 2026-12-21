@@ -404,6 +404,17 @@ impl Store {
         add_facts(&mut tx, id, &facts, &profile.provider, origin, now)
             .await
             .map_err(failed)?;
+        sqlx::query(
+            "INSERT INTO security_fetches (id, security_id, member_id, fetched_at) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(id)
+        .bind(member)
+        .bind(now.to_sqlx())
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?;
         tx.commit().await.map_err(failed)?;
         Ok((id, profile))
     }

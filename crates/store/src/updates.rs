@@ -83,8 +83,8 @@ async fn recent_outcomes(
          CROSS JOIN LATERAL (SELECT y.run_id, q.started_at, q.id, y.phase, y.cause \
            FROM run_results y JOIN runs q ON q.id = y.run_id \
            WHERE y.security_id = s.id AND y.phase IN ('splits', 'prices') \
-           AND q.started_at >= coalesce((SELECT max(p.seen_at) FROM security_profiles p \
-             WHERE p.security_id = s.id), '-infinity') \
+           AND q.started_at >= coalesce((SELECT max(f.fetched_at) FROM security_fetches f \
+             WHERE f.security_id = s.id), '-infinity') \
            ORDER BY q.started_at DESC, q.id DESC LIMIT $1) x \
          WHERE $2::text IS NULL OR s.symbol = $2 \
          ORDER BY s.symbol, x.started_at DESC, x.id DESC",
