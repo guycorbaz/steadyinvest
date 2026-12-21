@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, any, get};
 use axum::{Json, Router};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use steadyinvest_services::{AgentAnswer, AgentFunction, Caller, KEY_MARK, Refusal};
 use tracing::Instrument;
 
@@ -38,6 +39,10 @@ pub(crate) fn surfaces(shared: &Shared) -> Router<Shared> {
             all = all.route(&format!("{surface}{rest}"), unknown);
         }
     }
+    gated(all, shared)
+}
+
+fn gated(all: Router<Shared>, shared: &Shared) -> Router<Shared> {
     all.method_not_allowed_fallback(async || {
         Answer::new(StatusCode::METHOD_NOT_ALLOWED, "not_found")
     })
@@ -90,13 +95,23 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
         .await?;
     // Nothing further on needs the key: it cannot be written by mistake.
     request.headers_mut().remove(AUTHORIZATION);
-    let response = if from_elsewhere(&shared, request.headers()) {
+    if !arrival.recorded {
+        // Too many requests without a known key: no write for these.
+        return Err(arrival.caller.err().unwrap_or(Refusal::SessionEnded));
+    }
+    let crowd =
+        arrival.key.is_none() && matches!(arrival.caller, Err(Refusal::TooManyRequests { .. }));
+    let response = if !crowd && from_elsewhere(&shared, request.headers()) {
         Answer::other_address(shared.address.origin()).into_response()
     } else {
         match arrival.caller {
             Ok(caller) => {
                 request.extensions_mut().insert(caller);
-                next.run(request).await
+                // On its own, so that a function that panics leaves its line too.
+                let work = tokio::spawn(next.run(request).in_current_span());
+                work.await.unwrap_or_else(|e| {
+                    Answer::from(Refusal::Internal(e.to_string())).into_response()
+                })
             }
             Err(refusal) => Answer::from(refusal).into_response(),
         }
@@ -113,17 +128,54 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
     Ok(response)
 }
 
+/// The bytes of a path once `%41` is read as `A`.
+fn decoded(path: &[u8]) -> Vec<u8> {
+    let hex = |b: &u8| char::from(*b).to_digit(16);
+    let mut read = Vec::with_capacity(path.len());
+    let mut rest = path;
+    while let [first, after @ ..] = rest {
+        let byte = match rest {
+            [b'%', a, b, ..] => hex(a).zip(hex(b)).map(|(a, b)| a * 16 + b),
+            _ => None,
+        };
+        if let Some(byte) = byte.and_then(|b| u8::try_from(b).ok()) {
+            read.push(byte);
+            rest = &rest[3..];
+        } else {
+            read.push(*first);
+            rest = after;
+        }
+    }
+    read
+}
+
+/// Where a key starts, or a secret without its beginning.
+fn key_start(path: &[u8]) -> Option<usize> {
+    let mark = KEY_MARK.as_bytes();
+    let marked = path
+        .windows(mark.len())
+        .position(|w| w.eq_ignore_ascii_case(mark));
+    let secret = path
+        .windows(32)
+        .position(|w| w.iter().all(u8::is_ascii_hexdigit));
+    marked.into_iter().chain(secret).min()
+}
+
 /// What the log of the server keeps of a path: nothing from where a key would start, as an agent
-/// set up wrongly may put its key in the address (E07-REQ-19).
-pub(crate) fn without_key(path: &str) -> &str {
-    let lower = path.to_ascii_lowercase();
-    // An underscore may arrive as `%5F`: the mark is looked for without it.
-    let mark = KEY_MARK.trim_end_matches('_');
-    let key = lower.match_indices(mark).map(|(at, _)| at).find(|at| {
-        let after = &lower[at + mark.len()..];
-        after.starts_with('_') || after.starts_with('%')
-    });
-    key.map_or(path, |at| &path[..at])
+/// set up wrongly may put its key in the address (E07-REQ-19), encoded once or several times.
+pub(crate) fn without_key(path: &str) -> Cow<'_, str> {
+    let mut read = path.as_bytes().to_vec();
+    loop {
+        if let Some(at) = key_start(&read) {
+            return String::from_utf8_lossy(&read[..at]).into_owned().into();
+        }
+        let next = decoded(&read);
+        // Each decoding shortens the path, until there is nothing left to decode.
+        if next.len() == read.len() {
+            return path.into();
+        }
+        read = next;
+    }
 }
 
 /// E07-REQ-20
@@ -147,17 +199,83 @@ mod tests {
 
     #[test]
     fn a_path_is_cut_where_a_key_starts() {
+        let hex = "0123456789abcdef".repeat(4);
         for (path, kept) in [
             ("/api/v1/who-am-i", "/api/v1/who-am-i"),
             ("/api/v1/steadyinvest_01ab_cd", "/api/v1/"),
             ("/app/x/SteadyInvest%5F01ab", "/app/x/"),
+            ("/app/%73teadyinvest_01ab", "/app/"),
+            ("/app/x/%2573teadyinvest%255f01ab", "/app/x/"),
+            (
+                &format!("/mcp/teadyinvest_{hex}_{hex}"),
+                "/mcp/teadyinvest_",
+            ),
+            (&format!("/mcp/%30{}", &hex[1..]), "/mcp/%"),
+            ("/app/100%/%zz/%c3%a9", "/app/100%/%zz/%c3%a9"),
             (
                 "/app/backups/steadyinvest-20270314-020000-nightly.backup",
                 "/app/backups/steadyinvest-20270314-020000-nightly.backup",
             ),
+            (
+                "/app/studies/01a29a43-befa-742f-a993-16d34efc2d3a",
+                "/app/studies/01a29a43-befa-742f-a993-16d34efc2d3a",
+            ),
         ] {
             assert_eq!(without_key(path), kept);
         }
+    }
+
+    /// E07-REQ-17 — a function that panics answers an error, and leaves its line.
+    #[tokio::test]
+    async fn a_panic_leaves_its_line() {
+        use steadyinvest_services::{Language, Services, SystemClock};
+        let db = steadyinvest_store::testing::TestDatabase::create().await;
+        let services = Services::new(
+            db.shared_store().await,
+            std::sync::Arc::new(SystemClock),
+            db.private_folder.clone(),
+            "http://127.0.0.1:9",
+        )
+        .unwrap();
+        let code = services.setup_code().await.unwrap().unwrap().shown();
+        let password = "correct horse battery".to_string();
+        let session = services
+            .set_up(&code, "Anna", password, Language::English)
+            .await
+            .unwrap();
+        let anna = services.session(&session.token).await.unwrap().unwrap();
+        let key = services
+            .create_agent_key(&anna, "Claude", anna.member().id)
+            .await
+            .unwrap();
+        let shared = Shared {
+            services: services.clone(),
+            address: std::sync::Arc::new(
+                crate::settings::PublicAddress::parse("http://localhost").unwrap(),
+            ),
+        };
+        async fn broken() -> StatusCode {
+            panic!("on purpose")
+        }
+        let app = gated(
+            Router::new().route("/api/v1/who-am-i", get(broken)),
+            &shared,
+        )
+        .with_state(shared);
+        let request = Request::get("/api/v1/who-am-i")
+            .header(AUTHORIZATION, format!("Bearer {}", key.value))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let answer = tower::ServiceExt::oneshot(app, request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let found = services.agent_keys(&anna).await.unwrap();
+        let line = &found.keys[0].requests[0];
+        assert_eq!(
+            (line.status, line.refusal.as_deref()),
+            (500, Some("internal"))
+        );
+        assert_eq!(line.function.as_deref(), Some("who_am_i"));
+        db.remove().await;
     }
 
     #[test]

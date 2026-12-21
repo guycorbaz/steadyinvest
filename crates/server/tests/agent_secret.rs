@@ -67,6 +67,9 @@ async fn the_value_of_a_key_is_nowhere() {
     for (path, headers) in [
         (WHO.to_string(), &[("authorization", bearer.as_str())][..]),
         (format!("/api/v1/{key}"), &[("authorization", &bearer)]),
+        (format!("/api/v1/%73{}", &key[1..]), &[]),
+        (format!("/api/v1/%2573{}", &key[1..]), &[]),
+        (format!("/api/v1/{secret}"), &[]),
         (format!("{WHO}?key={key}"), &[]),
         (format!("/mcp/{key}"), &[]),
         (format!("/app/backups/{key}"), &[signed[0]]),

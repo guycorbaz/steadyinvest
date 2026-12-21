@@ -206,17 +206,24 @@ impl Store {
         Ok(())
     }
 
-    /// Keep the latest `kept` requests of each key, and as many without a known key.
-    pub async fn purge_agent_requests(&self, kept: i64) -> Result<u64, StoreError> {
-        let removed = sqlx::query(
-            "DELETE FROM agent_requests WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER \
-             (PARTITION BY key_id ORDER BY requested_at DESC, id DESC) AS place \
-             FROM agent_requests) p WHERE place > $1)",
-        )
-        .bind(kept)
-        .execute(&self.pool)
-        .await?;
-        Ok(removed.rows_affected())
+    /// Keep the latest `kept` requests of a key, or of those without a known key. The index gives
+    /// both the oldest line kept and the lines before it: the rest of the log is not read.
+    pub async fn purge_agent_requests(
+        &self,
+        key: Option<Uuid>,
+        kept: i64,
+    ) -> Result<u64, StoreError> {
+        const KNOWN: &str = "DELETE FROM agent_requests WHERE key_id = $1 AND (requested_at, id) \
+             <= (SELECT requested_at, id FROM agent_requests WHERE key_id = $1 \
+             ORDER BY requested_at DESC, id DESC OFFSET $2 LIMIT 1)";
+        const UNKNOWN: &str = "DELETE FROM agent_requests WHERE key_id IS NULL \
+             AND (requested_at, id) <= (SELECT requested_at, id FROM agent_requests \
+             WHERE key_id IS NULL ORDER BY requested_at DESC, id DESC OFFSET $1 LIMIT 1)";
+        let purge = match key {
+            Some(key) => sqlx::query(KNOWN).bind(key),
+            None => sqlx::query(UNKNOWN),
+        };
+        Ok(purge.bind(kept).execute(&self.pool).await?.rows_affected())
     }
 
     /// The latest `shown` requests of each key, newest first, and those without a known key.

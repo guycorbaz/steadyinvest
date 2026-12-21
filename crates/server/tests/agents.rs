@@ -96,6 +96,7 @@ async fn nothing_answers_an_agent_without_its_key() {
             let got = here.ask(method, path, headers).await;
             assert_eq!(got.refusal(), (401, "not_signed_in"), "{method} {path}");
         }
+        *here.clock.0.lock().unwrap() += SignedDuration::from_mins(1);
     }
     let (known, others) = here.log().await;
     assert!(known.is_empty());
@@ -112,6 +113,70 @@ async fn nothing_answers_an_agent_without_its_key() {
     assert_eq!(known.len(), addresses.len() - 1);
     assert_eq!(known.last().unwrap(), "who_am_i 405 not_found");
     assert!(known.iter().rev().skip(1).all(|l| l == "- 404 not_found"));
+    here.db.remove().await;
+}
+
+/// The other ways to write an address: `HEAD` passes the same gate, and an address that is almost
+/// the right one reaches no function, with a key or not.
+#[tokio::test]
+async fn no_other_writing_of_an_address_passes_the_gate() {
+    let here = Here::new().await;
+    let bearer = here.bearer();
+    let key = [("authorization", bearer.as_str())];
+    assert_eq!(here.ask("HEAD", WHO, &[]).await.status.as_u16(), 401);
+    assert_eq!(here.ask("HEAD", WHO, &key).await.status, StatusCode::OK);
+    assert_eq!(here.log().await.0, ["who_am_i 200 -"]);
+    let page = here.ask("GET", "/", &[]).await.body;
+    for path in [
+        "//api/v1/who-am-i",
+        "/API/v1/who-am-i",
+        "/%61pi/v1/who-am-i",
+        "/x/../api/v1/who-am-i",
+    ] {
+        for headers in [&[][..], &key] {
+            // The page of the web application, which holds nothing.
+            assert_eq!(here.ask("GET", path, headers).await.body, page, "{path}");
+            let sent = here.ask("POST", path, headers).await;
+            assert!(!sent.status.is_success(), "{path}");
+        }
+    }
+    let got = here.ask("GET", "/api/v1//who-am-i", &key).await;
+    assert_eq!(got.refusal(), (404, "not_found"));
+    here.db.remove().await;
+}
+
+/// Anyone can send requests without a key: 60 a minute in total leave a line, then one says that
+/// they were too many. The keys keep their own pace.
+#[tokio::test]
+async fn requests_without_a_key_cost_a_bounded_number_of_writes() {
+    let here = Here::new().await;
+    let wrong = format!("Bearer {}{}", &here.key[..46], "0".repeat(64));
+    for i in 0..100 {
+        let headers = [
+            ("authorization", &*wrong),
+            ("origin", "http://evil.example"),
+        ];
+        let got = here.ask("GET", WHO, &headers[..i % 3]).await;
+        let expected = match (i, i % 3) {
+            (60.., _) => (429, "too_many_requests"),
+            (_, 2) => (403, "other_address"),
+            _ => (401, "not_signed_in"),
+        };
+        assert_eq!(got.refusal(), expected, "{i}");
+    }
+    let (_, others) = here.log().await;
+    assert_eq!(others[0], "who_am_i 429 too_many_requests");
+    assert_eq!(others[1], "who_am_i 403 other_address");
+    let store = here.db.shared_store().await;
+    let lines = store
+        .run_as_application("SELECT FROM agent_requests")
+        .await
+        .unwrap();
+    assert_eq!(lines, 61);
+    assert_eq!(here.who().await.status, StatusCode::OK);
+    *here.clock.0.lock().unwrap() += SignedDuration::from_mins(1);
+    let got = here.ask("GET", WHO, &[]).await;
+    assert_eq!(got.refusal(), (401, "not_signed_in"));
     here.db.remove().await;
 }
 

@@ -598,40 +598,35 @@ async fn a_key_reaches_no_command_of_the_web_application() {
         .as_str()
         .unwrap()
         .to_string();
-    let body = json!({ "name": "Claude laptop", "member": id });
-    let made = here.send("POST", "/app/agent-keys", &admin, body).await;
-    assert_eq!(made.status, StatusCode::OK);
-    assert_eq!(made.headers["cache-control"], "no-store");
-    let bearer = format!("Bearer {}", made.body["value"].as_str().unwrap());
-    let ask = async |method: &str, path: &str, body: &Value| {
+    let ask = async |key: &str, method: &str, path: &str, body: &Value| {
         let request = Request::builder()
             .method(method)
             .uri(path)
             .header("origin", HOME)
-            .header("authorization", &bearer)
+            .header("authorization", format!("Bearer {key}"))
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
         here.ask(request).await
     };
-    let state = ask("GET", "/app/state", &json!({})).await;
-    assert_eq!(state.body["member"], Value::Null);
-    let mut asked = 0;
-    for (method, path, body, level) in commands(&id) {
-        if level.is_some() {
-            let got = ask(method, &path, &body).await;
-            assert_eq!(got.body["code"], "not_signed_in", "{method} {path}");
+    // A key for so many commands: none of them reaches the pace of one minute.
+    for (i, some) in commands(&id).chunks(50).enumerate() {
+        let body = json!({ "name": format!("Claude {i}"), "member": id });
+        let made = here.send("POST", "/app/agent-keys", &admin, body).await;
+        assert_eq!(made.status, StatusCode::OK);
+        assert_eq!(made.headers["cache-control"], "no-store");
+        let key = made.body["value"].as_str().unwrap();
+        let state = ask(key, "GET", "/app/state", &json!({})).await;
+        assert_eq!(state.body["member"], Value::Null);
+        for (method, path, body, level) in some {
+            if level.is_some() {
+                let got = ask(key, method, path, body).await;
+                assert_eq!(got.body["code"], "not_signed_in", "{method} {path}");
+            }
+            let outside = path.replacen("/app/", "/api/v1/", 1);
+            let got = ask(key, method, &outside, body).await;
+            assert_eq!(got.body["code"], "not_found", "{method} {outside}");
         }
-        let outside = path.replacen("/app/", "/api/v1/", 1);
-        let got = ask(method, &outside, &body).await;
-        // One minute allows 60 requests: past them, the pace refuses before the address does.
-        asked += 1;
-        let expected = if asked <= 60 {
-            "not_found"
-        } else {
-            "too_many_requests"
-        };
-        assert_eq!(got.body["code"], expected, "{method} {outside}");
     }
     let members = here.get("/app/members", &admin).await;
     assert_eq!(members.body["members"].as_array().unwrap().len(), 1);

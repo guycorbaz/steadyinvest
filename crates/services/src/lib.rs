@@ -76,8 +76,8 @@ pub use updates::{
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use steadyinvest_ingestion::Pacer;
 use steadyinvest_ingestion::adapters::eodhd::EodhdProvider;
@@ -332,10 +332,10 @@ pub struct Services {
     stopping: Arc<watch::Sender<bool>>,
     /// The saved zone last found unknown to this server, said once in the log.
     unknown_zone: Arc<Mutex<Option<String>>>,
-    /// The requests of the last minute, by key.
+    /// The requests of the agents in the last minute.
     pace: Arc<Mutex<agents::Pace>>,
-    /// Requests of agents recorded since the start: the log is purged now and then.
-    recorded: Arc<AtomicU64>,
+    /// The requests recorded since the start, by key: the log is purged now and then.
+    recorded: Arc<Mutex<HashMap<Option<uuid::Uuid>, u64>>>,
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
     last_run: Arc<Mutex<Option<BackupRun>>>,

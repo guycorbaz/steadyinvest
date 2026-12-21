@@ -271,6 +271,54 @@ async fn the_sixty_first_request_of_a_minute_is_refused() {
     db.remove().await;
 }
 
+/// A clock that moves at each reading, as a real one does.
+struct Moving(std::sync::Mutex<jiff::Timestamp>);
+
+impl steadyinvest_services::Clock for Moving {
+    fn now(&self) -> jiff::Timestamp {
+        let mut now = self.0.lock().unwrap();
+        *now += SignedDuration::from_micros(1);
+        *now
+    }
+}
+
+/// E07-REQ-16 — together or one after the other, 60.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn requests_that_arrive_together_share_one_pace() {
+    let (db, first, _) = installation().await;
+    let (_, _, key) = ben_with_key(&first).await;
+    let services = Services::new(
+        db.shared_store().await,
+        std::sync::Arc::new(Moving(std::sync::Mutex::new(
+            "2027-03-14T08:00:00Z".parse().unwrap(),
+        ))),
+        db.private_folder.clone(),
+        common::NOWHERE,
+    )
+    .unwrap();
+    let mut asking = tokio::task::JoinSet::new();
+    for i in 0..300 {
+        let (services, value) = (services.clone(), key.value.clone());
+        asking.spawn(async move {
+            // One in three has no key: they have their own pace.
+            let value = (i % 3 != 0).then_some(value);
+            let arrival = services.agent_arrives(value.as_deref()).await.unwrap();
+            (
+                arrival.key.is_some(),
+                arrival.caller.is_ok(),
+                arrival.recorded,
+            )
+        });
+    }
+    let all = asking.join_all().await;
+    let count = |of: (bool, bool, bool)| all.iter().filter(|a| **a == of).count();
+    assert_eq!(count((true, true, true)), 60);
+    assert_eq!(count((true, false, true)), 140);
+    assert_eq!(count((false, false, true)), 61);
+    assert_eq!(count((false, false, false)), 39);
+    db.remove().await;
+}
+
 /// E07-REQ-17, 18 — the page shows 50 requests a key; the log keeps 10,000 a key, and as many
 /// without one.
 #[tokio::test]
@@ -298,10 +346,12 @@ async fn the_log_shows_the_latest_and_keeps_a_bounded_number() {
         status: 200,
         refusal: None,
     };
-    services
-        .record_agent_request(now, Some(quiet), served)
-        .await
-        .unwrap();
+    for key in [Some(quiet), Some(busy), None] {
+        services
+            .record_agent_request(now, key, served)
+            .await
+            .unwrap();
+    }
     let store = db.shared_store().await;
     let count = async |of: &str| {
         store
@@ -332,6 +382,6 @@ async fn the_log_shows_the_latest_and_keeps_a_bounded_number() {
     assert_eq!(requests[0].refusal.as_deref(), Some("not_found"));
     assert_eq!(requests[0].function, None);
     assert_eq!(requests[1].function.as_deref(), Some("who_am_i"));
-    assert!(requests.is_sorted_by(|a, b| a.at > b.at), "newest first");
+    assert!(requests.is_sorted_by(|a, b| a.at >= b.at), "newest first");
     db.remove().await;
 }
