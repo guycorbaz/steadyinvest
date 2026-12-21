@@ -116,6 +116,13 @@ context:
 - 5 — `split_question` no longer refuses; the confirmation refuses `split_review_first` before any fetch. The alert in the question offers "Review the new data": it closes the question and opens Review with the focus on it (a link to the study from the watchlist). Exercised in confirm-split.test.ts: a revised 2024 EPS waits, the refusal shows, Anna follows the action and declines the value.
 - 6 — the test sets Anna's number format and puts the earlier one back in afterEach; it does the same for the statements frequency.
 
+**Pass 3 — rule 1 tightened (lead's decision; it replaces pass 2's rule).** With 5.3 accepted, 2.7 counted as the same, but 2.7 is also the half of 5.4, which may be a declined value. The new rule:
+- When the quotient terminates (checked on the integers: once reduced, the denominator has only the factors 2 and 5), only that exact value counts.
+- When it does not, the provider's value counts only with at least 4 places, equal to the quotient rounded half up to its own places (compared up to 20 places).
+- Otherwise the exact rescale enters the study, and the provider's value waits.
+
+Unit test: 2.65 counts; 2.7 and 2.6 beside 5.3 wait; for 3:1, 3.3333 and 6.6667 count while 6.6666 and 3.33 wait; a whole value counts only when it is the quotient; a 28-digit value counts for 1.036. The user manual was updated.
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.

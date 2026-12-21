@@ -167,18 +167,20 @@ fn check_restated(
     }
 }
 
-/// PURE (review of #335, second pass): the provider's restated value is the exact rescale of the
-/// value a member accepted. Either it equals the exact quotient, or it is at least as precise as the
-/// accepted value and equals the quotient rounded half up to its own places. A coarser value, or
-/// one that rounds otherwise, is not taken for it: a declined 2.6 beside an accepted 5.3 split 2:1
-/// (2.65, rounded 2.7) does not enter the study.
+/// PURE (review of #335, third pass): the provider's restated value is the exact rescale of the
+/// value a member accepted. When the quotient terminates (5.3 ÷ 2 = 2.65), only that exact value
+/// counts: 2.7 is also the half of 5.4, which may be a declined value. When it does not (a 3:1
+/// split), the provider's value counts only with at least 4 decimal places, equal to the quotient
+/// rounded half up to its own places. Otherwise the exact rescale enters the study and the
+/// provider's value waits: one waiting line, never a value the member did not accept.
 fn same_on_new_shares(fetched: Decimal, accepted: Decimal, factor: Factor) -> Option<bool> {
-    let quotient = accepted.checked_mul(factor.old)?.checked_div(factor.new)?;
-    if fetched == quotient {
-        return Some(true);
+    let dividend = accepted.checked_mul(factor.old)?;
+    let quotient = dividend.checked_div(factor.new)?;
+    if terminates(dividend, factor.new)? {
+        return Some(fetched == quotient);
     }
     let places = fetched.normalize().scale();
-    if places < accepted.normalize().scale() {
+    if places < 4 {
         return Some(false);
     }
     // At most 20 places: beyond, two divisions round differently in their last digit.
@@ -190,6 +192,30 @@ fn same_on_new_shares(fetched: Decimal, accepted: Decimal, factor: Factor) -> Op
         )
     };
     Some(round(quotient) == round(fetched))
+}
+
+/// PURE: the decimal quotient of two decimals ends: once reduced, its denominator has no other
+/// prime factor than 2 and 5. Computed on the integers, as a product of decimals may round.
+fn terminates(dividend: Decimal, divisor: Decimal) -> Option<bool> {
+    let (a, b) = (dividend.normalize(), divisor.normalize());
+    if b.is_zero() {
+        return None;
+    }
+    // a / b = (ma · 10^sb) / (mb · 10^sa): the powers of ten end anyway, only mb matters.
+    let (ma, mb) = (a.mantissa().unsigned_abs(), b.mantissa().unsigned_abs());
+    let gcd = |mut x: u128, mut y: u128| {
+        while y != 0 {
+            (x, y) = (y, x % y);
+        }
+        x
+    };
+    let mut rest = mb / gcd(ma, mb).max(1);
+    for p in [2, 5] {
+        while rest % p == 0 {
+            rest /= p;
+        }
+    }
+    Some(rest == 1)
 }
 
 /// PURE (INV-2, review of #335): for each per-share provider fact that the study uses, `None` when
@@ -571,37 +597,35 @@ mod tests {
         text.parse().unwrap()
     }
 
-    /// Review of #335, second pass — the provider's value is the accepted one's exact rescale only
-    /// when it equals the quotient, or is as precise and rounds to it.
+    /// Review of #335, third pass — a terminating quotient counts only exactly; a recurring one
+    /// with at least 4 places, rounded half up to them.
     #[test]
-    fn a_restated_value_matches_its_exact_rescale_only_when_it_rounds_to_it() {
-        let two = Factor {
-            new: d("2"),
-            old: d("1"),
-        };
-        let small = Factor {
-            new: d("1.036"),
+    fn a_restated_value_matches_its_exact_rescale_only_when_it_is_exact() {
+        let by = |new: &str| Factor {
+            new: d(new),
             old: d("1"),
         };
         let same = |fetched: &str, accepted: &str, f: Factor| {
             same_on_new_shares(d(fetched), d(accepted), f).unwrap()
         };
-        // 5.3 accepted, 5.2 declined: the provider's 2.6 is not 2.65 rounded to its place (2.7).
-        assert!(!same("2.6", "5.3", two));
-        assert!(same("2.65", "5.3", two));
-        // As precise, and 2.65 rounds half up to it.
-        assert!(same("2.7", "5.3", two));
-        // A value without decimals is coarser than 5.3: not taken for 2.65.
-        assert!(!same("3", "5.3", two));
-        // Without decimals beside a whole value: equal, or rounded half up to its place.
-        assert!(same("3", "6", two));
-        assert!(same("3", "5", two));
-        assert!(!same("2", "5", two));
-        // 10 ÷ 1.036 given to 28 digits by the provider; to 2 places, as precise as 10.00.
-        assert!(same("9.652509652509652509652509653", "10", small));
-        assert!(same("9.65", "10.00", small));
-        assert!(!same("9.66", "10.00", small));
-        assert!(!same("4.5", "9.324", two));
-        assert!(same("4.662", "9.324", two));
+        // 5.3 ÷ 2 = 2.65 terminates: only 2.65; 2.7 is also the half of a declined 5.4.
+        assert!(same("2.65", "5.3", by("2")));
+        assert!(same("2.650", "5.3", by("2")));
+        assert!(!same("2.7", "5.3", by("2")));
+        assert!(!same("2.6", "5.3", by("2")));
+        // Without decimals: only when it is the quotient.
+        assert!(same("3", "6", by("2")));
+        assert!(!same("3", "5", by("2")));
+        assert!(!same("3", "5.3", by("2")));
+        // 10 ÷ 3 recurs: 4 places or more, rounded half up to them.
+        assert!(same("3.3333", "10", by("3")));
+        assert!(same("6.6667", "20", by("3")));
+        assert!(!same("6.6666", "20", by("3")));
+        assert!(!same("3.33", "10", by("3")));
+        // 10 ÷ 1.036 recurs, given to 28 digits by the provider.
+        assert!(same("9.652509652509652509652509653", "10", by("1.036")));
+        assert!(!same("9.65", "10.00", by("1.036")));
+        assert!(!same("4.5", "9.324", by("2")));
+        assert!(same("4.662", "9.324", by("2")));
     }
 }
