@@ -57,6 +57,10 @@ async fn the_application_cannot_change_or_delete_history() {
         "UPDATE rate_results SET cause = NULL",
         "DELETE FROM rate_results",
         "UPDATE run_results SET first_session = NULL",
+        "UPDATE statement_frequencies SET daily = true",
+        "DELETE FROM statement_frequencies",
+        "UPDATE interim_periods SET months = 3",
+        "DELETE FROM interim_periods",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
@@ -85,9 +89,10 @@ async fn the_application_cannot_change_or_delete_history() {
 /// E04-REQ-16, E04-REQ-17 — the list is the whole of it: a new table is refused until it is listed.
 #[tokio::test]
 async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
-    const WRITABLE: [&str; 11] = [
+    const WRITABLE: [&str; 12] = [
         "exchange_rates",
         "facts",
+        "interim_periods",
         "provider_calls",
         "provider_stops",
         "rate_results",
@@ -150,6 +155,9 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "DELETE FROM rate_results",
         "UPDATE provider_calls SET calls = 1",
         "DELETE FROM provider_stops",
+        "INSERT INTO statement_frequencies VALUES (gen_random_uuid(), true, gen_random_uuid(), now())",
+        "UPDATE interim_periods SET measure = 'confirmed'",
+        "DELETE FROM interim_periods",
         "SELECT password_hash FROM members",
         "SELECT token_hash FROM sessions",
         "CREATE TABLE mine (a int)",

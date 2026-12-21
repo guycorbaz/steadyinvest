@@ -74,6 +74,8 @@ pub struct InterimPeriod {
     pub sales: Decimal,
     pub net_profit: Decimal,
     pub shares: Option<Decimal>,
+    /// The currency its row states; `None` when it states none.
+    pub currency: Option<String>,
     pub check: PeriodCheck,
 }
 
@@ -252,6 +254,7 @@ pub fn measure_periods(
                 sales: p.sales,
                 net_profit: p.net_profit,
                 shares: p.shares,
+                currency: p.currency.clone(),
                 check,
             });
             start = p.end;

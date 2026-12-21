@@ -256,6 +256,24 @@ pub async fn fetch_company(
     })
 }
 
+/// The statements of a company for a run, whose split feed the run read before: the fundamentals
+/// and the daily prices, two requests (E04-REQ-61). [`FetchedCompany::canonical`] then rebases the
+/// prices with the splits that the caller accepts; its split feed is empty.
+pub async fn fetch_statements(
+    provider: &Provider,
+    ticker: &str,
+    api_key: Option<&str>,
+) -> Result<FetchedCompany, IngestionError> {
+    let raw = eodhd(provider, "the statements of a company")?
+        .fetch_statements(ticker, api_key)
+        .await?;
+    Ok(FetchedCompany {
+        provider: provider.tag(),
+        ticker: ticker.to_string(),
+        raw,
+    })
+}
+
 /// The split feed of `ticker`, oldest first, with one request to EODHD (E04-REQ-22).
 pub async fn fetch_splits(
     provider: &Provider,

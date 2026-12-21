@@ -3,6 +3,8 @@
 //! (AD-7); the pages read the log through [`Store`].
 
 use crate::securities::{Origin, add_facts, lock, security};
+use crate::splits::{FeedSplit, accepted_splits};
+use crate::studies::STATEMENT_KINDS;
 use crate::{NewFact, Store, StoreError, TYPED};
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -145,6 +147,118 @@ pub struct FailedSecurity {
     pub phase: String,
     /// A code.
     pub cause: String,
+}
+
+/// An interim period as a fetch measured it (AD-4, E04-REQ-64).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewInterim {
+    pub start: Date,
+    pub end: Date,
+    pub months: i32,
+    pub sales: Decimal,
+    pub net_profit: Decimal,
+    pub shares: Option<Decimal>,
+    pub currency: Option<String>,
+    /// `confirmed`, `same_rhythm`, or the code of why it is to check.
+    pub measure: String,
+}
+
+/// A stored interim period: its latest revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredInterim {
+    pub start: Date,
+    pub end: Date,
+    pub revision: i32,
+    pub months: i32,
+    pub sales: Decimal,
+    pub net_profit: Decimal,
+    pub shares: Option<Decimal>,
+    pub currency: Option<String>,
+    pub measure: String,
+}
+
+/// Add a revision of each interim period whose figures, length or check changed.
+async fn add_interims(
+    db: &mut PgConnection,
+    security: Uuid,
+    periods: &[NewInterim],
+    provider: &str,
+    run: Uuid,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    let stored = interims_of(db, security).await?;
+    for period in periods {
+        let same = stored
+            .iter()
+            .find(|s| s.start == period.start && s.end == period.end);
+        let revision = match same {
+            Some(s)
+                if s.months == period.months
+                    && s.sales == period.sales
+                    && s.net_profit == period.net_profit
+                    && s.shares == period.shares
+                    && s.currency == period.currency
+                    && s.measure == period.measure =>
+            {
+                continue;
+            }
+            Some(s) => s.revision + 1,
+            None => 1,
+        };
+        sqlx::query(
+            "INSERT INTO interim_periods (id, security_id, period_start, period_end, revision, \
+             months, sales, net_profit, shares, currency, measure, provider, first_seen_at, \
+             run_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(security)
+        .bind(period.start.to_sqlx())
+        .bind(period.end.to_sqlx())
+        .bind(revision)
+        .bind(period.months)
+        .bind(period.sales)
+        .bind(period.net_profit)
+        .bind(period.shares)
+        .bind(&period.currency)
+        .bind(&period.measure)
+        .bind(provider)
+        .bind(now.to_sqlx())
+        .bind(run)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
+/// The latest revision of each interim period of a security, oldest period first.
+async fn interims_of(
+    db: &mut PgConnection,
+    security: Uuid,
+) -> Result<Vec<StoredInterim>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (period_start, period_end) * FROM interim_periods \
+         WHERE security_id = $1 ORDER BY period_start, period_end, revision DESC",
+    )
+    .bind(security)
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            let start: jiff_sqlx::Date = r.try_get("period_start")?;
+            let end: jiff_sqlx::Date = r.try_get("period_end")?;
+            Ok(StoredInterim {
+                start: start.to_jiff(),
+                end: end.to_jiff(),
+                revision: r.try_get("revision")?,
+                months: r.try_get("months")?,
+                sales: r.try_get("sales")?,
+                net_profit: r.try_get("net_profit")?,
+                shares: r.try_get("shares")?,
+                currency: r.try_get("currency")?,
+                measure: r.try_get("measure")?,
+            })
+        })
+        .collect()
 }
 
 impl JobStore {
@@ -392,8 +506,62 @@ impl JobStore {
         Ok(())
     }
 
+    /// When the statements of each security were last fetched: by a member's fetch, or by a
+    /// statements phase without failure (E04-REQ-61). A security never fetched is not listed.
+    pub async fn statements_fetched(&self) -> Result<HashMap<Uuid, Timestamp>, StoreError> {
+        let rows: Vec<(Uuid, Option<jiff_sqlx::Timestamp>)> = sqlx::query_as(
+            "SELECT s.id, GREATEST( \
+               (SELECT max(f.fetched_at) FROM security_fetches f WHERE f.security_id = s.id), \
+               (SELECT max(r.recorded_at) FROM run_results r WHERE r.security_id = s.id \
+                 AND r.phase = 'statements' AND r.cause IS NULL)) AS at \
+             FROM securities s",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, at)| Some((id, at?.to_jiff())))
+            .collect())
+    }
+
+    /// Whether an administrator chose to fetch the statements at every run (E04-REQ-62).
+    pub async fn statements_daily(&self) -> Result<bool, StoreError> {
+        statements_daily(&self.pool).await
+    }
+
+    /// Store the statements that a run fetched for a security, in one transaction under the lock
+    /// of the security: `figures` gives the yearly facts and the interim periods from the splits
+    /// that rebase its prices (E04-REQ-26), each a revision when it changed (INV-4). `false` when
+    /// the security is unknown; when `figures` refuses, nothing is stored.
+    pub async fn record_statements<E: From<StoreError>>(
+        &self,
+        run: Uuid,
+        symbol: &str,
+        provider: &str,
+        now: Timestamp,
+        figures: impl FnOnce(&[FeedSplit]) -> Result<(Vec<NewFact>, Vec<NewInterim>), E>,
+    ) -> Result<bool, E> {
+        let failed = |e: sqlx::Error| E::from(StoreError::from(e));
+        let mut tx = self.pool.begin().await.map_err(failed)?;
+        lock(&mut tx, symbol).await.map_err(failed)?;
+        let Some(id) = security(&mut tx, symbol).await.map_err(failed)? else {
+            return Ok(false);
+        };
+        let accepted = accepted_splits(&mut tx, id, now).await.map_err(failed)?;
+        let (facts, interims) = figures(&accepted)?;
+        add_facts(&mut tx, id, &facts, provider, Origin::Run(run), now)
+            .await
+            .map_err(failed)?;
+        add_interims(&mut tx, id, &interims, provider, run, now)
+            .await
+            .map_err(failed)?;
+        tx.commit().await.map_err(failed)?;
+        Ok(true)
+    }
+
     /// The quote and statement currencies of every followed or studied security, as stored: the
-    /// latest profile, else the study (E04-REQ-53). Codes in hundredths stay as they are.
+    /// latest profile, else the study, and the currency of its latest statement figure, which a run
+    /// stores without a profile (E04-REQ-53). Codes in hundredths stay as they are.
     pub async fn currencies_of_securities(&self) -> Result<Vec<(Uuid, String)>, StoreError> {
         let rows = sqlx::query(
             "SELECT s.id, c.code FROM securities s \
@@ -402,11 +570,16 @@ impl JobStore {
                ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
              LEFT JOIN LATERAL (SELECT quote_currency, statement_currency FROM security_profiles x \
                WHERE x.security_id = s.id ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
+             LEFT JOIN LATERAL (SELECT y.currency FROM facts y WHERE y.security_id = s.id \
+               AND y.kind = ANY($1) AND y.provider <> $2 \
+               ORDER BY y.period DESC, y.revision DESC LIMIT 1) l ON true \
              CROSS JOIN LATERAL (VALUES (coalesce(p.quote_currency, t.quote_currency)), \
-               (coalesce(p.statement_currency, t.statement_currency))) c (code) \
+               (coalesce(p.statement_currency, t.statement_currency)), (l.currency)) c (code) \
              WHERE (w.kind = 'follow' OR t.id IS NOT NULL) AND c.code IS NOT NULL \
              ORDER BY s.symbol, c.code",
         )
+        .bind(&STATEMENT_KINDS[..])
+        .bind(TYPED)
         .fetch_all(&self.pool)
         .await?;
         rows.iter()
@@ -525,6 +698,15 @@ async fn latest_rates(pool: &PgPool) -> Result<Vec<StoredRate>, StoreError> {
     Ok(rates)
 }
 
+async fn statements_daily(pool: &PgPool) -> Result<bool, StoreError> {
+    let daily: Option<bool> = sqlx::query_scalar(
+        "SELECT daily FROM statement_frequencies ORDER BY saved_at DESC, id DESC LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(daily.unwrap_or(false))
+}
+
 impl Store {
     /// The database under the role of the job.
     pub fn job(&self) -> &JobStore {
@@ -564,6 +746,40 @@ impl Store {
     /// The latest stored rate to CHF of each currency, for the "Data provider" page (E04-REQ-54).
     pub async fn latest_rates(&self) -> Result<Vec<StoredRate>, StoreError> {
         latest_rates(&self.pool).await
+    }
+
+    /// Whether the runs fetch the statements at every run (E04-REQ-62).
+    pub async fn statements_daily(&self) -> Result<bool, StoreError> {
+        statements_daily(&self.pool).await
+    }
+
+    /// It applies from the next run on.
+    pub async fn save_statement_frequency(
+        &self,
+        daily: bool,
+        author: Uuid,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO statement_frequencies (id, daily, author_id, saved_at) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(daily)
+        .bind(author)
+        .bind(now.to_sqlx())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The latest revision of each interim period of a security, oldest first (E04-REQ-64).
+    pub async fn interim_periods(&self, symbol: &str) -> Result<Vec<StoredInterim>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let Some(id) = security(&mut db, symbol).await? else {
+            return Ok(Vec::new());
+        };
+        Ok(interims_of(&mut db, id).await?)
     }
 
     /// The last runs, the latest first (E04-REQ-20).

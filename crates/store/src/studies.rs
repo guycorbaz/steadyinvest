@@ -23,6 +23,29 @@ pub const YEARLY_KINDS: [&str; 7] = [
     "book_value_per_share",
 ];
 
+/// The yearly facts that statements give; the yearly high and low come from the daily prices.
+pub const STATEMENT_KINDS: [&str; 5] = [
+    "sales",
+    "eps",
+    "dividend_per_share",
+    "pre_tax_profit",
+    "book_value_per_share",
+];
+
+/// A yearly fact of a study's security, as the state "New data waiting" reads it (E04-REQ-66).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YearlyFact {
+    pub id: Uuid,
+    pub kind: String,
+    pub period: String,
+    pub revision: i32,
+    pub provider: String,
+}
+
+/// The yearly facts of each study's security and the fact revisions that its latest revision
+/// pins: what "New data waiting" is computed from, never written (E04-REQ-66).
+pub type StudyFacts = HashMap<Uuid, (Vec<YearlyFact>, std::collections::HashSet<Uuid>)>;
+
 /// What a member asks for when creating a study.
 #[derive(Debug, Clone)]
 pub struct NewStudy<'a> {
@@ -1135,6 +1158,46 @@ impl Store {
             });
         }
         Ok(lines)
+    }
+
+    /// The yearly facts of every study's security, every revision, and the facts that its latest
+    /// revision pins (E04-REQ-66, 68). Two reads, whatever the number of studies.
+    pub async fn yearly_facts_of_studies(&self) -> Result<StudyFacts, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let rows = sqlx::query(
+            "SELECT t.id AS study_id, f.id, f.kind, f.period, f.revision, f.provider \
+             FROM studies t JOIN facts f ON f.security_id = t.security_id \
+             WHERE f.kind = ANY($1) ORDER BY t.id, f.kind, f.period, f.revision",
+        )
+        .bind(&YEARLY_KINDS[..])
+        .fetch_all(&mut *db)
+        .await?;
+        let mut studies: StudyFacts = HashMap::new();
+        for r in &rows {
+            let fact = YearlyFact {
+                id: r.try_get("id")?,
+                kind: r.try_get("kind")?,
+                period: r.try_get("period")?,
+                revision: r.try_get("revision")?,
+                provider: r.try_get("provider")?,
+            };
+            studies
+                .entry(r.try_get("study_id")?)
+                .or_default()
+                .0
+                .push(fact);
+        }
+        let pins: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT r.study_id, p.fact_id FROM (SELECT DISTINCT ON (study_id) study_id, id \
+               FROM study_revisions ORDER BY study_id, number DESC) r \
+             JOIN study_revision_facts p ON p.revision_id = r.id",
+        )
+        .fetch_all(&mut *db)
+        .await?;
+        for (study, fact) in pins {
+            studies.entry(study).or_default().1.insert(fact);
+        }
+        Ok(studies)
     }
 
     /// The verdict of the latest validation of each validated study, as JSON (E03-REQ-13).

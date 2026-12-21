@@ -180,6 +180,34 @@ impl EodhdProvider {
         })
     }
 
+    /// The answers that describe a company without its split feed, which the same run has read
+    /// already: the fundamentals (10 calls), then the daily prices that give the yearly highs and
+    /// lows (1 call). The fundamentals leave only when both fit in the daily budget (E04-REQ-12).
+    pub async fn fetch_statements(
+        &self,
+        ticker: &str,
+        api_key: Option<&str>,
+    ) -> Result<RawCompany, ProviderError> {
+        let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
+        let fundamentals_url = format!(
+            "{}/fundamentals/{ticker}?api_token={token}&fmt=json",
+            self.base_url
+        );
+        let eod_url = format!(
+            "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a",
+            self.base_url
+        );
+        let fundamentals = self
+            .get(&fundamentals_url, ticker, FUNDAMENTALS_CALLS, OTHER_CALLS)
+            .await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, 0).await?;
+        Ok(RawCompany {
+            fundamentals,
+            prices,
+            splits: Vec::new(),
+        })
+    }
+
     /// The fundamentals, the daily prices and the split feed, in that order.
     async fn company_answers(
         &self,
