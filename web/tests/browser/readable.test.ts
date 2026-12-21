@@ -231,7 +231,8 @@ test('the study of a large company reads clearly, from the chart to the judgment
 	await expect(help).toBeFocused();
 	const bubble = page.locator(`#${await help.getAttribute('aria-controls')}`);
 	await expect(bubble).toBeVisible();
-	await expect(bubble).toHaveAttribute('role', 'tooltip');
+	// Story 3.12: the bubble holds the tooltip, the description of the "?", and the glossary link.
+	await expect(bubble.getByRole('tooltip')).toHaveCount(1);
 	await expect(help).toHaveAccessibleDescription(/C\/B/);
 	await page.keyboard.press('Escape');
 	await expect(bubble).toBeHidden();

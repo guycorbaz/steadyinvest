@@ -132,7 +132,12 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await page.keyboard.press('Escape');
 	await expect(highPe).toHaveValue('18,5');
 	// E03-REQ-49 — the server calculated section 4 again.
-	await expect(page.getByText(/^C\/B haut 18,5 × BPA estimé haut 14,20 = /)).toBeVisible();
+	// Story 3.12: each abbreviation is followed by its full form for screen readers.
+	await expect(
+		page.getByText(
+			/^C\/B \(cours ÷ bénéfice par action\) haut 18,5 × BPA \(bénéfice par action\) estimé haut 14,20 = /
+		)
+	).toBeVisible();
 
 	// E03-REQ-46 to 48 — the option, an excluded year, the rationale.
 	await saving(page, () => page.getByRole('radio', { name: '(c) plus bas sévère récent' }).check());
