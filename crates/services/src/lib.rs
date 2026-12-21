@@ -27,7 +27,7 @@ mod updates;
 mod validation;
 
 pub use access::{AccessLevel, Caller, Permission};
-pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
+pub use accounts::{ChartAxes, Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};

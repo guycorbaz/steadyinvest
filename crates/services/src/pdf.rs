@@ -134,6 +134,7 @@ impl Services {
             typed: &typed,
             tags: Some(&tags),
             suspicious: &suspicious,
+            separate_axes: member.chart_axes == crate::ChartAxes::Separate,
         };
         let catalogue = Catalogue::new(member.language);
         let bytes = render_study_pdf(&input, &catalogue);

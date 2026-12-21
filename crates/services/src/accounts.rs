@@ -71,6 +71,30 @@ impl NumberFormat {
     }
 }
 
+/// How the growth chart of a study draws its values (story 3.11, E03-REQ-147): one semi-log axis,
+/// as on the NAIC form, or sales on the left and the per-share values on the right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChartAxes {
+    #[default]
+    One,
+    Separate,
+}
+
+impl ChartAxes {
+    pub const ALL: [Self; 2] = [Self::One, Self::Separate];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::One => "one",
+            Self::Separate => "separate",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.code() == code)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Member {
     pub id: Uuid,
@@ -80,6 +104,7 @@ pub struct Member {
     /// The password is a temporary one.
     pub must_change_password: bool,
     pub number_format: NumberFormat,
+    pub chart_axes: ChartAxes,
 }
 
 impl TryFrom<store::Member> for Member {
@@ -94,6 +119,8 @@ impl TryFrom<store::Member> for Member {
             language: Language::from_code(&m.language).ok_or_else(|| unknown("language"))?,
             number_format: NumberFormat::from_code(&m.number_format)
                 .ok_or_else(|| unknown("number format"))?,
+            chart_axes: ChartAxes::from_code(&m.chart_axes)
+                .ok_or_else(|| unknown("chart axes"))?,
             name: m.name,
             must_change_password: m.password_temporary,
         })
@@ -219,6 +246,7 @@ impl Services {
             language,
             must_change_password: false,
             number_format: NumberFormat::default(),
+            chart_axes: Default::default(),
         };
         let new = store::NewMember {
             id: member.id,
@@ -344,6 +372,12 @@ impl Services {
     pub async fn set_language(&self, caller: &Caller, language: Language) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::OwnSettings)?;
         Ok(self.store.set_language(member.id, language.code()).await?)
+    }
+
+    /// E03-REQ-147 — one's own choice of axes for the growth chart, on the page and in the PDF.
+    pub async fn set_chart_axes(&self, caller: &Caller, axes: ChartAxes) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::OwnSettings)?;
+        Ok(self.store.set_chart_axes(member.id, axes.code()).await?)
     }
 
     pub async fn set_number_format(

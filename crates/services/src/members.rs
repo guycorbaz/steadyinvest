@@ -73,6 +73,7 @@ impl Services {
             language: Language::English,
             must_change_password: true,
             number_format: Default::default(),
+            chart_axes: Default::default(),
         };
         let new = NewMember {
             id: member.id,

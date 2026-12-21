@@ -31,6 +31,32 @@ fn opt(value: Option<Decimal>, field: DisplayField) -> Value {
     value.map_or(Value::Null, |v| json!(shown(v, field)))
 }
 
+/// A value in millions, as the chart of section 1 shows sales (E03-REQ-144): the rule of the
+/// PDF's annex, two decimals, a non-zero value never « 0 ».
+fn millions(value: Option<Decimal>) -> Value {
+    value
+        .and_then(|v| v.checked_div(Decimal::from(1_000_000)))
+        .map_or(Value::Null, |m| {
+            json!(steadyinvest_report::pdf::millions_shown(m).to_string())
+        })
+}
+
+/// How a value of the chart is shown: in millions (sales), or rounded as its field.
+#[derive(Clone, Copy)]
+enum Shown {
+    Millions,
+    As(DisplayField),
+}
+
+impl Shown {
+    fn of(self, value: Decimal) -> Value {
+        match self {
+            Self::Millions => millions(Some(value)),
+            Self::As(field) => json!(shown(value, field)),
+        }
+    }
+}
+
 /// How each yearly figure is shown.
 fn field_of(kind: &str) -> DisplayField {
     match kind {
@@ -596,6 +622,9 @@ fn figures(view: &StudyView) -> Value {
             "eps_proposal": proposal(&g.eps_line, j.projected_eps_growth_pct, true),
             // The latest usable year's EPS against the line, percent (E03-REQ-76).
             "eps_gap": opt(g.eps_gap_pct, Percent),
+            // E03-REQ-153 — the latest usable year's sales (in millions, as the chart) and EPS,
+            // shown beside the judgments that need them.
+            "latest": latest(view),
         },
         "s2": {
             "rows": s2_rows,
@@ -653,6 +682,30 @@ fn figures(view: &StudyView) -> Value {
     })
 }
 
+/// E03-REQ-153 — the sales and EPS of the latest usable year of the window, each with its year;
+/// `null` without one.
+fn latest(view: &StudyView) -> Value {
+    let year = view
+        .series
+        .iter()
+        .rev()
+        .find(|y| matches!(y.usability, YearUsability::Usable));
+    let Some(y) = year else {
+        return json!({ "sales": null, "eps": null });
+    };
+    let one = |value: Value| {
+        if value.is_null() {
+            Value::Null
+        } else {
+            json!({ "year": y.year, "value": value })
+        }
+    };
+    json!({
+        "sales": one(millions(y.sales)),
+        "eps": one(opt(y.eps, field_of("eps"))),
+    })
+}
+
 /// The projection of a growth on the semi-log chart (E03-REQ-83, 84): from the line's value in
 /// its latest kept year to the horizon, at the judged growth, or along the line itself while the
 /// growth is not judged, then only proposed (AD-6). As the engine projects the high EPS
@@ -661,7 +714,7 @@ fn projection(
     line: &Result<TrendLine, NoTrendLine>,
     judged: Option<steadyinvest_contract::Money>,
     horizon: Option<i32>,
-    field: DisplayField,
+    field: Shown,
 ) -> Value {
     let (Ok(line), Some(horizon)) = (line, horizon) else {
         return Value::Null;
@@ -685,8 +738,8 @@ fn projection(
         return Value::Null;
     };
     json!({
-        "from": { "year": start, "value": shown(from, field) },
-        "to": { "year": horizon, "value": shown(to, field) },
+        "from": { "year": start, "value": field.of(from) },
+        "to": { "year": horizon, "value": field.of(to) },
         "growth": shown(growth, DisplayField::Percent),
         "proposed": judged.is_none(),
     })
@@ -706,7 +759,9 @@ fn chart(view: &StudyView) -> Value {
             json!({
                 "year": y.year,
                 "usable": matches!(y.usability, YearUsability::Usable),
-                "sales": opt(y.sales, field_of("sales")),
+                // E03-REQ-144 — sales in millions, as on the NAIC form: the chart only; the
+                // facts, the grid and every calculation keep full units.
+                "sales": millions(y.sales),
                 "eps": opt(y.eps, field_of("eps")),
                 "high_price": opt(y.high_price, field_of("high_price")),
                 "low_price": opt(y.low_price, field_of("low_price")),
@@ -726,8 +781,8 @@ fn chart(view: &StudyView) -> Value {
     json!({
         "series": series,
         "horizon": horizon,
-        "sales": projection(&g.sales_line, j.projected_sales_growth_pct, horizon, field_of("sales")),
-        "eps": projection(&g.eps_line, j.projected_eps_growth_pct, horizon, field_of("eps")),
+        "sales": projection(&g.sales_line, j.projected_sales_growth_pct, horizon, Shown::Millions),
+        "eps": projection(&g.eps_line, j.projected_eps_growth_pct, horizon, Shown::As(field_of("eps"))),
     })
 }
 

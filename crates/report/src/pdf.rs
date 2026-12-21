@@ -42,8 +42,9 @@ const CHART_AXIS_W: f32 = 30.0; // left gutter for the y-axis decade labels
 const ZONEBAR_H: f32 = 26.0; // §4 zone bar height (points)
 pub(crate) const ZONEBAR_H_RESERVE: f32 = ZONEBAR_H + 2.0 * LINE_H + 12.0; // the bar + its labels, as reserved
 pub(crate) const SECTION_H: f32 = HEAD_FONT + LINE_H; // the advance of one section heading
-const SERIES_PAD_DECADES: f64 = 0.12; // per-series head/foot room (issue #25)
-const MIN_SERIES_DECADES: f64 = 0.6; // a flat series still gets this much span (no false drama)
+const AXIS_TICK_SIZE: f32 = 7.0; // the tick labels of the §1 axes
+const AXIS_TICK_GAP: f32 = 1.5; // the least air between two tick labels kept (E03-REQ-146)
+const AXIS_TITLE_H: f32 = 9.0; // the line of the axis titles above the §1 plot
 const YEAR_PAD: f64 = 0.5; // room (in years) at each end of the §1 x axis — no bar on the frame
 // Issue #207: the growth guide lines of the printed form — compound rates from the last EPS point.
 const GUIDE_RATES_PCT: [u32; 6] = [5, 10, 15, 20, 25, 30];
@@ -236,7 +237,8 @@ impl NumberStyle {
 
 /// The millions figure as shown: two decimals; a non-zero figure those would round to zero
 /// keeps its own digits (to the cent of the absolute figure, 8 decimals, or exact below that).
-fn millions_shown(d: Decimal) -> Decimal {
+/// Shared with the growth chart of the page (story 3.11, E03-REQ-144).
+pub fn millions_shown(d: Decimal) -> Decimal {
     let two = round_for_display(d, DisplayField::Price);
     if !two.is_zero() || d.is_zero() {
         return two.normalize();
@@ -846,7 +848,18 @@ impl<'w> Doc<'w> {
     /// each is drawn at the slope it is labelled with; the plot's height is measured after any page
     /// break; a year with only one of its high / low prices still shows that price as a tick; and
     /// the form's quarterly box sits BELOW the plot (owner decision 7), never over plotted data.
-    pub(crate) fn growth_chart(&mut self, frame: &crate::form::StudyFrame, nf: NumberStyle) {
+    ///
+    /// Story 3.11 (E03-REQ-144 to 148): sales are drawn in millions; with one axis (the NAIC form's
+    /// single grid) every series shares one semi-log scale graduated on the left; with
+    /// `separate_axes` sales are graduated on the left and the per-share values (EPS, prices, the
+    /// guides, the projection) on the right. Each axis is fitted to its values on 1-2-5 ticks, and
+    /// both give a decade the same height, so that equal slopes are equal growth on either.
+    pub(crate) fn growth_chart(
+        &mut self,
+        frame: &crate::form::StudyFrame,
+        nf: NumberStyle,
+        separate_axes: bool,
+    ) {
         use steadyinvest_core::normalize::YearUsability;
         let series = &frame.series;
         let outputs = frame.snapshot.outputs();
@@ -861,7 +874,11 @@ impl<'w> Doc<'w> {
                 })
                 .collect::<Vec<(i32, f64)>>()
         };
-        let sales = pts_of(&|cy| cy.sales);
+        // E03-REQ-144 — sales in millions, as on the NAIC form; the facts keep full units.
+        let sales: Vec<(i32, f64)> = pts_of(&|cy| cy.sales)
+            .into_iter()
+            .map(|(y, v)| (y, v / 1e6))
+            .collect();
         let eps = pts_of(&|cy| cy.eps);
         let highs = pts_of(&|cy| cy.high_price);
         let lows = pts_of(&|cy| cy.low_price);
@@ -918,6 +935,7 @@ impl<'w> Doc<'w> {
             projection_start.is_some(),
             has_estimate,
             line.and(growth.estimated_high_eps_source),
+            separate_axes,
         );
         let legend = self.say.t("pdf-chart-legend");
         let judged_note = self.say.t("pdf-judged-note");
@@ -936,11 +954,13 @@ impl<'w> Doc<'w> {
             + 3.0 * LINE_H
             // …and the judged-value note under the (2) and (4) lines (owner decision,
             // 2026-09-26: the sigil is explained on the page that carries it).
-            + small_h(&judged_note);
+            + small_h(&judged_note)
+            // The axis titles above the plot.
+            + AXIS_TITLE_H;
         // Break first, THEN measure: after a page break the plot fills the new page too.
         self.ensure(CHART_MIN_H + reserved_below);
         let chart_h = (self.page_h - self.y - BOTTOM - reserved_below).max(CHART_MIN_H);
-        let top = self.y;
+        let top = self.y + AXIS_TITLE_H;
         let x0 = MARGIN + CHART_AXIS_W;
         let x1 = self.page_w - MARGIN;
         let plot_w = x1 - x0;
@@ -951,22 +971,38 @@ impl<'w> Doc<'w> {
             top + (f64::from(chart_h) * (1.0 - t)) as f32
         };
 
-        // Issue #25 (multi-scale): each series on its OWN log range so none is crushed by another's
-        // magnitude. The EPS scale (the decision series, its projection and the guides) is labelled.
+        // Story 3.11 — the per-share values (EPS, its projection and guides, the prices) share
+        // one scale; sales take it too with one axis, or their own with separate axes. Each scale
+        // is fitted on 1-2-5 ticks, and both give a decade the same height (E03-REQ-145, 148).
         let vals = |pts: &[(i32, f64)]| pts.iter().map(|p| p.1).collect::<Vec<f64>>();
-        let sales_b = series_log_bounds(&vals(&sales));
-        let mut price_vals = vals(&highs);
-        price_vals.extend(vals(&lows));
-        let price_b = series_log_bounds(&price_vals);
-        let mut eps_scale_vals = vals(&eps);
-        eps_scale_vals.extend(est_high);
-        eps_scale_vals.extend(est_low);
+        let mut share_vals = vals(&eps);
+        share_vals.extend(vals(&highs));
+        share_vals.extend(vals(&lows));
+        share_vals.extend(est_high);
+        share_vals.extend(est_low);
         // The steepest guide's end reserves headroom — kept only when finite and positive.
         if let Some((ly, lv)) = anchor {
             let (_, top_guide) = guide_end(ly, lv, GUIDE_RATES_PCT[GUIDE_RATES_PCT.len() - 1]);
-            eps_scale_vals.extend(Some(top_guide).filter(|v| v.is_finite() && *v > 0.0));
+            share_vals.extend(Some(top_guide).filter(|v| v.is_finite() && *v > 0.0));
         }
-        let eps_b = series_log_bounds(&eps_scale_vals);
+        let (sales_b, share_b) = if separate_axes {
+            match (
+                fitted_log_bounds(&vals(&sales)),
+                fitted_log_bounds(&share_vals),
+            ) {
+                (Some(a), Some(b)) => {
+                    let (a, b) = same_decades(a, b);
+                    (Some(a), Some(b))
+                }
+                other => other,
+            }
+        } else {
+            let mut all = vals(&sales);
+            all.extend(share_vals.iter().copied());
+            let one = fitted_log_bounds(&all);
+            (one, one)
+        };
+        let (price_b, eps_b) = (share_b, share_b);
 
         stroke_rect(&mut self.cur, x0, top, plot_w, chart_h, 0.6);
         let axis_years = axis_years(first_year, last_year);
@@ -996,10 +1032,23 @@ impl<'w> Doc<'w> {
                 );
             }
         }
-        // Gridlines + labels on the EPS scale (nice 1/2/5×10^k) — the only labelled ones.
-        if let Some((lmin, lmax)) = eps_b {
-            for (v, lbl) in nice_ticks(lmin, lmax, nf, &self.say.t("pdf-axis-billions")) {
-                let gy = py(v, lmin, lmax);
+        // The labelled 1 / 2 / 5 × 10^k gridlines of the per-share scale (the one shared scale
+        // with one axis); a label that would come too close to one kept is left out (E03-REQ-146).
+        let spaced_ticks = |b: (f64, f64)| {
+            let ticks: Vec<(f64, f32)> = ticks_125(b.0, b.1)
+                .into_iter()
+                .map(|v| (v, py(v, b.0, b.1)))
+                .collect();
+            let kept = spaced_labels(&ticks, AXIS_TICK_SIZE + AXIS_TICK_GAP);
+            ticks
+                .into_iter()
+                .enumerate()
+                .map(move |(i, (v, y))| (v, y, kept.contains(&i)))
+                .collect::<Vec<_>>()
+        };
+        let mut right_w = 0.0f32;
+        if let Some(b) = share_b {
+            for (v, gy, labelled) in spaced_ticks(b) {
                 polyline(
                     &mut self.cur,
                     &[(x0, gy), (x1, gy)],
@@ -1007,9 +1056,67 @@ impl<'w> Doc<'w> {
                     gray(GRID_GRAY),
                     &[],
                 );
-                text(&mut self.cur, MARGIN, gy + 2.5, 7.0, &lbl);
+                if !labelled {
+                    continue;
+                }
+                let lbl = axis_label(v, nf);
+                if separate_axes {
+                    // The per-share axis on the right of the frame.
+                    text(&mut self.cur, x1 + 2.0, gy + 2.5, AXIS_TICK_SIZE, &lbl);
+                    right_w = right_w.max(text_width(&lbl, AXIS_TICK_SIZE));
+                } else {
+                    text_right(&mut self.cur, x0 - 2.0, gy + 2.5, AXIS_TICK_SIZE, &lbl);
+                }
             }
         }
+        // With separate axes, sales are graduated on the left: a short tick outside the frame.
+        if let (true, Some(b)) = (separate_axes, sales_b) {
+            for (v, gy, labelled) in spaced_ticks(b) {
+                polyline(
+                    &mut self.cur,
+                    &[(x0 - 1.5, gy), (x0, gy)],
+                    0.4,
+                    gray(0.0),
+                    &[],
+                );
+                if labelled {
+                    let lbl = axis_label(v, nf);
+                    text_right(&mut self.cur, x0 - 2.0, gy + 2.5, AXIS_TICK_SIZE, &lbl);
+                }
+            }
+        }
+        // The axis titles, above the plot (E03-REQ-144, 147).
+        let title_y = top - 3.0;
+        if separate_axes {
+            text(
+                &mut self.cur,
+                MARGIN,
+                title_y,
+                AXIS_TICK_SIZE,
+                &self.say.t("pdf-axis-sales"),
+            );
+            text_right(
+                &mut self.cur,
+                self.page_w - MARGIN,
+                title_y,
+                AXIS_TICK_SIZE,
+                &self.say.t("pdf-axis-per-share"),
+            );
+        } else {
+            text(
+                &mut self.cur,
+                MARGIN,
+                title_y,
+                AXIS_TICK_SIZE,
+                &self.say.t("pdf-axis-one"),
+            );
+        }
+        // The guides' rate labels stand right of the frame, beyond the right axis's labels.
+        let guide_x = if separate_axes {
+            x1 + 2.0 + right_w + 3.0
+        } else {
+            x1 + 2.0
+        };
         // Issue #207 — the growth guide lines: from the last positive EPS point, each rate
         // compounded over the horizon and ending at the anchor year + the horizon, light grey.
         // Owner decision (Guy, 2026-09-26): their rate labels sit in the right margin, just
@@ -1055,7 +1162,7 @@ impl<'w> Doc<'w> {
                 }
                 text(
                     &mut self.cur,
-                    x1 + 2.0,
+                    guide_x,
                     y,
                     GUIDE_LABEL_SIZE,
                     &format!("{rate} %"),
@@ -1945,30 +2052,97 @@ pub(crate) fn text_centered(content: &mut Content, cx: f32, top_y: f32, size: f3
     text(content, cx - text_width(s, size) / 2.0, top_y, size, s);
 }
 
-/// Issue #25 (multi-scale): the log10 bounds of ONE series' own data range, padded by
-/// [`SERIES_PAD_DECADES`] and widened to at least [`MIN_SERIES_DECADES`] so a flat series is not
-/// stretched to fill. Each series gets its own bounds so none is crushed by another's magnitude
-/// (AAPL: sales in hundreds of billions would otherwise flatten EPS/Price to invisible lines).
-/// `None` when the series has no positive value.
-fn series_log_bounds(values: &[f64]) -> Option<(f64, f64)> {
-    let mut lo = f64::INFINITY;
-    let mut hi = f64::NEG_INFINITY;
-    for v in values {
-        if v.is_finite() && *v > 0.0 {
-            lo = lo.min(v.log10());
-            hi = hi.max(v.log10());
+/// Story 3.11 (E03-REQ-145) — the 1-2-5 tick at or below a positive `v`.
+fn tick_at_or_below(v: f64) -> f64 {
+    let base = 10f64.powf(v.log10().floor());
+    [5.0, 2.0, 1.0]
+        .into_iter()
+        .map(|m| m * base)
+        .find(|t| *t <= v * (1.0 + 1e-9))
+        .unwrap_or(base)
+}
+
+/// The 1-2-5 tick at or above a positive `v`.
+fn tick_at_or_above(v: f64) -> f64 {
+    let base = 10f64.powf(v.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|m| m * base)
+        .find(|t| *t >= v * (1.0 - 1e-9))
+        .unwrap_or(10.0 * base)
+}
+
+/// Story 3.11 (E03-REQ-145) — the log10 bounds of a scale fitted to the values it draws: from the
+/// 1-2-5 tick at or below the lowest to the one at or above the highest. `None` without a finite
+/// positive value.
+fn fitted_log_bounds(values: &[f64]) -> Option<(f64, f64)> {
+    let positive = || values.iter().copied().filter(|v| v.is_finite() && *v > 0.0);
+    let min = positive().reduce(f64::min)?;
+    let max = positive().reduce(f64::max)?;
+    let lo = tick_at_or_below(min);
+    let mut hi = tick_at_or_above(max);
+    if hi <= lo {
+        hi = tick_at_or_above(lo * 1.01);
+    }
+    Some((lo.log10(), hi.log10()))
+}
+
+/// Story 3.11 (E03-REQ-148) — two scales that give a decade the same height: the shorter one is
+/// widened about its middle to the span of the longer, so that equal slopes are equal growth on
+/// either axis.
+fn same_decades(a: (f64, f64), b: (f64, f64)) -> ((f64, f64), (f64, f64)) {
+    let span = (a.1 - a.0).max(b.1 - b.0);
+    let widen = |(lo, hi): (f64, f64)| {
+        let mid = (lo + hi) / 2.0;
+        (mid - span / 2.0, mid + span / 2.0)
+    };
+    (widen(a), widen(b))
+}
+
+/// The 1, 2 and 5 of each decade inside `[10^lmin, 10^lmax]`, as on the NAIC form.
+fn ticks_125(lmin: f64, lmax: f64) -> Vec<f64> {
+    let (min, max) = (10f64.powf(lmin), 10f64.powf(lmax));
+    let mut out = Vec::new();
+    for k in (lmin.floor() as i32)..=(lmax.ceil() as i32) {
+        for m in [1.0, 2.0, 5.0] {
+            let v = m * 10f64.powi(k);
+            if v >= min * (1.0 - 1e-9) && v <= max * (1.0 + 1e-9) {
+                out.push(v);
+            }
         }
     }
-    if !(lo.is_finite() && hi.is_finite()) {
-        return None;
+    out
+}
+
+/// Story 3.11 (E03-REQ-146) — which tick labels are kept: from the bottom up, each one at least
+/// `gap` above the last one kept (`(value, baseline)`, top-origin). The indexes kept.
+fn spaced_labels(ticks: &[(f64, f32)], gap: f32) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..ticks.len()).collect();
+    order.sort_by(|a, b| ticks[*b].1.total_cmp(&ticks[*a].1));
+    let mut kept: Vec<usize> = Vec::new();
+    let mut last: Option<f32> = None;
+    for i in order {
+        let y = ticks[i].1;
+        if last.is_none_or(|l| l - y >= gap) {
+            kept.push(i);
+            last = Some(y);
+        }
     }
-    if hi - lo < MIN_SERIES_DECADES {
-        let mid = (lo + hi) / 2.0;
-        lo = mid - MIN_SERIES_DECADES / 2.0;
-        hi = mid + MIN_SERIES_DECADES / 2.0;
-    }
-    let pad = (hi - lo) * SERIES_PAD_DECADES;
-    Some((lo - pad, hi + pad))
+    kept
+}
+
+/// An axis label: the tick spelled in the reader's number format, with the decimals of a tick
+/// below 1 (G1 I review: « 0,1 », never « 0 »). Sales are in millions, so no tick needs « k »,
+/// « M » or « bn » (story 3.11).
+fn axis_label(v: f64, nf: NumberStyle) -> String {
+    let places = if v < 1.0 {
+        (-v.log10().floor()) as usize
+    } else {
+        0
+    };
+    Decimal::from_str_exact(&format!("{v:.places$}"))
+        .map(|d| nf.spell(d))
+        .unwrap_or_else(|_| format!("{v}"))
 }
 
 /// G1 F — the x of `year` on the §1 plot: the domain starts at `origin` (the first year less
@@ -2040,8 +2214,13 @@ fn chart_scale_note(
     projection_drawn: bool,
     has_estimate: bool,
     on_line: Option<EstimateSource>,
+    separate_axes: bool,
 ) -> String {
-    let mut parts = vec![say.t("pdf-chart-scale")];
+    let mut parts = vec![say.t(if separate_axes {
+        "pdf-chart-scale-separate"
+    } else {
+        "pdf-chart-scale"
+    })];
     parts.push(match anchor_year {
         Some(a) => say.with(
             "pdf-chart-guides",
@@ -2091,7 +2270,7 @@ fn label_stride(step: f32, size: f32) -> usize {
 }
 
 /// Owner decision (Guy, 2026-09-26) — the semi-log paper's minor lines inside `[10^lmin,
-/// 10^lmax]`: `m × 10^k` for m = 3, 4, 6, 7, 8, 9 (1, 2 and 5 are the labelled [`nice_ticks`]).
+/// 10^lmax]`: `m × 10^k` for m = 3, 4, 6, 7, 8, 9 (1, 2 and 5 are the labelled [`ticks_125`]).
 fn minor_ticks(lmin: f64, lmax: f64) -> Vec<f64> {
     let (min, max) = (10f64.powf(lmin), 10f64.powf(lmax));
     let mut out = Vec::new();
@@ -2168,44 +2347,6 @@ fn guide_label_rows(wanted: &[(u32, f32)], gap: f32, lo: f32, hi: f32) -> Vec<(u
 fn cluster_top(rows: &[(u32, f32)], gap: f32) -> f32 {
     let mean = rows.iter().map(|r| r.1).sum::<f32>() / rows.len() as f32;
     mean - gap * (rows.len() - 1) as f32 / 2.0
-}
-
-/// Nice `1 / 2 / 5 × 10^k` tick values (+ their compact labels) inside a log scale `[10^lmin, 10^lmax]`;
-/// `billions` is the reader's abbreviation of a thousand millions.
-fn nice_ticks(lmin: f64, lmax: f64, nf: NumberStyle, billions: &str) -> Vec<(f64, String)> {
-    let (min, max) = (10f64.powf(lmin), 10f64.powf(lmax));
-    let mut out = Vec::new();
-    for k in (min.log10().floor() as i32)..=(max.log10().ceil() as i32) {
-        for m in [1.0, 2.0, 5.0] {
-            let v = m * 10f64.powi(k);
-            if v >= min && v <= max {
-                out.push((v, compact_num(v, k, nf, billions)));
-            }
-        }
-    }
-    out
-}
-
-/// A compact axis label: plain up to 999, then `k / M` and the reader's `billions` — data, not
-/// prose.
-/// A tick below 1 (`m × 10^k`, `k < 0`) keeps its `-k` decimals, spelled in the reader's number
-/// format (G1 I review: « 0,1 », never « 0 »).
-fn compact_num(v: f64, k: i32, nf: NumberStyle, billions: &str) -> String {
-    if k < 0 {
-        let places = k.unsigned_abs() as usize;
-        return Decimal::from_str_exact(&format!("{v:.places$}"))
-            .map(|d| nf.spell(d))
-            .unwrap_or_else(|_| format!("{v}"));
-    }
-    if v >= 1e9 {
-        format!("{} {billions}", (v / 1e9).round() as i64)
-    } else if v >= 1e6 {
-        format!("{} M", (v / 1e6).round() as i64)
-    } else if v >= 1e3 {
-        format!("{} k", (v / 1e3).round() as i64)
-    } else {
-        format!("{}", v.round() as i64)
-    }
 }
 
 /// A text a member typed (a note, the rationale, a name), ready to be shown and nothing more
@@ -2390,6 +2531,7 @@ pub(crate) mod tests {
             typed: &[],
             tags: None,
             suspicious: &[],
+            separate_axes: false,
         };
         crate::study::render_study_pdf(&input, english().0)
     }
@@ -2520,9 +2662,9 @@ pub(crate) mod tests {
     #[test]
     fn an_axis_tick_below_one_keeps_its_decimals_in_the_readers_format() {
         let labels = |nf| {
-            nice_ticks(-2.0, 0.5, nf, "bn")
+            ticks_125(-2.0, 0.5)
                 .into_iter()
-                .map(|(_, l)| l)
+                .map(|v| axis_label(v, nf))
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -2533,8 +2675,40 @@ pub(crate) mod tests {
             labels(NumberStyle::Comma),
             ["0.01", "0.02", "0.05", "0.1", "0.2", "0.5", "1", "2"]
         );
-        assert_eq!(compact_num(5000.0, 3, NumberStyle::Space, "Md"), "5 k");
-        assert_eq!(compact_num(2e9, 9, NumberStyle::Space, "Md"), "2 Md");
+        // Sales in millions: spelled in full, never « k » or « bn » (story 3.11).
+        assert_eq!(axis_label(50_000.0, NumberStyle::Apostrophe), "50'000");
+    }
+
+    /// Story 3.11 (E03-REQ-145, 146, 148) — each scale fitted on 1-2-5 ticks; with separate axes
+    /// a decade has one height; crowded labels are left out, never cut.
+    #[test]
+    fn a_scale_is_fitted_on_one_two_five_ticks_and_its_labels_never_collide() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        // Nestlé-like magnitudes: EPS 3.1–4.4, prices 62–118, sales 85'000–95'000 millions.
+        let (lo, hi) = fitted_log_bounds(&[3.1, 4.4, 62.0, 118.0]).unwrap();
+        assert!(close(10f64.powf(lo), 2.0) && close(10f64.powf(hi), 200.0), "{lo} {hi}");
+        let (lo, hi) = fitted_log_bounds(&[85_000.0, 95_000.0]).unwrap();
+        assert!(close(10f64.powf(lo), 50_000.0) && close(10f64.powf(hi), 100_000.0));
+        assert!(close(tick_at_or_below(2.0), 2.0) && close(tick_at_or_above(2.0), 2.0));
+        assert_eq!(fitted_log_bounds(&[f64::NAN, -1.0, 0.0]), None);
+        // A flat series still has a scale of its own.
+        let (lo, hi) = fitted_log_bounds(&[5.0, 5.0]).unwrap();
+        assert!(hi > lo);
+        // Equal decades: the shorter scale widened about its middle.
+        let ((a0, a1), (b0, b1)) = same_decades((4.7, 5.0), (0.3, 2.3));
+        assert!(close(a1 - a0, b1 - b0) && close(a1 - a0, 2.0) && close((a0 + a1) / 2.0, 4.85));
+        assert!(close(b0, 0.3) && close(b1, 2.3));
+        // Five decades in 100 points: the labels kept are at least the gap apart.
+        let ticks: Vec<(f64, f32)> = ticks_125(0.0, 5.0)
+            .into_iter()
+            .map(|v| (v, 200.0 - (v.log10() as f32) * 20.0))
+            .collect();
+        let kept = spaced_labels(&ticks, 8.5);
+        assert!(kept.contains(&0), "the lowest tick is labelled");
+        let mut ys: Vec<f32> = kept.iter().map(|&i| ticks[i].1).collect();
+        ys.sort_by(f32::total_cmp);
+        assert!(ys.windows(2).all(|w| w[1] - w[0] >= 8.5), "{ys:?}");
+        assert!(kept.len() < ticks.len(), "some labels are left out");
     }
 
     #[test]
@@ -3023,25 +3197,25 @@ pub(crate) mod tests {
         let not_drawn = |year: &str| en_with("pdf-chart-not-drawn", &[("year", year)]);
         let from = |year: &str| en_with("pdf-chart-from", &[("year", year)]);
         // An entered estimate: both start from the latest year's EPS — one start, named once.
-        let n = chart_scale_note(say, Some(2025), Some(2025), true, true, None);
+        let n = chart_scale_note(say, Some(2025), Some(2025), true, true, None, false);
         assert!(n.contains(&guides("2025")));
         assert!(!n.contains(&from("2025")) && !n.contains(&not_drawn("2025")));
         // The latest EPS not positive: the guides start years earlier (named); the projection,
         // whose base is the latest usable year, is not drawn, and the note says why.
-        let n = chart_scale_note(say, Some(2023), Some(2025), false, true, None);
+        let n = chart_scale_note(say, Some(2023), Some(2025), false, true, None, false);
         assert!(n.contains(&guides("2023")));
         assert!(n.contains(&not_drawn("2025")));
         // A projection drawn from a start other than the guides' is named.
-        let n = chart_scale_note(say, Some(2025), Some(2024), true, true, None);
+        let n = chart_scale_note(say, Some(2025), Some(2024), true, true, None, false);
         assert!(n.contains(&from("2024")));
         // On the trend line, the note says so even when the years agree, and marks a proposal.
-        let on = |s| chart_scale_note(say, Some(2025), Some(2025), true, true, Some(s));
+        let on = |s| chart_scale_note(say, Some(2025), Some(2025), true, true, Some(s), false);
         let n = on(EstimateSource::JudgedGrowth);
         assert!(n.contains(&en_with("pdf-chart-on-line", &[("year", "2025")])));
         assert!(!n.contains(&en("pdf-chart-proposed")));
         assert!(on(EstimateSource::Proposed).contains(&en("pdf-chart-proposed")));
         // No estimate: nothing said about a projection; no positive EPS: no guides.
-        let n = chart_scale_note(say, None, Some(2025), false, false, None);
+        let n = chart_scale_note(say, None, Some(2025), false, false, None, false);
         assert!(n.contains(&en("pdf-chart-no-guides")) && !n.contains("projection"));
         // End to end: the last two EPS negative.
         let mut s = demo_study();
@@ -3178,13 +3352,13 @@ pub(crate) mod tests {
         assert!(((x(2019) - x(2017)) - 2.0 * (x(2018) - x(2017))).abs() < 1e-3);
         assert_eq!(x(2015), 100.0);
         assert_eq!(x(2030), 400.0);
-        // Headroom and bounds ignore a non-finite value.
+        // Bounds ignore a non-finite value.
         assert_eq!(
-            series_log_bounds(&[f64::INFINITY, f64::NAN]),
+            fitted_log_bounds(&[f64::INFINITY, f64::NAN]),
             None,
             "no bounds from non-finite values"
         );
-        assert!(series_log_bounds(&[1.0, 10.0, f64::INFINITY]).is_some());
+        assert!(fitted_log_bounds(&[1.0, 10.0, f64::INFINITY]).is_some());
     }
 
     #[test]
@@ -3290,7 +3464,7 @@ pub(crate) mod tests {
         let frame = crate::form::build_frame(&demo_study(), &demo_facts()).unwrap();
         let mut doc = Doc::new(english());
         doc.y = PAGE_H - BOTTOM - 120.0;
-        doc.growth_chart(&frame, NumberStyle::Space);
+        doc.growth_chart(&frame, NumberStyle::Space, false);
         assert_eq!(doc.page_index(), 1, "the plot moved to a new page");
         // What is left under it is the caller's gap + the three growth lines + the judged note.
         assert!(
@@ -3535,6 +3709,7 @@ pub(crate) mod tests {
             typed: &[],
             tags: None,
             suspicious: &[],
+            separate_axes: false,
         };
         let mut doc = Doc::new(english());
         doc.y = PAGE_H - BOTTOM - (HEAD_FONT + 5.0 * LINE_H + 20.0);

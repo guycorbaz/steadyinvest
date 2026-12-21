@@ -117,6 +117,7 @@ mod tests {
             language: Language::English,
             must_change_password,
             number_format: Default::default(),
+            chart_axes: Default::default(),
         };
         let offered = member.may(p);
         let allowed = Caller::Member(member).allowed(p).is_ok();
