@@ -92,6 +92,9 @@ pub struct StudyPdf<'a> {
     /// The tag each member gave a figure, by year and kind (`sales` …): a trusted figure has none
     /// (E03-REQ-128, 142). `None`: the review of each cell says it.
     pub tags: Option<&'a BTreeMap<(i32, String), Review>>,
+    /// The figures that a plausibility check flags and that no member answered yet, by year and
+    /// kind: marked « ! » in the annex, so that they never look trusted (E03-REQ-129, 140).
+    pub suspicious: &'a [(i32, String)],
 }
 
 /// A figure typed by hand: its kind (`sales`, `eps` …), its year and the member who typed it.
@@ -1044,9 +1047,10 @@ fn judgments(doc: &mut Doc<'_>, input: &StudyPdf<'_>, say: Say<'_>) {
 /// trusted; « ✎ » before it when it was typed by hand (E03-REQ-140); a missing figure is the
 /// em-dash. A trusted figure reaches the engine as checked (E03-REQ-128): the mark comes from
 /// the member's own tag, `tag`.
-fn tagged(figure: String, cell: Option<&Cell>, tag: Option<Review>) -> String {
+fn tagged(figure: String, cell: Option<&Cell>, tag: Option<Review>, suspicious: bool) -> String {
+    let flag = if suspicious { "!\u{00A0}" } else { "" };
     let Some(cell) = cell.filter(|c| c.value.is_some()) else {
-        return figure;
+        return format!("{flag}{figure}");
     };
     let typed = if cell.source == Source::Manual {
         "✎\u{00A0}"
@@ -1056,7 +1060,7 @@ fn tagged(figure: String, cell: Option<&Cell>, tag: Option<Review>) -> String {
     match tag {
         Some(Review::Validated) => format!("{typed}{figure}\u{00A0}✓"),
         Some(Review::ToReview) => format!("{typed}{figure}\u{00A0}?"),
-        _ => format!("{typed}{figure}"),
+        _ => format!("{flag}{typed}{figure}"),
     }
 }
 
@@ -1099,6 +1103,12 @@ fn annex(doc: &mut Doc<'_>, study: &Study, nf: NumberStyle, say: Say<'_>, input:
             Some(tags) => tags.get(&(y.year, kind.to_string())).copied(),
             None => year_cell(y, kind).map(|c| c.review),
         };
+        let pending = |kind: &str| {
+            input
+                .suspicious
+                .iter()
+                .any(|(year, k)| *year == y.year && k == kind)
+        };
         let per_share = |c: Option<&Cell>, kind: &str| {
             tagged(
                 nf.fmt_dec(
@@ -1107,6 +1117,7 @@ fn annex(doc: &mut Doc<'_>, study: &Study, nf: NumberStyle, say: Say<'_>, input:
                 ),
                 c,
                 tag(kind),
+                pending(kind),
             )
         };
         let price = |c: &Cell, kind: &str| {
@@ -1114,15 +1125,22 @@ fn annex(doc: &mut Doc<'_>, study: &Study, nf: NumberStyle, say: Say<'_>, input:
                 nf.fmt_dec(c.value.map(|m| m.as_decimal()), DisplayField::Price),
                 Some(c),
                 tag(kind),
+                pending(kind),
             )
         };
         let cells = [
             y.year.to_string(),
-            tagged(nf.millions(y.sales.value), Some(&y.sales), tag("sales")),
+            tagged(
+                nf.millions(y.sales.value),
+                Some(&y.sales),
+                tag("sales"),
+                pending("sales"),
+            ),
             tagged(
                 nf.millions(y.pre_tax_profit.as_ref().and_then(|c| c.value)),
                 y.pre_tax_profit.as_ref(),
                 tag("pre_tax_profit"),
+                pending("pre_tax_profit"),
             ),
             per_share(Some(&y.eps), "eps"),
             price(&y.high_price, "high_price"),
@@ -1185,6 +1203,7 @@ mod tests {
             unknown_zone: None,
             typed: &[],
             tags: None,
+            suspicious: &[],
         }
     }
 
@@ -1514,6 +1533,7 @@ mod tests {
         let bytes = shown(StudyPdf {
             typed: &typed,
             tags: Some(&tags),
+            suspicious: &[],
             ..input(
                 &typed_study,
                 &facts,
@@ -1543,6 +1563,7 @@ mod tests {
         let with_more = shown(StudyPdf {
             typed: &typed,
             tags: Some(&more),
+            suspicious: &[],
             ..input(
                 &typed_study,
                 &facts,
@@ -1553,6 +1574,23 @@ mod tests {
             )
         });
         assert_eq!(checks(&with_more), checks(&bytes) + 1);
+        // A suspicious figure that no member answered carries « ! » (story 3.10 review).
+        let bangs = |bytes: &[u8]| text_of(bytes).join("\n").matches('!').count();
+        let flagged = [(year, "high_price".to_string())];
+        let with_flag = shown(StudyPdf {
+            typed: &typed,
+            tags: Some(&tags),
+            suspicious: &flagged,
+            ..input(
+                &typed_study,
+                &facts,
+                NumberStyle::Comma,
+                &state,
+                &[],
+                &setters,
+            )
+        });
+        assert_eq!(bangs(&with_flag), bangs(&bytes) + 1);
     }
 
     #[test]

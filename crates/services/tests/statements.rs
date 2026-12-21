@@ -748,3 +748,138 @@ async fn the_currency_of_new_statements_feeds_the_rates_in_use() {
     assert_eq!(currencies, ["EUR"]);
     here.db.remove().await;
 }
+
+/// E03-REQ-129, story 3.10 review — a study reads the interim periods known at its revision: a run
+/// that brings periods which do not add up makes nothing suspicious until a member writes a new
+/// revision, and that revision flags the sales and EPS of their fiscal year. Constructed (PERI.SW).
+#[tokio::test]
+async fn interim_periods_count_from_the_revision_that_reads_them() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    here.eodhd
+        .serve("PERI.SW", company(&FIVE, &[], &[]), yearly_bars());
+    fetch(&here, &bob, "PERI.SW").await;
+    let id = study_from_fetch(&here, &bob, "PERI.SW").await;
+    validated(&here, &bob, id).await;
+
+    // Two half-years in 2024 that add up, then 2025 with a stray quarter.
+    let interim = [
+        ("2024-06-30", "665", "265"),
+        ("2024-12-31", "665", "265"),
+        ("2025-06-30", "730", "290"),
+        ("2025-09-30", "300", "100"),
+        ("2025-12-31", "730", "290"),
+    ];
+    here.eodhd
+        .serve("PERI.SW", company(&FIVE, &[], &interim), yearly_bars());
+    // An hour after the validation (the test clock stands still otherwise).
+    here.clock.advance(SignedDuration::from_hours(1));
+    here.services
+        .save_statement_frequency(&here.anna, true)
+        .await
+        .unwrap();
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let store = here.db.shared_store().await;
+    let periods = store.interim_periods("PERI.SW").await.unwrap();
+    assert!(
+        periods
+            .iter()
+            .any(|p| p.measure == "does_not_add_up" && p.fiscal_year == Some(2025))
+    );
+
+    // The run alone: still validated, nothing suspicious.
+    let after = here.services.study(&bob, id).await.unwrap();
+    assert_eq!(after.flags, []);
+    assert_eq!(after.state(), StudyState::Validated);
+
+    // A member's revision reads them: sales and EPS of 2025 are suspicious.
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    let rationale = Entry::Rationale {
+        text: "Steady, read again.".to_string(),
+    };
+    let view = enter(&here, &bob, id, &mut lock, rationale).await;
+    let flagged: Vec<_> = view.flags.iter().map(|f| (f.figure, f.year)).collect();
+    assert_eq!(flagged, [("sales", 2025), ("eps", 2025)]);
+    assert!(blockers(&view).contains(&Blocker::Suspicious {
+        figure: "sales",
+        year: 2025
+    }));
+    here.db.remove().await;
+}
+
+/// E03-REQ-123, 126, story 3.10 review — ten years 2016 to 2025 in a validated study: a run that
+/// brings 2026 moves nothing; the member's Apply of the 2026 figures moves the window to 2017–2026.
+/// Constructed (MOVE.SW).
+#[tokio::test]
+async fn the_window_moves_only_when_a_member_applies_a_new_year() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let ten: Vec<(String, String, String)> = (2016..=2025)
+        .map(|y| {
+            let step = y - 2016;
+            (
+                format!("{y}-12-31"),
+                (1000 + 50 * step).to_string(),
+                (400 + 20 * step).to_string(),
+            )
+        })
+        .collect();
+    let years = |extra: bool| -> Vec<Year> {
+        let mut out: Vec<Year> = ten
+            .iter()
+            .map(|(e, s, n)| (e.as_str(), s.as_str(), n.as_str(), "CHF"))
+            .collect();
+        if extra {
+            out.push(("2026-12-31", "1500", "600", "CHF"));
+        }
+        out
+    };
+    here.eodhd
+        .serve("MOVE.SW", company(&years(false), &[], &[]), yearly_bars());
+    fetch(&here, &bob, "MOVE.SW").await;
+    let id = study_from_fetch(&here, &bob, "MOVE.SW").await;
+    validated(&here, &bob, id).await;
+    let first = |view: &StudyView| view.years.first().map(|y| y.year);
+    let has_sales = |view: &StudyView, year: i32| {
+        view.years
+            .iter()
+            .any(|y| y.year == year && y.cells.iter().any(|(k, c)| *k == "sales" && c.is_some()))
+    };
+    let before = here.services.study(&bob, id).await.unwrap();
+    assert_eq!(first(&before), Some(2016));
+
+    here.eodhd
+        .serve("MOVE.SW", company(&years(true), &[], &[]), yearly_bars());
+    here.services
+        .save_statement_frequency(&here.anna, true)
+        .await
+        .unwrap();
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let after = here.services.study(&bob, id).await.unwrap();
+    assert_eq!(first(&after), Some(2016), "a run moves nothing");
+    assert!(!has_sales(&after, 2026));
+    assert_eq!(after.state(), StudyState::Validated);
+
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    let mut view = after;
+    for kind in ["sales", "eps"] {
+        let fact = view
+            .new_data
+            .facts
+            .iter()
+            .find(|f| f.kind == kind && f.year == 2026)
+            .unwrap_or_else(|| panic!("{kind} 2026 waits"))
+            .fact;
+        let apply = Entry::Apply {
+            figure: kind.to_string(),
+            year: 2026,
+            fact,
+        };
+        view = enter(&here, &bob, id, &mut lock, apply).await;
+    }
+    assert_eq!(first(&view), Some(2017), "the member's Apply moves it");
+    assert!(has_sales(&view, 2026));
+    here.db.remove().await;
+}

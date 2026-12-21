@@ -132,9 +132,11 @@ fn reason_of(
             }
         }
     }
+    // A period counts for the fiscal year whose closing covers it: a year ending in June holds
+    // the quarters of the autumn before (E03-REQ-129).
     let does_not_add_up = interims
         .iter()
-        .any(|p| p.measure == "does_not_add_up" && i32::from(p.end.year()) == year.year);
+        .any(|p| p.measure == "does_not_add_up" && p.fiscal_year == Some(year.year));
     does_not_add_up.then_some(Reason::DoesNotAddUp)
 }
 
@@ -177,8 +179,9 @@ mod tests {
         }
     }
 
-    fn interim(end: jiff::civil::Date, measure: &str) -> StoredInterim {
+    fn interim(end: jiff::civil::Date, measure: &str, fiscal_year: i32) -> StoredInterim {
         StoredInterim {
+            fiscal_year: Some(fiscal_year),
             start: end,
             end,
             revision: 1,
@@ -270,9 +273,10 @@ mod tests {
             year(2022, &[("sales", "10"), ("eps", "1")]),
             year(2023, &[("sales", "11"), ("eps", "1.1")]),
         ];
+        // A fiscal year ending in June: the quarter ended in December 2022 belongs to 2023.
         let periods = [
-            interim(jiff::civil::date(2023, 6, 30), "does_not_add_up"),
-            interim(jiff::civil::date(2022, 6, 30), "confirmed"),
+            interim(jiff::civil::date(2022, 12, 31), "does_not_add_up", 2023),
+            interim(jiff::civil::date(2022, 6, 30), "confirmed", 2022),
         ];
         assert_eq!(
             codes(&flags(&years, &periods, &[])),

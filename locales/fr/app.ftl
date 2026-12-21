@@ -713,6 +713,7 @@ chart-sales = Ventes
 chart-eps = BPA
 chart-price = Fourchette de cours
 chart-proposed = Proposé
+chart-typed-legend = creux : saisi à la main
 chart-typed = Saisi à la main
 chart-average = Moyenne
 chart-not-set = non fixé
@@ -892,6 +893,9 @@ typed-summary = { $count ->
     [one] 1 chiffre saisi à la main :
    *[other] { $count } chiffres saisis à la main :
 }
+check-still = Toujours inhabituel : confirmez-le avec « Exact » si la valeur est juste.
+typed-summary-many = { $count } chiffres saisis à la main.
+typed-see-list = Voir la liste
 typed-item = { $figure } { $year } ({ $author })
 typed-by = Saisi par { $author } le { $date }.
 typed-replaces = Il remplace { $value } d'EODHD.

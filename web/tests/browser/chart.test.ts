@@ -69,7 +69,7 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	// E03-REQ-139 — every figure of this study is typed by hand: another point, said in the table.
 	await expect(table.getByRole('row', { name: /^2024 / })).toContainText('3,00(Saisi à la main)');
 	await expect(growth.locator('[data-typed-point]')).toHaveCount(5 * 4);
-	await expect(growth.locator('[data-typed-legend]')).toContainText('◇ Saisi à la main');
+	await expect(growth.locator('[data-typed-legend]')).toContainText('□ ○ ▯ creux : saisi à la main');
 	// E03-REQ-84 — the sales growth is not judged: its projection is proposed, dotted.
 	await expect(table).toContainText(/Ventes, proposé : \d+ en 2024, \d+ en 2029, \d+,\d % par an/);
 	await expect(growth.locator('svg')).toContainText('Ventes · Proposé');

@@ -97,6 +97,9 @@
 	let newYear = $state('');
 	let details = $state<{ field: server.JudgmentField; read: server.JudgmentDetails } | null>(null);
 	let allChecked = $state(false);
+	/** Up to this many typed figures are named on the line at the top; beyond, behind « See the
+	 * list » (story 3.10 review). */
+	const TYPED_INLINE = 5;
 	/** The check panel is open (E03-REQ-133). */
 	let checking = $state(false);
 	/** The verdict said to screen readers, politely, once a recalculation ends (screens, section 6). */
@@ -659,6 +662,10 @@
 
 	/** N, anywhere but in a field. */
 	function pageKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && tip) {
+			tip = null;
+			return;
+		}
 		if (!editing || e.ctrlKey || e.metaKey || e.altKey) return;
 		const target = e.target as HTMLElement | null;
 		if (target?.closest('input, textarea, select')) return;
@@ -729,6 +736,15 @@
 	function missingReason(year: number, kind: Kind): string | null {
 		const item = study?.suspicious.find((s) => s.year === year && s.figure === kind);
 		return item ? suspiciousText(kind, year, item) : null;
+	}
+
+	/** E03-REQ-138 — the tooltip of a typed figure, outside the scrolling table so that it is
+	 * never cut; Escape closes it (WCAG 1.4.13). */
+	let tip = $state<{ text: string; x: number; y: number } | null>(null);
+	function showTip(e: Event, cell: server.FactCell) {
+		if (cell.source !== 'typed') return;
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		tip = { text: `${t('study-cell-typed')}. ${typedTip(cell)}`, x: r.right, y: r.top };
 	}
 
 	/** E03-REQ-138 — who typed a figure, when, and the EODHD value it replaces. */
@@ -1089,17 +1105,30 @@
 			{@render refreshRefused('header')}
 		{/if}
 		<!-- E03-REQ-141 — the figures typed by hand, each leading to its cell. -->
-		{#if study.typed.length > 0}
+		{#snippet typedLinks(list: server.TypedFigure[])}
+			{#each list as typed, i (`${typed.year}:${typed.figure}`)}
+				<button
+					type="button"
+					class="text-primary underline underline-offset-4"
+					onclick={() => goToTyped(typed)}>{typedItem(typed)}</button
+				>{#if i < list.length - 1}<span aria-hidden="true">·</span>{/if}
+			{/each}
+		{/snippet}
+		{#if study.typed.length > TYPED_INLINE}
+			<!-- Beyond five, the count, and the list behind a disclosure (story 3.10 review). -->
+			<details class="mt-3 text-sm" data-typed-summary>
+				<summary class="cursor-pointer">
+					<span aria-hidden="true">✎</span>
+					{t('typed-summary-many', { count: study.typed.length })}
+					<span class="text-primary underline underline-offset-4">{t('typed-see-list')}</span>
+				</summary>
+				<p class="mt-1 flex flex-wrap items-baseline gap-x-2">{@render typedLinks(study.typed)}</p>
+			</details>
+		{:else if study.typed.length > 0}
 			<p class="mt-3 flex flex-wrap items-baseline gap-x-2 text-sm" data-typed-summary>
 				<span aria-hidden="true">✎</span>
 				<span>{t('typed-summary', { count: study.typed.length })}</span>
-				{#each study.typed as typed, i (`${typed.year}:${typed.figure}`)}
-					<button
-						type="button"
-						class="text-primary underline underline-offset-4"
-						onclick={() => goToTyped(typed)}>{typedItem(typed)}</button
-					>{#if i < study.typed.length - 1}<span aria-hidden="true">·</span>{/if}
-				{/each}
+				{@render typedLinks(study.typed)}
 			</p>
 		{/if}
 	</header>
@@ -1412,6 +1441,12 @@
 			correct={checkCorrect}
 			close={closeCheck}
 		/>
+	{/if}
+	{#if tip}
+		<!-- Read by a screen reader as the description of its cell. -->
+		<div class="typed-tip" style="left: {tip.x}px; top: {tip.y}px" aria-hidden="true" data-typed-tip>
+			{tip.text}
+		</div>
 	{/if}
 	<p id="verdict-announced" class="sr-only" aria-live="polite">{announced}</p>
 	<div class="max-sm:hidden">
@@ -1834,9 +1869,22 @@
 															aria-describedby={cell.source === 'typed' ? `typed-${year.year}-${kind}` : undefined}
 															aria-pressed={opened?.year === year.year && opened?.kind === kind}
 															onclick={() => (opened = { year: year.year, kind })}
-															onfocus={() => editing && (opened = { year: year.year, kind })}
+															onfocus={(e) => {
+																showTip(e, cell);
+																if (editing) opened = { year: year.year, kind };
+															}}
+															onblur={() => (tip = null)}
+															onmouseenter={(e) => showTip(e, cell)}
+															onmouseleave={() => (tip = null)}
 															ondblclick={() => editing && startTyping(year.year, kind, cell)}
-															onkeydown={(e) => cellKey(e, year.year, kind, cell)}
+															onkeydown={(e) => {
+																if (e.key === 'Escape' && tip) {
+																	e.stopPropagation();
+																	tip = null;
+																	return;
+																}
+																cellKey(e, year.year, kind, cell);
+															}}
 														>
 															{#if pendingCheck(year.year, kind)}<span
 																	aria-hidden="true"
@@ -1880,10 +1928,9 @@
 																>{/if}
 														</button>
 														{#if cell.source === 'typed'}<!-- E03-REQ-138 — who typed it, when, and what it
-														     replaces: shown on hover, focus or touch of the cell, and its description. --><span
+														     replaces: the description of the cell; the tooltip below shows it. --><span
 																id="typed-{year.year}-{kind}"
-																role="tooltip"
-																class="typed-tip"
+																class="sr-only"
 																>{t('study-cell-typed')}. {typedTip(cell)}</span
 															>{/if}
 													{:else if editing}

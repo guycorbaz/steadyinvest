@@ -18,8 +18,9 @@
 	--color-inactive: #cbd5e1;
 	--color-inactive-ink: #334155;
 	--color-inactive-edge: #94a3b8;
-	/* A suspicious figure, to check (story 3.10): a light tint behind its « ! », never a zone hue. */
-	--color-suspicious: #fef3c7;
+	/* A suspicious figure, to check (story 3.10): a neutral grey tint behind its « ! », far from
+	   the zone hues (review of PR #337). */
+	--color-suspicious: #e7e5e4;
 	/* The three zones, and only them, in saturated colour (Okabe-Ito; screens, section 1). */
 	--color-zone-buy: #009e73;
 	--color-zone-hold: #e69f00;
@@ -108,11 +109,10 @@
 	/* E03-REQ-138 — who typed a figure, shown on hover, focus or touch of its cell; a screen
 	   reader reads it as the description of the cell. */
 	.typed-tip {
-		position: absolute;
-		right: 0;
-		bottom: 100%;
-		z-index: 20;
-		display: none;
+		position: fixed;
+		z-index: 40;
+		transform: translate(-100%, -100%);
+		pointer-events: none;
 		width: max-content;
 		max-width: 18rem;
 		border: 1px solid var(--color-field);
@@ -123,11 +123,6 @@
 		font-size: 0.8125rem;
 		white-space: normal;
 		color: var(--color-ink);
-	}
-	:hover + .typed-tip,
-	:focus + .typed-tip,
-	:active + .typed-tip {
-		display: block;
 	}
 }
 

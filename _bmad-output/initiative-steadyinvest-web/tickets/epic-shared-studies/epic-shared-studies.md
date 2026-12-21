@@ -210,7 +210,7 @@ A person alone or a small group completes validated studies in the browser.
 - **E03-REQ-134 — Exact:** WHEN the lock holder chooses "Exact", the server shall tag the figure "validated", and the panel shall show the next suspicious figure, or say that none is left.
 - **E03-REQ-135 — Correct:** WHEN the lock holder chooses "Correct", the panel shall open the typing of that figure; the value confirmed shall be stored as typed by that member.
 - **E03-REQ-136 — Missing figure:** WHEN the lock holder chooses "Exact" on a missing figure, the server shall record the exclusion of that year as the member's judgment, and the panel shall say so before the choice.
-- **E03-REQ-137 — Keyboard and reading:** The panel shall use the shared Button and its rules (story 4.10), take the focus on its heading when it opens, announce each new figure once, close with Escape and give the focus back to its item, and fit a phone width (390 px) without horizontal scrolling, in English and in French; in the table, N shall move to the next suspicious or "to review" figure, and Space shall still check any figure.
+- **E03-REQ-137 — Keyboard and reading:** The panel shall use the shared Button and its rules (story 4.10), take the focus on its heading when it opens, announce each new figure once, close with Escape and give the focus back to its item, in English and in French — not applicable on a phone, where studies are read only (E03-REQ-116); in the table, N shall move to the next suspicious or "to review" figure, and Space shall still check any figure.
 
 #### Figures typed by hand
 

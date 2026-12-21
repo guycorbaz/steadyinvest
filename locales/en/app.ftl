@@ -714,6 +714,7 @@ chart-sales = Sales
 chart-eps = EPS
 chart-price = Price range
 chart-proposed = Proposed
+chart-typed-legend = hollow: typed by hand
 chart-typed = Typed by hand
 chart-average = Average
 chart-not-set = not set
@@ -893,6 +894,9 @@ typed-summary = { $count ->
     [one] 1 figure typed by hand:
    *[other] { $count } figures typed by hand:
 }
+check-still = Still unusual: confirm it with « Exact » if the value is right.
+typed-summary-many = { $count } figures typed by hand.
+typed-see-list = See the list
 typed-item = { $figure } { $year } ({ $author })
 typed-by = Typed by { $author } on { $date }.
 typed-replaces = It replaces { $value } from EODHD.

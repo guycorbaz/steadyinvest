@@ -78,9 +78,8 @@
 			.join(' ');
 	}
 
-	/** A point typed by hand: a hollow diamond, whatever its series (E03-REQ-139). */
-	const diamond = (px: number, py: number) =>
-		`M${px},${py - 5} L${px + 5},${py} L${px},${py + 5} L${px - 5},${py} Z`;
+	// A point typed by hand: the hollow shape of its own series (E03-REQ-139, review of PR #337),
+	// a square for the sales, a circle for the EPS, a narrow bar for an end of the price range.
 	const anyTyped = $derived(chart.series.some((s) => s.typed.length > 0));
 
 	/** A projection as drawn: its start, the growth shown, and where that growth leads. */
@@ -201,7 +200,7 @@
 					<path d={path('sales')} class="history" />
 					{#each history('sales') as [px, py, typed] (px)}
 						{#if typed}
-							<path d={diamond(px, py)} class="typed" data-typed-point="sales" />
+							<rect x={px - 3.5} y={py - 3.5} width="7" height="7" class="typed" data-typed-point="sales" />
 						{:else}
 							<rect x={px - 3} y={py - 3} width="6" height="6" class="mark" />
 						{/if}
@@ -209,7 +208,7 @@
 					<path d={path('eps')} class="history eps" />
 					{#each history('eps') as [px, py, typed] (px)}
 						{#if typed}
-							<path d={diamond(px, py)} class="typed" data-typed-point="eps" />
+							<circle cx={px} cy={py} r="4" class="typed" data-typed-point="eps" />
 						{:else}
 							<circle cx={px} cy={py} r="3.5" class="mark" />
 						{/if}
@@ -217,7 +216,14 @@
 					{#each chart.series as s (s.year)}
 						{#each ['high_price', 'low_price'] as const as end (end)}
 							{#if s.typed.includes(end) && num(s[end]) > 0}
-								<path d={diamond(x(s.year), y(num(s[end])))} class="typed" data-typed-point={end} />
+								<rect
+									x={x(s.year) - 2.5}
+									y={y(num(s[end])) - 5}
+									width="5"
+									height="10"
+									class="typed"
+									data-typed-point={end}
+								/>
 							{/if}
 						{/each}
 					{/each}
@@ -275,7 +281,7 @@
 			<span class="mr-3">● {t('chart-eps')}</span>
 			<span class="mr-3">┃ {t('chart-price')}</span>
 			<span class="mr-3">┅ {t('chart-proposed')}</span>
-			{#if anyTyped}<span class="mr-3" data-typed-legend>◇ {t('chart-typed')}</span>{/if}
+			{#if anyTyped}<span class="mr-3" data-typed-legend>□ ○ ▯ {t('chart-typed-legend')}</span>{/if}
 		</p>
 	{/if}
 	<!-- E03-REQ-89 — the same values for screen readers. -->

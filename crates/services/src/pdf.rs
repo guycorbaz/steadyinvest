@@ -108,6 +108,13 @@ impl Services {
                 tags.insert((year.year, kind.to_string()), tag);
             }
         }
+        // E03-REQ-129 — a flagged figure that no member answered is marked « ! ».
+        let suspicious: Vec<(i32, String)> = view
+            .flags
+            .iter()
+            .filter(|f| !tags.contains_key(&(f.year, f.figure.to_string())))
+            .map(|f| (f.year, f.figure.to_string()))
+            .collect();
         let input = StudyPdf {
             study: &study,
             facts: &facts,
@@ -126,6 +133,7 @@ impl Services {
             unknown_zone: days.unknown.as_deref(),
             typed: &typed,
             tags: Some(&tags),
+            suspicious: &suspicious,
         };
         let catalogue = Catalogue::new(member.language);
         let bytes = render_study_pdf(&input, &catalogue);

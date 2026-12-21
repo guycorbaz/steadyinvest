@@ -30,11 +30,20 @@
 	/** What the panel said last, read once by a screen reader. */
 	let said = $state('');
 	let heading: HTMLHeadingElement | undefined = $state();
+	let noneLeft: HTMLParagraphElement | undefined = $state();
 
 	const pending = $derived(new Map(study.suspicious.map((s) => [key(s), s])));
 	const item = $derived(current ? (pending.get(current) ?? null) : null);
 	const cell = $derived(
 		item ? (study.years.find((y) => y.year === item.year)?.cells[item.figure] ?? null) : null
+	);
+	/** The figure sent to « Correct », and its value then: still suspicious with another value,
+	 * the panel says so (story 3.10 review). */
+	let corrected = $state<{ key: string; exact: string | null } | null>(null);
+	const still = $derived(
+		corrected !== null &&
+			corrected.key === current &&
+			(cell?.exact ?? null) !== corrected.exact
 	);
 	const position = $derived(current ? order.indexOf(current) + 1 : 0);
 
@@ -47,8 +56,17 @@
 	}
 
 	function say() {
-		said = item ? suspiciousText(item.figure, item.year, item) : t('check-none-left');
+		said = item
+			? still
+				? `${t('check-still')} ${suspiciousText(item.figure, item.year, item)}`
+				: suspiciousText(item.figure, item.year, item)
+			: t('check-none-left');
 	}
+
+	// A corrected value that a check still flags: said once.
+	$effect(() => {
+		if (still) say();
+	});
 
 	onMount(() => {
 		order = study.suspicious.map(key);
@@ -72,6 +90,9 @@
 		if (await exact(item)) {
 			current = next(answered);
 			say();
+			// The button goes with the figure: the focus moves to what follows, never to the page.
+			await tick();
+			if (!current) noneLeft?.focus();
 		}
 	}
 
@@ -91,7 +112,13 @@
 	onkeydown={keydown}
 >
 	<div class="flex flex-wrap items-start justify-between gap-2">
-		<h2 id="check-panel-title" class="font-semibold" tabindex="-1" bind:this={heading}>
+		<h2
+			id="check-panel-title"
+			class="font-semibold"
+			tabindex="-1"
+			aria-describedby={item ? 'check-panel-reason' : undefined}
+			bind:this={heading}
+		>
 			{t('check-title')}
 		</h2>
 		{#if item}
@@ -102,7 +129,12 @@
 	</div>
 	<p class="sr-only" aria-live="polite">{said}</p>
 	{#if item}
-		<p class="mt-2 font-medium" data-reason>{suspiciousText(item.figure, item.year, item)}</p>
+		<p id="check-panel-reason" class="mt-2 font-medium" data-reason>
+			{suspiciousText(item.figure, item.year, item)}
+		</p>
+		{#if still}
+			<p class="mt-1 text-sm" data-still>{t('check-still')}</p>
+		{/if}
 		<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
 			<dt class="text-muted">{t('study-details-title', { figure: kindName(item.figure), year: String(item.year) })}</dt>
 			<dd data-value>
@@ -133,13 +165,17 @@
 					class="px-3 py-1"
 					label={t('check-correct')}
 					reason={busy ? t('button-reason-updating') : null}
-					onclick={() => item && correct(item, cell)}
+					onclick={() => {
+						if (!item) return;
+						corrected = { key: key(item), exact: cell?.exact ?? null };
+						correct(item, cell);
+					}}
 				/>
 				<Button class="px-3 py-1" label={t('check-close')} onclick={close} />
 			</div>
 		{/if}
 	{:else}
-		<p class="mt-2" data-none-left>{t('check-none-left')}</p>
+		<p class="mt-2" tabindex="-1" data-none-left bind:this={noneLeft}>{t('check-none-left')}</p>
 		<div class="mt-3">
 			<Button class="px-3 py-1" label={t('check-close')} onclick={close} />
 		</div>

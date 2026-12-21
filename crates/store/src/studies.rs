@@ -1648,7 +1648,9 @@ impl Store {
             Some(_) => None,
         };
         let validation = last_validation(&mut db, id, number).await?;
-        let interims = crate::updates::interims_of(&mut db, security).await?;
+        // The interim periods known when the revision was written: an update alone never makes a
+        // figure of the study suspicious, and an earlier revision reads them as they were.
+        let interims = crate::updates::interims_of(&mut db, security, Some(at)).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
         Ok(Some(StoredStudy {
             id,

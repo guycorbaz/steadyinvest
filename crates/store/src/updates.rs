@@ -161,6 +161,8 @@ pub struct NewInterim {
     pub currency: Option<String>,
     /// `confirmed`, `same_rhythm`, or the code of why it is to check.
     pub measure: String,
+    /// The fiscal year whose closing covers it; `None` after the last published year.
+    pub fiscal_year: Option<i32>,
 }
 
 /// A stored interim period: its latest revision.
@@ -175,6 +177,8 @@ pub struct StoredInterim {
     pub shares: Option<Decimal>,
     pub currency: Option<String>,
     pub measure: String,
+    /// The fiscal year whose closing covers it; `None` after the last published year.
+    pub fiscal_year: Option<i32>,
 }
 
 /// Add a revision of each interim period whose figures, length or check changed.
@@ -186,7 +190,7 @@ async fn add_interims(
     run: Uuid,
     now: Timestamp,
 ) -> Result<(), sqlx::Error> {
-    let stored = interims_of(db, security).await?;
+    let stored = interims_of(db, security, None).await?;
     for period in periods {
         let same = stored
             .iter()
@@ -198,7 +202,8 @@ async fn add_interims(
                     && s.net_profit == period.net_profit
                     && s.shares == period.shares
                     && s.currency == period.currency
-                    && s.measure == period.measure =>
+                    && s.measure == period.measure
+                    && s.fiscal_year == period.fiscal_year =>
             {
                 continue;
             }
@@ -208,7 +213,8 @@ async fn add_interims(
         sqlx::query(
             "INSERT INTO interim_periods (id, security_id, period_start, period_end, revision, \
              months, sales, net_profit, shares, currency, measure, provider, first_seen_at, \
-             run_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+             run_id, fiscal_year) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(Uuid::now_v7())
         .bind(security)
@@ -224,22 +230,28 @@ async fn add_interims(
         .bind(provider)
         .bind(now.to_sqlx())
         .bind(run)
+        .bind(period.fiscal_year)
         .execute(&mut *db)
         .await?;
     }
     Ok(())
 }
 
-/// The latest revision of each interim period of a security, oldest period first.
+/// The latest revision of each interim period of a security, oldest period first; with `seen_by`,
+/// the latest one first seen by then (a study reads the periods known at its revision, E03-REQ-129:
+/// a run alone never makes a figure suspicious).
 pub(crate) async fn interims_of(
     db: &mut PgConnection,
     security: Uuid,
+    seen_by: Option<Timestamp>,
 ) -> Result<Vec<StoredInterim>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT DISTINCT ON (period_start, period_end) * FROM interim_periods \
-         WHERE security_id = $1 ORDER BY period_start, period_end, revision DESC",
+         WHERE security_id = $1 AND ($2::timestamptz IS NULL OR first_seen_at <= $2) \
+         ORDER BY period_start, period_end, revision DESC",
     )
     .bind(security)
+    .bind(seen_by.map(|t| t.to_sqlx()))
     .fetch_all(db)
     .await?;
     rows.iter()
@@ -256,6 +268,7 @@ pub(crate) async fn interims_of(
                 shares: r.try_get("shares")?,
                 currency: r.try_get("currency")?,
                 measure: r.try_get("measure")?,
+                fiscal_year: r.try_get("fiscal_year")?,
             })
         })
         .collect()
@@ -786,7 +799,7 @@ impl Store {
         let Some(id) = security(&mut db, symbol).await? else {
             return Ok(Vec::new());
         };
-        Ok(interims_of(&mut db, id).await?)
+        Ok(interims_of(&mut db, id, None).await?)
     }
 
     /// The last runs, the latest first (E04-REQ-20).

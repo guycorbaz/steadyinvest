@@ -2389,6 +2389,7 @@ pub(crate) mod tests {
             unknown_zone: None,
             typed: &[],
             tags: None,
+            suspicious: &[],
         };
         crate::study::render_study_pdf(&input, english().0)
     }
@@ -3533,6 +3534,7 @@ pub(crate) mod tests {
             unknown_zone: None,
             typed: &[],
             tags: None,
+            suspicious: &[],
         };
         let mut doc = Doc::new(english());
         doc.y = PAGE_H - BOTTOM - (HEAD_FONT + 5.0 * LINE_H + 20.0);

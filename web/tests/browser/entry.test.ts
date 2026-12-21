@@ -88,7 +88,11 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await expect(typed).toHaveAccessibleDescription(
 		/^saisi à la main\. Saisi par Anna le \d\d\.\d\d\.\d{4} \d\d:\d\d\. Il remplace 10\s400 d'EODHD\.$/
 	);
-	await expect(page.locator('#typed-2024-sales')).toBeVisible();
+	// Its tooltip, shown on focus, outside the scrolling table; Escape closes it (WCAG 1.4.13).
+	await expect(page.locator('[data-typed-tip]')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.locator('[data-typed-tip]')).toHaveCount(0);
+	await expect(typed).toBeFocused();
 	await expect(page.locator('[data-typed-summary]')).toHaveText(
 		/^✎\s*1 chiffre saisi à la main :\s*Ventes 2024 \(Anna\)$/
 	);

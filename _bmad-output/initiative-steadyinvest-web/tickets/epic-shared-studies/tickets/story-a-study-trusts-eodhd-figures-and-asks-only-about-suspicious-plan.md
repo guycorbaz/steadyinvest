@@ -11,7 +11,7 @@ risk: high
 review: none
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
   - docs/method/ssg-method-spec-v1.md
@@ -86,11 +86,23 @@ context:
 - `verdict-reason-to-review` keeps "figures not checked": it now names suspicious or to-review figures only.
 - Phones have no entry controls (E03-REQ-116): the panel is placed outside the sticky toolbar and is a single column; the browser test covers it at desktop width only.
 - PDF ✎ is ZapfDingbats a15 (0x2E); the manual uses `\siTyped` (pifont `\ding{46}`), TeX Gyre Heros lacking U+270E.
-- Constructed fixtures: `trusted.rs` LONG.SW, GAP.SW, RIGHTS.SW; `validation.rs` BLOCK.SW with EPS 2022 = 9; plausibility unit years; report test `a_typed_figure_is_marked_and_its_author_named`; browser: Example Hand AG EPS 2024 = 2,5 (−52,8 %).
+- Constructed fixtures (review pass added PERI.SW, MOVE.SW in `statements.rs`, stand-in TENY.SW): `trusted.rs` LONG.SW, GAP.SW, RIGHTS.SW; `validation.rs` BLOCK.SW with EPS 2022 = 9; plausibility unit years; report test `a_typed_figure_is_marked_and_its_author_named`; browser: Example Hand AG EPS 2024 = 2,5 (−52,8 %).
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+Pass 1 (2026-12-21, independent reviews run by the lead on 0c797a1), all accepted and fixed:
+- Important: focus lost after the last « Exact » → focus on « none left » (verdict browser test).
+- PDF: « ! » for a suspicious figure not checked yet; legend « no other mark: from EODHD, no suspicion » (report test).
+- Interim periods: only those first seen by the revision read (store `interims_of(seen_by)`); counted for the published fiscal year covering them (new column `fiscal_year`, migration 0019; ingestion test with a June year end; services test `interim_periods_count_from_the_revision_that_reads_them`).
+- Chart: hollow shape of each series (□ sales, ○ EPS, ▯ price), legend; screens document amended.
+- Top line: beyond 5, count and « See the list » disclosure.
+- Tooltip: fixed outside the scrolling table, Escape closes it (entry and verdict browser tests).
+- Panel: « Still unusual… » after a correction still flagged; heading described by the reason.
+- Tint: neutral grey #e7e5e4 instead of amber.
+- E03-REQ-137: phone not applicable (E03-REQ-116), story and epic amended.
+- Tests added: browser `window.test.ts` (constructed TENY.SW: 2015–2024, empty 2021 row), N to the suspicious figure, « Exact » on a missing figure; services `the_window_moves_only_when_a_member_applies_a_new_year` (MOVE.SW).
 
 ## Design Notes
 
@@ -107,7 +119,7 @@ Window = [max(first year with sales or EPS, end − 9), end], end = latest year 
 
 Trust: tag `validated` → ✓; `to_review` → ?; none → ✓ unless flagged, then none (gate open). Typed figures follow the same rule.
 
-Checks (constants in `plausibility.rs`): `SUSPICIOUS_CHANGE_PCT = 50` (strictly above); compare with the previous year of the window that has the figure, previous ≠ 0; EPS sign change (strict signs) wins over the change; interim `does_not_add_up` ending in calendar year Y flags sales and EPS of Y; sales/EPS missing between two present years of the window, unless the year is excluded; high < low flags the high. No EPS vs net income/shares: yearly EPS is computed from them (AD-4).
+Checks (constants in `plausibility.rs`): `SUSPICIOUS_CHANGE_PCT = 50` (strictly above); compare with the previous year of the window that has the figure, previous ≠ 0; EPS sign change (strict signs) wins over the change; interim `does_not_add_up` flags sales and EPS of the published fiscal year whose closing covers it (stored `fiscal_year`), counting only periods first seen by the revision read; sales/EPS missing between two present years of the window, unless the year is excluded; high < low flags the high. No EPS vs net income/shares: yearly EPS is computed from them (AD-4).
 
 ## Verification
 

@@ -50,7 +50,7 @@ This story changes an epic-3 rule (E03-REQ-39 to 41, 93): see Notes.
 - **E03-REQ-134 — Exact:** WHEN the lock holder chooses "Exact", the server shall tag the figure "validated", and the panel shall show the next suspicious figure, or say that none is left.
 - **E03-REQ-135 — Correct:** WHEN the lock holder chooses "Correct", the panel shall open the typing of that figure; the value confirmed shall be stored as typed by that member.
 - **E03-REQ-136 — Missing figure:** WHEN the lock holder chooses "Exact" on a missing figure, the server shall record the exclusion of that year as the member's judgment, and the panel shall say so before the choice.
-- **E03-REQ-137 — Keyboard and reading:** The panel shall use the shared Button and its rules (story 4.10), take the focus on its heading when it opens, announce each new figure once, close with Escape and give the focus back to its item, and fit a phone width (390 px) without horizontal scrolling, in English and in French; in the table, N shall move to the next suspicious or "to review" figure, and Space shall still check any figure.
+- **E03-REQ-137 — Keyboard and reading:** The panel shall use the shared Button and its rules (story 4.10), take the focus on its heading when it opens, announce each new figure once, close with Escape and give the focus back to its item, in English and in French — not applicable on a phone, where studies are read only (E03-REQ-116); in the table, N shall move to the next suspicious or "to review" figure, and Space shall still check any figure.
 
 ### Figures typed by hand
 
@@ -88,9 +88,9 @@ This story changes an epic-3 rule (E03-REQ-39 to 41, 93): see Notes.
 | E03-REQ-134 | "Exact" | Figure tagged validated; "2 of 2" shown; at the end "No suspicious figure left" | Browser test; automated test |
 | E03-REQ-135 | "Correct", type a value, Enter | Value stored as typed by the member | Browser test |
 | E03-REQ-136 | Missing EPS 2021 between 2020 and 2022; "Exact" | Year 2021 excluded as the member's judgment | Automated test; browser test |
-| E03-REQ-137 | Keyboard only; 390 px; French | Focus on the heading, Escape back to the item, one announcement, no horizontal scroll; N and Space work | Browser test with axe |
+| E03-REQ-137 | Keyboard only; French | Focus on the heading (described by the reason), Escape back to the item, focus kept after the last « Exact »; N and Space work | Browser test with axe |
 | E03-REQ-138 | A typed figure | Word mark and accessible name; tooltip with author, time and the EODHD value | Browser test |
-| E03-REQ-139 | A typed EPS | A square point and its legend entry | Unit test of the chart data; browser test |
+| E03-REQ-139 | A typed EPS | A hollow circle (hollow square for sales, hollow bar for a price) and its legend entry | Unit test of the chart data; browser test |
 | E03-REQ-140 | The PDF of a study with a typed figure | Mark and author in the annex | Automated test (report) |
 | E03-REQ-141 | Two typed figures by two members | "2 figures typed by hand: Sales 2019 (Anna), EPS 2020 (Guy)", links focus each cell | Browser test |
 | E03-REQ-142 | A ✓ figure; Space on a trusted figure | ✓ kept; Space tags it; clearing ✓ gives "to review" | Automated test; browser test |
@@ -115,6 +115,6 @@ Verify: The owner opens the study of NESN.SW and reads 10 years, none before 199
 - Decision: 2026-12-21, owner: the change threshold starts at 50 %.
 - Decision: 2026-12-21, lead: a figure typed by hand is trusted like an EODHD figure; the same checks apply to it.
 - Decision: 2026-12-21, lead: EPS is not compared with net income over shares: the stored yearly EPS is already computed from them (AD-4), so the check could never fail.
-- Decision: 2026-12-21, lead: an interim period counts for the fiscal year in which it ends (calendar year of its end date).
+- Decision: 2026-12-21, lead (amended by the review of PR #337): an interim period counts for the published fiscal year whose closing covers it (a year ending in June holds the autumn before), and a study reads the interim periods first seen by its revision: a run alone never makes a figure suspicious.
 - Decision: 2026-12-21, lead: "Exact" on a missing figure excludes the year from the growth lines, the NAIC treatment of an abnormal year (Handbook p. 45, r1-naic), recorded as the member's judgment.
 - Decision: 2026-12-21, lead: the year under way, which has its prices before its statements, follows the ten years as it is, without gap rows before it: it holds no sales or EPS and takes no part in a calculation, and its figures are typed in its row.
