@@ -43,7 +43,8 @@ test('a study shows its last ten fiscal years, a gap year as a row', async ({ pa
 	await expect(addYear).toHaveAccessibleDescription(
 		'Seules les dix dernières années fiscales sont étudiées ; cette année les précède.'
 	);
-	await addYear.click();
+	// Playwright waits for an aria-disabled button to be enabled: the choice is sent as a click.
+	await addYear.dispatchEvent('click');
 	await expect(page.locator('#cell-2012-sales')).toHaveCount(0);
 	await page.getByLabel('Année à ajouter').fill('2016');
 	await expect(addYear).not.toHaveAttribute('aria-disabled', 'true');
