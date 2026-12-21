@@ -65,12 +65,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/tests/browser/splits.test.ts` -- wait for one waiting split, then its text -- E03-REQ-158.
-- [ ] server: migration, store, services, route, JSON (`chart_axes`, millions, `latest`) + tests (services, http).
-- [ ] report: axes by choice, millions, label gap + tests.
-- [ ] web: chart.ts + unit tests; GrowthChart; axis choice; Help; judgments panel with references; spacing; catalogue.
-- [ ] stand-in CNSTR.SW; browser tests `readable.test.ts` (chart boxes, both axes, right-axis drag, references, help by keyboard and Escape, 390 px).
-- [ ] manuals EN/FR; screens document amended.
+- [x] `web/tests/browser/splits.test.ts` -- wait for one waiting split, then its text -- E03-REQ-158.
+- [x] server: migration, store, services, route, JSON (`chart_axes`, millions, `latest`) + tests (services, http).
+- [x] report: axes by choice, millions, label gap + tests.
+- [x] web: chart.ts + unit tests; GrowthChart; axis choice; Help; judgments panel with references; spacing; catalogue.
+- [x] stand-in CNSTR.SW; browser tests `readable.test.ts` (chart boxes, both axes, right-axis drag, references, help by keyboard and Escape, 390 px).
+- [x] manuals EN/FR; screens document amended.
 
 **Acceptance Criteria:**
 - E03-REQ-144: WHEN a study is read, the JSON facts shall keep full units and only `chart` shall hold sales in millions.
@@ -78,7 +78,18 @@ context:
 
 ## Implementation Notes
 
+- Server: migration 0020 (`members.chart_axes`, `one`|`separate`, default `one`), `Services::set_chart_axes` (own settings), `PUT /app/chart-axes`; the chart JSON gives sales in millions (`millions_shown` of the PDF) and `figures.s1.latest` the last usable sales and EPS. The grid, the facts and every calculation keep published units.
+- PDF: `growth_chart(frame, nf, separate_axes)` follows the member's choice; ticks 1-2-5, labels spaced by their height, axis titles above the plot; the scale note says which axis holds what; no "NAIC" wordmark.
+- Page: `GrowthChart` fits each axis (`fittedDomain`, `ticks125`, `sameDecades`, `spaced`, `yearStride` in `chart.ts`), names series in the legend only, draws the fan on the per-share axis with its rates right of the plot; the hidden table of each chart (and of the P/E chart) sits in an `sr-only` box (E03-REQ-152).
+- Judgments: one panel beside the sections from `lg`, sticky under the verdict bar, own scroll; the page widens to 88rem at that width so that the chart keeps its room; below `lg` the panel comes first, on a phone it is the reading list. References per judgment from the server (`references()` in `+page.svelte`, snippet `refs`). Notes and History moved below the sections, in the same column.
+- Help: `web/src/lib/Help.svelte`, 19 places (7 figure columns, 11 judgments, the axes choice); a unit test checks that every key exists, the catalogue test checks EN/FR and the wording.
+- Fixture: `docker/eodhd-stand-in/*/CNSTR.SW`, "Constructed Large Figures SA" (sales 84–94 billion, EPS 2.4–6.1, prices 66–129, 2015–2024), used by `web/tests/browser/readable.test.ts`, run by `docker/test-image.sh` after `window`.
+- The browser test found the first label gaps too small (a text box is about 1.4 times its font size): tick gap 17 units, rate gap 14 units.
+- Only English manuals exist (`docs/manual/user-manual.tex`, `administrator-manual.tex`); the user manual is updated, the administrator manual has nothing on studies.
+
 ## Plan Change Log
+
+- 2026-12-21: label gap 12 units → derived from the font size (17 for ticks, 14 for the rates), after the browser test measured touching rate labels. The study column widens at `lg` (not in the plan): with the panel beside them the chart and the table were too narrow. Notes and History follow the sections in the left column.
 
 ## Review Triage Log
 
