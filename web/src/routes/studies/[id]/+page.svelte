@@ -92,6 +92,8 @@
 	let allChecked = $state(false);
 	/** The verdict said to screen readers, politely, once a recalculation ends (screens, section 6). */
 	let announced = $state('');
+	/** What a step of the review of new data did, said to screen readers. */
+	let reviewSaid = $state('');
 	const decimal = $derived(numberFormat() === 'space' ? ',' : '.');
 	const openedCell = $derived(
 		opened && study
@@ -135,6 +137,7 @@
 		details = null;
 		extraYears = [];
 		announced = '';
+		reviewSaid = '';
 		dropPreview();
 		edit.attempt(read).then((r) => (refusal = r));
 	});
@@ -294,6 +297,47 @@
 	 * show the stored value again, and a split change put off for it is read now. */
 	function abandonLine() {
 		dropPreview();
+	}
+
+	/** E04-REQ-74, 75 — a waiting line applied or declined, by its revision. Once no line is
+	 * left, the focus goes to the band that asks for the judgments, and the page says what was
+	 * done: the list that said it is gone. */
+	async function decideLine(
+		line: server.NewData['lines'][number],
+		apply: boolean
+	): Promise<boolean> {
+		const kind = apply ? 'apply' : 'decline';
+		const saved = await save({ kind, figure: line.kind, year: line.year, fact: line.fact });
+		// A value that waits no more: the page reads the study again, with the list as it is.
+		if (!saved && edit.status?.kind === 'failed' && edit.status.refusal.code === 'not_waiting') {
+			await read();
+		}
+		if (saved && !study?.new_data) {
+			const name = { figure: kindName(line.kind), year: String(line.year) };
+			reviewSaid = t(apply ? 'new-data-applied' : 'new-data-declined', name);
+			await tick();
+			document.getElementById('review-band')?.focus();
+		}
+		return saved;
+	}
+
+	/** E04-REQ-79 — a judgment confirmed unchanged; the last one ends the review (E04-REQ-78). */
+	async function confirmReview(field: server.ReviewJudgment) {
+		if (!(await save({ kind: 'confirm', field }))) return;
+		reviewSaid = study?.review.unfinished
+			? t('review-confirmed', { judgment: judgmentName(field) })
+			: `${t('review-confirmed', { judgment: judgmentName(field) })} ${t('review-finished')}`;
+	}
+
+	/** "Change": the field of the judgment takes the focus; a value typed there is the change. */
+	function changeReview(field: server.ReviewJudgment) {
+		const target =
+			field === 'forecast_low_option'
+				? document.querySelector<HTMLElement>('input[name="forecast-low-option"]:checked')
+				: field === 'excluded_years'
+					? document.querySelector<HTMLElement>('[data-excluded-years] input')
+					: document.getElementById(`j-${field}`);
+		reveal(target);
 	}
 
 	/** E03-REQ-72 — the proposal becomes this member's judgment; the server calculates it. */
@@ -1047,9 +1091,22 @@
 	</div>
 
 	{#if study.new_data}
-		<!-- E04-REQ-67 — above the bar: new data wait, the judgments are unchanged. -->
-		<NewData data={study.new_data} {kindName} />
+		<!-- E04-REQ-67, 72 — above the bar: new data wait, the judgments are unchanged; the lock
+		     holder applies or declines each line. -->
+		<NewData data={study.new_data} {kindName} {editing} decide={decideLine} />
+	{:else if study.review.unfinished}
+		<!-- E04-REQ-76, 77 — every line handled: each judgment marked below awaits "Confirm" or
+		     "Change", and the verdict stays on the earlier figures until then. -->
+		<p
+			id="review-band"
+			tabindex="-1"
+			class="mt-4 rounded-lg border border-primary bg-white px-4 py-2"
+			data-review-band
+		>
+			{t('review-band')}
+		</p>
 	{/if}
+	<p class="sr-only" aria-live="polite">{reviewSaid}</p>
 
 	<!-- E03-REQ-77 — the verdict bar stays in view at the top of the study, with the tools of the
 	     lock holder below it. -->
@@ -1197,6 +1254,39 @@
 		<Comparison study={shown ?? study} />
 	</div>
 
+	<!-- E04-REQ-76 — while a review of new data is unfinished, each judgment that the verdict uses
+	     says whether it awaits "Confirm" or "Change", in text; the lock holder has both buttons
+	     once no line waits (tools for a wide screen, as every other one). -->
+	{#snippet reviewRow(field: server.ReviewJudgment, hasValue: boolean)}
+		{#if study?.review.unfinished && (study.review.awaiting.includes(field) || study.review.done.includes(field))}
+			{@const awaits = study.review.awaiting.includes(field)}
+			<dd
+				class="col-span-3 -mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm max-sm:col-span-2 max-sm:mt-0"
+				data-review={awaits ? 'awaits' : 'done'}
+			>
+				<span class="rounded border border-field px-1" class:font-semibold={awaits}
+					>{awaits ? t('review-awaits') : t('review-done')}</span
+				>
+				{#if awaits && editing && !study.new_data}
+					{#if hasValue}
+						<button
+							type="button"
+							class="rounded border border-field min-h-6 px-2 hover:bg-surface max-sm:hidden"
+							aria-label={t('review-confirm-of', { judgment: judgmentName(field) })}
+							onclick={() => confirmReview(field)}>{t('review-confirm')}</button
+						>
+					{/if}
+					<button
+						type="button"
+						class="rounded border border-field min-h-6 px-2 hover:bg-surface max-sm:hidden"
+						aria-label={t('review-change-of', { judgment: judgmentName(field) })}
+						onclick={() => changeReview(field)}>{t('review-change')}</button
+					>
+				{/if}
+			</dd>
+		{/if}
+	{/snippet}
+
 	<!-- E03-REQ-45 to 51 — the judgments of the study, typed by the lock holder. -->
 	<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="judgments-title">
 		<h2 id="judgments-title" class="text-lg font-semibold">{t('study-judgments')}</h2>
@@ -1238,6 +1328,7 @@
 						onclick={() => showDetails(field)}>{t('study-j-details')}</button
 					>
 				</dd>
+				{@render reviewRow(field, value != null)}
 				{#if f && (field === 'projected_sales_growth_pct' || field === 'projected_eps_growth_pct')}
 					<!-- E03-REQ-68 to 76 — while the growth is not judged, the line's growth is proposed
 					     beside it, with its warnings in text, never blocking; without a line, the reason.
@@ -1307,6 +1398,7 @@
 					onclick={() => showDetails('forecast_low_option')}>{t('study-j-details')}</button
 				>
 			</dd>
+			{@render reviewRow('forecast_low_option', true)}
 			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">{judgmentName('excluded_years')}</dt>
 			<dd>
 				{#if editing && study.years.length > 0}
@@ -1315,7 +1407,7 @@
 							? t('study-j-excluded-none')
 							: study.judgment.excluded_years.join(', ')}</span
 					>
-					<fieldset class="flex flex-wrap gap-x-4 max-sm:hidden">
+					<fieldset class="flex flex-wrap gap-x-4 max-sm:hidden" data-excluded-years>
 						<legend class="sr-only">{judgmentName('excluded_years')}</legend>
 						{#each study.years as year (year.year)}
 							<label class="flex min-h-6 items-center gap-2">
@@ -1344,6 +1436,7 @@
 					onclick={() => showDetails('excluded_years')}>{t('study-j-details')}</button
 				>
 			</dd>
+			{@render reviewRow('excluded_years', true)}
 			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted">
 				{#if fieldsShown}
 					<label for="j-rationale">{judgmentName('rationale')}</label>

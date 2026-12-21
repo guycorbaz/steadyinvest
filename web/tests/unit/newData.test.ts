@@ -12,6 +12,7 @@ const revised: NewData = {
 			kind: 'sales',
 			year: 2024,
 			new_year: false,
+			fact: '00000000-0000-0000-0000-000000000001',
 			waiting: { value: '1340', currency: 'CHF' },
 			in_use: { value: '1330', currency: 'CHF' }
 		}

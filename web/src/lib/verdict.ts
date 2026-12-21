@@ -47,6 +47,8 @@ export function reasonsText(reasons: Verdict['reasons']): string {
 	return reasons
 		.map((reason) => {
 			if (reason === 'waiting_split') return t('verdict-reason-waiting-split');
+			// E04-REQ-77 — the verdict stays on the facts accepted before the review.
+			if (reason === 'review') return t('verdict-reason-review');
 			if (reason === 'missing') return t('verdict-reason-missing');
 			if (reason === 'to_review') return t('verdict-reason-to-review');
 			if (reason === 'proposed') return t('verdict-reason-proposed');
@@ -196,6 +198,13 @@ export function bandText(study: Study): string | null {
 		.map((d: Difference) => {
 			if (d === 'zone') return t('validation-difference-zone');
 			if (d === 'method') return t('validation-difference-method');
+			// E04-REQ-82 — the data that wait: the newest new year, or revised figures.
+			if (d === 'new_data') {
+				const year = study.new_data?.year ?? null;
+				return year === null
+					? t('validation-difference-new-data-revised')
+					: t('validation-difference-new-data-year', { year: String(year) });
+			}
 			return t('validation-difference-criterion', { criterion: criterionName(d) });
 		})
 		.join(', ');

@@ -1,16 +1,42 @@
-<!-- E04-REQ-67 — the band of the new data that wait beside the study: the newest year new to it,
-     or revised figures alone, and that the judgments are unchanged. "Review" shows each waiting
-     value beside the value the study uses, for reading: the study keeps its values until a member
-     applies a line (story 7). Neutral words (INV-8). -->
+<!-- E04-REQ-67, 72 to 75 — the band of the new data that wait beside the study: the newest year
+     new to it, or revised figures alone, and that the judgments are unchanged. "Review" shows each
+     waiting value beside the value the study uses; the lock holder applies or declines each line,
+     and every other member reads them. Neutral words (INV-8). -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type * as server from '#lib/commands.ts';
 	import { bandText, shownValue as shown } from '#lib/newData.ts';
 	import { t } from '#lib/text.svelte.ts';
 
-	let { data, kindName }: { data: server.NewData; kindName: (kind: server.YearlyKind) => string } =
-		$props();
+	type Line = server.NewData['lines'][number];
+	let {
+		data,
+		kindName,
+		editing,
+		decide
+	}: {
+		data: server.NewData;
+		kindName: (kind: server.YearlyKind) => string;
+		/** This tab holds the lock: the lines can be applied or declined. */
+		editing: boolean;
+		/** Apply or decline a line; true once the study that comes back is shown. */
+		decide: (line: Line, apply: boolean) => Promise<boolean>;
+	} = $props();
 	let open = $state(false);
+	/** What the last decision did, said to screen readers. */
+	let said = $state('');
 	const band = $derived(bandText(data));
+
+	/** A line is applied or declined: it leaves the list, so the focus goes to the next line's
+	 * first button, never lost on the page. The study page takes it once no line is left. */
+	async function decideLine(line: Line, apply: boolean, place: number) {
+		const name = { figure: kindName(line.kind), year: String(line.year) };
+		if (!(await decide(line, apply))) return;
+		said = t(apply ? 'new-data-applied' : 'new-data-declined', name);
+		await tick();
+		const buttons = document.querySelectorAll<HTMLButtonElement>('#new-data-lines [data-apply]');
+		buttons[Math.min(place, buttons.length - 1)]?.focus();
+	}
 </script>
 
 <section
@@ -25,31 +51,60 @@
 			aria-expanded={open}
 			aria-controls="new-data-lines"
 			onclick={() => (open = !open)}
-			class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
+			class="rounded border border-field bg-white px-3 py-1 hover:bg-surface max-sm:min-h-8"
 		>
 			{t('new-data-review')}
 		</button>
 	</div>
 	<!-- The target of aria-controls stays in the page, hidden while closed. -->
 	<div id="new-data-lines" class="mt-3 overflow-x-auto" hidden={!open}>
-		<p class="max-w-prose text-sm text-muted">{t('new-data-explanation')}</p>
+		<p class="max-w-prose text-sm text-muted">
+			{editing ? t('new-data-explanation-editing') : t('new-data-explanation')}
+		</p>
 		<table class="mt-2 text-left text-sm">
 			<thead class="border-b border-line">
 				<tr>
 					<th scope="col" class="px-3 py-1">{t('new-data-figure')}</th>
 					<th scope="col" class="px-3 py-1 text-right">{t('new-data-in-use')}</th>
 					<th scope="col" class="px-3 py-1 text-right">{t('new-data-waiting')}</th>
+					{#if editing}
+						<!-- The lock holder's tools are for a wide screen, as every other one. -->
+						<th scope="col" class="px-3 py-1 max-sm:hidden">{t('new-data-decision')}</th>
+					{/if}
 				</tr>
 			</thead>
 			<tbody class="divide-y divide-line">
-				{#each data.lines as line (`${line.kind} ${line.year}`)}
+				{#each data.lines as line, place (line.fact)}
+					{@const name = { figure: kindName(line.kind), year: String(line.year) }}
 					<tr data-line="{line.kind} {line.year}">
 						<th scope="row" class="px-3 py-1 font-normal">{kindName(line.kind)} {line.year}</th>
 						<td class="px-3 py-1 text-right tabular-nums">{shown(line.in_use)}</td>
 						<td class="px-3 py-1 text-right tabular-nums">{shown(line.waiting)}</td>
+						{#if editing}
+							<td class="px-3 py-1 max-sm:hidden">
+								<span class="flex gap-2">
+									<button
+										type="button"
+										data-apply
+										aria-label={t('new-data-apply-of', name)}
+										onclick={() => decideLine(line, true, place)}
+										class="min-h-6 rounded border border-field px-2 hover:bg-surface"
+										>{t('new-data-apply')}</button
+									>
+									<button
+										type="button"
+										aria-label={t('new-data-decline-of', name)}
+										onclick={() => decideLine(line, false, place)}
+										class="min-h-6 rounded border border-field px-2 hover:bg-surface"
+										>{t('new-data-decline')}</button
+									>
+								</span>
+							</td>
+						{/if}
 					</tr>
 				{/each}
 			</tbody>
 		</table>
 	</div>
+	<p class="sr-only" aria-live="polite">{said}</p>
 </section>

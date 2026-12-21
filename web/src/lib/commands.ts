@@ -390,7 +390,15 @@ export type Verdict = {
 	ratio: Ratio;
 	return: Figure;
 	integrity: 'full' | 'provisional';
-	reasons: ('waiting_split' | 'missing' | 'to_review' | 'proposed' | 'stale' | 'low_confidence')[];
+	reasons: (
+		| 'waiting_split'
+		| 'review'
+		| 'missing'
+		| 'to_review'
+		| 'proposed'
+		| 'stale'
+		| 'low_confidence'
+	)[];
 	criteria: Criteria | null;
 };
 /** What blocks a validation, with its place (E03-REQ-91). */
@@ -401,6 +409,7 @@ export type Blocker =
 	| { kind: 'proposed' | 'empty_judgment'; field: DecimalJudgment }
 	| {
 			kind:
+				| 'review'
 				| 'rationale'
 				| 'stale_price'
 				| 'missing_price'
@@ -410,7 +419,15 @@ export type Blocker =
 				| 'already_validated';
 	  };
 /** What differs from the validation enough to show the band (E03-REQ-104). */
-export type Difference = 'zone' | 'ratio' | 'relative_value' | 'low_zone' | 'appreciation' | 'method';
+export type Difference =
+	| 'zone'
+	| 'ratio'
+	| 'relative_value'
+	| 'low_zone'
+	| 'appreciation'
+	| 'method'
+	/** E04-REQ-82 — data wait beside the study. */
+	| 'new_data';
 /** One figure of the comparison (E03-REQ-105): numbers are display strings; the position, the
  * criteria, the ratio and the method are codes. `present` is null when the present figures do
  * not calculate together. */
@@ -609,6 +626,9 @@ export type Study = {
 	last_update: UpdateFailure | null;
 	/** What waits beside the study (E04-REQ-65 to 67); `null` when nothing waits. */
 	new_data: NewData | null;
+	/** The review of new data (E04-REQ-76, 80): the judgments that the verdict uses and that
+	 * await "Confirm" or "Change", and those done, in the order of the form. */
+	review: ReviewState;
 	/** The saved time zone that the server does not know: the age of the price counts in
 	 * Europe/Zurich. */
 	unknown_zone: string | null;
@@ -626,6 +646,13 @@ export type Study = {
 	/** Oldest first; empty for an earlier revision (E03-REQ-106 to 111). */
 	notes: Note[];
 };
+/** The judgments that a review of new data asks to confirm or change (E04-REQ-76). */
+export type ReviewJudgment = DecimalJudgment | 'forecast_low_option' | 'excluded_years';
+export type ReviewState = {
+	unfinished: boolean;
+	awaiting: ReviewJudgment[];
+	done: ReviewJudgment[];
+};
 /** A value of a yearly figure, rounded for display, with its currency. */
 export type ShownValue = { value: string; currency: string };
 /** The yearly facts that wait beside a study (E04-REQ-65 to 67). `year`: the newest year new to
@@ -637,6 +664,8 @@ export type NewData = {
 		kind: YearlyKind;
 		year: number;
 		new_year: boolean;
+		/** The waiting revision, which "Apply" and "Decline" name (E04-REQ-74, 75). */
+		fact: string;
 		waiting: ShownValue | null;
 		in_use: ShownValue | null;
 	}[];
@@ -726,7 +755,11 @@ export type Entry =
 	| { kind: 'rationale'; text: string }
 	| { kind: 'price'; value: string }
 	/** The proposed growth becomes the member's judgment; the server calculates it (E03-REQ-72). */
-	| { kind: 'accept'; field: 'projected_sales_growth_pct' | 'projected_eps_growth_pct' };
+	| { kind: 'accept'; field: 'projected_sales_growth_pct' | 'projected_eps_growth_pct' }
+	/** E04-REQ-74, 75 — a waiting value applied or declined, by its revision. */
+	| { kind: 'apply' | 'decline'; figure: YearlyKind; year: number; fact: string }
+	/** E04-REQ-79 — a judgment confirmed unchanged after new data. */
+	| { kind: 'confirm'; field: ReviewJudgment };
 /** The answer is the study, calculated again (E03-REQ-49). */
 export const enter = (id: string, token: string, version: number, entry: Entry) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/entries`, { token, version, entry });
