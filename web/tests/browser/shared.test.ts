@@ -65,8 +65,13 @@ test('the others see who edits, and Edit is disabled with the reason', async () 
 	await expect(gina.getByText(band)).toBeVisible();
 	const edit = gina.getByRole('button', { name: 'Edit', exact: true });
 	await expect(edit).toBeDisabled();
-	// The reason is the band, said once (UX review 2026-12-18, item 7).
-	await expect(edit).toHaveAccessibleDescription(band);
+	// E04-REQ-111 — the short reason beside the button, then the band that says more. The owner's
+	// trial of 0.1.0-rc.2 asks for a reason beside every inactive button, over "said once" (UX
+	// review 2026-12-18, item 7).
+	await expect(edit).toHaveAttribute('aria-disabled', 'true');
+	await expect(gina.getByText('Anna is editing this study', { exact: true })).toBeVisible();
+	const reasonThenBand = new RegExp(`^Anna is editing this study ${band.source.slice(1)}`);
+	await expect(edit).toHaveAccessibleDescription(reasonThenBand);
 	await expect(gina.getByText('Anna is editing this study.')).toHaveCount(0);
 	await expectSoundPage(gina);
 
