@@ -91,9 +91,9 @@
 	onkeydown={keydown}
 >
 	<div class="flex flex-wrap items-start justify-between gap-2">
-		<h3 id="check-panel-title" class="font-semibold" tabindex="-1" bind:this={heading}>
+		<h2 id="check-panel-title" class="font-semibold" tabindex="-1" bind:this={heading}>
 			{t('check-title')}
-		</h3>
+		</h2>
 		{#if item}
 			<p class="text-sm text-muted" data-position>
 				{t('check-position', { position: String(position), total: String(order.length) })}
