@@ -64,12 +64,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/src/lib/glossary.ts`, `Terms.svelte`, `Help.svelte` -- terms, abbreviations, bubble with link.
-- [ ] `locales/{en,fr}/app.ftl` -- help texts, abbreviations, glossary terms.
-- [ ] glossary route; links from the study and the studies list; `Terms` on headers, legends, rows, charts; add-year help.
-- [ ] `web/tests/unit/glossary.test.ts` -- keys EN/FR, spelled-out abbreviations, sentence count, terms both languages, term list, PER, manual generated and equal.
-- [ ] `docs/manual` -- glossary appendix (generated), help and abbreviations paragraph; build the manual.
-- [ ] browser test `glossary.test.ts`; existing tests adjusted; screens document amended.
+- [x] `web/src/lib/glossary.ts`, `Terms.svelte`, `Help.svelte` -- terms, abbreviations, bubble with link.
+- [x] `locales/{en,fr}/app.ftl` -- help texts, abbreviations, glossary terms.
+- [x] glossary route; links from the study and the studies list; `Terms` on headers, legends, rows, charts; add-year help.
+- [x] `web/tests/unit/glossary.test.ts` -- keys EN/FR, spelled-out abbreviations, sentence count, terms both languages, term list, PER, manual generated and equal.
+- [x] `docs/manual` -- glossary appendix (generated), help and abbreviations paragraph; build the manual.
+- [x] browser test `glossary.test.ts`; existing tests adjusted; screens document amended.
 
 **Acceptance Criteria:**
 - E03-REQ-161: WHEN the study page is edited, every input shall sit beside a "?".
@@ -77,9 +77,20 @@ context:
 
 ## Implementation Notes
 
+- Implemented directly, not by a coding subagent: the machine rules of this run (shared target directory, one cargo command, no EODHD) are not in the plan, and a fresh agent would not have them.
+- 32 terms (`TERMS`): the owner's list plus NAIC, sales, high and low price, dividend per share, ten years of the study, year left out of the lines, estimated high and low EPS, relative value and rationale, so that every bubble links to a term of its own subject. Recent severe low sits under the options (a)–(d).
+- Help: `<Help label key />`, the term from `HELP_TERMS`; 20 helps (story 11's 19 and the year to add). The bubble is a `role="group"` box holding the tooltip (still the `aria-describedby`) and the link; Escape from the link gives the focus back to the "?" without opening it again.
+- Abbreviations: `abbr-<code>` / `abbr-<code>-full`; options (a)–(d) keep the title only (`spoken: false`), as every line that shows one names it in words right after — this kept `entry.test.ts` l.139 unchanged. Applied to: section summaries, §2 legend, §3 headers and rows, §4 rows, chart legends, PE chart table headers, SVG axis titles (`<title>` of a group). Not to judgment labels, references, figure captions (accessible names).
+- "First sentence" read as: each abbreviation is spelled out in the sentence where it first stands (the owner's example does so in the first); a help whose first sentence needs no abbreviation brings it later with its full form.
+- Catalogue test: « investors » (the NAIC's English name, kept in the French full form) added to `NEUTRAL`.
+- `Année à ajouter` now has a "?" whose name contains it: `verdict.test.ts` and `window.test.ts` use `exact: true`. `entry.test.ts` l.135 reads the §4 line with its hidden full forms; `readable.test.ts` finds the tooltip inside the bubble.
+- Manual built locally (`build.sh 0.1.0-rc.3`, copy in the scratchpad): appendix A, 32 items, no missing character; ✎ through `\siTyped{}`, ÷ and × in math.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+- Review pinned `none` by the lead's mandate: the lead runs the independent review of PR #340. No lens ran.
 
 ## Design Notes
 
