@@ -37,11 +37,13 @@ cp -r eodhd-stand-in "$EODHD_ANSWERS"
 # The last sessions of EXMPL.SW and SPLT.SW, two days and one day before today in universal time:
 # past and at most 7 days old in Zurich and in UTC for the whole test, whatever its day, with one
 # more session for "Refresh price". The yearly figures come from earlier years. CUT.SW stays stale.
-# The rates of EUR and USD to CHF, and FXCO.AS (quoted in EUR, reports in USD), the same way.
+# The rates of EUR and USD to CHF, and FXCO.AS (quoted in EUR, reports in USD), the same way;
+# RSLT.SW too, whose statements gain a year during the test (epic 4, story 6).
 session_2=$(date -u -d '2 days ago' +%F)
 session_1=$(date -u -d '1 day ago' +%F)
-for answer in eod/EXMPL.SW eod/SPLT.SW eod/FXCO.AS refresh/eod/EXMPL.SW refresh/eod/SPLT.SW \
-  refresh/eod/FXCO.AS refresh/eod/EURCHF.FOREX refresh/eod/USDCHF.FOREX; do
+for answer in eod/EXMPL.SW eod/SPLT.SW eod/FXCO.AS eod/RSLT.SW refresh/eod/EXMPL.SW \
+  refresh/eod/SPLT.SW refresh/eod/FXCO.AS refresh/eod/RSLT.SW refresh/eod/EURCHF.FOREX \
+  refresh/eod/USDCHF.FOREX; do
   sed -i "s/2026-12-17/$session_2/; s/2026-12-18/$session_1/" "$EODHD_ANSWERS/$answer"
 done
 chmod 755 "$files" && chmod 644 "$files/eodhd.yaml"
@@ -163,6 +165,9 @@ browse "$http" failures
 
 echo "The rates to CHF of the currencies in use arrive with an update and show on Data provider"
 browse "$http" rates
+
+echo "New results wait beside a study, marked in the studies and the watchlist, and change nothing"
+browse "$http" new-results
 
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.
