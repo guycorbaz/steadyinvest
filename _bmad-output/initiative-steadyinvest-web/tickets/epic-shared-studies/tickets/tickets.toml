@@ -164,3 +164,16 @@ hitl = false
 risk = "medium"
 references = ["source — owner's request after rc.3, 2026-12-21", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 4 (Facts and judgments) and 6", "method — docs/method/ssg-method-spec-v1.md (§1–§5, §6 banned verbs)"]
 refine = false
+
+[[entry]]
+id = 13
+type = "story"
+title = "The studies list shows, at today's price, which security deserves a look"
+description = "For a validated study the list recomputes the zone, the upside/downside ratio and the projected total annual return (§5) at the latest known price with the judgments of the latest validation, shows the price date and the judged EPS growth, sorts by every column (total return first by default), marks a stale price by text and a clock icon, renames the editor column; the study page shows the same server computation. With the owner's decision that a value typed by a member counts as checked."
+verify = "The owner opens the list of studies: the highest projected total return stands first, each validated study shows its zone and ratio at the latest price with its date, the judged EPS growth and the total return; he sorts by company and back; a study with an old price shows a clock that says the price date and « zone provisoire »; the study page shows the same zone, ratio and return as the list."
+covers = ["E03-REQ-170", "E03-REQ-171", "E03-REQ-172", "E03-REQ-173", "E03-REQ-174", "E03-REQ-175", "E03-REQ-176", "E03-REQ-177", "E03-REQ-178", "E03-REQ-179", "E03-REQ-180", "E03-REQ-181", "E03-REQ-182", "E03-REQ-183", "E03-REQ-184", "E03-REQ-185"]
+after = [12]
+hitl = false
+risk = "medium"
+references = ["source — owner's decisions 2026-12-21 after rc.3", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 and 4 (Validation, Facts and judgments)", "method — docs/method/ssg-method-spec-v1.md (§4, §5)"]
+refine = false
