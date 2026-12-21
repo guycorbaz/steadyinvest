@@ -18,8 +18,9 @@
 	--color-inactive: #cbd5e1;
 	--color-inactive-ink: #334155;
 	--color-inactive-edge: #94a3b8;
-	/* A figure not checked yet: a grey-blue tint, never a zone hue (UX review 2026-12-18). */
-	--color-unchecked: #e2e8f0;
+	/* A suspicious figure, to check (story 3.10): a neutral grey tint behind its « ! », far from
+	   the zone hues (review of PR #337). */
+	--color-suspicious: #e7e5e4;
 	/* The three zones, and only them, in saturated colour (Okabe-Ito; screens, section 1). */
 	--color-zone-buy: #009e73;
 	--color-zone-hold: #e69f00;
@@ -99,12 +100,29 @@
 		box-shadow: none;
 	}
 
-	/* A figure not checked yet (UX review 2026-12-18, item 9): a tint that keeps ink at 12:1 and a
-	   dotted underline, so that it is not said by colour alone. */
-	.unchecked {
-		background-color: var(--color-unchecked);
-		text-decoration: underline dotted;
-		text-underline-offset: 3px;
+	/* A suspicious figure (story 3.10): a tint behind its « ! », so that it is not said by colour
+	   alone; the ink keeps its contrast on it. */
+	.suspicious {
+		background-color: var(--color-suspicious);
+	}
+
+	/* E03-REQ-138 — who typed a figure, shown on hover, focus or touch of its cell; a screen
+	   reader reads it as the description of the cell. */
+	.typed-tip {
+		position: fixed;
+		z-index: 40;
+		transform: translate(-100%, -100%);
+		pointer-events: none;
+		width: max-content;
+		max-width: 18rem;
+		border: 1px solid var(--color-field);
+		border-radius: 0.25rem;
+		background-color: white;
+		padding: 0.25rem 0.5rem;
+		text-align: left;
+		font-size: 0.8125rem;
+		white-space: normal;
+		color: var(--color-ink);
 	}
 }
 

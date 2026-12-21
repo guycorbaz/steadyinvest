@@ -81,3 +81,19 @@ export function growthAt(from: number, years: number, to: number): number {
 export function valueAt(from: number, years: number, growth: number): number {
 	return from * (1 + growth / 100) ** years;
 }
+
+/** E03-REQ-125 — the runs of a series between its gaps: a year without a positive value breaks
+ * the line, so that a gap year shows as a gap. Each run lists its years in order. */
+export function runs<T extends { year: number }>(series: T[], present: (point: T) => boolean): T[][] {
+	const out: T[][] = [];
+	let run: T[] = [];
+	for (const point of series) {
+		if (present(point)) run.push(point);
+		else if (run.length > 0) {
+			out.push(run);
+			run = [];
+		}
+	}
+	if (run.length > 0) out.push(run);
+	return out;
+}

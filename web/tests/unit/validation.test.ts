@@ -90,7 +90,7 @@ test('the panel counts the figures of each kind and names each judgment, each wi
 	const blockers: Blocker[] = [
 		{ kind: 'to_review', figure: 'eps', year: 2021 },
 		{ kind: 'to_review', figure: 'sales', year: 2023 },
-		{ kind: 'unchecked', figure: 'eps', year: 2024 },
+		{ kind: 'suspicious', figure: 'eps', year: 2024 },
 		{ kind: 'to_review', figure: 'low_price', year: 2024 },
 		{ kind: 'proposed', field: 'estimated_high_eps' },
 		{ kind: 'empty_judgment', field: 'judged_avg_low_pe' },
@@ -100,7 +100,7 @@ test('the panel counts the figures of each kind and names each judgment, each wi
 	const items = blockerItems(blockers, (field) => `«${field}»`);
 	expect(items.map((i) => i.text)).toEqual([
 		'Figures to review: 3',
-		'Figures not checked: 1',
+		'Suspicious figures: 1',
 		'Proposed value used: «projected_eps_growth_pct» (gives «estimated_high_eps»)',
 		'Judgment empty: «judged_avg_low_pe»',
 		'Rationale empty',

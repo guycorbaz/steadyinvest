@@ -7,7 +7,7 @@ use crate::texts::Catalogue;
 use crate::validation::StudyState;
 use crate::{Caller, Language, Permission, Refusal, Services};
 use std::collections::BTreeMap;
-use steadyinvest_report::{Concern, NumberStyle, Setter, StudyPdf, render_study_pdf};
+use steadyinvest_report::{Concern, NumberStyle, Setter, StudyPdf, Typed, render_study_pdf};
 use uuid::Uuid;
 
 fn number_style(format: NumberFormat) -> NumberStyle {
@@ -86,6 +86,35 @@ impl Services {
                 ))
             })
             .collect();
+        // E03-REQ-140 — the figures typed by hand in the window, and the members' own tags: a
+        // trusted figure reaches the engine as checked, and carries no mark (E03-REQ-128).
+        let mut typed = Vec::new();
+        let mut tags = BTreeMap::new();
+        for year in &view.years {
+            for (kind, cell) in &year.cells {
+                let Some(cell) = cell else { continue };
+                if cell.fact.provider == steadyinvest_store::TYPED {
+                    typed.push(Typed {
+                        figure: kind.to_string(),
+                        year: year.year,
+                        author: cell.fact.author.clone().unwrap_or_default(),
+                    });
+                }
+                let tag = match cell.tag.as_deref() {
+                    Some("validated") => steadyinvest_contract::Review::Validated,
+                    Some("to_review") => steadyinvest_contract::Review::ToReview,
+                    _ => continue,
+                };
+                tags.insert((year.year, kind.to_string()), tag);
+            }
+        }
+        // E03-REQ-129 — a flagged figure that no member answered is marked « ! ».
+        let suspicious: Vec<(i32, String)> = view
+            .flags
+            .iter()
+            .filter(|f| !tags.contains_key(&(f.year, f.figure.to_string())))
+            .map(|f| (f.year, f.figure.to_string()))
+            .collect();
         let input = StudyPdf {
             study: &study,
             facts: &facts,
@@ -102,6 +131,9 @@ impl Services {
             revision: u64::try_from(view.stored.revision.number).unwrap_or(0),
             printed_on: day(self.clock.now()),
             unknown_zone: days.unknown.as_deref(),
+            typed: &typed,
+            tags: Some(&tags),
+            suspicious: &suspicious,
         };
         let catalogue = Catalogue::new(member.language);
         let bytes = render_study_pdf(&input, &catalogue);

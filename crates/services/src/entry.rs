@@ -751,6 +751,12 @@ impl Services {
             } => {
                 let kind = yearly(figure, *year)?;
                 let value = optional_number(value.as_deref())?;
+                // Never a typed value that the study would not show (review pass 2 of story 3.10).
+                if value.is_some()
+                    && crate::studies::first_typable_year(stored, kind).is_some_and(|f| *year < f)
+                {
+                    return Err(Refusal::OutsideWindow);
+                }
                 let before = used_fact(stored, kind, *year);
                 if before.map(|f| f.value) == value {
                     return Ok(None);

@@ -36,7 +36,9 @@
 		verdictSummary,
 		warningTexts
 	} from '#lib/verdict.ts';
+	import { suspiciousText, typedItem } from '#lib/figures.ts';
 	import { Editing, type Ended } from './editing.svelte.ts';
+	import CheckPanel from './CheckPanel.svelte';
 	import Comparison from './Comparison.svelte';
 	import GrowthChart from './GrowthChart.svelte';
 	import History from './History.svelte';
@@ -95,6 +97,11 @@
 	let newYear = $state('');
 	let details = $state<{ field: server.JudgmentField; read: server.JudgmentDetails } | null>(null);
 	let allChecked = $state(false);
+	/** Up to this many typed figures are named on the line at the top; beyond, behind « See the
+	 * list » (story 3.10 review). */
+	const TYPED_INLINE = 5;
+	/** The check panel is open (E03-REQ-133). */
+	let checking = $state(false);
 	/** The verdict said to screen readers, politely, once a recalculation ends (screens, section 6). */
 	let announced = $state('');
 	/** What a step of the review of new data did, said to screen readers. */
@@ -423,6 +430,13 @@
 	/** An item of the panel leads to its place: the figure, the judgment, the rationale, the
 	 * price, or the year to add. */
 	async function goTo(place: server.Blocker) {
+		// E03-REQ-133 — the suspicious figures are answered one at a time, in the check panel.
+		if (place.kind === 'suspicious') {
+			checking = true;
+			await tick();
+			document.getElementById('check-panel')?.scrollIntoView({ block: 'nearest' });
+			return;
+		}
 		if ('figure' in place) {
 			if (folded.includes(1)) folded = folded.filter((s) => s !== 1);
 			await focusCell(place.year, place.figure);
@@ -571,7 +585,41 @@
 		void save({ kind: 'check', figure: kind, year, checked: cell.tag !== 'validated' });
 	}
 
-	/** E03-REQ-40 — the next cell after the focused one that is untagged or to review. */
+	/** E03-REQ-141 — a typed figure of the line at the top, shown and focused in the table. */
+	async function goToTyped(typed: server.TypedFigure) {
+		if (folded.includes(1)) folded = folded.filter((s) => s !== 1);
+		await focusCell(typed.year, typed.figure);
+	}
+
+	/** E03-REQ-134, 136 — « Exact »: ✓ on the figure; on a missing one, the year is left out of
+	 * the growth lines, as the member's judgment. */
+	function checkExact(item: server.Suspicious): Promise<boolean> {
+		return item.reason === 'missing'
+			? save({ kind: 'excluded', year: item.year, excluded: true })
+			: save({ kind: 'check', figure: item.figure, year: item.year, checked: true });
+	}
+
+	/** E03-REQ-135 — « Correct »: the figure is typed in its cell of the table. */
+	async function checkCorrect(item: server.Suspicious, cell: server.FactCell | null) {
+		if (folded.includes(1)) {
+			folded = folded.filter((s) => s !== 1);
+			await tick();
+		}
+		startTyping(item.year, item.figure, cell);
+	}
+
+	/** Escape or « Close »: the focus goes back to the item that opened the panel (E03-REQ-137). */
+	async function closeCheck() {
+		checking = false;
+		await tick();
+		document.getElementById('blocker-suspicious')?.focus();
+	}
+
+	/** A figure that a check flags and that no member answered yet (E03-REQ-131). */
+	const pendingCheck = (year: number, kind: Kind) =>
+		study?.suspicious.some((s) => s.year === year && s.figure === kind) ?? false;
+
+	/** E03-REQ-40, 137 — the next cell after the focused one that is suspicious or to review. */
 	async function nextUnchecked() {
 		if (folded.includes(1)) {
 			folded = folded.filter((s) => s !== 1);
@@ -583,9 +631,11 @@
 		const here = order.findIndex(
 			(c) => document.activeElement?.id === `cell-${c.year}-${c.kind}`
 		);
-		const open = (c: (typeof order)[number]) => c.cell !== null && c.cell.tag !== 'validated';
+		const open = (c: (typeof order)[number]) =>
+			(pendingCheck(c.year, c.kind) && document.getElementById(`cell-${c.year}-${c.kind}`) !== null) ||
+			c.cell?.tag === 'to_review';
 		const next = order.find((c, i) => i > here && open(c)) ?? order.find(open);
-		allChecked = !next && order.some((c) => c.cell !== null);
+		allChecked = !next;
 		if (next) focusCell(next.year, next.kind);
 	}
 
@@ -612,6 +662,10 @@
 
 	/** N, anywhere but in a field. */
 	function pageKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && tip) {
+			tip = null;
+			return;
+		}
 		if (!editing || e.ctrlKey || e.metaKey || e.altKey) return;
 		const target = e.target as HTMLElement | null;
 		if (target?.closest('input, textarea, select')) return;
@@ -621,7 +675,16 @@
 		}
 	}
 
+	/** « Add a year » offers no year before the ten years of the study (review pass 2 of story
+	 * 3.10): a figure typed there would never be seen. The reason stands beside the button. */
+	const yearTooEarly = $derived.by(() => {
+		const year = Number(newYear);
+		const first = study?.first_year ?? null;
+		return first !== null && /^\d{4}$/.test(newYear.trim()) && year < first;
+	});
+
 	function addYear() {
+		if (yearTooEarly) return;
 		const year = Number(newYear);
 		if (Number.isInteger(year) && year >= 1900 && year <= 2200) {
 			extraYears = [...extraYears, year];
@@ -676,6 +739,50 @@
 		if (tag === 'validated') return t('study-tag-validated');
 		if (tag === 'to_review') return t('study-tag-to-review');
 		return t('study-tag-none');
+	}
+
+	/** Why a missing figure is suspicious, in words; `null` when it is not (E03-REQ-129). */
+	function missingReason(year: number, kind: Kind): string | null {
+		const item = study?.suspicious.find((s) => s.year === year && s.figure === kind);
+		return item ? suspiciousText(kind, year, item) : null;
+	}
+
+	/** E03-REQ-138 — the tooltip of a typed figure, outside the scrolling table so that it is
+	 * never cut; Escape closes it (WCAG 1.4.13). */
+	let tip = $state<{
+		text: string;
+		x: number;
+		y: number;
+		anchor: HTMLElement;
+		hover: boolean;
+	} | null>(null);
+	function showTip(e: Event, cell: server.FactCell) {
+		if (cell.source !== 'typed') return;
+		const anchor = e.currentTarget as HTMLElement;
+		const r = anchor.getBoundingClientRect();
+		const text = `${t('study-cell-typed')}. ${typedTip(cell)}`;
+		tip = { text, x: r.right, y: r.top, anchor, hover: e.type === 'mouseenter' };
+	}
+
+	/** A scroll closes a tooltip shown under the pointer (review pass 2); one shown by the focus
+	 * follows its cell, which the browser may scroll into view as it takes the focus. */
+	function scrolled() {
+		if (!tip) return;
+		if (tip.hover) {
+			tip = null;
+			return;
+		}
+		const r = tip.anchor.getBoundingClientRect();
+		tip = { ...tip, x: r.right, y: r.top };
+	}
+
+	/** E03-REQ-138 — who typed a figure, when, and the EODHD value it replaces. */
+	function typedTip(cell: server.FactCell): string {
+		const by = t('typed-by', { author: cell.author ?? none(), date: shortMoment(cell.at) });
+		const replaces = cell.replaces
+			? t('typed-replaces', { value: amount(cell.replaces.value) })
+			: t('typed-replaces-none');
+		return `${by} ${replaces}`;
 	}
 
 	function figureName(kind: string): string {
@@ -844,7 +951,8 @@
 	const td = 'px-2 py-1 text-right tabular-nums';
 </script>
 
-<svelte:window onkeydown={pageKey} oninput={pageInput} />
+<!-- A scroll of the page or of the table closes the tooltip of a typed figure (review pass 2). -->
+<svelte:window onkeydown={pageKey} oninput={pageInput} onscrollcapture={scrolled} />
 
 <!-- Screens, section 6 — every draggable line has a labelled number field beside its chart: drag
      and type stay in step (E03-REQ-85). -->
@@ -1025,6 +1133,34 @@
 				{/if}
 			</div>
 			{@render refreshRefused('header')}
+		{/if}
+		<!-- E03-REQ-141 — the figures typed by hand, each leading to its cell. -->
+		{#snippet typedLinks(list: server.TypedFigure[])}
+			{#each list as typed, i (`${typed.year}:${typed.figure}`)}
+				{#if typed.outside}<span data-typed-outside>{typedItem(typed)}</span
+					>{:else}<button
+						type="button"
+						class="text-primary underline underline-offset-4"
+						onclick={() => goToTyped(typed)}>{typedItem(typed)}</button
+					>{/if}{#if i < list.length - 1}<span aria-hidden="true">·</span>{/if}
+			{/each}
+		{/snippet}
+		{#if study.typed.length > TYPED_INLINE}
+			<!-- Beyond five, the count, and the list behind a disclosure (story 3.10 review). -->
+			<details class="mt-3 text-sm" data-typed-summary>
+				<summary class="cursor-pointer">
+					<span aria-hidden="true">✎</span>
+					{t('typed-summary-many', { count: study.typed.length })}
+					<span class="text-primary underline underline-offset-4">{t('typed-see-list')}</span>
+				</summary>
+				<p class="mt-1 flex flex-wrap items-baseline gap-x-2">{@render typedLinks(study.typed)}</p>
+			</details>
+		{:else if study.typed.length > 0}
+			<p class="mt-3 flex flex-wrap items-baseline gap-x-2 text-sm" data-typed-summary>
+				<span aria-hidden="true">✎</span>
+				<span>{t('typed-summary', { count: study.typed.length })}</span>
+				{@render typedLinks(study.typed)}
+			</p>
 		{/if}
 	</header>
 
@@ -1298,7 +1434,10 @@
 									{:else}
 										<button
 											type="button"
+											id="blocker-{item.key.replaceAll(':', '-')}"
 											class="text-primary underline underline-offset-4"
+											aria-expanded={item.place.kind === 'suspicious' ? checking : undefined}
+											aria-controls={item.place.kind === 'suspicious' && checking ? 'check-panel' : undefined}
 											onclick={() => goTo(item.place)}>{item.text}</button
 										>
 									{/if}
@@ -1324,6 +1463,22 @@
 		</div>
 	{/if}
 	</div>
+	{#if checking}
+		<CheckPanel
+			{study}
+			{editing}
+			busy={edit.status?.kind === 'saving'}
+			exact={checkExact}
+			correct={checkCorrect}
+			close={closeCheck}
+		/>
+	{/if}
+	{#if tip}
+		<!-- Read by a screen reader as the description of its cell. -->
+		<div class="typed-tip" style="left: {tip.x}px; top: {tip.y}px" aria-hidden="true" data-typed-tip>
+			{tip.text}
+		</div>
+	{/if}
 	<p id="verdict-announced" class="sr-only" aria-live="polite">{announced}</p>
 	<div class="max-sm:hidden">
 		<Comparison study={shown ?? study} />
@@ -1688,25 +1843,22 @@
 										class="w-24 rounded border border-field px-2 py-1"
 									/>
 								</label>
-								<button
-									type="button"
+								<Button
+									class="px-3 py-1"
+									label={t('study-add-year')}
+									reason={yearTooEarly ? t('error-outside-window') : null}
 									onclick={addYear}
-									class="button px-3 py-1"
-								>
-									{t('study-add-year')}
-								</button>
+								/>
 							</div>
 						{/if}
 						{#if rows.length > 0}
 							<p class="mt-1 text-muted">
 								{t('study-facts-hint', { mark: t('study-mark-provider') })}
 							</p>
-							<!-- A figure not checked yet is tinted and underlined dotted: never by colour
-							     alone, and not "?", which means "to review" (UX review 2026-12-18, item 9). -->
-							<p class="mt-1 text-muted">
-								<span class="unchecked rounded px-1 text-ink" aria-hidden="true">123</span>
-								{t('study-facts-unchecked')}
-							</p>
+							<!-- A trusted figure has no mark; a suspicious one « ! », a typed one « ✎ »: never
+							     by colour alone, and not "?", which means "to review" (story 3.10). -->
+							<p class="mt-1 text-muted">{t('study-facts-suspicious')}</p>
+							<p class="mt-1 text-muted">{t('study-facts-typed')}</p>
 							<table class="mt-2 w-full border-collapse">
 								<thead class="border-b border-line">
 									<tr>
@@ -1722,7 +1874,7 @@
 											<th scope="row" class="px-2 py-1 text-left font-medium">{year.year}</th>
 											{#each server.YEARLY_KINDS as kind (kind)}
 												{@const cell = year.cells[kind]}
-												<td class="px-1 py-0.5">
+												<td class="relative px-1 py-0.5">
 													{#if typing?.year === year.year && typing?.kind === kind}
 														<Entry
 															id="typing-{year.year}-{kind}"
@@ -1743,14 +1895,36 @@
 														<button
 															type="button"
 															id="cell-{year.year}-{kind}"
-															class="{cellClass} {cell.tag ? '' : 'unchecked'}"
+															class="{cellClass} {pendingCheck(year.year, kind) ? 'suspicious' : ''}"
+															aria-describedby={cell.source === 'typed' ? `typed-${year.year}-${kind}` : undefined}
 															aria-pressed={opened?.year === year.year && opened?.kind === kind}
 															onclick={() => (opened = { year: year.year, kind })}
-															onfocus={() => editing && (opened = { year: year.year, kind })}
+															onfocus={(e) => {
+																showTip(e, cell);
+																if (editing) opened = { year: year.year, kind };
+															}}
+															onblur={() => (tip = null)}
+															onmouseenter={(e) => showTip(e, cell)}
+															onmouseleave={() => (tip = null)}
 															ondblclick={() => editing && startTyping(year.year, kind, cell)}
-															onkeydown={(e) => cellKey(e, year.year, kind, cell)}
+															onkeydown={(e) => {
+																if (e.key === 'Escape' && tip) {
+																	e.stopPropagation();
+																	tip = null;
+																	return;
+																}
+																cellKey(e, year.year, kind, cell);
+															}}
 														>
-															{amount(cell.value)}<sup aria-hidden="true" class="ml-0.5 text-[0.6rem] text-muted"
+															{#if pendingCheck(year.year, kind)}<span
+																	aria-hidden="true"
+																	class="mr-0.5 font-bold text-error"
+																	data-suspicious-mark>!</span
+																>{/if}{#if cell.source === 'typed'}<span
+																	aria-hidden="true"
+																	class="mr-0.5"
+																	data-typed-mark>✎</span
+																>{/if}{amount(cell.value)}<sup aria-hidden="true" class="ml-0.5 text-[0.6rem] text-muted"
 																>{cell.source === 'typed'
 																	? t('study-mark-typed')
 																	: cell.source === 'rescaled'
@@ -1775,11 +1949,20 @@
 																			year: String(year.year),
 																			source: sourceName(cell)
 																		})}</span
-															>{#if !cell.tag}<!-- The tint said in words to a screen reader. --><span
+															>{#if pendingCheck(year.year, kind) && cell.suspicious}<!-- The « ! » said in words. --><span
 																	class="sr-only"
-																	data-unchecked-word>{' '}{t('study-cell-unchecked')}</span
+																	data-suspicious-word
+																	>{' '}{t('study-cell-suspicious', {
+																		reason: suspiciousText(kind, year.year, cell.suspicious)
+																	})}</span
 																>{/if}
 														</button>
+														{#if cell.source === 'typed'}<!-- E03-REQ-138 — who typed it, when, and what it
+														     replaces: the description of the cell; the tooltip below shows it. --><span
+																id="typed-{year.year}-{kind}"
+																class="sr-only"
+																>{t('study-cell-typed')}. {typedTip(cell)}</span
+															>{/if}
 													{:else if editing}
 														<button
 															type="button"
@@ -1788,11 +1971,17 @@
 															ondblclick={() => (typing = { year: year.year, kind })}
 															onkeydown={(e) => cellKey(e, year.year, kind, null)}
 														>
-															{t('study-missing')}<span class="sr-only"
+															{#if pendingCheck(year.year, kind)}<span
+																	aria-hidden="true"
+																	class="mr-0.5 font-bold text-error not-italic"
+																	data-suspicious-mark>!</span
+																>{/if}{t('study-missing')}<span class="sr-only"
 																>{t('study-cell-label-missing', {
 																	figure: kindName(kind),
 																	year: String(year.year)
-																})}</span
+																})}{#if missingReason(year.year, kind)}{' '}{t('study-cell-suspicious', {
+																		reason: missingReason(year.year, kind) ?? ''
+																	})}{/if}</span
 															>
 														</button>
 													{:else}
@@ -1833,6 +2022,14 @@
 											<dd>{shortMoment(openedCell.at)}</dd>
 											<dt class="text-muted">{t('study-details-author')}</dt>
 											<dd>{openedCell.author ?? none()}</dd>
+											{#if openedCell.source === 'typed'}
+												<dt class="text-muted">{t('study-cell-typed')}</dt>
+												<dd data-typed-details>{typedTip(openedCell)}</dd>
+											{/if}
+											{#if openedCell.suspicious && pendingCheck(opened.year, opened.kind)}
+												<dt class="text-muted">{t('check-title')}</dt>
+												<dd>{suspiciousText(opened.kind, opened.year, openedCell.suspicious)}</dd>
+											{/if}
 											<dt class="text-muted">{t('study-details-earlier')}</dt>
 											<dd>
 												{#if openedCell.earlier.length === 0}

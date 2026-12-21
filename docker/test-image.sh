@@ -180,6 +180,9 @@ browse "$http" review
 echo "A member confirms a split: the study moves to the new shares, the verdict stays"
 browse "$http" confirm-split
 
+echo "A study shows its last ten fiscal years, a gap year as a row"
+browse "$http" window
+
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.
 zone() {

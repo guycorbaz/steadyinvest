@@ -77,6 +77,9 @@ pub struct InterimPeriod {
     /// The currency its row states; `None` when it states none.
     pub currency: Option<String>,
     pub check: PeriodCheck,
+    /// The label of the published fiscal year whose closing covers it; `None` after the last
+    /// published year. A study flags that year when its periods do not add up (E03-REQ-129).
+    pub fiscal_year: Option<i32>,
 }
 
 /// The earnings per share of the last twelve months, as a fact: its period and currency included.
@@ -256,6 +259,7 @@ pub fn measure_periods(
                 shares: p.shares,
                 currency: p.currency.clone(),
                 check,
+                fiscal_year: year.map(|y| crate::adapters::common::fiscal_label(y.end)),
             });
             start = p.end;
         }
@@ -441,6 +445,33 @@ mod tests {
             trailing_eps(&yearly, &periods, date(2025, 2, 1)),
             Err(NoTrailingEps::PeriodToCheck(to_check))
         );
+    }
+
+    /// A fiscal year ending in June that does not add up: its quarters of the autumn and of the
+    /// winter before belong to it, not to the calendar year of their end (story 3.10).
+    #[test]
+    fn a_period_names_the_fiscal_year_whose_closing_covers_it() {
+        let yearly = [
+            row((2024, 6, 30), 1_000, 100, 10),
+            row((2025, 6, 30), 1_100, 110, 10),
+        ];
+        let interim = [
+            row((2024, 9, 30), 300, 30, 10),
+            row((2024, 12, 31), 300, 30, 10),
+            row((2025, 3, 31), 300, 30, 10),
+            row((2025, 6, 30), 900, 30, 10),
+            row((2025, 9, 30), 280, 28, 10),
+        ];
+        let periods = measure_periods(&yearly, &interim);
+        let found: Vec<_> = periods
+            .iter()
+            .map(|p| (p.end, p.check, p.fiscal_year))
+            .collect();
+        let off = PeriodCheck::ToCheck(ToCheck::DoesNotAddUp);
+        assert_eq!(found[0], (date(2024, 9, 30), off, Some(2025)));
+        assert_eq!(found[1], (date(2024, 12, 31), off, Some(2025)));
+        assert_eq!(found[3], (date(2025, 6, 30), off, Some(2025)));
+        assert_eq!(found[4].2, None, "after the last published year");
     }
 
     #[test]

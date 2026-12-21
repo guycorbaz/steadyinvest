@@ -4,6 +4,7 @@
 //! Figures leave the server as decimal strings rounded for display (AD-10): the page changes only
 //! their separators. Words are codes; the sentences are in the catalogue (AD-16).
 
+use crate::plausibility::{Flag, Reason};
 use crate::studies::{CellView, StudyView};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -59,10 +60,49 @@ fn revision_json(fact: &Fact) -> Value {
     })
 }
 
-/// A cell: its shown value, its source, and its details (E03-REQ-23, E03-REQ-24).
-fn cell_json(kind: &str, cell: &CellView) -> Value {
+/// Why a check flags a figure, in codes and figures that the page turns into words (E03-REQ-133):
+/// « Sales 2009: −45 % from 2008 ».
+fn reason_json(flag: &Flag) -> Value {
+    match &flag.reason {
+        Reason::Change { from, change } => json!({
+            "reason": "change",
+            "from": from,
+            "change": shown(*change, DisplayField::Percent),
+        }),
+        Reason::SignChange { from } => json!({ "reason": "sign_change", "from": from }),
+        Reason::Missing { before, after } => {
+            json!({ "reason": "missing", "before": before, "after": after })
+        }
+        other => json!({ "reason": other.code() }),
+    }
+}
+
+/// The EODHD value that a typed figure replaces: the latest earlier revision from the provider,
+/// `null` when there is none (E03-REQ-138).
+fn replaced(cell: &CellView) -> Value {
+    if cell.fact.provider != steadyinvest_store::TYPED {
+        return Value::Null;
+    }
+    cell.earlier
+        .iter()
+        .rev()
+        .find(|f| f.provider != steadyinvest_store::TYPED)
+        .map_or(Value::Null, |f| {
+            json!({
+                "value": shown(f.value, field_of(&f.kind)),
+                "provider": f.provider,
+                "at": f.first_seen_at.to_string(),
+            })
+        })
+}
+
+/// A cell: its shown value, its source, and its details (E03-REQ-23, E03-REQ-24), why a check
+/// flags it (E03-REQ-133) and the EODHD value a typed figure replaces (E03-REQ-138).
+fn cell_json(kind: &str, cell: &CellView, flag: Option<&Flag>) -> Value {
     let fact = &cell.fact;
     json!({
+        "suspicious": flag.map_or(Value::Null, reason_json),
+        "replaces": replaced(cell),
         "value": shown(fact.value, field_of(kind)),
         "exact": fact.value.to_string(),
         "currency": fact.currency,
@@ -670,6 +710,8 @@ fn chart(view: &StudyView) -> Value {
                 "eps": opt(y.eps, field_of("eps")),
                 "high_price": opt(y.high_price, field_of("high_price")),
                 "low_price": opt(y.low_price, field_of("low_price")),
+                // E03-REQ-139 — the figures of the year typed by hand: another point shape.
+                "typed": typed_kinds(view, y.year),
             })
         })
         .collect();
@@ -763,6 +805,102 @@ pub fn history_json(items: &[crate::HistoryItem]) -> Value {
     json!(items)
 }
 
+fn cell_of<'a>(view: &'a StudyView, year: i32, figure: &str) -> Option<&'a CellView> {
+    view.years
+        .iter()
+        .find(|y| y.year == year)?
+        .cells
+        .iter()
+        .find(|(k, _)| *k == figure)?
+        .1
+        .as_ref()
+}
+
+/// The four figures of the chart that were typed by hand in a year (E03-REQ-139).
+fn typed_kinds(view: &StudyView, year: i32) -> Vec<&'static str> {
+    ["sales", "eps", "high_price", "low_price"]
+        .into_iter()
+        .filter(|kind| {
+            cell_of(view, year, kind).is_some_and(|c| c.fact.provider == steadyinvest_store::TYPED)
+        })
+        .collect()
+}
+
+fn suspicious_json(view: &StudyView) -> Value {
+    let pending: Vec<Value> = view
+        .flags
+        .iter()
+        .filter(|f| cell_of(view, f.year, f.figure).is_none_or(|c| c.tag.is_none()))
+        .map(|f| {
+            let mut value = reason_json(f);
+            value["figure"] = json!(f.figure);
+            value["year"] = json!(f.year);
+            value
+        })
+        .collect();
+    json!(pending)
+}
+
+fn typed_json(view: &StudyView) -> Value {
+    let typed: Vec<Value> = view
+        .years
+        .iter()
+        .flat_map(|y| {
+            y.cells.iter().filter_map(move |(kind, cell)| {
+                let c = cell
+                    .as_ref()
+                    .filter(|c| c.fact.provider == steadyinvest_store::TYPED)?;
+                Some(json!({
+                    "figure": kind,
+                    "year": y.year,
+                    "author": c.fact.author,
+                    "at": c.fact.first_seen_at.to_string(),
+                    "outside": false,
+                }))
+            })
+        })
+        .collect();
+    // A typed figure that the study holds outside its ten years is listed too, as not used:
+    // nothing typed stays invisible (review pass 2 of story 3.10).
+    let shown: std::collections::BTreeSet<(i32, &str)> = view
+        .years
+        .iter()
+        .flat_map(|y| {
+            y.cells
+                .iter()
+                .filter(|(_, c)| c.is_some())
+                .map(move |(k, _)| (y.year, *k))
+        })
+        .collect();
+    let mut outside: Vec<(i32, usize, Value)> = view
+        .stored
+        .facts
+        .iter()
+        .filter(|f| view.stored.used.contains(&f.id) && f.provider == steadyinvest_store::TYPED)
+        .filter_map(|f| {
+            let order = steadyinvest_store::YEARLY_KINDS
+                .iter()
+                .position(|k| *k == f.kind)?;
+            let year = f.period.parse::<i32>().ok()?;
+            let kind = steadyinvest_store::YEARLY_KINDS[order];
+            (!shown.contains(&(year, kind))).then(|| {
+                let item = json!({
+                    "figure": kind,
+                    "year": year,
+                    "author": f.author,
+                    "at": f.first_seen_at.to_string(),
+                    "outside": true,
+                });
+                (year, order, item)
+            })
+        })
+        .collect();
+    outside.sort_by_key(|(year, order, _)| (*year, *order));
+    let mut all: Vec<Value> = outside.into_iter().map(|(_, _, v)| v).collect();
+    all.extend(typed);
+    json!(all)
+}
+
 /// The whole study as the page reads it.
 pub fn study_json(view: &StudyView) -> Value {
     let s = &view.stored;
@@ -774,7 +912,13 @@ pub fn study_json(view: &StudyView) -> Value {
                 .cells
                 .iter()
                 .map(|(kind, cell)| {
-                    let value = cell.as_ref().map_or(Value::Null, |c| cell_json(kind, c));
+                    let flag = view
+                        .flags
+                        .iter()
+                        .find(|f| f.year == y.year && f.figure == *kind);
+                    let value = cell
+                        .as_ref()
+                        .map_or(Value::Null, |c| cell_json(kind, c, flag));
                     (kind.to_string(), value)
                 })
                 .collect();
@@ -855,6 +999,13 @@ pub fn study_json(view: &StudyView) -> Value {
         "trailing_eps": trailing,
         "folded": view.folded,
         "years": years,
+        // E03-REQ-131, 133 — the figures that a check flags and that no member checked or set to
+        // review, in the order of the table: the check panel goes through them.
+        "suspicious": suspicious_json(view),
+        // E03-REQ-141 — the figures typed by hand in the window, in the order of the table.
+        "typed": typed_json(view),
+        // The first year that « Add a year » offers (review pass 2 of story 3.10); `null`: any.
+        "first_year": crate::studies::first_typable_year(&view.stored, "sales"),
         "figures": figures(view),
         "chart": chart(view),
         "verdict": verdict_json(view),

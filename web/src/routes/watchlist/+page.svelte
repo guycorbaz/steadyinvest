@@ -7,7 +7,7 @@
 	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
 	import Field from '#lib/Field.svelte';
-	import { followRuns, watchlistOutcome } from '#lib/follow.ts';
+	import { followRuns, watchlistOutcome, watchRuns } from '#lib/follow.ts';
 	import Form from '#lib/Form.svelte';
 	import WaitingSplits from '#lib/WaitingSplits.svelte';
 	import { session } from '#lib/session.svelte.ts';
@@ -155,7 +155,9 @@
 			underWay: () => state === null || state.running,
 			take: async () => {
 				state = await server.readRuns();
-				elsewhere = false;
+				// A run that another page or the schedule started meanwhile: the buttons wait for
+				// it once this one ends, and the watch below follows it.
+				elsewhere = state.runs.some((r) => r.id !== started && going(r));
 				if (updateRefusal?.at === 'run') updateRefusal = null;
 			},
 			refused: (refusal) => (updateRefusal = { at: 'run', refusal })
@@ -163,20 +165,23 @@
 		return (state as server.RunState | null)?.runs.find((r) => r.id === started) ?? null;
 	}
 
-	/** A run that this page did not start, followed until it ends: the buttons wait for it. A
-	 * failed read leaves them as they are: the server refuses an update while a run goes. */
-	async function watchElsewhere() {
-		let state: server.RunState | null = null;
-		const take = async () => {
-			state = await server.readRuns();
-			if (updating === null) elsewhere = state.running;
-		};
-		if (await session.attempt(take)) return;
-		await followRuns({
-			open: () => open && updating === null,
+	/** Still going: not ended, and not cut with its server. */
+	const going = (run: server.Run) => run.ended_at === null && run.stop === null;
+
+	/**
+	 * Runs that this page did not start, watched for as long as the page is open: the buttons
+	 * wait for them. The watch goes on while this page updates, so that a run started elsewhere
+	 * meanwhile or afterwards keeps the buttons waiting (review of story 4.10). A failed read
+	 * leaves them as they are: the server refuses an update while a run goes.
+	 */
+	function watchElsewhere() {
+		void watchRuns({
+			open: () => open,
 			underWay: () => elsewhere,
-			take,
-			refused: () => {}
+			take: async () => {
+				const state = await server.readRuns();
+				if (updating === null) elsewhere = state.running;
+			}
 		});
 	}
 
@@ -184,7 +189,7 @@
 		void (async () => {
 			refusal = await session.attempt(read);
 		})();
-		if (selects) void watchElsewhere();
+		if (selects) watchElsewhere();
 		return () => (open = false);
 	});
 </script>

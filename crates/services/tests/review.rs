@@ -129,7 +129,7 @@ async fn enter(
 /// Check every figure that blocks.
 async fn check_all(here: &Here, who: &Caller, id: Uuid, lock: &mut LockTaken, view: StudyView) {
     for blocker in blockers(&view) {
-        if let Blocker::Unchecked { figure, year } = blocker {
+        if let Blocker::Suspicious { figure, year } = blocker {
             let check = Entry::Check {
                 figure: figure.to_string(),
                 year,

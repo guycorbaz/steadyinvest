@@ -155,6 +155,9 @@ pub struct StoredStudy {
     pub editor: Option<Editor>,
     /// The latest validation, if any (E03-REQ-98).
     pub validation: Option<Validation>,
+    /// The latest revision of each interim period of the security, oldest first: the check of
+    /// periods that do not add up to their year reads them (E03-REQ-129).
+    pub interims: Vec<crate::StoredInterim>,
 }
 
 /// An open editing session: who holds the lock, since when.
@@ -1645,6 +1648,9 @@ impl Store {
             Some(_) => None,
         };
         let validation = last_validation(&mut db, id, number).await?;
+        // The interim periods known when the revision was written: an update alone never makes a
+        // figure of the study suspicious, and an earlier revision reads them as they were.
+        let interims = crate::updates::interims_of(&mut db, security, Some(at)).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
         Ok(Some(StoredStudy {
             id,
@@ -1675,6 +1681,7 @@ impl Store {
             facts,
             editor,
             validation,
+            interims,
         }))
     }
 

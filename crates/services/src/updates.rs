@@ -437,6 +437,7 @@ fn interim(period: &InterimPeriod) -> NewInterim {
         shares: period.shares,
         currency: period.currency.clone(),
         measure: measure.to_string(),
+        fiscal_year: period.fiscal_year,
     }
 }
 

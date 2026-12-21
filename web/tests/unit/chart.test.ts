@@ -5,6 +5,7 @@ import {
 	linearTicks,
 	logDomain,
 	logTicks,
+	runs,
 	scale,
 	snap,
 	stepped,
@@ -52,5 +53,19 @@ describe('a value at the step of a line', () => {
 	test('turns an end of a projection into a growth and back', () => {
 		expect(growthAt(100, 5, 161.051)).toBeCloseTo(10);
 		expect(valueAt(100, 5, 10)).toBeCloseTo(161.051);
+	});
+});
+
+describe('the runs of a series', () => {
+	test('a year without a value breaks the line (E03-REQ-125)', () => {
+		const series = [
+			{ year: 2019, eps: '1' },
+			{ year: 2020, eps: '1.1' },
+			{ year: 2021, eps: null },
+			{ year: 2022, eps: '1.3' }
+		];
+		const found = runs(series, (p) => p.eps !== null).map((run) => run.map((p) => p.year));
+		expect(found).toEqual([[2019, 2020], [2022]]);
+		expect(runs([], () => true)).toEqual([]);
 	});
 });

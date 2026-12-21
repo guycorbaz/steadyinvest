@@ -144,7 +144,7 @@ async fn validated(here: &Here, who: &Caller, id: Uuid) -> StudyView {
     };
     let view = enter(here, who, id, &mut lock, rationale).await.unwrap();
     for blocker in blockers(&view) {
-        if let Blocker::Unchecked { figure, year } = blocker {
+        if let Blocker::Suspicious { figure, year } = blocker {
             let check = Entry::Check {
                 figure: figure.to_string(),
                 year,

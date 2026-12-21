@@ -114,19 +114,31 @@ impl<'a> Editing<'a> {
 
 const YEARS: [i32; 5] = [2020, 2021, 2022, 2023, 2024];
 
-/// Five complete years, the EPS checked or not, and the four judgments of a range from 50 to
-/// 200 (zones up to 87.50, 162.50 and 200). No price, no rationale.
+/// Five complete years, typed and trusted, and the four judgments of a range from 50 to 200 (zones
+/// up to 87.50, 162.50 and 200). No price, no rationale. `suspicious`: the EPS of 2022 is 9, up
+/// 104.5 % from 4.4, which a check flags (E03-REQ-129); 2023 then falls by 41 %, within the
+/// threshold.
 async fn complete<'a>(
     here: &'a Here,
     bob: &'a Caller,
     ticker: &str,
-    eps_checked: bool,
+    suspicious: bool,
 ) -> Editing<'a> {
     let id = hand(here, bob, ticker).await;
     let mut editing = Editing::start(&here.services, bob, id).await;
     for (figure, values, checked) in [
         ("sales", ["100", "110", "121", "133", "146"], true),
-        ("eps", ["4", "4.4", "4.8", "5.3", "5.8"], eps_checked),
+        (
+            "eps",
+            [
+                "4",
+                "4.4",
+                if suspicious { "9" } else { "4.8" },
+                "5.3",
+                "5.8",
+            ],
+            false,
+        ),
         ("high_price", ["80", "90", "95", "100", "110"], true),
         ("low_price", ["50", "55", "60", "65", "70"], true),
     ] {
@@ -160,7 +172,7 @@ fn kinds(blockers: &[Blocker]) -> Vec<&'static str> {
         .map(|b| match b {
             Blocker::WaitingSplit { .. } => "waiting_split",
             Blocker::Review => "review",
-            Blocker::Unchecked { .. } => "unchecked",
+            Blocker::Suspicious { .. } => "suspicious",
             Blocker::ToReview { .. } => "to_review",
             Blocker::Missing { .. } => "missing",
             Blocker::Proposed { .. } => "proposed",
@@ -183,32 +195,38 @@ fn kinds(blockers: &[Blocker]) -> Vec<&'static str> {
 async fn each_blocker_refuses_the_validation_with_its_reason() {
     let here = here().await;
     let bob = here.member("Bob", AccessLevel::Studies).await;
-    let mut editing = complete(&here, &bob, "BLOCK.SW", false).await;
+    let mut editing = complete(&here, &bob, "BLOCK.SW", true).await;
 
-    // E03-REQ-93 — five EPS not checked; no price; no rationale. The study lists the same.
+    // E03-REQ-128, 131 — the typed figures are trusted: only the suspicious EPS of 2022 blocks;
+    // no price; no rationale. The study lists the same, and no "unchecked" item.
     let blockers = editing.blocked().await;
     assert_eq!(
         kinds(&blockers),
-        [vec!["unchecked"; 5], vec!["rationale", "missing_price"]].concat()
+        ["suspicious", "rationale", "missing_price"]
     );
     assert_eq!(
         blockers[0],
-        Blocker::Unchecked {
+        Blocker::Suspicious {
             figure: "eps",
-            year: 2020
+            year: 2022
         }
     );
     let study = study_json(&here.services.study(&bob, editing.id).await.unwrap());
     assert_eq!(
         study["blockers"][0],
-        json!({ "kind": "unchecked", "figure": "eps", "year": 2020 })
+        json!({ "kind": "suspicious", "figure": "eps", "year": 2022 })
     );
-    assert_eq!(study["blockers"].as_array().unwrap().len(), 7);
+    assert_eq!(study["blockers"].as_array().unwrap().len(), 3);
     assert_eq!(study["state"], "draft");
+    // E03-REQ-133 — the cell says why, in codes the page turns into words.
+    let eps_2022 = &study["years"][2]["cells"]["eps"];
+    assert_eq!(eps_2022["suspicious"]["reason"], "change");
+    assert_eq!(eps_2022["suspicious"]["from"], 2021);
+    assert_eq!(eps_2022["suspicious"]["change"], "104.5");
+    assert_eq!(study["years"][1]["cells"]["eps"]["suspicious"], Value::Null);
 
-    for year in YEARS {
-        editing.enter(check("eps", year, true)).await;
-    }
+    // E03-REQ-134 — "Exact" tags it: it no longer blocks.
+    editing.enter(check("eps", 2022, true)).await;
     editing.enter(price("100")).await;
     // E03-REQ-95 — the rationale alone.
     assert_eq!(editing.blocked().await, vec![Blocker::Rationale]);
@@ -310,7 +328,7 @@ async fn each_blocker_refuses_the_validation_with_its_reason() {
 async fn a_waiting_split_refuses_the_validation() {
     let here = here().await.with_key().await;
     let bob = here.member("Bob", AccessLevel::Studies).await;
-    let mut editing = complete(&here, &bob, "SPLIT.SW", true).await;
+    let mut editing = complete(&here, &bob, "SPLIT.SW", false).await;
     editing.enter(price("100")).await;
     editing.enter(rationale("Steady brand.")).await;
     let validated = editing.validate().await.unwrap();
@@ -353,7 +371,7 @@ async fn a_waiting_split_refuses_the_validation() {
 async fn fewer_than_five_years_block_the_validation() {
     let here = here().await;
     let bob = here.member("Bob", AccessLevel::Studies).await;
-    let mut editing = complete(&here, &bob, "FEW.SW", true).await;
+    let mut editing = complete(&here, &bob, "FEW.SW", false).await;
     editing.enter(price("100")).await;
     editing.enter(rationale("Young company.")).await;
     for figure in ["sales", "eps", "high_price", "low_price"] {
@@ -416,7 +434,7 @@ async fn a_figure_typed_in_another_currency_blocks_the_validation() {
 
 /// A complete study, priced at 100 (hold zone) and with its rationale, validated by Bob.
 async fn validated<'a>(here: &'a Here, bob: &'a Caller, ticker: &str) -> (Editing<'a>, Value) {
-    let mut editing = complete(here, bob, ticker, true).await;
+    let mut editing = complete(here, bob, ticker, false).await;
     editing.enter(price("100")).await;
     editing.enter(rationale("Steady brand.")).await;
     let study = editing.validate().await.unwrap();
@@ -479,7 +497,7 @@ async fn a_validation_keeps_the_verdict_with_the_validator_and_the_date() {
     );
     // The judgments and the checks are those of the revision before (INV-1).
     assert_eq!(study["judgment"]["values"]["judged_avg_high_pe"], "20");
-    assert_eq!(study["years"][0]["cells"]["eps"]["tag"], "validated");
+    assert_eq!(study["years"][0]["cells"]["sales"]["tag"], "validated");
     here.db.remove().await;
 }
 
@@ -767,7 +785,7 @@ async fn every_golden_case_that_nothing_blocks_is_validated_and_stays_validated(
         };
         // Check what the verdict uses, one cell at a time, then validate.
         for b in &blockers {
-            if let Blocker::Unchecked { figure, year } | Blocker::ToReview { figure, year } = b {
+            if let Blocker::Suspicious { figure, year } | Blocker::ToReview { figure, year } = b {
                 editing.enter(check(figure, *year, true)).await;
             }
         }
@@ -820,7 +838,7 @@ async fn an_update_leaves_a_validated_study_as_it_was() {
     ];
     let here = here().await.with_key().await;
     let bob = here.member("Bob", AccessLevel::Studies).await;
-    let mut editing = complete(&here, &bob, "DIGEST.SW", true).await;
+    let mut editing = complete(&here, &bob, "DIGEST.SW", false).await;
     editing.enter(price("75")).await;
     editing.enter(rationale("Steady.")).await;
     editing.validate().await.unwrap();

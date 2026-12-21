@@ -129,8 +129,8 @@ pub enum Blocker {
     },
     /// A review of new data is unfinished (E04-REQ-81): "Review of new data".
     Review,
-    /// A figure that the verdict uses, not checked yet.
-    Unchecked { figure: &'static str, year: i32 },
+    /// A figure of the window that a plausibility check flags, not checked yet (E03-REQ-131).
+    Suspicious { figure: &'static str, year: i32 },
     /// A figure that the verdict uses, "to review".
     ToReview { figure: &'static str, year: i32 },
     /// A figure that the verdict uses, missing.
@@ -170,8 +170,8 @@ impl Blocker {
                 json!({ "kind": "waiting_split", "date": date, "new_shares": new, "old_shares": old })
             }
             Blocker::Review => json!({ "kind": "review" }),
-            Blocker::Unchecked { figure, year } => {
-                json!({ "kind": "unchecked", "figure": figure, "year": year })
+            Blocker::Suspicious { figure, year } => {
+                json!({ "kind": "suspicious", "figure": figure, "year": year })
             }
             Blocker::ToReview { figure, year } => {
                 json!({ "kind": "to_review", "figure": figure, "year": year })
@@ -254,7 +254,8 @@ pub fn blockers(view: &StudyView) -> Vec<Blocker> {
                     Some(c) if c.tag.as_deref() == Some("to_review") => {
                         Blocker::ToReview { figure, year }
                     }
-                    Some(_) => Blocker::Unchecked { figure, year },
+                    // Untagged and flagged: said below, with every suspicious figure.
+                    Some(_) => continue,
                 }
             }
             GatedInput::JudgmentInput {
@@ -275,6 +276,21 @@ pub fn blockers(view: &StudyView) -> Vec<Blocker> {
         };
         out.push(blocker);
     }
+    // E03-REQ-131 — every figure of the window that a check flags and that no member checked,
+    // whether the verdict uses it or not: the table, the chart and the PDF show it. One « to
+    // review » blocks as before, from the gates above, and is not said twice.
+    let mut figures: Vec<Blocker> = Vec::new();
+    for flag in &view.flags {
+        match cell(flag.year, flag.figure) {
+            Some(c) if c.tag.as_deref() == Some("validated") => {}
+            Some(c) if c.tag.as_deref() == Some("to_review") => {}
+            _ => figures.push(Blocker::Suspicious {
+                figure: flag.figure,
+                year: flag.year,
+            }),
+        }
+    }
+    out.extend(figures);
     // The input of the chosen forecast low is a judgment the verdict uses (E03-REQ-46).
     let j = &view.judgment;
     match j.forecast_low_option {

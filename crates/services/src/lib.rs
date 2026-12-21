@@ -13,6 +13,7 @@ mod members;
 mod new_data;
 mod notes;
 mod pdf;
+pub mod plausibility;
 mod provider;
 mod rescale;
 mod review;
@@ -246,6 +247,10 @@ pub enum Refusal {
     /// A ✓ cell is protected: its figure is typed or cleared only once the ✓ is cleared (E03-REQ-40).
     #[error("the figure is checked")]
     CheckedCell,
+    /// A figure typed for a year before the ten fiscal years that the study shows (review pass 2
+    /// of story 3.10): it would be stored and never seen.
+    #[error("the year is before the ten fiscal years of the study")]
+    OutsideWindow,
     /// A note without text (E03-REQ-106).
     #[error("the note is empty")]
     EmptyNote,
