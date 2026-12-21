@@ -4,6 +4,7 @@
 use crate::answers::{Answer, RefusalCode};
 use crate::routes::{Reply, Shared, header};
 use axum::extract::{Extension, MatchedPath, RawPathParams, Request, State};
+use axum::http::Method;
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -133,7 +134,8 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
     } else {
         // The description asks no key: it holds no data (story 2). Under the pace and the log of the
         // requests without a known key, all the same.
-        let open = function == Some(OPENAPI_NAME) && request.method() == axum::http::Method::GET;
+        let open = function == Some(OPENAPI_NAME)
+            && [Method::GET, Method::HEAD].contains(request.method());
         let caller = match arrival.caller {
             Err(Refusal::SessionEnded) if open && arrival.key.is_none() => Ok(None),
             Ok(caller) => Ok(Some(caller)),

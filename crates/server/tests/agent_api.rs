@@ -453,6 +453,18 @@ async fn a_study_reads_as_the_study_page() {
     let s = &ben;
     assert_eq!(s["state"], "validated");
     assert_eq!(s["method_version"], "ssg-1.5.0");
+    let guide = s["how_to_read"].as_array().unwrap();
+    assert!(
+        guide[0]
+            .as_str()
+            .unwrap()
+            .starts_with("Never advise buying or selling")
+    );
+    assert!(guide.iter().any(|g| {
+        g.as_str()
+            .unwrap()
+            .contains("null means absent, never zero")
+    }));
     // The figures and where they come from.
     let year = |y: i64| {
         let years = s["years"].as_array().unwrap();
@@ -467,6 +479,7 @@ async fn a_study_reads_as_the_study_page() {
     assert_eq!(typed["typed_by"], "Ben");
     assert_eq!(typed["value"], "1.25");
     assert_eq!(typed["replaces"]["value"], "1.3");
+    assert_eq!(typed["check"], "checked_by_member", "E03-REQ-185");
     let jump = &year(2019)["eps"];
     assert_eq!(jump["source"], "eodhd");
     assert_eq!(jump["check"], "checked_by_member");
@@ -976,6 +989,8 @@ async fn the_description_needs_no_key_and_says_nothing_of_the_installation() {
         )
         .await;
     assert_eq!(foreign.refusal(), (403, "other_address"));
+    let head = here.ask("HEAD", "/api/v1/openapi.json", &[]).await;
+    assert_eq!(head.status.as_u16(), 200);
     let posted = here.ask("POST", "/api/v1/openapi.json", &[]).await;
     assert_eq!(posted.refusal(), (401, "not_signed_in"));
     let (known, others) = here.log().await;
@@ -984,6 +999,7 @@ async fn the_description_needs_no_key_and_says_nothing_of_the_installation() {
         others,
         [
             "openapi 401 not_signed_in",
+            "openapi 200 -",
             "openapi 403 other_address",
             "openapi 200 -"
         ]

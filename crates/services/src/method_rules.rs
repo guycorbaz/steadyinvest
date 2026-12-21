@@ -101,6 +101,7 @@ mod tests {
                 "Figures",
                 vec![
                     format!("last {window} fiscal years"),
+                    "never before the first year with sales or earnings per share".to_string(),
                     "reported diluted earnings".to_string(),
                     "Nothing is converted.".to_string(),
                 ],
@@ -151,7 +152,7 @@ mod tests {
                     ),
                     "the ratio is unbounded, and it meets the target".to_string(),
                     "A price below the forecast low means that the forecast is to review (p. 52).".to_string(),
-                    "In both cases no criterion is met.".to_string(),
+                    "In both cases no criterion is met: each is withheld (neither met nor unmet).".to_string(),
                 ],
             ),
             (
@@ -160,7 +161,7 @@ mod tests {
                     "Present yield = present full-year dividend / price x 100 (p. 56).".to_string(),
                     format!("the mean of the projected earnings of the {} years to come", word(FORECAST_HORIZON_YEARS)),
                     "Average dividend = average earnings per share x average payout.".to_string(),
-                    "Average yield = average dividend / price x 100 (p. 56).".to_string(),
+                    "Average yield = average dividend / price x 100. steadyinvest's choice".to_string(),
                     "+ average yield, with the gross dividend (p. 57-58)".to_string(),
                 ],
             ),
@@ -260,6 +261,47 @@ mod tests {
             problems(&no_section),
             ["no section Section 4: risk and reward (Handbook p. 49-53)"]
         );
+    }
+
+    /// What steadyinvest calculates its own way, by the words that start its rule.
+    const OWN_CHOICES: [&str; 4] = [
+        "- Start of the projection:",
+        "- Equity of the return on equity:",
+        "- Trend of a ratio:",
+        "- Average yield =",
+    ];
+    const OWN: &str = "steadyinvest's choice, differing from the Handbook";
+
+    /// Whether a line cites a page of the Handbook, as "(p. 51)" or "(Handbook p. 64)".
+    fn cites_a_page(line: &str) -> bool {
+        line.split("p. ")
+            .skip(1)
+            .any(|after| after.starts_with(|c: char| c.is_ascii_digit()))
+    }
+
+    /// Each choice of steadyinvest says so and cites no page of the Handbook; no line that cites one
+    /// is such a choice.
+    #[test]
+    fn no_choice_of_steadyinvest_is_given_as_the_handbooks() {
+        for choice in OWN_CHOICES {
+            let lines: Vec<&str> = TEXT.lines().filter(|l| l.starts_with(choice)).collect();
+            assert_eq!(lines.len(), 1, "{choice}");
+            assert!(lines[0].contains(OWN), "{choice}");
+        }
+        for line in TEXT.lines() {
+            let own = OWN_CHOICES.iter().any(|c| line.starts_with(c)) || line.contains(OWN);
+            if own && line.starts_with("- ") {
+                assert!(!cites_a_page(line), "{line}");
+                assert!(
+                    OWN_CHOICES.iter().any(|c| line.starts_with(c)),
+                    "unlisted: {line}"
+                );
+            }
+        }
+        assert!(cites_a_page("- Zones (p. 51): the"));
+        assert!(!cites_a_page(
+            "- Average yield = average dividend / price x 100."
+        ));
     }
 
     /// The worked example is what the engine calculates.

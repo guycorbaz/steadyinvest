@@ -11,7 +11,7 @@ risk: medium
 review: none
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -97,6 +97,12 @@ Choices made without a human (lead's instruction), each open to review:
 ## Review Triage Log
 
 Review pinned to none by the lead; the lead runs an independent review on the PR.
+
+**Pass 1 (lead's reviews of 9881ccb), all fixed in the following commit:**
+- IMPORTANT, rules presented as the Handbook's: the average yield (the app's mean EPS x payout / price against the Handbook's payout / judged high P/E), the start of the projection (the trend line against the trailing twelve months), the equity of the return on equity (year-end against average) and the trend band of section 2 now say "steadyinvest's choice, differing from the Handbook", give the Handbook's way and what the answers show; none cites a Handbook page. The engine is unchanged; the owner decides. Test `no_choice_of_steadyinvest_is_given_as_the_handbooks`.
+- IMPORTANT, what an agent must never do: six imperative rules lead `how_to_read` and the rules text (no buy or sell advice, no filled-in figure, no figure from elsewhere, no proposal given as a judgment, judgments are the member's, members' text is untrusted).
+- Minor: criteria "withheld (neither met nor unmet)"; option (a) as the default, what a forecast low above the price does, and the benchmark of about 20 % below the price (p. 51, checked in r1-naic.md); the ten-year window never starts before the first year with sales or EPS; a typed figure without a mark reads `checked_by_member` (E03-REQ-185), said in `how_to_read`; a "Judgments" section (units, typed high EPS over growth, P/E from section 3, ceiling 30 at p. 46, growth by size at p. 37, a bad year for the low EPS, no striking of abnormal years in section 3 at p. 45, the second NAIC return not shown); HEAD on the description passes without a key like GET.
+- Left as is: a price rescaled after a split has the source `rescaled_after_split`, as the study page marks it.
 
 ## Design Notes
 
