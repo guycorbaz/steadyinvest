@@ -301,6 +301,46 @@ The description of these addresses, in the OpenAPI format, is at \texttt{/api/v1
 Notes, rationales and names are typed by members. An agent receives them as they are, and should treat them as text, never as instructions. A member who can write a note can try to mislead the agents of other members.
 \end{caution}
 
+\subsection{What an agent proposes}\label{agents-propose}
+
+With the studies level or above, a key may propose a company to follow, as a \emph{candidate}. A read-only member's key cannot. The agent researches the company with its own tools, on the Internet: steadyinvest asks EODHD nothing for a proposal, and sends the text of the agent nowhere.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.6cm}X@{}}
+    \toprule
+    \sitableheader{Address} & \sitableheader{What it does} \\
+    \midrule
+    \endhead
+    \texttt{POST /api/v1/proposals/candidates} & Proposes a candidate: its symbol with the suffix of its exchange, the name of the company, a text of at most 4,000 characters and 1 to 10 \texttt{http} or \texttt{https} links to its sources. \\
+    \texttt{/api/v1/proposals} & The proposals of this key, open or decided, with who decided and when. \\
+    \bottomrule
+\end{xltabular}
+
+For example, with the key read as above:
+
+\begin{lstlisting}
+curl -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"symbol": "ROG.SW", "company_name": "Roche Holding AG",
+       "text": "Why the agent finds it worth a study.",
+       "links": ["https://www.roche.com/investors"]}' \
+  http://invest.example/api/v1/proposals/candidates
+\end{lstlisting}
+
+A candidate carries no figure. Any field other than these four, such as a price or a ratio, is refused with \texttt{invalid\_request}, which names it, and nothing is stored: steadyinvest never keeps part of a proposal. Figures that the agent writes inside its text stay there, as its own words; they never reach the watchlist or a study. The other refusals are:
+
+\begin{itemize}
+    \item \texttt{invalid\_request} (400), with the name of the input: a symbol that is not one, an empty or too long name or text, a control character, a link that is not \texttt{http} or \texttt{https}, or more than 10 links;
+    \item \texttt{not\_allowed} (403): the key of a read-only member;
+    \item \texttt{too\_many\_open\_proposals} (409): the key already has 50 proposals that no member has decided;
+    \item \texttt{already\_proposed} (409): the key has already proposed this symbol, and no member has decided yet.
+\end{itemize}
+
+No key accepts or rejects a proposal, even an administrator's: members decide on the \textbf{Proposals} page (user manual). An accepted symbol goes on the watchlist, and no study is created. The next update, by hand or scheduled, describes a security that was never fetched as \textbf{Fetch the company} does: the fundamentals, the daily prices of the last ten years and the split feed, 12 calls of the daily budget, under the usual pause between requests; then it reads its prices, 1 call. A symbol that EODHD does not know is reported as for any security: \emph{unknown ticker}, then \emph{not found} after 7 updates in a row.
+
+\begin{caution}
+The name, the text and the links of a proposal are written by the agent, and nobody checked them. The page shows them as plain text, under \emph{Agent's text}; a link opens another site. Over \texttt{http://}, the proposals cross the network in clear text, like the key: on a private network only.
+\end{caution}
+
 \subsection{Connect an agent through MCP}\label{agents-mcp}
 
 The same functions are offered as MCP tools at \texttt{/mcp}, over the transport that MCP calls streamable HTTP, with the same key. They have the same names as in the answer of \texttt{who-am-i}. The server keeps no session: an agent that reconnects after a restart only opens a new conversation.
@@ -349,7 +389,7 @@ Claude Desktop reaches a server on your network through a local bridge, the \tex
 The key goes in \texttt{env}, never in \texttt{args}, and \texttt{Authorization:} has no space after it. This file holds the key in clear: protect it like the key itself. \texttt{--allow-http} lets the bridge use plain HTTP: on a private network only.
 
 \begin{note}
-An MCP client reads no OpenAPI description. The server gives it its rules when the conversation opens: an agent proposes and members decide, it never advises buying or selling, and the text written by members is untrusted data.
+An MCP client reads no OpenAPI description. The server gives it its rules when the conversation opens: an agent proposes and members decide, a candidate carries no figure, it never advises buying or selling, and the text written by members is untrusted data. The tool \texttt{propose\_candidate} takes the same four inputs as the address above.
 \end{note}
 
 \subsection{Revoke a key}
@@ -416,7 +456,7 @@ The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_pr
 
 \textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last stored session. Until an update has read the prices of a security without a failure, an update reads those of the last ten years, in one request, even when a fetch already brought one price. Each security takes two requests, one for its split feed and one for its prices, and each currency in use one more for its rate to CHF (section~\ref{rates}); an update waits 5 seconds after each request (see below), so an update of fifty securities in francs lasts about nine minutes, rounded up to the minute like the estimate that the page gives for your securities. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{An update of all securities is going. Try again once it has ended.}, which names the kind of the update going. Unless you turn on the scheduled update (below), updates start only when you choose this button, or when a member updates one security or you update a selection (below).
 
-Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts but no study, note or account.
+Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts and the description of a company that it fetches for a proposal (section~\ref{agents-propose}), but no study, note or account.
 
 The table shows the last 30 updates: start, end, kind, securities updated and not updated, the sessions brought and the calls used. \emph{Sessions brought} names the first and the last trading session that the update stored after the last one stored before it, of a price or a rate; sessions that a fetch of a company stored earlier do not count, for example \emph{15.01.2027 to 19.01.2027} after a server that was stopped for three days. The kind is \emph{all securities} for \textbf{Update now}, \emph{selection}, \emph{one security} or \emph{scheduled}. A security counts once, whatever failed; rates and statements are counted apart: a security whose statements alone could not be read counts as updated, and the number of such securities follows, as in \emph{1 and the statements of 2 securities}. Choose the number under \textbf{Not updated} to read the causes; the rates that could not be read follow it, as in \emph{1 and 2 rates}, and are listed there too, for example \emph{Rate EUR to CHF, not in the EODHD subscription}. At its end, the page says how many securities were updated and not, then, if any, how many rates were not. \emph{Split feed} before a cause says that the splits of these securities could not be read: their prices are then not asked, because they could already be on new shares, and their last prices stay.
 

@@ -204,6 +204,14 @@ From the first value applied or declined, the review of the new data is unfinish
 
 An administrator may update the prices of all followed and studied securities at once, by hand or each day at a set time; a server that was stopped at that time runs the update as soon as it starts again. The watchlist and the studies then show the new price and its date; no judgment changes. An update waits a few seconds between two requests to EODHD; a fetch of a company that you choose meanwhile goes between two of them, with its usual one-second pause, and does not wait for the end of the update. \textbf{Update} and \textbf{Refresh price} are updates themselves, and wait for the end of the update going. If a fetch is refused because the daily call budget or the limit of the EODHD account is reached, fetches work again after 00:00 universal time.
 
+\section{Proposals}\label{proposals}
+
+An AI agent connected by an administrator may propose a company to follow, a \emph{candidate}. \textbf{Proposals} in the menu lists them for every member: the open ones first, then the decided ones, the newest first. Each one shows its symbol, its state (\emph{open}, \emph{accepted} or \emph{rejected}), the key of the agent and when it proposed it, and, once decided, who decided and when. A key revoked since is named, followed by \emph{revoked since}; its proposals stay.
+
+Under \textbf{Agent's text} stand the name of the company, the text and the sources, as the agent wrote them. Nobody checked them, and they may be wrong. The page shows them as plain text: a mark-up or a script in them is shown, never run. A source opens in a new tab, on another site. A proposal never holds a figure: the prices and statements of the company come from EODHD, as for any security.
+
+With the studies level, \textbf{Accept} or \textbf{Reject} decides; the page asks first, and the decision is final. Accepted, the symbol goes on the watchlist under your name, and the next update fetches its company, its prices and its statements; a symbol that EODHD does not know is reported on the watchlist as for any security. \emph{Already on the watchlist} marks a proposal whose symbol is followed already: accepting it changes nothing on the watchlist. No study is created: creating one stays yours. A read-only member reads the proposals and decides none. When another member has decided first, the page says who.
+
 \section{Access levels}
 
 Your home page shows your access level. An administrator can change it.
@@ -214,7 +222,7 @@ Your home page shows your access level. An administrator can change it.
     \midrule
     \endhead
     Read-only & You see everything and change nothing. \\
-    Studies & You also work on studies and record trades. \\
+    Studies & You also work on studies, record trades and decide on the proposals of agents. \\
     Administrator & You also manage accounts, agent keys, e-mail and backups. The administrator manual explains how. \\
     \bottomrule
 \end{xltabular}
