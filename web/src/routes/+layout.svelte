@@ -26,6 +26,7 @@
 		session.installation?.member?.access_level === 'administrator'
 			? [
 					{ href: '/accounts', text: t('menu-accounts') },
+					{ href: '/agent-keys', text: t('menu-agent-keys') },
 					{ href: '/mail', text: t('menu-mail') },
 					{ href: '/backups', text: t('menu-backups') },
 					{ href: '/provider', text: t('menu-provider') }

@@ -77,6 +77,7 @@ test('each level signs in, and only an administrator sees accounts and settings'
 				'Studies',
 				'Watchlist',
 				'Accounts',
+				'Agent keys',
 				'E-mail',
 				'Backups',
 				'Data provider',
@@ -91,7 +92,7 @@ test('each level signs in, and only an administrator sees accounts and settings'
 			await expect(page.getByRole('link', { name: 'Accounts' })).toHaveCount(0);
 		}
 		if (!manages) {
-			for (const path of ['/accounts', '/mail', '/backups', '/provider']) {
+			for (const path of ['/accounts', '/agent-keys', '/mail', '/backups', '/provider']) {
 				await page.goto(path);
 				await expect(page.getByRole('alert')).toHaveText('Your access level does not allow this.');
 				await expect(page.getByRole('button')).toHaveText(['Sign out']);

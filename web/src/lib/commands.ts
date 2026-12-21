@@ -105,6 +105,36 @@ export const resetPassword = (id: string) =>
 	ask<{ temporary_password: string }>('POST', `members/${id}/password`);
 export const closeMember = (id: string) => ask<void>('POST', `members/${id}/close`);
 
+/** One request of an agent, from the log (E07-REQ-17). */
+export type AgentRequest = {
+	at: string;
+	/** `null`: its address is no function. */
+	function: string | null;
+	status: number;
+	/** The code of the refusal; `null` when it was served. */
+	refusal: string | null;
+};
+export type AgentKey = {
+	id: string;
+	name: string;
+	member: string;
+	access_level: AccessLevel;
+	member_closed: boolean;
+	password_temporary: boolean;
+	created_by: string;
+	created_at: string;
+	/** The latest request, served or refused. */
+	last_used_at: string | null;
+	revoked: { by: string; at: string } | null;
+	requests: AgentRequest[];
+};
+export type AgentKeys = { keys: AgentKey[]; unknown_requests: AgentRequest[] };
+export const readAgentKeys = () => ask<AgentKeys>('GET', 'agent-keys');
+/** The answer holds the value of the key, which nothing gives again. */
+export const createAgentKey = (name: string, member: string) =>
+	ask<{ name: string; value: string }>('POST', 'agent-keys', { name, member });
+export const revokeAgentKey = (id: string) => ask<void>('POST', `agent-keys/${id}/revocation`);
+
 export type MailSettings = {
 	host: string;
 	port: number;
