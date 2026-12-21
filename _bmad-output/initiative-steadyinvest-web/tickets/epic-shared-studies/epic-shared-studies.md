@@ -224,6 +224,33 @@ A person alone or a small group completes validated studies in the browser.
 - **E03-REQ-142 — Tags kept:** A figure tagged "validated" or "to review" shall keep that meaning, and the lock holder may still check any figure on purpose.
 - **E03-REQ-143 — Rights:** IF a member without the lock or without the studies level asks to check or correct a figure, THEN the server shall refuse it and change nothing; the marks and the summary line shall show at every level.
 
+#### Growth chart
+
+- **E03-REQ-144 — Sales in millions:** The growth chart, its legend, its table for screen readers, the yearly figures table of the page and the PDF shall show sales in millions and say "millions"; the stored values and every calculation shall keep full units.
+- **E03-REQ-145 — Fitted axis:** Each axis of the growth chart shall cover the values it draws over the ten-year window and the horizon (history, growth lines, guide fan), from the 1-2-5 tick at or below the lowest to the 1-2-5 tick at or above the highest.
+- **E03-REQ-146 — Ticks without overlap:** The ticks of each axis shall be the NAIC 1, 2 and 5 of each decade; a label that would come closer than the minimum vertical gap to a label kept shall be left out, and no label shall be cut off.
+- **E03-REQ-147 — One axis or separate axes:** A member shall choose "One axis" or "Separate axes" beside the chart; with separate axes, sales shall be on the left axis and the per-share values (earnings per share, prices) on the right axis, each fitted; the choice shall be saved for that member and apply to the page and the PDF.
+- **E03-REQ-148 — Equal slopes:** Both axes shall give a decade the same height, so that equal slopes mean equal growth on either axis, and the chart's explanation shall say so.
+- **E03-REQ-149 — Lines on their axis:** The sales growth line shall move on the sales axis, and the earnings growth line and the 5–30 % guide fan on the per-share axis; dragging and the arrow keys shall work on either axis.
+- **E03-REQ-150 — Year labels:** The year labels of the x axis shall never overlap; when the years are too close, every second (or third) year shall be labelled.
+- **E03-REQ-151 — Series labels:** No text naming a series ("Sales", "EPS", "Proposed") shall overlap a curve or another label; the series shall be named in the legend and the axis titles.
+- **E03-REQ-152 — Caption and spacing:** The caption of the chart's table for screen readers shall not show on screen, and the chart, its legend, its hint, the fields and the sections shall follow one vertical rhythm, at desktop width and at 390 px.
+
+#### Judgments beside their values
+
+- **E03-REQ-153 — Reference values:** Each judgment shall show beside it the values the NAIC form uses for it, from the server: for a projected growth, the historical growth of its line, the latest value and the value the growth shown gives at the horizon; for the estimated high and low EPS, the latest EPS, the projected EPS at the horizon and the trailing EPS; for the average high and low P/E, the average of section 3 and the five yearly values it uses; for the forecast low price, the value each option (a)–(d) gives; for the recent severe low, the yearly low prices of section 3 and the value of option (c); for the present dividend, the yearly dividends of section 3 and the value of option (d).
+- **E03-REQ-154 — One place:** At desktop width, the judgments panel shall stay in view beside the chart and the table while the page scrolls.
+- **E03-REQ-155 — Phone:** Below 640 px, the judgments and their reference values shall read as a list under the verdict bar, without horizontal scrolling at 390 px.
+
+#### Help
+
+- **E03-REQ-156 — Help texts:** Every judgment, every yearly figure and the axis choice shall have a help text in English and French that says what it is, how the NAIC method uses it and a typical range when the method gives one, in neutral words that never advise.
+- **E03-REQ-157 — Help control:** A "?" control beside each label shall open its help on hover, focus, click or touch; Escape shall close it without moving the focus (WCAG 1.4.13); the help shall be linked to its control by `aria-describedby` and announced as a disclosure.
+
+#### Leftover
+
+- **E03-REQ-158 — Split test:** The browser test of the splits shall pass every time: after a rejection on the watchlist, it shall wait for the list read again, not for the message said first.
+
 ## Story Coverage Matrix
 
 | Story | Slice | Requirements | Invariants |
@@ -238,6 +265,7 @@ A person alone or a small group completes validated studies in the browser.
 | **S8** | Members add notes and concerns and read the history | E03-REQ-106 to 116 | INV-1, INV-4, INV-8 |
 | **S9** | A member exports the study as a PDF in their language | E03-REQ-117 to 122 | INV-8 |
 | **S10** | A study trusts EODHD figures and asks only about suspicious ones, over the last ten years (owner's trial of 0.1.0-rc.2, built after S9) | E03-REQ-123 to 143 | INV-1, INV-4, INV-8 |
+| **S11** | The study page reads clearly and is worked on in one place (owner's trial of 0.1.0-rc.2, built after S10) | E03-REQ-144 to 158 | INV-1, INV-5, INV-8 |
 
 ## Done when
 
@@ -291,3 +319,4 @@ A person alone or a small group completes validated studies in the browser.
 - Assumption: a value typed by a member is a fact with that member as its source, kept with its revisions like a fetched one.
 - Step for a person: the owner types the EODHD key on the "Data provider" page and fetches one real company, with few requests.
 - Decision: 2026-12-21, owner's trial of 0.1.0-rc.2 on NESN.SW, through the lead (changes E03-REQ-39 to 41 and 93): EODHD figures are trusted by default; only figures that automatic plausibility checks flag (a change above 50 % of sales or EPS, a sign change of EPS, interim periods that do not add up, a value missing inside the series, a high below the low) need a member's check and block validation, through a check panel. The study and the PDF show the last 10 fiscal years, never a year before the first one with sales or EPS; older facts stay stored. A figure typed by hand is marked everywhere with its author. Story 10 (E03-REQ-123 to 143).
+- Decision: 2026-12-21, owner's trial of 0.1.0-rc.2 on NESN.SW, through the lead: the growth chart shows sales in millions on axes fitted to the values drawn, with "One axis" (default, the NAIC grid) or "Separate axes" (sales left, per-share values right, same height per decade) chosen and saved per member, page and PDF; each judgment shows beside it the values the NAIC form uses for it, in a panel kept in view; every field and parameter has a help bubble, EN and FR. Story 11 (E03-REQ-144 to 158).

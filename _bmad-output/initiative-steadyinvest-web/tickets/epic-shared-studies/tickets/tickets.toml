@@ -138,3 +138,16 @@ hitl = false
 risk = "high"
 references = ["source — owner's trial of 0.1.0-rc.2 on NESN.SW, 2026-12-21; owner decisions", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (Facts and judgments, Validation)", "architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-4, AD-5, AD-6)"]
 refine = false
+
+[[entry]]
+id = 11
+type = "story"
+title = "The study page reads clearly and is worked on in one place"
+description = "The growth chart shows sales in millions on an axis fitted to the values drawn, with one axis or separate axes as each member chooses, and labels that never collide; the page keeps a regular spacing; each judgment shows beside it the values the NAIC form uses for it, in a panel that stays in view; every field and parameter has a help bubble in English and French; the flaky split test waits on the right signal."
+verify = "The owner opens the study of NESN.SW: the chart's curves fill its height with readable ticks, sales in millions; he switches to separate axes and drags the EPS line on the right axis; beside each judgment he reads the values it needs while the chart stays in view; a \"?\" beside each field explains it and Escape closes it."
+covers = ["E03-REQ-144", "E03-REQ-145", "E03-REQ-146", "E03-REQ-147", "E03-REQ-148", "E03-REQ-149", "E03-REQ-150", "E03-REQ-151", "E03-REQ-152", "E03-REQ-153", "E03-REQ-154", "E03-REQ-155", "E03-REQ-156", "E03-REQ-157", "E03-REQ-158"]
+after = [10]
+hitl = false
+risk = "medium"
+references = ["source — owner's trial of 0.1.0-rc.2 on NESN.SW, 2026-12-21; owner decisions", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 3 (Phone), 4 (Facts and judgments) and 6", "method — docs/method/ssg-method-spec-v1.md (§1, §3, §4, §5)"]
+refine = false
