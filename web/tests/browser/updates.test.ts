@@ -1,4 +1,4 @@
-// Anna chooses "Update now" in two windows: one run goes, the other is refused. The page lists both
+// Anna chooses "Update now" in two windows: one run goes, the other is refused or held. The page lists both
 // runs of this installation, the cause of the security that the stand-in for EODHD does not know,
 // and the calls of the day (E04-REQ-01, 02, 11, 19 and 20). Then she turns scheduling on with the
 // suggested 06:00 Europe/Zurich and reads the next run, and turns it off (E04-REQ-34, 37, 38).
@@ -69,8 +69,20 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 		const counts = windows.map((page) => page.getByText(text, { exact: true }).count());
 		return (await Promise.all(counts)).reduce((a, b) => a + b);
 	};
-	await expect.poll(() => seen(refused), { timeout: 30_000 }).toBe(1);
-	await expect.poll(() => seen(done), { timeout: 30_000 }).toBe(1);
+	// The second click is either refused by the server, or never sent: a page that already sees
+	// the run going makes its button inactive with its reason (story 4.10). Either way one run
+	// starts, which the log below counts.
+	const held = async () => {
+		const counts = windows.map((page) =>
+			page.getByText('Une mise à jour est en cours', { exact: true }).count()
+		);
+		return (await Promise.all(counts)).reduce((a, b) => a + b);
+	};
+	await expect
+		.poll(async () => (await seen(refused)) + (await held()), { timeout: 30_000 })
+		.toBeGreaterThanOrEqual(1);
+	// The page that started the run says its end; a page following it may say it too.
+	await expect.poll(() => seen(done), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
 
 	// The run of `provider.test.ts`, the run of one security of "Refresh price" in
 	// `studies.test.ts`, and this one above them.
