@@ -52,7 +52,7 @@ Built (review of 2026-12-18): the administrator's pages (Accounts, E-mail, Backu
 | **Portfolio** | 5 | Holdings (quantity, cost, value, weight, zone, stop) and cash per bank label; buy, sell, dividend, deposit, withdrawal, fee; correction by reversal |
 | **My account** | 2 (built), 3, 6 | Password, language, number format (epic 3); e-mail digest: daily (default), weekly or none (epic 6) |
 
-The AI keys and Proposals screens come in 1.1 (section 7).
+The AI keys and Proposals screens come in 1.1 (section 7). Owner, 2026-12-21: they enter 1.0, without portfolio access: « Agent keys » under « Administration », and « Proposals » in the top bar for every member (epic-local-ai-agents).
 
 Built (epic 4, story 1, 2026-12-20): « Data provider » also holds the daily call budget with the calls used today (the day of EODHD, in universal time), « Update now » and the last 30 runs: start, end, kind, securities updated, securities not updated with their causes, calls. « Update now » stays enabled during a run, so that another window reads the refusal « A run is going ».
 Built (epic 4, story 3, 2026-12-20): « Scheduled update » on « Data provider » says « Off » until « Turn on » proposes 06:00 and Europe/Zurich; once saved it shows « Every day at 06:00, time zone Europe/Zurich. » and « Next update: 21.12.2026 at 06:00. », in that zone, with « Turn off ». The run log names such a run « scheduled ».

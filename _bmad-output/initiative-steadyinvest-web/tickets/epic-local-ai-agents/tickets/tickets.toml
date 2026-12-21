@@ -1,0 +1,85 @@
+# Stories of epic-local-ai-agents, in build order. Sliced on 2026-12-21 by the lead session (Sofia), without a human, on the owner's decisions of that day.
+
+[[entry]]
+id = 1
+type = "story"
+title = "An administrator gives an agent its own key, and revokes it"
+description = "An administrator creates a key for an agent on a new \"Agent keys\" page, tied to a member and shown once; the agent proves it with \"who am I\" on `/api/v1`. A revoked key fails at its next request, a key never does more than read and propose, and every request is logged."
+verify = "The owner creates a key for a studies member, calls \"who am I\" with curl and gets the key's name and functions, revokes it, and the same call is refused; both requests appear in the key's log."
+covers = ["E07-REQ-01", "E07-REQ-02", "E07-REQ-03", "E07-REQ-04", "E07-REQ-05", "E07-REQ-06", "E07-REQ-07", "E07-REQ-08", "E07-REQ-09", "E07-REQ-10", "E07-REQ-11", "E07-REQ-12", "E07-REQ-13", "E07-REQ-14", "E07-REQ-15", "E07-REQ-16", "E07-REQ-17", "E07-REQ-18", "E07-REQ-19", "E07-REQ-20", "E07-REQ-21"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+after = ["epic-shared-studies", "epic-automatic-data"]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-1, AD-14, AD-15, AD-17, AD-20; AI and probabilistic boundaries)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Navigation and screens of 1.0)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "An agent reads the studies and the method rules through the API"
+description = "With its key, an agent or a script reads the list of studies, one study in full, its notes and the method rules on `/api/v1`, through the same `services` commands and checks as the web application. An OpenAPI description generated from the code documents the routes."
+verify = "The owner reads the studies list and one study with curl and finds the zone, the judgments and the validation that the study page shows, then opens `/api/v1/openapi.json`."
+covers = ["E07-REQ-22", "E07-REQ-23", "E07-REQ-24", "E07-REQ-25", "E07-REQ-26", "E07-REQ-27", "E07-REQ-28", "E07-REQ-29", "E07-REQ-30", "E07-REQ-31", "E07-REQ-32", "E07-REQ-33", "E07-REQ-34", "E07-REQ-35", "E07-REQ-36"]
+invariants = ["INV-1", "INV-5", "INV-13"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-1, AD-5, AD-6, AD-10, AD-14, AD-15; Consistency conventions)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (The study page)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "An agent connects through MCP and reads the same functions"
+description = "The server answers MCP on `/mcp` over the streamable HTTP transport, with the same bearer key and the same function list as `/api/v1`. Claude Code connects to it over plain HTTP and reads a study."
+verify = "The owner adds the server to Claude Code with `claude mcp add --transport http` and a bearer header, and asks it to list the studies and summarise one; the requests appear in the key's log."
+covers = ["E07-REQ-37", "E07-REQ-38", "E07-REQ-39", "E07-REQ-40", "E07-REQ-41", "E07-REQ-42", "E07-REQ-43"]
+invariants = ["INV-11", "INV-13"]
+after = [2]
+hitl = true
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-1, AD-14, AD-15, AD-20; Stack (rmcp))", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Navigation and screens of 1.0)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "An agent proposes candidates, and members accept or reject them on the Proposals page"
+description = "An agent proposes a candidate security with a symbol, the company name, its argument text and source links, never a figure. Every member sees it on a new \"Proposals\" page, labelled \"Agent's text\"; a studies member accepts it onto the watchlist or rejects it, and each decision names its author."
+verify = "The owner's script proposes `ROG.SW` with a text and a link; the owner accepts it on \"Proposals\", finds it on the watchlist and, after \"Update\", its prices; a proposal of an unknown symbol, once accepted, is reported as an unknown ticker by the update."
+covers = ["E07-REQ-44", "E07-REQ-45", "E07-REQ-46", "E07-REQ-47", "E07-REQ-48", "E07-REQ-49", "E07-REQ-50", "E07-REQ-51", "E07-REQ-52", "E07-REQ-53", "E07-REQ-54", "E07-REQ-55", "E07-REQ-56", "E07-REQ-57", "E07-REQ-58", "E07-REQ-59", "E07-REQ-60", "E07-REQ-61", "E07-REQ-62", "E07-REQ-63", "E07-REQ-64"]
+invariants = ["INV-1", "INV-4", "INV-8", "INV-13"]
+after = [3]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-1, AD-14, AD-15, AD-16; AI and probabilistic boundaries (untrusted text, limits))", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 (Navigation, Watchlist) and 5 (Words)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "An agent proposes a judgment value, and the editor accepts it under the lock"
+description = "An agent proposes a value for one of a study's numeric judgments, with its argument and sources; the study is untouched. The member who holds the study's edit hand accepts it as their own entry, shown in the history as \"proposed by agent X\", or any studies member rejects it."
+verify = "The owner's agent proposes 12 for the estimated high P/E of a study; the owner takes \"Edit\", accepts it, sees 12 in the study and \"Proposed by agent Claude laptop\" in the history; a second proposal is rejected from \"Proposals\"."
+covers = ["E07-REQ-65", "E07-REQ-66", "E07-REQ-67", "E07-REQ-68", "E07-REQ-69", "E07-REQ-70", "E07-REQ-71", "E07-REQ-72", "E07-REQ-73", "E07-REQ-74", "E07-REQ-75", "E07-REQ-76"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-8", "INV-13"]
+after = [4]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-5, AD-6, AD-8, AD-9, AD-14, AD-15)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (Facts and judgments, Proposed projection, History)"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "The manuals explain keys, the API and how to connect an agent"
+description = "The administrator manual explains keys, the request log, the API and the connection of Claude Code, Claude Desktop and a script, and says that a key travels in clear over plain HTTP; the user manual explains the \"Proposals\" page. The owner then connects one agent through MCP and one script through the API."
+verify = "On his installation, the owner follows the manual: one agent through MCP and one script through the API each submit a proposal, and he accepts one and rejects the other."
+covers = ["E07-REQ-77", "E07-REQ-78", "E07-REQ-79", "E07-REQ-80", "E07-REQ-81", "E07-REQ-82", "E07-REQ-83", "E07-REQ-84"]
+invariants = ["INV-8", "INV-11"]
+after = [5]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-15, AD-20; Structural seed and operations (Network))", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 7 (What this document leaves to later)"]
+refine = true
