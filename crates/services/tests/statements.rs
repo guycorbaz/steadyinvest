@@ -673,6 +673,49 @@ async fn statements_wait_for_the_split_feed_and_a_refused_plan_ends_their_phase(
     here.db.remove().await;
 }
 
+/// E04-REQ-61 (review of PR #333, B10) — a transient answer 500 of `/fundamentals` says nothing
+/// lasting of the ticker: its statements are asked again at the next run, where an answer 404
+/// waits its 7 days.
+#[tokio::test]
+async fn a_failing_provider_retries_the_statements_and_an_unknown_ticker_waits_a_week() {
+    let here = here().await.with_key().await;
+    for ticker in ["FIVE.SW", "GONE.SW"] {
+        here.eodhd
+            .serve(ticker, company(&FIVE, &[], &[]), yearly_bars());
+        fetch(&here, &here.anna, ticker).await;
+    }
+    a_week_later(&here);
+    here.eodhd.fail_fundamentals("FIVE.SW", Some(500));
+    here.eodhd.fail_fundamentals("GONE.SW", Some(404));
+    let run = here.update().await;
+    let statements: Vec<_> = run
+        .failed
+        .iter()
+        .filter(|f| f.phase == "statements")
+        .map(|f| (f.symbol.as_str(), f.cause.as_str()))
+        .collect();
+    assert_eq!(
+        statements,
+        [("FIVE.SW", "provider_error"), ("GONE.SW", "unknown_ticker")]
+    );
+    for ticker in ["FIVE.SW", "GONE.SW"] {
+        here.eodhd.fail_fundamentals(ticker, None);
+    }
+    here.clock.advance(SignedDuration::from_hours(24));
+    here.update().await;
+    assert_eq!(
+        fundamentals_asked(&here, "FIVE.SW"),
+        3,
+        "asked again a day later"
+    );
+    assert_eq!(
+        fundamentals_asked(&here, "GONE.SW"),
+        2,
+        "an answer about the ticker"
+    );
+    here.db.remove().await;
+}
+
 /// E04-REQ-53 — the currency of the statements that a run brings counts as in use: the next run
 /// asks its rate to CHF.
 #[tokio::test]

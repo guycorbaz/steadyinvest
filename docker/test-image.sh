@@ -28,10 +28,13 @@ export PROVIDER_KEY=TestKey.only-for-this-test-9c4e
 
 compose() { docker compose --env-file /dev/null -p "$project" "${compose_files[@]}" "$@"; }
 compose_files=(-f compose.yaml -f "$files/eodhd.yaml")
+# The real providers lead nowhere from the container either: the /etc/hosts of the machine does
+# not reach it.
 cat >"$files/eodhd.yaml" <<END
 services:
   server:
     environment: { STEADYINVEST_EODHD_ADDRESS: "http://eodhd" }
+    extra_hosts: ["eodhd.com:127.0.0.1", "api.twelvedata.com:127.0.0.1"]
 END
 cp -r eodhd-stand-in "$EODHD_ANSWERS"
 # The last sessions of EXMPL.SW and SPLT.SW, two days and one day before today in universal time:

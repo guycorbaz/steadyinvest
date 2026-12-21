@@ -250,6 +250,15 @@ impl Cause {
         }
     }
 
+    /// Whether a failed statements request still counts as their weekly reading (E04-REQ-61): a
+    /// lasting answer about the ticker (unknown, not in the plan, unreadable, no data) costs its 11
+    /// calls once a week. Any other status (`provider_error`, a 5xx among them) says nothing lasting:
+    /// the statements are asked again at the next run, as after a network failure (review of PR
+    /// #333, B10).
+    fn answers_for_the_statements(self) -> bool {
+        self.answers_for_the_ticker() && self != Self::ProviderError
+    }
+
     fn of(error: &IngestionError) -> Self {
         let IngestionError::Provider(error) = error else {
             return Self::UnreadableAnswer;
@@ -571,7 +580,7 @@ impl Work {
             if !self.job.statements_daily().await.map_err(&failure)? {
                 let answered: Vec<&str> = Cause::ALL
                     .into_iter()
-                    .filter(|c| c.answers_for_the_ticker())
+                    .filter(|c| c.answers_for_the_statements())
                     .map(Cause::code)
                     .collect();
                 let fetched = self
