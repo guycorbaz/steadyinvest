@@ -226,7 +226,7 @@ A person alone or a small group completes validated studies in the browser.
 
 #### Growth chart
 
-- **E03-REQ-144 — Sales in millions:** The growth chart, its legend, its table for screen readers, the yearly figures table of the page and the PDF shall show sales in millions and say "millions"; the stored values and every calculation shall keep full units.
+- **E03-REQ-144 — Sales in millions:** The growth chart, its axis title, its legend, its table of values and the PDF shall show sales in millions and say "millions"; the stored values, the figures grid where members type and every calculation shall keep full units.
 - **E03-REQ-145 — Fitted axis:** Each axis of the growth chart shall cover the values it draws over the ten-year window and the horizon (history, growth lines, guide fan), from the 1-2-5 tick at or below the lowest to the 1-2-5 tick at or above the highest.
 - **E03-REQ-146 — Ticks without overlap:** The ticks of each axis shall be the NAIC 1, 2 and 5 of each decade; a label that would come closer than the minimum vertical gap to a label kept shall be left out, and no label shall be cut off.
 - **E03-REQ-147 — One axis or separate axes:** A member shall choose "One axis" or "Separate axes" beside the chart; with separate axes, sales shall be on the left axis and the per-share values (earnings per share, prices) on the right axis, each fitted; the choice shall be saved for that member and apply to the page and the PDF.

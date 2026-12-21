@@ -105,6 +105,10 @@ test('a waiting split suspends its security until a member rejects it', async ({
 	await other.getByRole('dialog').getByRole('button', { name: 'Rejeter' }).click();
 	await expect(said(other)).toContainText('HAND.SW');
 	await expect(said(other)).toBeFocused();
+	// E03-REQ-158 — the message is said first, then the list is read again: wait for that read
+	// (one split left) before reading its text, which a strict locator would refuse at once
+	// while the rejected split is still shown.
+	await expect(splits(other)).toHaveCount(1);
 	await expect(splits(other)).toContainText(french);
 	await question.getByRole('button', { name: 'Rejeter' }).click();
 	const gone = "Ce split n'attend plus de décision.";
