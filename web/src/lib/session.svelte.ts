@@ -11,6 +11,8 @@ class Session {
 	notice = $state<server.Refusal | null>(null);
 	/** Someone has just signed in: the page gives them the focus. */
 	arrived = $state(false);
+	/** Asked before signing out, by a page that shows something it cannot show again. */
+	mayLeave: (() => boolean) | null = null;
 	/** The language a visitor chose before signing in. */
 	#chosen: Language | null = null;
 
@@ -46,6 +48,7 @@ class Session {
 	}
 
 	async signOut(): Promise<void> {
+		if (this.mayLeave && !this.mayLeave()) return;
 		this.notice = null;
 		try {
 			await server.signOut();
