@@ -23,6 +23,8 @@ tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+steadyinvest-core = { workspace = true }
+rust_decimal = { workspace = true }
 steadyinvest-store = { workspace = true, features = ["testing"] }
 steadyinvest-ingestion = { workspace = true, features = ["testing"] }
 tower = { workspace = true }

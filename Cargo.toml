@@ -67,6 +67,8 @@ getrandom = "0.4"
 lettre = { version = "0.11.26", default-features = false, features = ["aws-lc-rs", "builder", "rustls-native-certs", "smtp-transport", "tokio1", "tokio1-rustls"] }
 # Finds a password that a mail server repeats in encoded form.
 base64 = "0.22"
+# The OpenAPI description of `/api/v1`, generated from the types that the agents read.
+utoipa = "6.0.0"
 # The catalogue of texts on the server's side, for e-mail.
 fluent-bundle = "0.16"
 unic-langid = "0.9"

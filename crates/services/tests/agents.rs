@@ -152,7 +152,15 @@ async fn a_key_follows_its_member_at_once() {
     let first = me().await;
     assert_eq!((&*first.key, &*first.member), ("Claude laptop", "Ben"));
     assert_eq!(first.access_level, AccessLevel::Studies);
-    assert_eq!(first.functions, ["who_am_i"]);
+    // E07-REQ-22 to 27 — every function reads, at every level.
+    let all = [
+        "who_am_i",
+        "list_studies",
+        "read_study",
+        "read_notes",
+        "read_method_rules",
+    ];
+    assert_eq!(first.functions, all);
     for level in [AccessLevel::ReadOnly, AccessLevel::Administrator] {
         services.set_access_level(&anna, ben, level).await.unwrap();
         assert_eq!(me().await.access_level, level);
@@ -342,7 +350,7 @@ async fn the_log_shows_the_latest_and_keeps_a_bounded_number() {
     }
     let now = steadyinvest_services::Clock::now(clock.as_ref());
     let served = AgentAnswer {
-        function: Some(AgentFunction::WhoAmI),
+        function: Some(AgentFunction::WhoAmI.name()),
         status: 200,
         refusal: None,
     };

@@ -5,13 +5,18 @@
 //! SHA-256 of the whole key: a fast hash is enough, as nobody can guess such a secret.
 
 use crate::accounts::{checked_name, new_token};
+use crate::agent_reads::{NotesAnswer, StudiesAnswer, StudyAnswer};
+use crate::method_rules::MethodRules;
 use crate::secret::sha256;
 use crate::{AccessLevel, Agent, Caller, Member, Permission, Refusal, Services};
 use jiff::{SignedDuration, Timestamp};
+use serde::{Serialize, Serializer};
 use std::collections::{HashMap, VecDeque};
 use std::sync::PoisonError;
 use steadyinvest_store::{AgentRequest, KeyChange, NewAgentKey};
 use subtle::ConstantTimeEq;
+use utoipa::ToSchema;
+use utoipa::openapi::{RefOr, Schema};
 use uuid::Uuid;
 
 /// How every key starts, so that a person or a scanner of secrets recognises one.
@@ -27,25 +32,193 @@ pub const REQUESTS_KEPT: i64 = 10_000;
 /// The older lines of a key are removed at its first request after a start, then once in so many.
 const PURGE_EVERY: u64 = 100;
 
-/// Everything that an agent may ask, the same list for `/api/v1` and `/mcp` (AD-15).
+/// Everything that an agent may ask, the same list for `/api/v1` and `/mcp` (AD-15). Both surfaces
+/// offer each function by [`Self::name`] with [`Self::description`], [`Self::inputs`] and
+/// [`Self::answer_schema`], read what an agent sends with [`Self::call`], and run it with
+/// [`Services::agent_call`]: a surface decides nothing of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentFunction {
     WhoAmI,
+    ListStudies,
+    ReadStudy,
+    ReadNotes,
+    ReadMethodRules,
+}
+
+/// A value that a function needs. Each one is the identifier of a study so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentInput {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// As in a JSON schema.
+    pub format: &'static str,
+}
+
+const STUDY_ID: AgentInput = AgentInput {
+    name: "id",
+    description: "The identifier of a study, as list_studies gives it.",
+    format: "uuid",
+};
+
+/// What an agent asks, its inputs read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentCall {
+    WhoAmI,
+    ListStudies,
+    ReadStudy(Uuid),
+    ReadNotes(Uuid),
+    ReadMethodRules,
+}
+
+/// What a function answers: one typed document, its fields in the order that reads best.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum AgentReading {
+    WhoAmI(WhoAmI),
+    Studies(StudiesAnswer),
+    Study(Box<StudyAnswer>),
+    Notes(NotesAnswer),
+    MethodRules(MethodRules),
+}
+
+/// The schemas that a document refers to, by name, in JSON.
+pub type Schemas = serde_json::Map<String, serde_json::Value>;
+
+/// The schema of `T` in JSON, and into `named` those that it refers to. An answer always holds each
+/// of its fields, `null` when there is nothing to say: all are required. A description stands
+/// beside its field, in one paragraph.
+fn schema_of<T: ToSchema>(named: &mut Schemas) -> serde_json::Value {
+    let mut others = Vec::new();
+    T::schemas(&mut others);
+    for (name, schema) in others {
+        named.insert(name, tidy(schema));
+    }
+    tidy(T::schema())
+}
+
+fn tidy(schema: RefOr<Schema>) -> serde_json::Value {
+    let mut schema = schema;
+    if let RefOr::T(Schema::Object(object)) = &mut schema {
+        object.required = object.properties.keys().cloned().collect();
+    }
+    let mut value = serde_json::to_value(schema).unwrap_or_default();
+    lift_descriptions(&mut value);
+    value
+}
+
+/// A nullable field is `oneOf` its type and `null`: its description goes up to the field itself.
+/// The line breaks of a comment are no paragraphs.
+fn lift_descriptions(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::Object(object) => {
+            let lifted = object
+                .get_mut("oneOf")
+                .and_then(Value::as_array_mut)
+                .and_then(|choices| {
+                    choices
+                        .iter_mut()
+                        .find_map(|c| c.as_object_mut()?.remove("description"))
+                });
+            if let Some(description) = lifted {
+                object.entry("description").or_insert(description);
+            }
+            if let Some(Value::String(text)) = object.get_mut("description") {
+                *text = text
+                    .split("\n\n")
+                    .map(|p| p.replace('\n', " "))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+            }
+            object.values_mut().for_each(lift_descriptions);
+        }
+        Value::Array(items) => items.iter_mut().for_each(lift_descriptions),
+        _ => {}
+    }
 }
 
 impl AgentFunction {
-    pub const ALL: [Self; 1] = [Self::WhoAmI];
+    pub const ALL: [Self; 5] = [
+        Self::WhoAmI,
+        Self::ListStudies,
+        Self::ReadStudy,
+        Self::ReadNotes,
+        Self::ReadMethodRules,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::WhoAmI => "who_am_i",
+            Self::ListStudies => "list_studies",
+            Self::ReadStudy => "read_study",
+            Self::ReadNotes => "read_notes",
+            Self::ReadMethodRules => "read_method_rules",
+        }
+    }
+
+    /// For the agent that chooses a function.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::WhoAmI => {
+                "Tells which key this is, for which member it reads, and the functions it may use."
+            }
+            Self::ListStudies => {
+                "Lists every study with its state, its zone and upside/downside ratio at the latest known price, its latest validation and who is editing it. Start here to find a study."
+            }
+            Self::ReadStudy => {
+                "Gives one study in full: yearly figures with their source, the judgments of the members and what is only proposed, the verdict and why it is provisional, the latest validation, sections 1 to 5, and the data that wait."
+            }
+            Self::ReadNotes => {
+                "Gives the notes of one study with their authors, and the concerns that are still open."
+            }
+            Self::ReadMethodRules => {
+                "Gives the rules of the NAIC method that steadyinvest applies: formulas, zones, warnings and what a validation needs, with the pages of the SSG Handbook. Read it before you interpret a study."
+            }
+        }
+    }
+
+    pub fn inputs(self) -> &'static [AgentInput] {
+        match self {
+            Self::ReadStudy | Self::ReadNotes => &[STUDY_ID],
+            Self::WhoAmI | Self::ListStudies | Self::ReadMethodRules => &[],
         }
     }
 
     fn needs(self) -> Permission {
         match self {
             Self::WhoAmI => Permission::KnowOneself,
+            Self::ListStudies | Self::ReadStudy | Self::ReadNotes | Self::ReadMethodRules => {
+                Permission::ReadStudies
+            }
         }
+    }
+
+    /// The schema of the answer, and into `named` those that it refers to.
+    pub fn answer_schema(self, named: &mut Schemas) -> serde_json::Value {
+        match self {
+            Self::WhoAmI => schema_of::<WhoAmI>(named),
+            Self::ListStudies => schema_of::<StudiesAnswer>(named),
+            Self::ReadStudy => schema_of::<StudyAnswer>(named),
+            Self::ReadNotes => schema_of::<NotesAnswer>(named),
+            Self::ReadMethodRules => schema_of::<MethodRules>(named),
+        }
+    }
+
+    /// Read the inputs, given by name as an agent sent them.
+    pub fn call<'a>(self, given: impl Fn(&str) -> Option<&'a str>) -> Result<AgentCall, Refusal> {
+        let study = || {
+            let id = given(STUDY_ID.name).and_then(|id| Uuid::try_parse(id).ok());
+            id.ok_or(Refusal::InvalidInput {
+                name: STUDY_ID.name,
+            })
+        };
+        Ok(match self {
+            Self::WhoAmI => AgentCall::WhoAmI,
+            Self::ListStudies => AgentCall::ListStudies,
+            Self::ReadStudy => AgentCall::ReadStudy(study()?),
+            Self::ReadNotes => AgentCall::ReadNotes(study()?),
+            Self::ReadMethodRules => AgentCall::ReadMethodRules,
+        })
     }
 }
 
@@ -98,20 +271,34 @@ pub struct AgentArrival {
     pub recorded: bool,
 }
 
-/// How a request ended. No function: its address is none of an agent's.
+/// How a request ended.
 #[derive(Debug, Clone, Copy)]
 pub struct AgentAnswer {
-    pub function: Option<AgentFunction>,
+    /// The name of an [`AgentFunction`], or of a document that needs no key. `None`: the address is
+    /// none of an agent's.
+    pub function: Option<&'static str>,
     pub status: u16,
     pub refusal: Option<&'static str>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// The key itself, and what it opens.
+#[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct WhoAmI {
+    /// The name that an administrator gave to the key.
     pub key: String,
+    /// The member for whom this key reads.
     pub member: String,
+    /// The level of that member. One of: `read_only`, `studies`, `administrator`. A key only reads
+    /// and proposes, whatever the level.
+    #[serde(serialize_with = "as_code")]
+    #[schema(value_type = String)]
     pub access_level: AccessLevel,
+    /// The names of the functions that this key may use now.
     pub functions: Vec<&'static str>,
+}
+
+fn as_code<S: Serializer>(level: &AccessLevel, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(level.code())
 }
 
 /// When the requests of the last minute were served, by key; without a known key, all together. In
@@ -313,7 +500,7 @@ impl Services {
         self.store
             .record_agent_request(&AgentRequest {
                 key,
-                function: answer.function.map(|f| f.name().to_string()),
+                function: answer.function.map(str::to_string),
                 at,
                 status: answer.status,
                 refusal: answer.refusal.map(str::to_string),
@@ -332,6 +519,35 @@ impl Services {
             }
         }
         Ok(())
+    }
+
+    /// Run what an agent asks (E07-REQ-22 to 27, 35): the commands of the web application, with
+    /// their permission checks. An agent reads one word for whatever does not exist (E07-REQ-32).
+    pub async fn agent_call(
+        &self,
+        caller: &Caller,
+        call: AgentCall,
+    ) -> Result<AgentReading, Refusal> {
+        let read = match call {
+            AgentCall::WhoAmI => self.who_am_i(caller).map(AgentReading::WhoAmI),
+            AgentCall::ListStudies => self
+                .studies(caller)
+                .await
+                .map(|s| AgentReading::Studies(s.into())),
+            AgentCall::ReadStudy(id) => self
+                .study(caller, id)
+                .await
+                .map(|s| AgentReading::Study(Box::new((&s).into()))),
+            AgentCall::ReadNotes(id) => self
+                .notes(caller, id)
+                .await
+                .map(|n| AgentReading::Notes(NotesAnswer::of(id, n))),
+            AgentCall::ReadMethodRules => self.method_rules(caller).map(AgentReading::MethodRules),
+        };
+        read.map_err(|refusal| match refusal {
+            Refusal::UnknownStudy => Refusal::NotFound,
+            other => other,
+        })
     }
 
     /// E07-REQ-20

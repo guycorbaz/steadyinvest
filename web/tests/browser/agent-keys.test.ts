@@ -181,7 +181,7 @@ test('E07-REQ-06, 07, 17, 18 — the agent is served, then refused, and each req
 		key: 'Claude laptop',
 		member: 'Hugo',
 		access_level: 'studies',
-		functions: ['who_am_i']
+		functions: ['who_am_i', 'list_studies', 'read_study', 'read_notes', 'read_method_rules']
 	});
 	expect((await ask()).body.code).toBe('not_signed_in');
 	// A session is no key, and a key no session.

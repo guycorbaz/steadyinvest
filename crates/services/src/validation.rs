@@ -163,41 +163,48 @@ pub enum Blocker {
 }
 
 impl Blocker {
+    /// The code of what blocks.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Blocker::WaitingSplit { .. } => "waiting_split",
+            Blocker::Review => "review",
+            Blocker::Suspicious { .. } => "suspicious",
+            Blocker::ToReview { .. } => "to_review",
+            Blocker::Missing { .. } => "missing",
+            Blocker::Proposed { .. } => "proposed",
+            Blocker::EmptyJudgment { .. } => "empty_judgment",
+            Blocker::Rationale => "rationale",
+            Blocker::StalePrice => "stale_price",
+            Blocker::MissingPrice => "missing_price",
+            Blocker::FewYears => "few_years",
+            Blocker::Currency { .. } => "currency",
+            Blocker::NoFigures => "no_figures",
+            Blocker::NotFull => "not_full",
+            Blocker::AlreadyValidated => "already_validated",
+        }
+    }
+
     /// A code and the values of its place; the page writes the sentence (AD-16).
     pub fn json(&self) -> Value {
-        match self {
+        let mut value = match self {
             Blocker::WaitingSplit { date, new, old } => {
-                json!({ "kind": "waiting_split", "date": date, "new_shares": new, "old_shares": old })
+                json!({ "date": date, "new_shares": new, "old_shares": old })
             }
-            Blocker::Review => json!({ "kind": "review" }),
-            Blocker::Suspicious { figure, year } => {
-                json!({ "kind": "suspicious", "figure": figure, "year": year })
+            Blocker::Suspicious { figure, year }
+            | Blocker::ToReview { figure, year }
+            | Blocker::Missing { figure, year } => json!({ "figure": figure, "year": year }),
+            Blocker::Proposed { field } | Blocker::EmptyJudgment { field } => {
+                json!({ "field": field })
             }
-            Blocker::ToReview { figure, year } => {
-                json!({ "kind": "to_review", "figure": figure, "year": year })
-            }
-            Blocker::Missing { figure, year } => {
-                json!({ "kind": "missing", "figure": figure, "year": year })
-            }
-            Blocker::Proposed { field } => json!({ "kind": "proposed", "field": field }),
-            Blocker::EmptyJudgment { field } => {
-                json!({ "kind": "empty_judgment", "field": field })
-            }
-            Blocker::Rationale => json!({ "kind": "rationale" }),
-            Blocker::StalePrice => json!({ "kind": "stale_price" }),
-            Blocker::MissingPrice => json!({ "kind": "missing_price" }),
-            Blocker::FewYears => json!({ "kind": "few_years" }),
             Blocker::Currency {
                 figure,
                 year,
                 currency,
-            } => {
-                json!({ "kind": "currency", "figure": figure, "year": year, "currency": currency })
-            }
-            Blocker::NoFigures => json!({ "kind": "no_figures" }),
-            Blocker::NotFull => json!({ "kind": "not_full" }),
-            Blocker::AlreadyValidated => json!({ "kind": "already_validated" }),
-        }
+            } => json!({ "figure": figure, "year": year, "currency": currency }),
+            _ => json!({}),
+        };
+        value["kind"] = json!(self.kind());
+        value
     }
 }
 

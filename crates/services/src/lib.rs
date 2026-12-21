@@ -2,6 +2,7 @@
 
 mod access;
 mod accounts;
+mod agent_reads;
 mod agents;
 mod backups;
 mod calls;
@@ -11,6 +12,7 @@ mod entry;
 mod form;
 mod mail;
 mod members;
+mod method_rules;
 mod new_data;
 mod notes;
 mod pdf;
@@ -29,9 +31,10 @@ mod validation;
 
 pub use access::{AccessLevel, Agent, Caller, Permission};
 pub use accounts::{ChartAxes, Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
+pub use agent_reads::{NotesAnswer, StudiesAnswer, StudyAnswer};
 pub use agents::{
-    AgentAnswer, AgentArrival, AgentFunction, AgentKeys, KEY_MARK, ListedKey, NewKey,
-    REQUESTS_A_MINUTE, REQUESTS_KEPT, REQUESTS_SHOWN, WhoAmI,
+    AgentAnswer, AgentArrival, AgentCall, AgentFunction, AgentInput, AgentKeys, AgentReading,
+    KEY_MARK, ListedKey, NewKey, REQUESTS_A_MINUTE, REQUESTS_KEPT, REQUESTS_SHOWN, Schemas, WhoAmI,
 };
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
@@ -46,6 +49,7 @@ pub use form::{
 };
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
+pub use method_rules::MethodRules;
 pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
@@ -211,6 +215,12 @@ pub enum Refusal {
     NotFollowed,
     #[error("no such study")]
     UnknownStudy,
+    /// What an agent asks for does not exist, whatever it is (E07-REQ-32).
+    #[error("nothing under this address")]
+    NotFound,
+    /// An agent gave no value, or an unreadable one, for this input.
+    #[error("the input {name} cannot be read")]
+    InvalidInput { name: &'static str },
     #[error("no such section")]
     UnknownSection,
     #[error("not a currency code")]
