@@ -73,7 +73,10 @@ test('a member creates a study from a fetch and reads it as the form', async ({ 
 
 	// The fold state is kept for this member, after signing out.
 	await page.getByRole('button', { name: '3. Historique cours / bénéfice' }).click();
-	await expect(page.getByText(/^C\/B moyen .* · C\/B actuel/)).toBeVisible();
+	// Story 3.12: each C/B of the summary is followed by its full form for screen readers.
+	await expect(
+		page.getByText(/^C\/B \(cours ÷ bénéfice par action\) moyen .* · C\/B \(cours ÷ bénéfice par action\) actuel/)
+	).toBeVisible();
 	await page.getByRole('button', { name: 'Se déconnecter' }).click();
 	await page.getByLabel('Nom').fill('Anna');
 	await page.getByLabel('Mot de passe').fill(PASSWORD);
