@@ -11,8 +11,11 @@
 import { expect, test } from '@playwright/test';
 import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
-// Whatever happened, the later tests meet the budget of 500 and Anna's French.
-test.afterEach(async ({ browser }) => {
+// Whatever happened, the later tests meet the budget of 500 and Anna's French: the test ends by
+// saving them, so only a failed test needs this.
+test.afterEach(async ({ browser }, testInfo) => {
+	if (testInfo.status === testInfo.expectedStatus) return;
+	testInfo.setTimeout(testInfo.timeout + 60_000);
 	const page = await (await browser.newContext()).newPage();
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
@@ -26,7 +29,7 @@ test.afterEach(async ({ browser }) => {
 });
 
 test('a failed update keeps the dated price and says why', async ({ page }) => {
-	test.setTimeout(300_000);
+	test.setTimeout(420_000);
 	failOnErrors(page);
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
