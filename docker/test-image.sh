@@ -18,6 +18,7 @@ https=https://localhost:$https_port
 export STEADYINVEST_PUBLIC_ADDRESS=$http
 export STEADYINVEST_BACKUPS=$files/backups
 export DOWNLOADS=$files/downloads
+export AGENT_KEY_FILE=$files/agent-key
 # A copy, so that a browser test changes a split feed between two requests.
 export EODHD_ANSWERS=$files/eodhd-stand-in
 unset STEADYINVEST_DATABASE_PASSWORD
@@ -199,6 +200,9 @@ compose exec -T database psql -q -v ON_ERROR_STOP=1 -U steadyinvest steadyinvest
    (SELECT id FROM securities WHERE symbol = 'JMP.SW')" >/dev/null || fail "stale price"
 browse "$http" stale
 
+echo "An administrator gives an agent its key and revokes it; the agent is refused at once"
+browse "$http" agent-keys
+
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.
 zone() {
@@ -345,6 +349,9 @@ echo "No password is in the logs"
 [[ $all == *"a security is not updated"* ]] || fail "this check sees no failed update"
 [[ $all != *"api_token"* ]] || fail "request address in the log"
 [[ $all == *"the key of the data provider is saved"* ]] || fail "this check sees no saved key"
+agent_key=$(cat "$AGENT_KEY_FILE") && [ -n "${agent_key##*_}" ] || fail "no key of an agent"
+[[ $all == *"/api/v1/who-am-i"* ]] || fail "this check sees no request of an agent"
+[[ $all != *"${agent_key##*_}"* ]] || fail "key of an agent in the log"
 [[ $all != *"$TEMPORARY_PASSWORD"* ]] || fail "temporary password in the log"
 [[ $all != *@example.org* ]] || fail "e-mail address in the log"
 [[ ${all,,} != *"correct horse"* ]] || fail "member password in the log"

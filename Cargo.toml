@@ -47,6 +47,8 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 # holds no tzdata, and the installation's time zone must be found there (epic 4, story 3).
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-always"] }
 sha2 = "0.11"
+# Compares the hash of an agent's key in constant time.
+subtle = "2.6"
 # Write-only PDF backend (`report` crate): low-level PDF byte writer, pure-Rust, few leaf deps, no PDF
 # parser → no untrusted-parse advisory.
 pdf-writer = "0.16"

@@ -66,3 +66,4 @@ Verify: The owner adds the server to Claude Code with `claude mcp add --transpor
 - Assumption: the server runs the transport without long-lived sessions where rmcp allows it, so that a restart costs an agent only a new `initialize`.
 - Step for a person: the owner connects Claude Code from his own machine; builders test with an MCP client in the test suite, never with the owner's key.
 - Check beyond the criteria (high risk): a test sends each tool name of the list with a key of each level and proves that no tool reaches a writing `services` command other than the proposals.
+- From story 1: /mcp already stands behind the gate of server::agents (key, origin, pace, log) and answers not_found; replace that fallback. The gate logs a function from the address, so an MCP call must give it the tool called. /.well-known/oauth-* answers the web page with 200: some MCP clients look there.

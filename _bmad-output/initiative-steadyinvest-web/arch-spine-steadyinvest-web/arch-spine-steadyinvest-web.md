@@ -185,6 +185,7 @@ flowchart TD
 - **Rule:** The web application uses `/app/*` with a session cookie. Agents use `/api/v1/*` or `/mcp` with a key. `/app` refuses keys.
 - **Rule:** `/api/v1` and `/mcp` expose the same list of functions. A breaking change creates `/api/v2`.
 - **Rule:** An agent key carries its portfolio level: none, weights or full (INV-14). `services` logs each portfolio read.
+- **Built (epic 7, story 1, 2026-12-21):** one gate (`server::agents`) stands before every address under `/api/v1` and `/mcp`, unknown ones included; `/mcp` answers `not_found` behind it until story 3. A key is `steadyinvest_<id>_<256 random bits>`; the database holds the SHA-256 of the whole value, compared in constant time. `Caller::Agent` carries the member read at each request, and `Permission::open_to_agents` lists what a key may do, whatever the level. An `Origin` other than the public address of the settings is refused, for every method; `Host` and forwarded headers are not read, so a proxy changes nothing. The pace counts by key, in memory. Each request leaves a line in `agent_requests` (key, function or none, moment, status, refusal code; never the address asked) before its answer leaves; the last 10,000 of each key and the last 10,000 without a known key are kept. Requests without a known key share one pace of 60 a minute, past which they get 429 and one line in all. The log of the server cuts a path where a key would start.
 
 ### AD-16 — Codes in the server, sentences in the catalogue
 - **Binds:** all

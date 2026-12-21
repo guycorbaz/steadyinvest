@@ -41,6 +41,10 @@ test('the names put together at run time exist', () => {
 	expect(codes('RunKind')).toContain('manual');
 	levels.push(...codes('Cause').map((code) => `cause-${code}`));
 	levels.push(...codes('RunKind').map((code) => `runs-kind-${code}`));
+	const agents = read('../crates/services/src/agents.rs');
+	const functions = [...agents.matchAll(/Self::\w+ => "(\w+)"/g)].map((m) => m[1]!);
+	expect(functions).toContain('who_am_i');
+	levels.push(...functions.map((code) => `agent-function-${code.replaceAll('_', '-')}`));
 	const languages = globSync('*', { cwd: '../locales' }).map((code) => `language-${code}`);
 	expect(languages).toHaveLength(2);
 	expect([...levels, ...languages].filter((id) => !texts.has(id))).toEqual([]);

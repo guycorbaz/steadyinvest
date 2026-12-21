@@ -234,7 +234,10 @@ async fn restore(settings: Result<Settings, Vec<String>>, name: &str) -> ExitCod
     match try_restore(&settings.backups(), name).await {
         Ok(()) => {
             println!(
-                "The backup is restored. Start the server: it updates the database if needed."
+                "The backup is restored. Agent keys are as they were at its date: a key revoked since \
+                 then is active again.\nStart the server: it updates the database if needed. Before \
+                 you let agents and members back in, open Agent keys and revoke again every key that \
+                 must not work."
             );
             ExitCode::SUCCESS
         }

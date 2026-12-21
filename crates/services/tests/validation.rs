@@ -708,7 +708,7 @@ async fn every_golden_case_that_nothing_blocks_is_validated_and_stays_validated(
         .filter(|p| p.extension().is_some_and(|e| e == "json"))
         .collect();
     files.sort();
-    let Caller::Member(anna) = &here.anna;
+    let anna = here.anna.member();
     let anna_id = anna.id;
     let mut done = Vec::new();
     for (n, file) in files.iter().enumerate() {

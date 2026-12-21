@@ -277,7 +277,7 @@ async fn the_chart_axes_follow_each_readers_own_choice() {
         .await
         .unwrap();
     let bob = caller(&here.services, &token).await;
-    let Caller::Member(me) = &bob;
+    let me = bob.member();
     assert_eq!(me.chart_axes, ChartAxes::Separate);
     let separate = here.services.study_pdf(&bob, id).await.unwrap();
     assert!(writes(&separate.bytes, "Two logarithmic scales"));

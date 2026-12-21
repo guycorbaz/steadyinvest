@@ -7,12 +7,14 @@ use sqlx::{AssertSqlSafe, Connection, PgConnection};
 
 /// What the application may do beyond reading and adding records. A table that is not listed is
 /// history: a new table is protected until someone lists it here.
-const CHANGEABLE: [(&str, &str); 4] = [
+const CHANGEABLE: [(&str, &str); 5] = [
     ("members", "UPDATE"),
     ("sessions", "UPDATE, DELETE"),
     ("sign_in_failures", "DELETE"),
     // A member's preference, not a record.
     ("study_folds", "UPDATE"),
+    // A log with a bounded size: the older lines go (E07-REQ-17).
+    ("agent_requests", "DELETE"),
 ];
 
 /// What the job may add to, beyond reading (AD-7, E04-REQ-16): a table that is not listed is
@@ -37,7 +39,8 @@ const JOB_WRITES: [&str; 12] = [
 ];
 
 /// What the job has no reason to read.
-const JOB_BLIND: &str = "members, sessions, sign_in_failures";
+const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_key_revocations, \
+                         agent_requests";
 
 /// A role with the password that this start gave it.
 pub(crate) struct Role {

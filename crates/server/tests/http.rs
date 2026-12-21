@@ -315,6 +315,19 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
         ),
         ("POST", one("password"), json!({}), admin),
         ("POST", one("close"), json!({}), admin),
+        ("GET", app("agent-keys"), json!({}), admin),
+        (
+            "POST",
+            app("agent-keys"),
+            json!({ "name": "Claude", "member": member }),
+            admin,
+        ),
+        (
+            "POST",
+            format!("/app/agent-keys/{member}/revocation"),
+            json!({}),
+            admin,
+        ),
         ("GET", app("mail"), json!({}), admin),
         ("PUT", app("mail"), mail, admin),
         (
@@ -572,6 +585,51 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
     );
     let studies = here.get("/app/studies", &admin).await;
     assert_eq!(studies.body, json!({ "studies": [] }));
+    here.db.remove().await;
+}
+
+/// E07-REQ-11, 13, INV-13 — the key of an administrator opens no command of the web application, and
+/// none of them exists under `/api/v1`.
+#[tokio::test]
+async fn a_key_reaches_no_command_of_the_web_application() {
+    let here = Installation::at(HOME).await;
+    let admin = here.set_up().await.session();
+    let id = here.get("/app/members", &admin).await.body["members"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ask = async |key: &str, method: &str, path: &str, body: &Value| {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", HOME)
+            .header("authorization", format!("Bearer {key}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        here.ask(request).await
+    };
+    // A key for so many commands: none of them reaches the pace of one minute.
+    for (i, some) in commands(&id).chunks(50).enumerate() {
+        let body = json!({ "name": format!("Claude {i}"), "member": id });
+        let made = here.send("POST", "/app/agent-keys", &admin, body).await;
+        assert_eq!(made.status, StatusCode::OK);
+        assert_eq!(made.headers["cache-control"], "no-store");
+        let key = made.body["value"].as_str().unwrap();
+        let state = ask(key, "GET", "/app/state", &json!({})).await;
+        assert_eq!(state.body["member"], Value::Null);
+        for (method, path, body, level) in some {
+            if level.is_some() {
+                let got = ask(key, method, path, body).await;
+                assert_eq!(got.body["code"], "not_signed_in", "{method} {path}");
+            }
+            let outside = path.replacen("/app/", "/api/v1/", 1);
+            let got = ask(key, method, &outside, body).await;
+            assert_eq!(got.body["code"], "not_found", "{method} {outside}");
+        }
+    }
+    let members = here.get("/app/members", &admin).await;
+    assert_eq!(members.body["members"].as_array().unwrap().len(), 1);
     here.db.remove().await;
 }
 
