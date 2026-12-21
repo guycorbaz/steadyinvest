@@ -126,7 +126,7 @@ The database is then in the Docker volume \texttt{steadyinvest-trial\_database}.
 steadyinvest answers only on the machine it runs on. A reverse proxy makes it available to the others and adds HTTPS.
 
 \begin{danger}
-With plain HTTP, passwords, agent keys and backups cross the network in clear text. Anyone who can listen on this network can read them. Use HTTPS whenever you can get a certificate.
+With plain HTTP, that is an address that starts with \texttt{http://}, passwords, agent keys and backups cross the network in clear text. Anyone who can listen on this network can read them. Use HTTPS whenever you can get a certificate.
 \end{danger}
 
 \subsection{A proxy on the same machine}
@@ -250,12 +250,12 @@ The command shows a temporary password. With a wrong name, it lists the administ
 
 \section{Agent keys}\label{agents}
 
-An AI agent or a script connects to steadyinvest with its own key, never with the name and password of a member. steadyinvest itself calls no AI. Open \textbf{Agent keys} in the \textbf{Administration} menu.
+A key is a password reserved for a program: whoever holds it can use it. An AI agent or a script connects to steadyinvest with its own key, never with the name and password of a member. steadyinvest itself calls no AI. Open \textbf{Agent keys} in the \textbf{Administration} menu.
 
 A key belongs to a member and follows this member's access level at every request. It never does more than read and propose: it changes no study and manages nothing, even when its member is an administrator.
 
 \begin{danger}
-An agent sends its key with every request. With plain HTTP, the key crosses the network in clear text, and anyone who can listen on this network can read and use it. That is acceptable on a private network only. Do not open the installation to the Internet: use HTTPS, or keep the agent on your own network.
+An agent sends its key with every request. When the address of steadyinvest starts with \texttt{http://}, the key crosses the network in clear text, and anyone who can listen on this network can read and use it. That is acceptable on a private network only. Do not open the installation to the Internet: use HTTPS, or keep the agent on your own network.
 \end{danger}
 
 \subsection{Create a key}
@@ -263,7 +263,7 @@ An agent sends its key with every request. With plain HTTP, the key crosses the 
 \begin{enumerate}
     \item Type a name that says which agent uses the key, for example \texttt{Claude laptop}. Use one key for each agent, so that you can revoke one without stopping the others.
     \item Choose the member, then choose \textbf{Create the key}.
-    \item Copy the value now into the settings of the agent. The page shows it once. The server keeps only a hash, from which nobody can find the value again.
+    \item Copy the value now into the settings of the agent, then choose \textbf{I have copied the key}. The page shows it once, and asks before you leave while it is still there. The server keeps only a hash, from which nobody can find the value again.
 \end{enumerate}
 
 To check the key, ask the server who it is, with your public address and the value of the key:
@@ -284,9 +284,9 @@ A key also stops when its member's account is closed, and while its member has a
 
 \subsection{What the page shows}
 
-Each key shows its member, who created it, its last use and its last 50 requests, with the moment, the function and the answer. Refused requests are listed too, and count as a use. The requests that carried no key, or an unknown one, stand apart at the end of the page.
+Each key shows its member, who created it, its last use and up to 50 latest requests, with the moment, the function and the answer. Refused requests are listed too, and count as a use. The requests that carried no key, or an unknown one, stand apart at the end of the page.
 
-steadyinvest keeps the last 10,000 requests of each key, and the last 10,000 requests without a known key. It removes older ones by itself. The record holds no key and nothing of what the agent sent.
+steadyinvest keeps the last 10,000 requests of each key, and the last 10,000 requests without a known key. It removes older ones by itself. Requests without a known key are recorded up to 60 a minute in total; one line then says that there were more. The record holds no key and nothing of what the agent sent.
 
 One key is served at most 60 requests a minute. Past that, the server refuses the others until a minute has passed since the oldest of the 60.
 
@@ -448,6 +448,10 @@ A restore replaces \textbf{all} data by those of one backup, accounts and passwo
 Restore only files that come from your own group. A forged file could run commands in the database.
 \end{danger}
 
+\begin{danger}
+Agent keys come back as they were at the date of the backup, on the same machine and on a new one. \textbf{A key revoked since then is active again}, and whoever holds it can use it. Before you restore, note the revoked keys on the \textbf{Agent keys} page if it still opens. After the restore, open this page before you let agents and members back in, and revoke again every key that must not work. A key created since the backup is gone.
+\end{danger}
+
 \subsection{On the same machine}
 
 \begin{enumerate}
@@ -482,8 +486,6 @@ If the command says ``Permission denied'', you probably copied the file into the
 sudo chown -R 10001 backups
 \end{lstlisting}
 
-Agent keys come back as they were at the time of the backup. Open \textbf{Agent keys} after a restore: a key that you revoked since then is active again, so revoke it again. A key created since then is gone.
-
 Everybody signs in again after a restore. Do not start the server while the command works. If the backup holds other e-mail settings than today, type the SMTP password again on the \textbf{E-mail} page.
 
 \subsection{On a new machine}
@@ -500,7 +502,7 @@ docker compose run --rm server restore FILE
 docker compose up -d
 \end{lstlisting}
 
-Do not create a first administrator: the accounts of the backup come back. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page, and the EODHD key on the \textbf{Data provider} page: no backup contains them.
+Do not create a first administrator: the accounts of the backup come back, and so do its agent keys, those revoked since then included: revoke them again at once. If your SMTP server asks for a password, type it again on the \textbf{E-mail} page, and the EODHD key on the \textbf{Data provider} page: no backup contains them.
 
 After a restore on a new machine, the \textbf{Backups} page lists only the files of the new folder: the backup does not bring the list of those of the old machine. The server then writes a nightly backup within a minute of its start, unless the file you copied is itself the latest nightly backup due.
 

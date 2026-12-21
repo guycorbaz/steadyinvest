@@ -92,11 +92,29 @@ context:
 
 ## Review Triage Log
 
+### Review pass 1 (two independent reviews of PR #343 at 461b580, lead, 2026-12-21)
+
+No important defect. Every point fixed:
+
+1. The pace read its clock before the database, and a late request erased newer ones. The clock is read under the lock, and only moments more than a minute away are dropped, in the past or to come. Tests `a_late_request_erases_no_newer_one`, `requests_that_arrive_together_share_one_pace`.
+2. A function that panics answers `internal` and leaves its line: `a_panic_leaves_its_line`.
+3. Requests without a known key: 60 a minute in total; past them 429, one line, then no write. The purge removes the lines of one key, by the index (its plan was read on 100,000 lines); each key is purged at its first request after a start, then every 100. A known key past its own pace still leaves a line each time: only its holder can do that. Test `requests_without_a_key_cost_a_bounded_number_of_writes`.
+4. `restore` says that revoked keys may be active again, to check before reopening.
+5. The path is decoded, several times if needed, before the search; 32 hexadecimal digits in a row are cut too, so a key without its beginning does not reach the log.
+6. The test of the commands changes key every 50, so that no 429 hides an answer. `HEAD`, `//api/v1`, `/API/v1`, `/%61pi/v1`: the last three get the page of the web application, never a function.
+7. Note on story 4: a proposal and its line in one transaction.
+8. The new key stays until « I have copied the key » or the next one; a refusal leaves it. Links, reloading and signing out ask first. After a lost answer the list is read again, and a key whose value nobody read is named. A session that ends by itself still takes the page away.
+9. What a key is; the warning in a frame, only over http://.
+10. Sentences and function names in the member's language, with the codes; « up to 50 »; the time zone named. These sentences are the log's own: those of the refusals hold values that a line does not keep.
+11. A danger box before the restore steps, repeated under « On a new machine ».
+12. The focus goes to « New key: … » alone, outside any live region.
+13. Browser tests added for each case asked.
+
 ## Design Notes
 
 - **Key:** `steadyinvest_<32 hex: the key's identifier>_<64 hex: 256 bits of the system's generator>`. The identifier finds the row; the SHA-256 of the whole value is then compared in constant time (`subtle`). A wrong secret for a known, even revoked, key is an unknown key.
 - **Nothing to update:** keys and revocations are only added. The last use is the latest line of the log, refused requests included, so that it never depends on what was purged.
-- **Log rule:** the server keeps the last 10,000 requests of each key, and the last 10,000 without a known key; it removes older ones as new ones arrive. The story assumed no purge; the lead asked for a bound, since anyone on the network can add keyless lines.
+- **Log rule:** the server keeps the last 10,000 requests of each key, and the last 10,000 without a known key; it removes older ones as new ones arrive. Without a known key, 60 lines a minute at most, and one that says so. The story assumed no purge; the lead asked for a bound, since anyone on the network can add keyless lines.
 - **Pace:** at most 60 requests served in any 60 seconds, in the server's memory, by key and never by network address: behind a proxy, every agent has the proxy's address. A refused request does not count.
 - **The gate** wraps both surfaces, unknown addresses included, and goes on after a disconnection, so that no request escapes the log. `/mcp` answers `not_found` behind it until 7.3.
 - **Log of the server:** the address of a request is cut where a key would start.
