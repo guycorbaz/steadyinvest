@@ -1,15 +1,32 @@
-<!-- E03-REQ-20 — the studies: state, the zone and the ratio of the latest validation, its date
-     and validator, who edits now, the number of notes (corrections included). E04-REQ-68 — a mark
-     beside the state of a study with new data waiting. -->
+<!-- E03-REQ-20 — the studies: state, the date and validator of the latest validation, who edits
+     now, the number of notes (corrections included). E04-REQ-68 — a mark beside the state of a
+     study with new data waiting. Story 3.13 (E03-REQ-170 to 186) — the latest validation read by
+     the server at the latest known price: zone, position in the forecast range, upside/downside,
+     judged EPS growth and projected total return, with the date of that price; a stale price says
+     so in words and by a clock, never by a row colour. Every column sorts by its header; the list
+     orders the server's values and calculates none. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import Button from '#lib/Button.svelte';
+	import Help from '#lib/Help.svelte';
+	import RangeBar from '#lib/RangeBar.svelte';
+	import StaleClock from '#lib/StaleClock.svelte';
 	import * as server from '#lib/commands.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { momentDay, t } from '#lib/text.svelte.ts';
+	import {
+		nextSort,
+		readSort,
+		SORT_KEY,
+		sorted,
+		type Column,
+		type Sort
+	} from '#lib/studies.ts';
+	import { amount, language, momentDay, shortDay, t } from '#lib/text.svelte.ts';
 	import { positionText, ratioText } from '#lib/verdict.ts';
 
 	let studies = $state<server.StudyLine[] | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
+	let sort = $state<Sort>(readSort(null));
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
 
 	function stateOf(line: server.StudyLine): string {
@@ -18,11 +35,72 @@
 		return t('study-state-draft');
 	}
 
+	const name = (line: server.StudyLine) => line.company_name ?? line.symbol;
+
+	/** The text a line sorts by in a text column. */
+	function text(line: server.StudyLine, column: Column): string {
+		if (column === 'ticker') return line.symbol;
+		if (column === 'state') return stateOf(line);
+		return name(line);
+	}
+
+	const lines = $derived(studies ? sorted(studies, sort, language(), text) : []);
+
+	function choose(column: Column) {
+		sort = nextSort(sort, column);
+		// E03-REQ-179 — kept for the browser session.
+		sessionStorage.setItem(SORT_KEY, JSON.stringify(sort));
+	}
+
+	/** The zone, « provisional » beside it when the price is stale or a split waits. */
+	function zoneText(line: server.StudyLine): string {
+		if (!line.zone) return t('study-none');
+		const zone = positionText(line.zone);
+		return line.provisional ? t('studies-zone-provisional', { zone }) : zone;
+	}
+
+	const percent = (value: string | null) => (value === null ? t('study-none') : `${amount(value)} %`);
+
+	function priceDate(line: server.StudyLine): string {
+		if (!line.price_date) return t('study-none');
+		const date = shortDay(line.price_date);
+		return line.price_stale ? t('studies-price-date-stale', { date }) : date;
+	}
+
+	/** The words of the clock of a stale price: with « provisional zone » for a validated study. */
+	function staleText(line: server.StudyLine): string {
+		const date = shortDay(line.price_date ?? '');
+		return t(line.zone ? 'studies-stale-price-zone' : 'studies-stale-price', { date });
+	}
+
+	function validatedText(line: server.StudyLine): string {
+		return line.validated_at
+			? t('studies-validated-on', { date: momentDay(line.validated_at), name: line.validated_by ?? '' })
+			: t('study-none');
+	}
+
 	onMount(async () => {
+		sort = readSort(sessionStorage.getItem(SORT_KEY));
 		refusal = await session.attempt(async () => {
 			studies = (await server.readStudies()).studies;
 		});
 	});
+
+	/** The columns of the table: the header's words, and its help when it has one. */
+	const columns = $derived<{ column: Column; label: string; help?: string }[]>([
+		{ column: 'company', label: t('studies-company') },
+		{ column: 'ticker', label: t('studies-ticker') },
+		{ column: 'state', label: t('studies-state') },
+		{ column: 'zone', label: t('studies-zone'), help: 'help-studies-zone' },
+		{ column: 'range', label: t('studies-range'), help: 'help-studies-range' },
+		{ column: 'ratio', label: t('studies-ratio'), help: 'help-studies-ratio' },
+		{ column: 'eps_growth', label: t('studies-eps-growth'), help: 'help-studies-eps-growth' },
+		{ column: 'return', label: t('studies-return'), help: 'help-studies-return' },
+		{ column: 'price_date', label: t('studies-price-date'), help: 'help-studies-price-date' },
+		{ column: 'validated', label: t('studies-validated') },
+		{ column: 'editor', label: t('studies-editor'), help: 'help-studies-editor' },
+		{ column: 'notes', label: t('studies-notes') }
+	]);
 </script>
 
 <svelte:head><title>{t('studies-title')} · {t('app-name')}</title></svelte:head>
@@ -34,6 +112,13 @@
 			{t('study-new-data-mark')}
 		</span>
 	{/if}
+{/snippet}
+
+{#snippet company(line: server.StudyLine)}
+	{#if line.price_stale && line.price_date}<StaleClock text={staleText(line)} />{/if}<a
+		href="/studies/{line.id}"
+		class="font-medium text-primary underline-offset-4 hover:underline">{name(line)}</a
+	>
 {/snippet}
 
 <div class="flex flex-wrap items-center justify-between gap-4">
@@ -60,33 +145,30 @@
 	{#if studies.length === 0}
 		<p class="mt-8">{t('studies-empty')}</p>
 	{:else}
-		<!-- Below 640 px, each study is a card: no column is cut (UX review, item 3). -->
+		<!-- Below 640 px, each study is a card: no column is cut (UX review, item 3). The cards
+		     follow the order of the table. -->
 		<ul class="mt-6 space-y-3 sm:hidden" aria-label={t('studies-title')}>
-			{#each studies as line (line.id)}
+			{#each lines as line (line.id)}
 				<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-card>
-					<a
-						href="/studies/{line.id}"
-						class="font-medium text-primary underline-offset-4 hover:underline"
-					>
-						{line.company_name ?? line.symbol}
-					</a>
+					{@render company(line)}
 					<span class="text-muted">· {line.symbol}</span>
 					<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
 						<dt class="text-muted">{t('studies-state')}</dt>
 						<dd>{stateOf(line)}{@render waiting(line)}</dd>
 						<dt class="text-muted">{t('studies-zone')}</dt>
-						<dd>{line.zone ? positionText(line.zone) : t('study-none')}</dd>
+						<dd>{zoneText(line)}</dd>
+						<dt class="text-muted">{t('studies-range')}</dt>
+						<dd><RangeBar range={line.range} position={line.zone} provisional={line.provisional ?? false} /></dd>
 						<dt class="text-muted">{t('studies-ratio')}</dt>
 						<dd>{line.ratio ? ratioText(line.ratio) : t('study-none')}</dd>
+						<dt class="text-muted">{t('studies-eps-growth')}</dt>
+						<dd class="tabular-nums">{percent(line.eps_growth)}</dd>
+						<dt class="text-muted">{t('studies-return')}</dt>
+						<dd class="tabular-nums">{percent(line.return)}</dd>
+						<dt class="text-muted">{t('studies-price-date')}</dt>
+						<dd>{priceDate(line)}</dd>
 						<dt class="text-muted">{t('studies-validated')}</dt>
-						<dd>
-							{line.validated_at
-								? t('studies-validated-on', {
-										date: momentDay(line.validated_at),
-										name: line.validated_by ?? ''
-									})
-								: t('study-none')}
-						</dd>
+						<dd>{validatedText(line)}</dd>
 						{#if line.editor}
 							<dt class="text-muted">{t('studies-editor')}</dt>
 							<dd>{line.editor}</dd>
@@ -101,36 +183,43 @@
 			<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
 				<thead class="border-b border-line">
 					<tr>
-						<th scope="col" class="px-3 py-2">{t('studies-company')}</th>
-						<th scope="col" class="px-3 py-2">{t('studies-ticker')}</th>
-						<th scope="col" class="px-3 py-2">{t('studies-state')}</th>
-						<th scope="col" class="px-3 py-2">{t('studies-zone')}</th>
-						<th scope="col" class="px-3 py-2">{t('studies-ratio')}</th>
-						<th scope="col" class="px-3 py-2">{t('studies-validated')}</th>
-						<th scope="col" class="px-3 py-2">{t('studies-editor')}</th>
-						<th scope="col" class="px-3 py-2">{t('studies-notes')}</th>
+						<!-- E03-REQ-176 — a sort button inside each header (the shared Button), and
+						     `aria-sort` on the header in force. -->
+						{#each columns as c (c.column)}
+							<th
+								scope="col"
+								class="px-2 py-2 align-bottom"
+								aria-sort={sort.column === c.column ? sort.direction : 'none'}
+								data-column={c.column}
+							>
+								<span class="inline-flex items-center gap-0.5 whitespace-nowrap">
+									<Button
+										class="px-1.5 py-0.5 text-left font-semibold"
+										label={`${c.label}${sort.column === c.column ? (sort.direction === 'ascending' ? ' ▲' : ' ▼') : ''}`}
+										ariaLabel={c.label}
+										onclick={() => choose(c.column)}
+									/>
+									{#if c.help}<Help label={c.label} key={c.help} />{/if}
+								</span>
+							</th>
+						{/each}
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
-					{#each studies as line (line.id)}
+					{#each lines as line (line.id)}
 						<tr>
-							<th scope="row" class="px-3 py-2 font-normal">
-								<a href="/studies/{line.id}" class="font-medium text-primary underline-offset-4 hover:underline">
-									{line.company_name ?? line.symbol}
-								</a>
-							</th>
+							<th scope="row" class="px-3 py-2 font-normal whitespace-nowrap">{@render company(line)}</th>
 							<td class="px-3 py-2">{line.symbol}</td>
 							<td class="px-3 py-2">{stateOf(line)}{@render waiting(line)}</td>
-							<td class="px-3 py-2">{line.zone ? positionText(line.zone) : t('study-none')}</td>
-							<td class="px-3 py-2">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
+							<td class="px-3 py-2">{zoneText(line)}</td>
 							<td class="px-3 py-2">
-								{line.validated_at
-									? t('studies-validated-on', {
-											date: momentDay(line.validated_at),
-											name: line.validated_by ?? ''
-										})
-									: t('study-none')}
+								<RangeBar range={line.range} position={line.zone} provisional={line.provisional ?? false} />
 							</td>
+							<td class="px-3 py-2 tabular-nums">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
+							<td class="px-3 py-2 tabular-nums">{percent(line.eps_growth)}</td>
+							<td class="px-3 py-2 tabular-nums">{percent(line.return)}</td>
+							<td class="px-3 py-2 whitespace-nowrap">{priceDate(line)}</td>
+							<td class="px-3 py-2">{validatedText(line)}</td>
 							<td class="px-3 py-2">{line.editor ?? t('study-none')}</td>
 							<td class="px-3 py-2 tabular-nums">{line.notes}</td>
 						</tr>

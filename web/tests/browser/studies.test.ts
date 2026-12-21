@@ -148,7 +148,11 @@ test('a member creates an empty study for figures typed by hand', async ({ page 
 	await expect(hand.getByRole('term')).toHaveText([
 		'État',
 		'Zone',
+		'Position dans la fourchette',
 		'Hausse/baisse',
+		'Croissance du BPA, % par an',
+		'Rendement total, % par an',
+		'Cours du',
 		'Dernière validation',
 		'Notes'
 	]);

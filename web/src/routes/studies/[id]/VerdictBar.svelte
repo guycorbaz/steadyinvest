@@ -4,10 +4,13 @@
      in full only when the study is validated and every input is checked and fresh (screens §4);
      otherwise the box is hatched and says "Provisional" in text with the date of its data and why. Text on a zone is dark ink. The state of the
      study follows in text (E03-REQ-101). A stale price says so beside its date, and a failed last
-     update gives its cause (E04-REQ-43, 51). -->
+     update gives its cause (E04-REQ-43, 51). Below the state, the latest validation read at the
+     latest price, with the position in the forecast range, as the studies list shows it (story
+     3.13). -->
 <script lang="ts">
 	import type { Study } from '#lib/commands.ts';
-	import { t } from '#lib/text.svelte.ts';
+	import RangeBar from '#lib/RangeBar.svelte';
+	import { amount, shortDay, t } from '#lib/text.svelte.ts';
 	import {
 		integrityText,
 		isFull,
@@ -43,6 +46,20 @@
 	const zone = $derived(
 		verdict?.position === 'buy' || verdict?.position === 'hold' || verdict?.position === 'sell'
 	);
+	/** Story 3.13 (E03-REQ-183, 186) — the latest validation at the latest price, as the list of
+	 * studies shows it: one computation of the server. */
+	const atPrice = $derived(study.validation?.at_price ?? null);
+	const atPriceText = $derived.by(() => {
+		if (!atPrice) return '';
+		if (!study.price) return t('validation-at-price-none');
+		const shown = positionText(atPrice.position);
+		return t('validation-at-price', {
+			date: shortDay(study.price.date),
+			zone: atPrice.provisional ? t('studies-zone-provisional', { zone: shown }) : shown,
+			ratio: ratioText(atPrice.ratio),
+			return: atPrice.return === null ? t('study-none') : `${amount(atPrice.return)} %`
+		});
+	});
 </script>
 
 <section aria-label={label ?? t('verdict-title')} class="rounded-lg border border-line bg-white px-4 py-2 text-sm">
@@ -75,6 +92,12 @@
 	     says so in the header. -->
 	{#if study.validation}
 		<p class="mt-1" data-state={study.state}>{stateText(study)}</p>
+	{/if}
+	{#if atPrice}
+		<p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1" data-at-price>
+			<span data-at-price-text>{atPriceText}</span>
+			{#if study.price}<RangeBar range={atPrice.range} position={atPrice.position} provisional={atPrice.provisional} />{/if}
+		</p>
 	{/if}
 </section>
 

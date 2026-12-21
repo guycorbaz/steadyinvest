@@ -1,0 +1,304 @@
+// Story 3.13 — the studies list shows, at today's price, which security deserves a look. Anna
+// (studies level, French, number format `1 234,56`) creates the study of JMP.SW from the stand-in,
+// whose EPS of 2024 is suspicious, corrects it with a value still far from 2023 and validates
+// without « Exact » (E03-REQ-185). She moves the typed price of Example Hand AG, validated by
+// `validation.test.ts`, above the forecast high and below the forecast low (E03-REQ-186), then
+// gives it back. The list: the default sort, sorting by company, by total return and by position,
+// `aria-sort`, the sort kept for the session, the clock of CUT.SW (always stale, its last session
+// 30.11.2026), the renamed column and its help, and the list and the study page in agreement.
+// Nothing here depends on the day or the hour: the stand-in prices are dated D−2 and D−1.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+
+/** Do something that sends one change, and wait until the server answered and the page says so. */
+async function saving(page: Page, action: () => Promise<void>, path = /\/entries$/) {
+	const answered = page.waitForResponse((r) => path.test(r.url()));
+	await action();
+	expect((await answered).status()).toBe(200);
+	await expect(page.getByText(/^Enregistré à \d\d:\d\d$/)).toBeVisible();
+}
+
+async function studies(page: Page) {
+	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Études');
+}
+
+/** The cells of the table, by column: their index after the row header. */
+const CELL = {
+	zone: 2,
+	range: 3,
+	ratio: 4,
+	growth: 5,
+	return: 6,
+	price: 7,
+	editor: 9
+} as const;
+
+const rows = (page: Page) =>
+	page
+		.getByRole('table')
+		.getByRole('row')
+		.filter({ has: page.getByRole('rowheader') });
+const row = (page: Page, name: string) => rows(page).filter({ hasText: name });
+const header = (page: Page, column: string) => page.locator(`th[data-column="${column}"]`);
+const sortButton = (page: Page, column: string) => header(page, column).getByRole('button').first();
+
+/** A figure of a cell as a number (« 12,3 % », « ∞ »), `null` for « — ». */
+function figure(text: string): number | null {
+	const t = text.trim();
+	if (t === '—') return null;
+	if (t === '∞') return Number.POSITIVE_INFINITY;
+	if (t.startsWith('Sous le prix bas prévu')) return Number.NEGATIVE_INFINITY;
+	if (t.startsWith('Au-dessus du prix haut prévu')) return Number.POSITIVE_INFINITY;
+	return Number(
+		t
+			.replace(/[\s\u202f]/g, '')
+			.replace(/%.*$/, '')
+			.replace(',', '.')
+	);
+}
+
+async function columnTexts(page: Page, index: number): Promise<string[]> {
+	return rows(page)
+		.locator('td')
+		.evaluateAll(
+			(cells, i) => cells.filter((_, n) => n % 11 === i).map((c) => (c as HTMLElement).innerText),
+			index
+		);
+}
+
+/** The values are ordered, those without one last. */
+function expectOrdered(values: (number | null)[], direction: 'ascending' | 'descending') {
+	const present = values.filter((v) => v !== null) as number[];
+	const firstNone = values.indexOf(null);
+	if (firstNone >= 0) expect(values.slice(firstNone).every((v) => v === null)).toBe(true);
+	const sortedCopy = [...present].sort((a, b) => (direction === 'ascending' ? a - b : b - a));
+	expect(present).toEqual(sortedCopy);
+}
+
+/** The zone, ratio and return of a row, as the study page must say them too. */
+async function rowFigures(line: Locator) {
+	const cells = line.getByRole('cell');
+	return {
+		zone: (await cells.nth(CELL.zone).innerText()).trim(),
+		ratio: (await cells.nth(CELL.ratio).innerText()).trim(),
+		total: (await cells.nth(CELL.return).innerText()).trim(),
+		range:
+			(await cells
+				.nth(CELL.range)
+				.locator('[role="img"], [data-range]')
+				.first()
+				.getAttribute('aria-label')) ?? (await cells.nth(CELL.range).innerText()).trim()
+	};
+}
+
+test.afterEach(async ({ page }) => {
+	// Shared state: no lock left behind, and the sort of this session forgotten.
+	const finish = page.getByRole('button', { name: 'Terminer la modification' });
+	if (await finish.isVisible().catch(() => false)) await finish.click();
+	await page.evaluate(() => sessionStorage.clear()).catch(() => undefined);
+});
+
+test('a typed correction counts as checked, and the list reads the validation at today’s price', async ({
+	page
+}) => {
+	test.setTimeout(180_000);
+	failOnErrors(page);
+	await page.setViewportSize({ width: 1400, height: 900 });
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+
+	// E03-REQ-185 — the study of JMP.SW: the EPS of 2024 (13,00, +124 %) is suspicious.
+	await studies(page);
+	await page.getByRole('link', { name: 'Nouvelle étude' }).click();
+	const fromFetch = page.getByRole('region', {
+		name: "À partir des données d'EODHD"
+	});
+	await fromFetch.getByLabel('Symbole avec le suffixe de sa bourse').fill('JMP.SW');
+	await fromFetch.getByRole('button', { name: 'Chercher la société' }).click();
+	await fromFetch.getByRole('button', { name: "Créer l'étude" }).click({ timeout: 30_000 });
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Jump SA');
+	const study = page.url();
+	await page.getByRole('button', { name: 'Modifier' }).click();
+	const blockers = page.getByRole('list', {
+		name: /^Avant de valider \(\d+\) :$/
+	});
+	const item = blockers.getByRole('button', { name: 'Chiffres suspects : 1' });
+	await expect(item).toBeVisible();
+	await item.click();
+	const panel = page.getByRole('region', {
+		name: 'Vérifier un chiffre suspect'
+	});
+	await expect(panel.locator('[data-reason]')).toHaveText(
+		/^Bénéfice par action 2024 : \+?124,1 % depuis 2023$/
+	);
+	// « Corriger » with 9: still +55,2 % from 5,80, yet checked by its author; no « Exact ».
+	await panel.getByRole('button', { name: 'Corriger' }).click();
+	const field = page.getByRole('textbox', {
+		name: 'Bénéfice par action 2024',
+		exact: true
+	});
+	await field.fill('9');
+	await saving(page, () => page.keyboard.press('Enter'));
+	await expect(panel.locator('[data-none-left]')).toHaveText('Il ne reste aucun chiffre suspect.');
+	await expect(blockers.getByRole('button', { name: /^Chiffres suspects/ })).toHaveCount(0);
+	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(0);
+	await expect(page.locator('#cell-2024-eps [data-typed-mark]')).toHaveCount(1);
+	await panel.getByRole('button', { name: 'Fermer' }).click();
+	// The judgments: a range from 10 × 5 = 50 to 20 × 12 = 240; the price, 60, in the buy zone.
+	for (const [label, value] of [
+		['C/B moyen haut', '20'],
+		['C/B moyen bas', '10'],
+		['Bénéfice par action estimé haut', '12'],
+		['Bénéfice par action estimé bas', '5'],
+		['Croissance estimée du bénéfice par action, % par an', '10'],
+		['Croissance estimée des ventes, % par an', '8']
+	] as const) {
+		await page.getByLabel(label, { exact: true }).fill(value);
+		await saving(page, () => page.keyboard.press('Enter'));
+	}
+	await page.getByLabel('Justification', { exact: true }).fill('Croissance régulière.');
+	await saving(page, () => page.keyboard.press('Tab'));
+	await expect(page.getByText("Rien n'empêche la validation.")).toBeVisible();
+	const validate = page.getByRole('button', { name: 'Valider' });
+	await expect(validate).toBeEnabled();
+	await saving(page, () => validate.click(), /\/validation$/);
+	await expect(page.locator('#cell-2024-eps [data-typed-mark]')).toHaveCount(1);
+	// E03-REQ-183, 186 — the validation at today's price on the study page.
+	const bar = page.getByRole('region', { name: "Verdict de l'étude" });
+	const atPrice = bar.locator('[data-at-price-text]');
+	await expect(atPrice).toContainText("Zone d'achat");
+	await expect(bar.locator('[data-at-price]').getByRole('img')).toHaveAccessibleName(
+		"5,3 % de la fourchette · Zone d'achat"
+	);
+	await page.getByRole('button', { name: 'Terminer la modification' }).click();
+
+	// E03-REQ-186 — Example Hand AG: its typed price above the forecast high, then below the low.
+	await studies(page);
+	await page.getByRole('link', { name: 'Example Hand AG' }).click();
+	const hand = page.url();
+	await page.getByRole('button', { name: 'Modifier' }).click();
+	await page.getByLabel('Saisir le cours').fill('10000');
+	await saving(page, () => page.keyboard.press('Enter'));
+	const handBar = page
+		.getByRole('region', { name: "Verdict de l'étude" })
+		.locator('[data-at-price]');
+	await expect(handBar.getByRole('img')).toHaveAccessibleName('Au-dessus du prix haut prévu');
+	// The marker is held at the right end.
+	await expect(handBar.locator('[data-marker]')).toHaveAttribute('style', /left: 100%/);
+	await studies(page);
+	const handRow = row(page, 'Example Hand AG');
+	await expect(handRow.getByRole('cell').nth(CELL.range).getByRole('img')).toHaveAccessibleName(
+		'Au-dessus du prix haut prévu'
+	);
+	await expect(handRow.getByRole('cell').nth(CELL.zone)).toHaveText('Au-dessus du prix haut prévu');
+	await page.goto(hand);
+	await page.getByLabel('Saisir le cours').fill('1');
+	await saving(page, () => page.keyboard.press('Enter'));
+	await expect(handBar.getByRole('img')).toHaveAccessibleName('Sous le prix bas prévu');
+	// Below the forecast low: the marker at the left end, and an arrow outside the bar.
+	await expect(handBar.locator('[data-range="below"]')).toContainText('◀');
+	await expect(handBar.locator('[data-marker]')).toHaveAttribute('style', /left: 0%/);
+	await studies(page);
+	await expect(handRow.getByRole('cell').nth(CELL.range).getByRole('img')).toHaveAccessibleName(
+		'Sous le prix bas prévu'
+	);
+	await expect(handRow.getByRole('cell').nth(CELL.zone)).toHaveText('Prévision à revoir');
+	// E03-REQ-186 — by position, low to high: the price below the forecast low first.
+	await sortButton(page, 'range').click();
+	await expect(header(page, 'range')).toHaveAttribute('aria-sort', 'ascending');
+	await expect(rows(page).first()).toContainText('Example Hand AG');
+	expectOrdered((await columnTexts(page, CELL.range)).map(figure), 'ascending');
+	// Its price given back, for the tests that follow.
+	await page.goto(hand);
+	await page.getByLabel('Saisir le cours').fill('100');
+	await saving(page, () => page.keyboard.press('Enter'));
+	await page.getByRole('button', { name: 'Terminer la modification' }).click();
+	await page.evaluate(() => sessionStorage.clear());
+
+	// E03-REQ-177 — by default, the highest total return first, the rows without one last.
+	await studies(page);
+	await expect(header(page, 'return')).toHaveAttribute('aria-sort', 'descending');
+	await expect(header(page, 'company')).toHaveAttribute('aria-sort', 'none');
+	expectOrdered((await columnTexts(page, CELL.return)).map(figure), 'descending');
+	// E03-REQ-176 — the header turns the order; sorted by total return, lowest first.
+	await sortButton(page, 'return').click();
+	await expect(header(page, 'return')).toHaveAttribute('aria-sort', 'ascending');
+	expectOrdered((await columnTexts(page, CELL.return)).map(figure), 'ascending');
+
+	// E03-REQ-178 — by company, in the order of the language, then back.
+	await sortButton(page, 'company').click();
+	await expect(header(page, 'company')).toHaveAttribute('aria-sort', 'ascending');
+	await expect(header(page, 'return')).toHaveAttribute('aria-sort', 'none');
+	const names = async () => rows(page).getByRole('rowheader').allInnerTexts();
+	const collator = new Intl.Collator('fr', {
+		sensitivity: 'base',
+		numeric: true
+	});
+	const ascending = (await names()).map((n) => n.trim());
+	expect(ascending).toEqual([...ascending].sort(collator.compare));
+	await sortButton(page, 'company').click();
+	await expect(header(page, 'company')).toHaveAttribute('aria-sort', 'descending');
+	expect((await names()).map((n) => n.trim())).toEqual([...ascending].reverse());
+	// E03-REQ-179 — kept for the session: away and back, the same order.
+	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
+	await studies(page);
+	await expect(header(page, 'company')).toHaveAttribute('aria-sort', 'descending');
+
+	// E03-REQ-181 — « Modifiée par », with its help.
+	await expect(sortButton(page, 'editor')).toHaveAccessibleName('Modifiée par');
+	const editorHelp = header(page, 'editor').getByRole('button', {
+		name: 'Aide : Modifiée par'
+	});
+	await editorHelp.focus();
+	await expect(
+		page.getByRole('tooltip').filter({ hasText: '15 minutes sans saisie' })
+	).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// E03-REQ-180 — CUT.SW, stale: a clock before its name, reached by the keyboard, with its
+	// words in a tooltip; no zone, as it was never validated.
+	const clock = row(page, 'Cut Example SA').locator('[data-stale-clock]');
+	await expect(clock).toHaveAccessibleName('Cours du 30.11.2026, périmé');
+	await row(page, 'Cut Example SA').getByRole('cell').first().click();
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.press('Shift+Tab');
+	for (let i = 0; i < 4 && !(await clock.evaluate((c) => c === document.activeElement)); i += 1)
+		await page.keyboard.press('Shift+Tab');
+	await expect(clock).toBeFocused();
+	const tip = row(page, 'Cut Example SA').locator('[data-stale-tip]');
+	await expect(tip).toBeVisible();
+	await expect(tip).toHaveText('Cours du 30.11.2026, périmé');
+	await page.keyboard.press('Escape');
+	await expect(tip).toBeHidden();
+	await expect(row(page, 'Cut Example SA').getByRole('cell').nth(CELL.price)).toHaveText(
+		'30.11.2026 (périmé)'
+	);
+	await expect(row(page, 'Cut Example SA').getByRole('cell').nth(CELL.zone)).toHaveText('—');
+	// No row colour: the rows of CUT.SW and of JMP.SW have the same background.
+	const background = (name: string) =>
+		row(page, name).evaluate((r) => getComputedStyle(r).backgroundColor);
+	expect(await background('Cut Example SA')).toBe(await background('Example Jump SA'));
+	await expectSoundPage(page);
+
+	// E03-REQ-183 — the list and the study page agree for JMP.SW.
+	const jump = await rowFigures(row(page, 'Example Jump SA'));
+	expect(jump.zone).toBe("Zone d'achat");
+	expect(jump.range).toBe("5,3 % de la fourchette · Zone d'achat");
+	await expect(row(page, 'Example Jump SA').getByRole('cell').nth(CELL.growth)).toHaveText(
+		'10,0 %'
+	);
+	await page.goto(study);
+	const said = page
+		.getByRole('region', { name: "Verdict de l'étude" })
+		.locator('[data-at-price-text]');
+	await expect(said).toContainText(jump.zone);
+	await expect(said).toContainText(`hausse/baisse ${jump.ratio}`);
+	await expect(said).toContainText(`rendement total ${jump.total}`);
+	await expect(
+		page
+			.getByRole('region', { name: "Verdict de l'étude" })
+			.locator('[data-at-price]')
+			.getByRole('img')
+	).toHaveAccessibleName(jump.range);
+});

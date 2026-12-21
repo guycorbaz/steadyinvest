@@ -293,6 +293,32 @@ fn ratio_json(ratio: UpsideDownside) -> Value {
     }
 }
 
+/// Where the price stands as a code: a zone, or outside the forecast range; `None` when nothing
+/// says. One mapping for the verdict bar and the validation at today's price (story 3.13).
+pub(crate) fn position_code(r: &steadyinvest_core::ssg::RiskRewardOutputs) -> Option<&'static str> {
+    match (r.price_position, r.present_price_zone) {
+        (Some(PricePosition::ForecastToReview), _) => Some("forecast_to_review"),
+        (Some(PricePosition::BeyondSellZone), _) => Some("above_forecast_high"),
+        (Some(PricePosition::InRange), Some(Zone::Buy)) => Some("buy"),
+        (Some(PricePosition::InRange), Some(Zone::Neutral)) => Some("hold"),
+        (Some(PricePosition::InRange), Some(Zone::Sell)) => Some("sell"),
+        _ => None,
+    }
+}
+
+/// The latest validation at today's price (E03-REQ-170, 173 to 175, 183, 186): the same codes and
+/// figures in the list and on the study page.
+pub fn at_price_json(a: &crate::studies::AtPrice) -> Value {
+    json!({
+        "position": a.position,
+        "ratio": ratio_json(a.ratio),
+        "return": opt(a.total_return, DisplayField::Percent),
+        "eps_growth": opt(a.eps_growth, DisplayField::Percent),
+        "range": opt(a.range_pct, DisplayField::Percent),
+        "provisional": a.provisional,
+    })
+}
+
 /// The verdict bar (E03-REQ-77 to 82): where the price stands, the ratio, the projected return,
 /// and whether the verdict is full or provisional, with why. A zone is a name, never advice.
 fn verdict_json(view: &StudyView) -> Value {
@@ -300,16 +326,8 @@ fn verdict_json(view: &StudyView) -> Value {
         return Value::Null;
     };
     let r = &out.risk_reward;
-    let position = match (r.price_position, r.present_price_zone) {
-        (Some(PricePosition::ForecastToReview), _) => json!("forecast_to_review"),
-        (Some(PricePosition::BeyondSellZone), _) => json!("above_forecast_high"),
-        (Some(PricePosition::InRange), Some(Zone::Buy)) => json!("buy"),
-        (Some(PricePosition::InRange), Some(Zone::Neutral)) => json!("hold"),
-        (Some(PricePosition::InRange), Some(Zone::Sell)) => json!("sell"),
-        _ => Value::Null,
-    };
     json!({
-        "position": position,
+        "position": position_code(r),
         "ratio": ratio_json(r.upside_downside),
         "return": opt(out.returns.projected_total_annualized_return_pct, DisplayField::Percent),
         "integrity": if integrity.full { "full" } else { "provisional" },
@@ -553,6 +571,8 @@ fn validation_json(view: &StudyView) -> Value {
         "revision": v.number,
         "differences": differences,
         "rows": rows,
+        // E03-REQ-183 — the validation at today's price, as the list shows it.
+        "at_price": view.validated_at_price.as_ref().map(at_price_json),
     })
 }
 

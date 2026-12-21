@@ -212,7 +212,11 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 	const pages = globSync('src/**/*.svelte').map((page) => readFileSync(page, 'utf8')).join('\n');
 	expect(pages).toContain('`help-j-${field.replaceAll(');
 	expect(pages).toContain('`help-figure-${kind.replaceAll(');
-	const named = Object.keys(HELP_TERMS).filter((id) => !/^help-(j|figure)-/.test(id));
+	const named = Object.keys(HELP_TERMS).filter((id) => !/^help-(j|figure|studies)-/.test(id));
 	expect(named).toEqual(['help-chart-axes', 'help-add-year']);
 	expect(named.filter((id) => !pages.includes(`key="${id}"`))).toEqual([]);
+	// Story 3.13 — the helps of the columns of the studies list, each named in its column.
+	const columns = Object.keys(HELP_TERMS).filter((id) => id.startsWith('help-studies-'));
+	expect(columns.length).toBe(7);
+	expect(columns.filter((id) => !pages.includes(`help: '${id}'`))).toEqual([]);
 });

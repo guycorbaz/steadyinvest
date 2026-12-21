@@ -185,13 +185,18 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await gina.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(gina.getByRole('button', { name: 'Finish editing' })).toBeVisible();
 
-	// The list: every column filled; no note yet.
+	// The list: every column filled; no note yet. The zone of the validation at the price of today,
+	// which is the price of the validation (story 3.13).
 	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
 	await expect(row.getByRole('cell')).toHaveText([
 		'HAND.SW',
 		'Modifiée depuis la validation',
 		zone,
+		/^\S.* de la fourchette|^Sous le prix bas prévu$|^Au-dessus du prix haut prévu$/,
 		/^(\d+,\d|∞|—)$/,
+		/^(-?\d+,\d %|—)$/,
+		/^(-?\d+,\d %|—)$/,
+		/^\d\d\.\d\d\.\d{4}$/,
 		`${today()}, Anna`,
 		'Gina',
 		'0'

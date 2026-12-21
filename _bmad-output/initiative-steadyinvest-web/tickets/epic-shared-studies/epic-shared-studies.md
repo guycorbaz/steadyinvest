@@ -276,6 +276,46 @@ A person alone or a small group completes validated studies in the browser.
 
 - **E03-REQ-169 — Catalogue checks:** Tests shall check that every help key exists in English and French, that every abbreviation used in a help text is spelled out in it or has a glossary term, and that every glossary term exists in both languages.
 
+#### The studies list at today's price (owner's decisions 2026-12-21 after rc.3)
+
+##### Zone, ratio and return at today's price
+
+- **E03-REQ-170 — Zone at today's price:** For a validated study, the studies list shall show the zone recomputed by the server at the latest known price of the security, with the judgments and the facts of the latest validation, read on the shares of now when a split was confirmed since; later draft edits and new data waiting beside the study shall not count. A study never validated shall show « — », and so shall a validated study without a price or whose facts do not calculate.
+- **E03-REQ-171 — Validation record unchanged:** The validation record shall keep its own price and figures (INV-4): the comparison with the validation, the history and the PDF show them as before.
+- **E03-REQ-172 — Price date:** The list shall show the session date of the latest known price of each study that has one, in the installation's time zone format of the lists (`dd.mm.yyyy`).
+- **E03-REQ-173 — Ratio at today's price:** The upside/downside ratio of the list shall be recomputed in the same computation as the zone, so that a row never shows a ratio that contradicts its zone.
+- **E03-REQ-174 — EPS growth column:** The list shall show the judged projected EPS growth of the latest validation, in percent a year; « — » for a study never validated or without that judgment.
+- **E03-REQ-175 — Total return column:** The list shall show the projected total annual return of §5 (annualised appreciation to the forecast high over five years plus the average dividend yield), computed by the engine at the latest known price in the same computation as the zone; « — » when absent.
+
+##### Sorting
+
+- **E03-REQ-176 — Sortable columns:** Every column of the list shall sort by a button inside its header, in both directions, following the shared Button rules; the header shall carry `aria-sort` (`ascending`, `descending`, or `none`).
+- **E03-REQ-177 — Default sort:** Without a sort chosen in the session, the list shall sort by projected total return, highest first; rows without a value shall come last, in either direction.
+- **E03-REQ-178 — Text order:** Company and ticker shall sort alphabetically in the member's language (locale-aware comparison).
+- **E03-REQ-179 — Remembered sort:** The member's last sort shall be kept for the browser session (session storage) and applied when the list opens again.
+
+##### Stale price
+
+- **E03-REQ-180 — Stale price:** When the latest price is stale by the rule of E04-REQ-50 (more than 7 calendar days before today in the installation's zone), the list shall mark the zone « provisoire » / "provisional" beside the price date, and put a small clock icon before the company name with a text alternative and a tooltip that hover and keyboard focus both reach (« Cours du 03.12.2026, périmé : zone provisoire »). No row shall be coloured.
+
+##### Columns, help and glossary
+
+- **E03-REQ-181 — Edited by:** The column « En cours de saisie » shall be named « Modifiée par » (EN "Edited by"), with a "?" help that explains the edit hand (one member edits a study at a time) and its end after 15 minutes without input, linked to a glossary term.
+- **E03-REQ-182 — Helps and glossary:** The zone at today's price, the EPS growth, the total return and the price date shall each have a "?" help linked to its glossary term (zones, growth rate, total return, a price-date term); every missing term shall be added to the glossary in English and French, and the manual's appendix regenerated with `npm run glossary`.
+
+##### The study page
+
+- **E03-REQ-183 — The study page agrees:** For a validated study, the study page shall show the zone, the ratio and the total return of the latest validation at today's price, with the price date and « provisoire » when stale, from the same server computation as the list; the browser shall not compute them.
+- **E03-REQ-184 — Phone:** Below 640 px the list keeps its cards; they may show the price date, the EPS growth and the total return.
+
+##### Typed values
+
+- **E03-REQ-185 — A typed value is checked:** A yearly figure typed by a member shall count as checked: no plausibility check shall flag it, so it neither blocks validation nor needs « Exact », and it shall stay marked ✎ in the table, the line at the top, the chart and the PDF. A suspicious provider value shall still need « Exact » or a correction; the check panel's count and « Before validating » shall count only those.
+
+##### Position in the forecast range
+
+- **E03-REQ-186 — Position in the range:** For a validated study, the studies list (a sortable column; low to high puts the rows nearest or inside the buy zone first) and the study page, beside the zone, shall show where the latest known price stands between the forecast low and high price of the latest validation, recomputed in the same server computation as the zone: a small bar cut into the buy, hold and sell zones (25 / 50 / 25 % of the range) with a marker at the price, and beside it the position in words (« 28,0 % de la fourchette » with the zone name; 0 % the forecast low, 100 % the forecast high), which is also the bar's accessible name. Above the forecast high price the marker shall sit at the right end and the words say « Au-dessus du prix haut prévu » / "Above the forecast high price"; below the forecast low price the marker shall sit at the left end with an arrow outside the bar and the words say « Sous le prix bas prévu » / "Below the forecast low price" — a fact, never "undervalued"; the help shall say, as the method's rule, that the NAIC method then reads the forecast as to review (Handbook p. 52). The bar shall never rely on colour alone, and the stale-price « provisoire » shall apply to it. A study never validated, or without a forecast low or high price, shall show « — », the help saying why. The glossary shall define "position in the forecast range" in English and French.
+
 ## Story Coverage Matrix
 
 | Story | Slice | Requirements | Invariants |
@@ -292,6 +332,7 @@ A person alone or a small group completes validated studies in the browser.
 | **S10** | A study trusts EODHD figures and asks only about suspicious ones, over the last ten years (owner's trial of 0.1.0-rc.2, built after S9) | E03-REQ-123 to 143 | INV-1, INV-4, INV-8 |
 | **S11** | The study page reads clearly and is worked on in one place (owner's trial of 0.1.0-rc.2, built after S10) | E03-REQ-144 to 158 | INV-1, INV-5, INV-8 |
 | **S12** | Every term of the study is explained in plain words (owner's request after rc.3, built after S11) | E03-REQ-159 to 169 | INV-1, INV-8 |
+| **S13** | The studies list shows, at today's price, which security deserves a look (owner's decisions 2026-12-21 after rc.3, built after S12) | E03-REQ-170 to 186 | INV-1, INV-4, INV-5, INV-8 |
 
 ## Done when
 

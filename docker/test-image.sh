@@ -43,12 +43,12 @@ cp -r eodhd-stand-in "$EODHD_ANSWERS"
 # The rates of EUR and USD to CHF, and FXCO.AS (quoted in EUR, reports in USD), the same way;
 # RSLT.SW too, whose statements gain a year during the test (epic 4, story 6), and RVW.SW, its
 # copy, whose new year a member reviews (story 7), and CNF.SW, another copy, whose split a member
-# confirms (story 8).
+# confirms (story 8); and JMP.SW, whose EPS of 2024 a member corrects (story 3.13).
 session_2=$(date -u -d '2 days ago' +%F)
 session_1=$(date -u -d '1 day ago' +%F)
-for answer in eod/EXMPL.SW eod/SPLT.SW eod/FXCO.AS eod/RSLT.SW eod/RVW.SW eod/CNF.SW refresh/eod/EXMPL.SW \
-  refresh/eod/SPLT.SW refresh/eod/FXCO.AS refresh/eod/RSLT.SW refresh/eod/RVW.SW refresh/eod/CNF.SW \
-  refresh/eod/EURCHF.FOREX refresh/eod/USDCHF.FOREX; do
+for answer in eod/EXMPL.SW eod/SPLT.SW eod/FXCO.AS eod/RSLT.SW eod/RVW.SW eod/CNF.SW eod/JMP.SW \
+  refresh/eod/EXMPL.SW refresh/eod/SPLT.SW refresh/eod/FXCO.AS refresh/eod/RSLT.SW refresh/eod/RVW.SW \
+  refresh/eod/CNF.SW refresh/eod/JMP.SW refresh/eod/EURCHF.FOREX refresh/eod/USDCHF.FOREX; do
   sed -i "s/2026-12-17/$session_2/; s/2026-12-18/$session_1/" "$EODHD_ANSWERS/$answer"
 done
 chmod 755 "$files" && chmod 644 "$files/eodhd.yaml"
@@ -188,6 +188,9 @@ browse "$http" readable
 
 echo "Every term of a study is explained: plain help bubbles, abbreviations, the glossary"
 browse "$http" glossary
+
+echo "The studies list shows the latest validation at today's price, sorted, with stale prices said"
+browse "$http" list
 
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.

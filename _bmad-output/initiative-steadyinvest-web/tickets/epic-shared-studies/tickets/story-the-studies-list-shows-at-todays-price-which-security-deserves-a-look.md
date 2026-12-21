@@ -3,7 +3,7 @@ id: 13
 type: story
 title: "The studies list shows, at today's price, which security deserves a look"
 parent: epic-shared-studies
-covers: [E03-REQ-170, E03-REQ-171, E03-REQ-172, E03-REQ-173, E03-REQ-174, E03-REQ-175, E03-REQ-176, E03-REQ-177, E03-REQ-178, E03-REQ-179, E03-REQ-180, E03-REQ-181, E03-REQ-182, E03-REQ-183, E03-REQ-184, E03-REQ-185]
+covers: [E03-REQ-170, E03-REQ-171, E03-REQ-172, E03-REQ-173, E03-REQ-174, E03-REQ-175, E03-REQ-176, E03-REQ-177, E03-REQ-178, E03-REQ-179, E03-REQ-180, E03-REQ-181, E03-REQ-182, E03-REQ-183, E03-REQ-184, E03-REQ-185, E03-REQ-186]
 invariants: [INV-1, INV-4, INV-8]
 sources: ["owner's decisions 2026-12-21 after rc.3"]
 context: [_bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, docs/method/ssg-method-spec-v1.md]
@@ -68,6 +68,10 @@ checked. It no longer blocks validation and needs no « Exact »; it stays marke
 
 - **E03-REQ-185 — A typed value is checked:** A yearly figure typed by a member shall count as checked: no plausibility check shall flag it, so it neither blocks validation nor needs « Exact », and it shall stay marked ✎ in the table, the line at the top, the chart and the PDF. A suspicious provider value shall still need « Exact » or a correction; the check panel's count and « Before validating » shall count only those.
 
+### Position in the forecast range
+
+- **E03-REQ-186 — Position in the range:** For a validated study, the studies list (a sortable column; low to high puts the rows nearest or inside the buy zone first) and the study page, beside the zone, shall show where the latest known price stands between the forecast low and high price of the latest validation, recomputed in the same server computation as the zone: a small bar cut into the buy, hold and sell zones (25 / 50 / 25 % of the range) with a marker at the price, and beside it the position in words (« 28,0 % de la fourchette » with the zone name; 0 % the forecast low, 100 % the forecast high), which is also the bar's accessible name. Above the forecast high price the marker shall sit at the right end and the words say « Au-dessus du prix haut prévu » / "Above the forecast high price"; below the forecast low price the marker shall sit at the left end with an arrow outside the bar and the words say « Sous le prix bas prévu » / "Below the forecast low price" — a fact, never "undervalued"; the help shall say, as the method's rule, that the NAIC method then reads the forecast as to review (Handbook p. 52). The bar shall never rely on colour alone, and the stale-price « provisoire » shall apply to it. A study never validated, or without a forecast low or high price, shall show « — », the help saying why. The glossary shall define "position in the forecast range" in English and French.
+
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-1` (no computation here sets a judgment), `INV-4` (the validation record is never changed), `INV-8` (neutral wording, EN and FR, from the catalogue; a zone is a name, never advice).
@@ -94,6 +98,7 @@ checked. It no longer blocks validation and needs no « Exact »; it stays marke
 | E03-REQ-182 | Helps of the new columns; glossary | Each with its term; glossary.tex equal to the app | Unit test (glossary); browser test |
 | E03-REQ-183 | Validated study: list and study page | Same zone, ratio and total return | Service test (DB); browser test |
 | E03-REQ-184 | 390 px | Cards, no horizontal scroll | Browser test (existing) |
+| E03-REQ-186 | Validated study at the boundaries (25 %, 75 %), above the high, below the low | Position equal to the range share; zone in agreement; marker clamped right above, arrow left below; accessible text; sort by position | Service test (DB); unit test; browser test |
 | E03-REQ-185 | Typed value still past the 50 % rule; provider value past it | Typed: no blocker; provider: blocks | Service test (DB); browser test |
 
 Verify: The owner opens the list of studies: the study with the highest projected total return stands first, each validated study shows its zone and ratio at the latest price with the date of that price, the judged EPS growth and the total return; he sorts by company, then back; a study with an old price shows a clock before its name that says the price date and « zone provisoire »; the study page shows the same zone, ratio and return as the list.
@@ -111,3 +116,4 @@ Verify: The owner opens the list of studies: the study with the highest projecte
 - Decision: 2026-12-21, owner: the list recomputes the zone, the ratio and the total return at the latest price with the latest validation's judgments; the record is unchanged; the list and the study page use one server computation.
 - Decision: 2026-12-21, owner: a stale price is said in text and by a clock icon, never by a row colour (colour-blind members).
 - Decision: 2026-12-21, owner: a value typed by a member counts as checked (E03-REQ-185).
+- Decision: 2026-12-21, owner: the position of today's price in the forecast range, as a bar of the three zones with a marker, in the list and on the study page (E03-REQ-186).

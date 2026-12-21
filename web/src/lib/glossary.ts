@@ -30,16 +30,19 @@ export const TERMS = [
 	'forecast-prices',
 	'forecast-low-options',
 	'zones',
+	'range-position',
 	'upside-downside',
 	'total-return',
+	'price-date',
 	'split',
 	'suspicious-figure',
 	'typed-figure',
-	'rationale'
+	'rationale',
+	'edit-hand'
 ] as const;
 export type Term = (typeof TERMS)[number];
 
-/** Every help of the study, by its catalogue key, and the term its bubble links to. */
+/** Every help of the study and of the studies list, by its catalogue key, and the term its bubble links to. */
 export const HELP_TERMS: Record<string, Term> = {
 	'help-chart-axes': 'semi-log',
 	'help-add-year': 'ten-years',
@@ -60,7 +63,15 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-j-present-full-year-dividend': 'dividend-yield',
 	'help-j-forecast-low-option': 'forecast-low-options',
 	'help-j-excluded-years': 'excluded-year',
-	'help-j-rationale': 'rationale'
+	'help-j-rationale': 'rationale',
+	// Story 3.13 — the columns of the studies list.
+	'help-studies-zone': 'zones',
+	'help-studies-range': 'range-position',
+	'help-studies-ratio': 'upside-downside',
+	'help-studies-eps-growth': 'growth-rate',
+	'help-studies-return': 'total-return',
+	'help-studies-price-date': 'price-date',
+	'help-studies-editor': 'edit-hand'
 };
 
 /** The address of a term on the glossary page; without a term, the page itself (a help without one
