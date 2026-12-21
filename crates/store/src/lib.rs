@@ -29,13 +29,14 @@ pub use runs::BackupRun;
 pub use schedule::SavedSchedule;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use splits::{
-    Confirmation, FeedSplit, MOVED_WITHIN_DAYS, OpenSplit, Rejection, SplitState, StoredSplit,
+    Confirmation, Factor, FeedSplit, MOVED_WITHIN_DAYS, OpenSplit, Rejection, SplitConfirmation,
+    SplitPlan, SplitState, StoredSplit, StudyRescale,
 };
 pub use studies::{
     AdminEnd, Creation, DecisionLine, EditSession, Editor, FactDecision, LockState, LockTaking,
     LockTime, NewEntry, NewStudy, Pinned, ReviewRecord, ReviewRevision, Revision, RevisionState,
-    STATEMENT_KINDS, SessionEnd, SessionRevision, Signal, StoredStudy, StudyFacts, StudyLine,
-    TYPED, Validation, Written, YEARLY_KINDS, YearlyFact,
+    STATEMENT_KINDS, SessionEnd, SessionRevision, Signal, SplitRevision, StoredStudy, StudyFacts,
+    StudyLine, TYPED, Validation, Written, YEARLY_KINDS, YearlyFact,
 };
 pub use updates::{
     FailedRate, FailedSecurity, JobStore, NewInterim, RATE_QUOTE, RunLine, RunOutcome, RunSecurity,

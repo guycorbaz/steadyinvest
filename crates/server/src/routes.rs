@@ -80,6 +80,10 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/watchlist/remove", post(stop_following))
         .route("/watchlist/update", post(update_selection))
         .route("/splits/{id}/rejection", post(reject_split))
+        .route(
+            "/splits/{id}/confirmation",
+            get(split_question).post(confirm_split),
+        )
         .route("/number-format", put(set_number_format))
         .route("/studies", get(studies).post(create_study))
         .route("/studies/{id}", get(study))
@@ -948,6 +952,29 @@ async fn reject_split(
 ) -> Reply<StatusCode> {
     let caller = caller(&shared, &headers).await?;
     shared.services.reject_split(&caller, id(split)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// E04-REQ-85 — what confirming a split does: its factor, and each per-share judgment and typed
+/// figure of the study before and after, as exact decimals in text (AD-10).
+async fn split_question(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    split: Id,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let question = shared.services.split_question(&caller, id(split)?).await?;
+    Ok(Json(steadyinvest_services::split_question_json(&question)))
+}
+
+/// E04-REQ-84 — a member confirms a waiting split, or keeps one no longer listed.
+async fn confirm_split(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    split: Id,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared.services.confirm_split(&caller, id(split)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

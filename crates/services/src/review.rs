@@ -7,6 +7,7 @@
 //! (E04-REQ-77): each fact applied in it, still in use, gives way to the one it replaced. A run
 //! changes nothing of it (INV-1): only a member's entry opens, moves or ends a review.
 
+use crate::rescale::{SplitStep, held_through};
 use std::collections::HashSet;
 use steadyinvest_contract::{ForecastLowOption, Judgment};
 use steadyinvest_store::{Pinned, ReviewRecord, StoredStudy};
@@ -143,19 +144,33 @@ pub fn walk(record: &ReviewRecord) -> Result<Review, String> {
 /// it had when the review started (`before`, the pins of the revision before it), whatever the
 /// order and the number of applies; a new year leaves. A figure typed or a cell checked meanwhile
 /// stays as it is.
+///
+/// A split confirmed during the review (story 8) moved the study to new shares: a fact that its
+/// revision put in place of an applied one stands for that one, and each figure held goes on the
+/// new shares too, by the fact that the split revision put in place of its start pin, or else by
+/// its value rescaled (`steps`, the split revisions after the start, in order). Figures are matched
+/// by kind and period. `None` when a rescaled value does not fit.
 pub(crate) fn held(
     stored: &StoredStudy,
     record: &ReviewRecord,
     start: i32,
     before: &[Pinned],
-) -> StoredStudy {
+    steps: &[&SplitStep],
+) -> Option<StoredStudy> {
     let undone = undone(record);
-    let applied: HashSet<Uuid> = record
+    let mut applied: HashSet<Uuid> = record
         .decisions
         .iter()
         .filter(|l| l.decision.applied && l.number >= start && !undone.contains(&l.number))
         .map(|l| l.decision.fact)
         .collect();
+    for step in steps {
+        for (old, new) in &step.swaps {
+            if applied.contains(old) {
+                applied.insert(*new);
+            }
+        }
+    }
     let figure = |id: &Uuid| {
         stored
             .facts
@@ -164,6 +179,7 @@ pub(crate) fn held(
             .map(|f| (f.kind.clone(), f.period.clone()))
     };
     let mut held = stored.clone();
+    let mut restored = Vec::new();
     for current in stored.used.iter().filter(|f| applied.contains(f)) {
         let Some(this) = figure(current) else {
             continue;
@@ -179,9 +195,11 @@ pub(crate) fn held(
                 Some(tag) => held.tags.insert(pin.fact, tag.clone()),
                 None => held.tags.remove(&pin.fact),
             };
+            restored.push(pin.fact);
         }
     }
-    held
+    held_through(&mut held, &restored, steps)?;
+    Some(held)
 }
 
 #[cfg(test)]

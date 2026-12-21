@@ -534,18 +534,29 @@ impl Services {
         caller.allowed(Permission::ReadStudies)?;
         let now = self.clock.now();
         let mut waiting = self.new_data_of_studies().await?;
-        self.store
-            .studies()
-            .await?
+        let lines = self.store.studies().await?;
+        // The split revisions of each validated study: its validation reads through them.
+        let mut steps = std::collections::HashMap::new();
+        for line in lines.iter().filter(|l| l.validation.is_some()) {
+            let of = crate::rescale::SplitStep::of(self.store.split_revisions(line.id).await?)
+                .map_err(Refusal::Internal)?;
+            steps.insert(line.id, of);
+        }
+        lines
             .into_iter()
             .map(|line| {
                 let validation = match &line.validation {
-                    Some(v) => Some(crate::validation::ValidationView::of(
-                        v,
-                        &line.latest.judgment,
-                        line.latest.rationale.as_ref(),
-                        line.latest.facts.iter().map(|p| p.fact),
-                    )?),
+                    Some(v) => {
+                        let steps = steps.get(&line.id).map(Vec::as_slice).unwrap_or_default();
+                        let steps: Vec<&crate::rescale::SplitStep> = steps.iter().collect();
+                        Some(crate::validation::ValidationView::of(
+                            v,
+                            &line.latest.judgment,
+                            line.latest.rationale.as_ref(),
+                            line.latest.facts.iter().map(|p| p.fact),
+                            &steps,
+                        )?)
+                    }
                     None => None,
                 };
                 // A lock past its idle time has ended, recorded or not (E03-REQ-57).
@@ -606,6 +617,13 @@ impl Services {
         reading: Reading,
     ) -> Result<StudyView, Refusal> {
         let years = years(&stored);
+        // The revisions that moved the study to new shares, up to the one read (story 8).
+        let steps = crate::rescale::SplitStep::of(self.store.split_revisions(stored.id).await?)
+            .map_err(Refusal::Internal)?;
+        let steps: Vec<&crate::rescale::SplitStep> = steps
+            .iter()
+            .filter(|s| s.number <= stored.revision.number)
+            .collect();
         // The review and what waits belong to the present: an earlier revision is read as it was.
         let (review, held, new_data) = match reading {
             Reading::Present | Reading::Preview => {
@@ -621,7 +639,13 @@ impl Services {
                             .await?
                             .map(|r| r.facts)
                             .unwrap_or_default();
-                        Some(crate::review::held(&stored, &record, start, &before))
+                        let later: Vec<&crate::rescale::SplitStep> =
+                            steps.iter().copied().filter(|s| s.number > start).collect();
+                        let held = crate::review::held(&stored, &record, start, &before, &later)
+                            .ok_or_else(|| {
+                                Refusal::Internal("a held figure does not fit".to_string())
+                            })?;
+                        Some(held)
                     }
                     None => None,
                 };
@@ -634,7 +658,17 @@ impl Services {
             Some(held) => crate::studies::years(held),
             None => years.clone(),
         };
-        let price = latest(&stored.facts, "price");
+        let mut price = latest(&stored.facts, "price");
+        // A close is stored as traded: one older than a split in use is on the old shares, and
+        // reads on the new ones (story 8). An earlier revision reads the price of its time as it
+        // was, beside the judgments of its time.
+        if let (Some(p), Reading::Present | Reading::Preview) = (price.as_mut(), reading) {
+            let splits = self.store.splits_in_use(&stored.symbol, now).await?;
+            let factor = crate::rescale::after_day(&splits, &p.period);
+            p.value = factor
+                .and_then(|f| crate::rescale::rescale(p.value, f))
+                .ok_or_else(|| Refusal::Internal("a price does not fit".to_string()))?;
+        }
         let trailing_eps = latest(&stored.facts, "trailing_eps");
         let days = self.days().await?;
         let today = days.of(now);
@@ -666,6 +700,7 @@ impl Services {
                 &judgment,
                 stored.revision.rationale.as_ref(),
                 stored.used.iter().copied(),
+                &steps,
             )?),
             None => None,
         };

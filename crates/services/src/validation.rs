@@ -7,6 +7,7 @@
 //! to 6 decimals (E03-REQ-99). Nothing is ever changed: a later validation is a later revision
 //! (INV-4).
 
+use crate::rescale::{SplitStep, facts_through, judgment_through, verdict_through};
 use crate::studies::StudyView;
 use crate::{Caller, Permission, Refusal, Services};
 use serde_json::{Value, json};
@@ -66,27 +67,45 @@ impl ValidationView {
         judgment: &str,
         rationale: Option<&String>,
         facts: impl Iterator<Item = Uuid>,
+        steps: &[&SplitStep],
     ) -> Result<Self, Refusal> {
         let judgment: Judgment = serde_json::from_str(judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of a study: {e}")))?;
-        Self::of_judgment(validation, &judgment, rationale, facts)
+        Self::of_judgment(validation, &judgment, rationale, facts, steps)
     }
 
     /// The validation against the present state of the study (E03-REQ-102): its judgments (by
     /// value), its rationale and the fact revisions it uses. Tags, the price and the trailing EPS
     /// do not count: they follow the market or the checks, not the judgments.
+    ///
+    /// A split confirmed since the validation is no change (E04-REQ-97): the validation is read on
+    /// the new shares through each split revision after it (`steps`, oldest first), its per-share
+    /// judgments and kept figures rescaled as that revision rescaled them, and each fact that it
+    /// replaced read as the one that took its place. Its band is the band on the new shares
+    /// (E04-REQ-98).
     pub(crate) fn of_judgment(
         validation: &Validation,
         judgment: &Judgment,
         rationale: Option<&String>,
         facts: impl Iterator<Item = Uuid>,
+        steps: &[&SplitStep],
     ) -> Result<Self, Refusal> {
+        let since: Vec<&SplitStep> = steps
+            .iter()
+            .copied()
+            .filter(|s| s.number > validation.number)
+            .collect();
+        let too_large = || Refusal::Internal("a validated figure does not fit".to_string());
         let validated: Judgment = serde_json::from_str(&validation.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of a validation: {e}")))?;
+        let validated = judgment_through(&validated, &since).ok_or_else(too_large)?;
         let verdict: FrozenVerdict = serde_json::from_str(&validation.verdict)
             .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
+        let verdict = verdict_through(&verdict, &since).ok_or_else(too_large)?;
         let now: BTreeSet<Uuid> = facts.collect();
-        let then: BTreeSet<Uuid> = validation.facts.iter().copied().collect();
+        let then: BTreeSet<Uuid> = facts_through(validation.facts.iter().copied(), &since)
+            .into_iter()
+            .collect();
         let changed =
             *judgment != validated || rationale != validation.rationale.as_ref() || now != then;
         Ok(ValidationView {
@@ -312,6 +331,18 @@ pub fn blockers(view: &StudyView) -> Vec<Blocker> {
 }
 
 impl Services {
+    /// The forecast band of the last validation of a study, on the shares of now: rescaled by each
+    /// split confirmed since (E04-REQ-98, INV-10). `None` for a study never validated, or whose
+    /// validation kept no band. The zone alerts read it (epic-warnings-and-reviews).
+    pub async fn validated_band(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+    ) -> Result<Option<steadyinvest_contract::FrozenZoneBounds>, Refusal> {
+        let view = self.study(caller, id).await?;
+        Ok(view.validation.and_then(|v| v.verdict.zones))
+    }
+
     /// Validate a study (E03-REQ-98): refused without the lock or on an earlier version
     /// (E03-REQ-97), and with every blocker while one remains (E03-REQ-93 to 96); otherwise a new
     /// revision that keeps the Full verdict, figures rounded to 6 decimals, with the validator

@@ -598,3 +598,90 @@ async fn a_refused_fetch_leaves_no_entry() {
     assert!(here.store.profile(NESN).await.unwrap().is_none());
     here.db.remove().await;
 }
+
+/// Story 8 — the factor of a decision comes from what `judge` puts in use: 2 for 1 for a waiting
+/// 2:1 split; 1 for 1 for one that replaces a history entry of the same split, or for "keep" of an
+/// entry no longer listed whose figures rest on it. A confirmation prepared with another factor
+/// is refused as changed, and records nothing.
+#[tokio::test]
+async fn the_factor_of_a_decision_follows_what_comes_into_use() {
+    use steadyinvest_store::{Factor, LockTime, SplitConfirmation};
+    let here = Here::new().await;
+    here.fetch(&[("2027-03-10", "2", "1")], DAY_14).await;
+    let both = [
+        ("2027-03-10", "2", "1"),
+        ("2027-03-12", "2", "1"),
+        ("2027-03-13", "3", "1"),
+    ];
+    here.fetch(&both, DAY_15).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_15))
+        .await
+        .unwrap();
+    let id = |date: &str| {
+        open.iter()
+            .find(|o| o.split.date.to_string() == date)
+            .unwrap()
+            .id
+    };
+    let plan = async |split| {
+        let plan = here.store.split_plan(split, here.anna, at(DAY_15)).await;
+        plan.unwrap().unwrap()
+    };
+    let beside = plan(id("2027-03-12")).await;
+    assert!(beside.factor.is_one(), "it replaces the history entry");
+    assert_eq!(beside.accepted_after, feed(&[("2027-03-12", "2", "1")]));
+    let three = plan(id("2027-03-13")).await;
+    let by = |new: &str, old: &str| Factor {
+        new: new.parse().unwrap(),
+        old: old.parse().unwrap(),
+    };
+    assert_eq!(three.factor, by("3", "1"));
+    assert_eq!(
+        three.accepted_after,
+        feed(&[("2027-03-10", "2", "1"), ("2027-03-13", "3", "1")])
+    );
+
+    let confirmation = |factor| SplitConfirmation {
+        split: id("2027-03-13"),
+        member: here.anna,
+        at: LockTime {
+            now: at(DAY_15),
+            idle: jiff::SignedDuration::from_mins(15),
+            gap: jiff::SignedDuration::ZERO,
+        },
+        factor: Some(factor),
+        statements: None,
+        study: None,
+    };
+    let decisions = here.db.digest("split_decisions").await;
+    let refused = here
+        .store
+        .confirm_split_with(&confirmation(by("2", "1")))
+        .await;
+    assert_eq!(refused.unwrap(), Confirmation::Changed);
+    assert_eq!(here.db.digest("split_decisions").await, decisions);
+    let done = here
+        .store
+        .confirm_split_with(&confirmation(three.factor))
+        .await;
+    assert_eq!(done.unwrap(), Confirmation::Done);
+
+    // The history entry no longer listed, in use: keeping it moves nothing.
+    here.fetch(&both[1..], DAY_16).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_16))
+        .await
+        .unwrap();
+    let kept = open
+        .iter()
+        .find(|o| o.split.date.to_string() == "2027-03-10")
+        .unwrap();
+    assert_eq!((kept.state, kept.in_use), (SplitState::Unlisted, true));
+    let keep = here.store.split_plan(kept.id, here.anna, at(DAY_16)).await;
+    let keep = keep.unwrap().unwrap();
+    assert!(keep.factor.is_one() && !keep.listed && keep.in_use);
+    here.db.remove().await;
+}

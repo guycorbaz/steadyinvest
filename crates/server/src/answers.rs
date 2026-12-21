@@ -92,6 +92,12 @@ impl From<Refusal> for Answer {
                 Self::new(StatusCode::CONFLICT, "split_beside_another")
                     .with(json!({ "date": date, "ratio": ratio }))
             }
+            Refusal::SplitNotRestated => Self::new(StatusCode::CONFLICT, "split_not_restated"),
+            Refusal::SplitFigureMissing { figure, year } => {
+                Self::new(StatusCode::CONFLICT, "split_figure_missing")
+                    .with(json!({ "figure": figure, "year": year }))
+            }
+            Refusal::SplitChanged => Self::new(StatusCode::CONFLICT, "split_changed"),
             Refusal::InvalidTime => bad("invalid_time"),
             Refusal::InvalidTimeZone => bad("invalid_time_zone"),
             Refusal::ProviderUnreachable => {

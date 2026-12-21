@@ -574,7 +574,8 @@ impl Services {
     }
 
     /// Restore the state before the caller's latest entry of this editing session that is not
-    /// undone, as a new revision (E03-REQ-67). A typed price is a fact and stays.
+    /// undone, as a new revision (E03-REQ-67). A typed price is a fact and stays. A split
+    /// confirmed in the session ends what can be undone.
     pub async fn undo(
         &self,
         caller: &Caller,
@@ -597,6 +598,14 @@ impl Services {
                     && !undone.contains(&r.number)
             })
             .ok_or(Refusal::NothingToUndo)?;
+        // A confirmed split is not taken back, nor anything before it: the state before it is on
+        // the old shares, and the split stays confirmed for its security (story 8).
+        if revisions
+            .iter()
+            .any(|r| r.kind == "split" && r.number > last.number)
+        {
+            return Err(Refusal::NothingToUndo);
+        }
         let before = self
             .store
             .revision_state(id, last.number - 1)

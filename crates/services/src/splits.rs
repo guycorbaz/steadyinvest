@@ -2,12 +2,190 @@
 //! security, the full verdict, the validation and the statements (E04-REQ-22 to 32, INV-6). A split
 //! that is only announced suspends nothing before its date.
 
-use crate::provider::checked_ticker;
+use crate::provider::{checked_ticker, facts, refusal};
+use crate::rescale::{PER_SHARE_JUDGMENTS, PER_SHARE_KINDS, rescale, rescaled_judgment, target};
 use crate::{Caller, Permission, Refusal, Services};
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use steadyinvest_ingestion::SplitEntry;
-use steadyinvest_store::{Confirmation, FeedSplit, OpenSplit, Rejection, SplitState, StoredSplit};
+use steadyinvest_contract::Judgment;
+use steadyinvest_ingestion::{SplitEntry, fetch_statements};
+use steadyinvest_store::{
+    Confirmation, Factor, FeedSplit, NewFact, OpenSplit, Rejection, SplitConfirmation, SplitPlan,
+    SplitState, StoredSplit, StoredStudy, StudyRescale, TYPED,
+};
 use uuid::Uuid;
+
+/// A per-share value before and after a split, as the question shows it (E04-REQ-85).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RescaledValue {
+    /// A judgment (`estimated_low_eps`…) or a typed figure (`eps`…).
+    pub name: &'static str,
+    /// The year of a typed figure.
+    pub year: Option<i32>,
+    pub before: Decimal,
+    pub after: Decimal,
+}
+
+/// What confirming a split does, shown before a member confirms it (E04-REQ-85).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitQuestion {
+    pub plan: SplitPlan,
+    /// The per-share judgments and typed figures of the study, before and after.
+    pub values: Vec<RescaledValue>,
+}
+
+/// The study revision of a confirmation, owned.
+struct Rescaled {
+    study: Uuid,
+    expected: i32,
+    target: String,
+    judgment: String,
+    rationale: Option<String>,
+    basis: String,
+    typed: Vec<(Uuid, Decimal)>,
+}
+
+fn too_large() -> Refusal {
+    Refusal::Internal("a per-share figure does not fit on the new shares".to_string())
+}
+
+/// PURE: the per-share judgments and typed figures of a study on the new shares.
+fn rescaled_values(
+    stored: &StoredStudy,
+    judgment: &Judgment,
+    factor: Factor,
+) -> Result<Vec<RescaledValue>, Refusal> {
+    let mut values = Vec::new();
+    let after = rescaled_judgment(judgment, factor).ok_or_else(too_large)?;
+    let pairs = [
+        (judgment.estimated_high_eps, after.estimated_high_eps),
+        (judgment.estimated_low_eps, after.estimated_low_eps),
+        (judgment.recent_severe_low, after.recent_severe_low),
+        (
+            judgment.present_full_year_dividend,
+            after.present_full_year_dividend,
+        ),
+    ];
+    for (name, pair) in PER_SHARE_JUDGMENTS.iter().zip(pairs) {
+        if let (Some(before), Some(after)) = pair {
+            values.push(RescaledValue {
+                name,
+                year: None,
+                before: before.as_decimal(),
+                after: after.as_decimal(),
+            });
+        }
+    }
+    let mut typed: Vec<&steadyinvest_store::Fact> = stored
+        .facts
+        .iter()
+        .filter(|f| stored.used.contains(&f.id) && f.provider == TYPED)
+        .filter(|f| PER_SHARE_KINDS.contains(&f.kind.as_str()))
+        .collect();
+    typed.sort_by(|a, b| (&a.period, &a.kind).cmp(&(&b.period, &b.kind)));
+    for fact in typed {
+        let name = PER_SHARE_KINDS
+            .iter()
+            .find(|k| **k == fact.kind)
+            .ok_or_else(too_large)?;
+        values.push(RescaledValue {
+            name,
+            year: fact.period.parse().ok(),
+            before: fact.value,
+            after: rescale(fact.value, factor).ok_or_else(too_large)?,
+        });
+    }
+    Ok(values)
+}
+
+/// PURE (E04-REQ-88): the provider restated the latest year the study uses: its fetched EPS is
+/// nearer the used one divided by the factor than the used one itself. A used EPS of zero tells
+/// nothing and passes.
+fn restated(used: Decimal, fetched: Decimal, factor: Factor) -> Option<bool> {
+    if used.is_zero() {
+        return Some(true);
+    }
+    let divided = rescale(used, factor)?;
+    Some((fetched - divided).abs() < (fetched - used).abs())
+}
+
+/// PURE (E04-REQ-88, 93): the fetched statements restate what the study uses. Each per-share
+/// figure that the study takes from the provider is in the answer (absent, never wrong: it would
+/// stay on the old shares), and the EPS of its latest year is divided.
+fn check_restated(
+    stored: &StoredStudy,
+    fetched: &[NewFact],
+    factor: Factor,
+) -> Result<(), Refusal> {
+    let in_use = stored
+        .facts
+        .iter()
+        .filter(|f| stored.used.contains(&f.id) && f.provider != TYPED);
+    let mut latest_eps: Option<&steadyinvest_store::Fact> = None;
+    for fact in in_use {
+        let Some(kind) = PER_SHARE_KINDS.iter().find(|k| **k == fact.kind) else {
+            continue;
+        };
+        if !fetched
+            .iter()
+            .any(|f| f.kind == fact.kind && f.period == fact.period)
+        {
+            return Err(Refusal::SplitFigureMissing {
+                figure: kind,
+                year: fact.period.parse().unwrap_or_default(),
+            });
+        }
+        if *kind == "eps" && latest_eps.is_none_or(|l| l.period < fact.period) {
+            latest_eps = Some(fact);
+        }
+    }
+    // The typed EPS of a later year counts as the latest the study uses, on the old shares too.
+    let typed_eps = stored
+        .facts
+        .iter()
+        .filter(|f| stored.used.contains(&f.id) && f.provider == TYPED && f.kind == "eps")
+        .max_by(|a, b| a.period.cmp(&b.period));
+    let latest = match (latest_eps, typed_eps) {
+        (Some(p), Some(t)) if t.period > p.period => Some(t),
+        (Some(p), _) => Some(p),
+        (None, t) => t,
+    };
+    let Some(latest) = latest else {
+        return Ok(());
+    };
+    let Some(fetched) = fetched
+        .iter()
+        .find(|f| f.kind == "eps" && f.period == latest.period)
+    else {
+        return Err(Refusal::SplitNotRestated);
+    };
+    match restated(latest.value, fetched.value, factor) {
+        Some(true) => Ok(()),
+        Some(false) => Err(Refusal::SplitNotRestated),
+        None => Err(too_large()),
+    }
+}
+
+fn refused(confirmation: Confirmation) -> Refusal {
+    match confirmation {
+        Confirmation::Done => Refusal::Internal("a confirmation refused as done".to_string()),
+        Confirmation::NotWaiting => Refusal::NoWaitingSplit,
+        Confirmation::Announced => Refusal::AnnouncedSplit,
+        Confirmation::BesideAnother(other) => {
+            let (new, old) = shares(&other);
+            Refusal::SplitBesideAnother {
+                date: other.date.to_string(),
+                ratio: format!("{new}:{old}"),
+            }
+        }
+        Confirmation::Locked { by, since } => Refusal::StudyLocked {
+            by,
+            since: since.to_string(),
+        },
+        Confirmation::Stale => Refusal::StaleVersion,
+        Confirmation::Changed => Refusal::SplitChanged,
+    }
+}
 
 /// Whether the price alerts of a security may speak (E04-REQ-28). The alerts ask here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +226,36 @@ pub fn open_splits_json<'a>(splits: impl IntoIterator<Item = &'a OpenSplit>) -> 
         .collect()
 }
 
+/// What confirming a split does, as the question shows it: exact decimals in text (AD-10).
+pub fn split_question_json(question: &SplitQuestion) -> Value {
+    let plan = &question.plan;
+    let text = |d: Decimal| d.normalize().to_string();
+    let (new, old) = shares(&plan.split);
+    let values: Vec<Value> = question
+        .values
+        .iter()
+        .map(|v| {
+            json!({
+                "name": v.name,
+                "year": v.year,
+                "before": text(v.before),
+                "after": text(v.after),
+            })
+        })
+        .collect();
+    json!({
+        "id": plan.id,
+        "symbol": plan.symbol,
+        "study": plan.study,
+        "date": plan.split.date.to_string(),
+        "new_shares": new,
+        "old_shares": old,
+        "listed": plan.listed,
+        "rescales": !plan.factor.is_one(),
+        "values": values,
+    })
+}
+
 pub(crate) fn to_store(feed: &[SplitEntry]) -> Vec<FeedSplit> {
     let one = |s: &SplitEntry| FeedSplit {
         date: s.date,
@@ -55,6 +263,12 @@ pub(crate) fn to_store(feed: &[SplitEntry]) -> Vec<FeedSplit> {
         old_shares: s.old_shares,
     };
     feed.iter().map(one).collect()
+}
+
+/// The judgments of a study's latest revision. Unreadable: refused, never taken as empty.
+fn judgment_of(stored: &StoredStudy) -> Result<Judgment, Refusal> {
+    serde_json::from_str(&stored.revision.judgment)
+        .map_err(|e| Refusal::Internal(format!("judgments of study {}: {e}", stored.id)))
 }
 
 pub(crate) fn from_store(splits: &[FeedSplit]) -> Vec<SplitEntry> {
@@ -116,26 +330,149 @@ impl Services {
         }
     }
 
-    /// A member confirms a split that waits, or keeps one no longer listed (story 8 adds the page
-    /// and the rescaling). Refused beside another entry of the same ratio that is kept or
-    /// confirmed and in use, which the refusal names.
-    pub async fn confirm_split(&self, caller: &Caller, split: Uuid) -> Result<(), Refusal> {
+    /// What confirming (or keeping) a split does, before a member confirms it (E04-REQ-85): its
+    /// factor, and each per-share judgment and typed figure of the study before and after. The
+    /// provider's figures are fetched again on confirmation, restated by the provider.
+    pub async fn split_question(
+        &self,
+        caller: &Caller,
+        split: Uuid,
+    ) -> Result<SplitQuestion, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?.id;
         let now = self.clock.now();
-        match self.store.confirm_split(split, member, now).await? {
-            Confirmation::Done => {
-                tracing::info!(%split, "a split is confirmed");
-                Ok(())
+        let plan = self
+            .store
+            .split_plan(split, member, now)
+            .await?
+            .map_err(refused)?;
+        let values = match plan.study {
+            Some(study) if !plan.factor.is_one() => {
+                let (stored, _) = self.stored_study(study).await?;
+                let judgment = judgment_of(&stored)?;
+                rescaled_values(&stored, &judgment, plan.factor)?
             }
-            Confirmation::NotWaiting => Err(Refusal::NoWaitingSplit),
-            Confirmation::Announced => Err(Refusal::AnnouncedSplit),
-            Confirmation::BesideAnother(other) => {
-                let (new, old) = shares(&other);
-                Err(Refusal::SplitBesideAnother {
-                    date: other.date.to_string(),
-                    ratio: format!("{new}:{old}"),
-                })
+            _ => Vec::new(),
+        };
+        Ok(SplitQuestion { plan, values })
+    }
+
+    /// A member confirms a split that waits, or keeps one no longer listed (E04-REQ-84 to 96).
+    /// When it moves figures, the statements are fetched once on the members' paced line, the
+    /// yearly prices rebased with the split as confirmed (E04-REQ-86); a failure refuses with its
+    /// cause and the split still waits (E04-REQ-87). Then, in one transaction: the decision with
+    /// the member and the date, the restated facts, and for a study one revision by the member
+    /// whose per-share judgments and typed figures are divided by the factor (E04-REQ-90 to 94).
+    /// Nothing is stored when the provider has not restated the figures yet (E04-REQ-88), or while
+    /// another member holds the lock of the study (E04-REQ-96).
+    pub async fn confirm_split(&self, caller: &Caller, split: Uuid) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::EditStudies)?.id;
+        let plan = self
+            .store
+            .split_plan(split, member, self.clock.now())
+            .await?
+            .map_err(refused)?;
+        let statements = if plan.factor.is_one() {
+            None
+        } else {
+            Some(self.restated_statements(&plan).await?)
+        };
+        // A member's entry may come between the reading and the write: read again, a few times.
+        for _ in 0..3 {
+            let rescaled = match plan.study {
+                Some(study) => Some(self.rescaled(study, &plan, statements.as_ref()).await?),
+                None => None,
+            };
+            let confirmation = SplitConfirmation {
+                split,
+                member,
+                at: self.lock_time(),
+                factor: Some(plan.factor),
+                statements: statements.as_ref().map(|(f, p)| (f.as_slice(), p.as_str())),
+                study: rescaled.as_ref().map(|r| StudyRescale {
+                    study: r.study,
+                    expected: r.expected,
+                    target: &r.target,
+                    judgment: &r.judgment,
+                    rationale: r.rationale.as_deref(),
+                    basis: &r.basis,
+                    typed: r.typed.clone(),
+                    restated: if plan.factor.is_one() {
+                        &[]
+                    } else {
+                        &PER_SHARE_KINDS
+                    },
+                }),
+            };
+            match self.store.confirm_split_with(&confirmation).await? {
+                Confirmation::Done => {
+                    tracing::info!(%split, "a split is confirmed");
+                    return Ok(());
+                }
+                Confirmation::Stale => continue,
+                other => return Err(refused(other)),
             }
         }
+        Err(Refusal::StaleVersion)
+    }
+
+    /// The statements of the split's security, fetched once on the members' paced line (fundamentals
+    /// then daily prices), the yearly prices rebased by the splits in use once it is confirmed.
+    async fn restated_statements(
+        &self,
+        plan: &SplitPlan,
+    ) -> Result<(Vec<NewFact>, String), Refusal> {
+        let key = self.provider_key()?;
+        let provider = self.provider_for_members();
+        let symbol = &plan.symbol;
+        let fetching = fetch_statements(&provider, symbol, Some(&key));
+        let company = self.within_wait(symbol, &key, fetching).await?;
+        let today = crate::calls::provider_day(self.clock.now());
+        let fetched = company
+            .canonical(&from_store(&plan.accepted_after), today)
+            .map_err(|e| refusal(&e, &key, symbol))?;
+        // Closes are stored as traded, by the runs: no price here.
+        let facts = facts(&fetched)
+            .into_iter()
+            .filter(|f| f.kind != "price")
+            .collect();
+        Ok((facts, company.provider().to_string()))
+    }
+
+    /// The rescaled revision of a study, on its latest version.
+    async fn rescaled(
+        &self,
+        study: Uuid,
+        plan: &SplitPlan,
+        statements: Option<&(Vec<NewFact>, String)>,
+    ) -> Result<Rescaled, Refusal> {
+        let (stored, _) = self.stored_study(study).await?;
+        let judgment = judgment_of(&stored)?;
+        let factor = plan.factor;
+        if let Some((fetched, _)) = statements {
+            check_restated(&stored, fetched, factor)?;
+        }
+        let rescaled = rescaled_judgment(&judgment, factor).ok_or_else(too_large)?;
+        let typed = if factor.is_one() {
+            Vec::new()
+        } else {
+            let typed = stored
+                .facts
+                .iter()
+                .filter(|f| stored.used.contains(&f.id) && f.provider == TYPED)
+                .filter(|f| PER_SHARE_KINDS.contains(&f.kind.as_str()));
+            typed
+                .map(|f| Ok((f.id, rescale(f.value, factor).ok_or_else(too_large)?)))
+                .collect::<Result<_, Refusal>>()?
+        };
+        Ok(Rescaled {
+            study,
+            expected: stored.revision.number,
+            target: target(&plan.split, factor),
+            judgment: serde_json::to_string(&rescaled)
+                .map_err(|e| Refusal::Internal(e.to_string()))?,
+            rationale: stored.revision.rationale.clone(),
+            basis: stored.revision.basis.clone(),
+            typed,
+        })
     }
 }
