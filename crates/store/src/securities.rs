@@ -255,6 +255,63 @@ pub(crate) async fn add_facts(
     Ok(())
 }
 
+/// Record again, as seen `now`, a trailing EPS that this fetch brings with the value and currency of
+/// its latest revision, which `add_facts` drops as unchanged. A confirmed split reads a trailing
+/// EPS first seen after the split day on the new shares only from a revision seen at or after the
+/// confirmation: a run that brought the restated value before it would otherwise leave it out
+/// until the next quarter (review of #335). Called after `add_facts`, in the same transaction.
+pub(crate) async fn see_trailing_again(
+    db: &mut PgConnection,
+    security: Uuid,
+    facts: &[NewFact],
+    provider: &str,
+    origin: Origin,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    let (member, run) = match origin {
+        Origin::Member(member) => (member, None),
+        Origin::Run(run) => (None, Some(run)),
+    };
+    for fact in facts.iter().filter(|f| f.kind == "trailing_eps") {
+        let latest: Option<(i32, Decimal, String, bool)> = sqlx::query_as(
+            "SELECT revision, value, currency, first_seen_at < $4 FROM facts \
+             WHERE security_id = $1 AND kind = $2 AND period = $3 \
+             ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(security)
+        .bind(&fact.kind)
+        .bind(&fact.period)
+        .bind(now.to_sqlx())
+        .fetch_optional(&mut *db)
+        .await?;
+        let Some((revision, value, currency, older)) = latest else {
+            continue;
+        };
+        if !older || value != fact.value || currency != fact.currency {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at, member_id, run_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(security)
+        .bind(&fact.kind)
+        .bind(&fact.period)
+        .bind(revision + 1)
+        .bind(fact.value)
+        .bind(&fact.currency)
+        .bind(provider)
+        .bind(now.to_sqlx())
+        .bind(member)
+        .bind(run)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Add a figure that a member typed, as the next revision of its kind and period, whatever the
 /// value before it: the member is its source (E03-REQ-44). Its identifier.
 pub(crate) async fn add_typed_fact(

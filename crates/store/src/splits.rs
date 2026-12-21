@@ -3,7 +3,7 @@
 //! An entry is a security, a date and a ratio compared by value (4:2 is 2:1). [`judge`] says what
 //! each one is; the database only keeps what was read and decided.
 
-use crate::securities::{NewFact, Origin, add_facts, lock, security};
+use crate::securities::{NewFact, Origin, add_facts, lock, security, see_trailing_again};
 use crate::{JobStore, Store, StoreError};
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -227,6 +227,16 @@ struct Entry {
     decision: Option<Decision>,
 }
 
+/// PURE: the latest member decision of an entry's ratio on its date, whichever revision it was
+/// given on: a decision holds for the ratio, in every revision of the date.
+fn latest_decision(entries: &[Entry], entry: &Entry) -> Option<Decision> {
+    entries
+        .iter()
+        .filter(|o| o.split.date == entry.split.date && o.split.same_ratio(&entry.split))
+        .filter_map(|o| o.decision)
+        .max_by_key(|d| d.at)
+}
+
 fn utc_day(at: Timestamp) -> Date {
     TimeZone::UTC.to_datetime(at).date()
 }
@@ -263,10 +273,10 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
             None => (true, None),
         };
         let alike = |e: &Entry| {
-            let same = dated.iter().filter(|o| o.split.same_ratio(&e.split));
-            let history = same.clone().any(|o| o.history);
-            let decision = same.filter_map(|o| o.decision).max_by_key(|d| d.at);
-            (history, decision)
+            let history = dated
+                .iter()
+                .any(|o| o.history && o.split.same_ratio(&e.split));
+            (history, latest_decision(dated, e))
         };
         let accepted = |e: &Entry| match alike(e) {
             (_, Some(d)) => d.kind == Kind::Confirmed,
@@ -610,16 +620,16 @@ pub(crate) async fn decided_splits(
     let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
         return Ok(Vec::new());
     };
-    let used = feed.entries.into_iter().zip(feed.judged);
+    // The decision of the ratio on that date, as `judge` reads it: the revision in use may be a
+    // later one than the revision a member decided (review of #335).
+    let used = feed.entries.iter().zip(&feed.judged);
     Ok(used
         .filter(|(_, (_, in_use))| *in_use)
         .map(|(e, _)| {
-            (
-                e.split,
-                e.decision
-                    .filter(|d| d.kind == Kind::Confirmed)
-                    .map(|d| d.at),
-            )
+            let decided = latest_decision(&feed.entries, e)
+                .filter(|d| d.kind == Kind::Confirmed)
+                .map(|d| d.at);
+            (e.split.clone(), decided)
         })
         .collect())
 }
@@ -988,6 +998,12 @@ impl Store {
                 now,
             )
             .await?;
+        }
+        // The trailing EPS of this fetch is on the new shares, also when a run stored the same
+        // value before the confirmation (review of #335).
+        if let Some((facts, provider)) = statements {
+            let origin = Origin::Member(Some(*member));
+            see_trailing_again(&mut tx, security, facts, provider, origin, now).await?;
         }
         sqlx::query(
             "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \
