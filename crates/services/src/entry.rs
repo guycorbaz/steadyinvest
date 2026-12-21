@@ -479,6 +479,19 @@ impl Services {
         version: i32,
         entry: &Entry,
     ) -> Result<StudyView, Refusal> {
+        // A large future: on the heap, so that a debug build keeps room on the stack of the thread
+        // that awaits it (a test overflowed its 2 MB in CI, review of #335).
+        Box::pin(self.enter_unboxed(caller, id, token, version, entry)).await
+    }
+
+    async fn enter_unboxed(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+        token: Uuid,
+        version: i32,
+        entry: &Entry,
+    ) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?;
         let (stored, _) = self.stored_study(id).await?;
         self.holds(&stored, member.id, token, version)?;

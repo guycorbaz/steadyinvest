@@ -123,6 +123,8 @@ context:
 
 Unit test: 2.65 counts; 2.7 and 2.6 beside 5.3 wait; for 3:1, 3.3333 and 6.6667 count while 6.6666 and 3.33 wait; a whole value counts only when it is the quotient; a 28-digit value counts for 1.036. The user manual was updated.
 
+CI on 85ac59b: `review.rs` overflowed the 2 MB stack of a test thread. The call chain was shallow (about 20 frames), with no recursion; the futures of `Services::enter` and `view_at` were large, and their state sat on the stack through `block_on`. Main already failed at 1.8 MB (measured). Both futures are now boxed on the heap (`Box::pin`), and the test passes at 1.5 MB.
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.

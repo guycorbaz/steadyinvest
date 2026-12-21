@@ -616,6 +616,20 @@ impl Services {
         now: jiff::Timestamp,
         reading: Reading,
     ) -> Result<StudyView, Refusal> {
+        // A large future, read on every entry: on the heap, so that a debug build keeps room on
+        // the stack of a thread (a test overflowed its 2 MB in CI, review of #335).
+        Box::pin(self.view_at_unboxed(member, stored, judgment, typed_currency, now, reading)).await
+    }
+
+    async fn view_at_unboxed(
+        &self,
+        member: &Member,
+        stored: StoredStudy,
+        judgment: Judgment,
+        typed_currency: Option<String>,
+        now: jiff::Timestamp,
+        reading: Reading,
+    ) -> Result<StudyView, Refusal> {
         let years = years(&stored);
         // The revisions that moved the study to new shares, up to the one read (story 8).
         let steps = crate::rescale::SplitStep::of(self.store.split_revisions(stored.id).await?)
