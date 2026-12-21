@@ -440,6 +440,20 @@ async fn a_split_waits_while_its_statements_fail_or_are_not_restated() {
         "{refused:?}"
     );
     assert_eq!(rows(&here).await, untouched);
+    // Restated, but without the balance sheet of 2025: the figures per share of 2025 that the
+    // study uses are missing. Refused, naming one; nothing stored (review of #335).
+    let mut partial = company("200", false);
+    partial["Financials"]["Balance_Sheet"]["yearly"]
+        .as_object_mut()
+        .unwrap()
+        .remove("2025-12-31");
+    here.eodhd.serve("LATE.SW", partial, bars());
+    let refused = here.services.confirm_split(&here.anna, open.id).await;
+    assert!(
+        matches!(refused, Err(Refusal::SplitFigureMissing { year: 2025, .. })),
+        "{refused:?}"
+    );
+    assert_eq!(rows(&here).await, untouched);
     let waiting = here.services.open_splits(&here.anna).await.unwrap();
     assert_eq!(waiting.iter().map(|o| o.id).collect::<Vec<_>>(), [open.id]);
     here.db.remove().await;
@@ -697,5 +711,103 @@ async fn confirming_a_moved_split_rescales_nothing_twice() {
             .unwrap()
             .is_empty()
     );
+    here.db.remove().await;
+}
+
+/// Review of #335, INV-2 — only a value a member accepted, or its exact arithmetic, enters the
+/// study. A restated EPS 2024 (9 beside the 9.324 in use) waits: the confirmation is refused until
+/// it is reviewed. Declined, it never enters: the provider then restates 4.5 on the new shares,
+/// which is not 9.324 ÷ 2, so the study takes 4.662, the exact rescale of its value, named as
+/// such, and the provider's 4.5 waits beside it. The figures that the provider restated exactly
+/// move to its revisions.
+#[tokio::test]
+async fn only_an_accepted_value_or_its_exact_rescale_enters_the_study() {
+    let here = here().await.with_key().await;
+    let id = study(&here, &here.anna, "RIDE.SW").await;
+    let restated = |shares: &str, net: &str| {
+        let mut company = company(shares, false);
+        company["Financials"]["Income_Statement"]["yearly"]["2024-12-31"]["netIncome"] = json!(net);
+        company
+    };
+    here.services
+        .save_statement_frequency(&here.anna, true)
+        .await
+        .unwrap();
+    here.eodhd.serve("RIDE.SW", restated("100", "900"), bars());
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let view = here.services.study(&here.anna, id).await.unwrap();
+    let waiting = view
+        .new_data
+        .facts
+        .iter()
+        .find(|f| f.kind == "eps" && f.year == 2024)
+        .expect("EPS 2024 waits")
+        .clone();
+    let open = split_arrives(&here, "RIDE.SW", &[("2027-03-13", "2.000000/1.000000")]).await;
+    here.eodhd.serve("RIDE.SW", restated("200", "900"), bars());
+
+    // A value waits beside a per-share figure in use: reviewed first, in the question too.
+    let untouched = rows(&here).await;
+    let refused = here.services.split_question(&here.anna, open.id).await;
+    assert!(
+        matches!(refused, Err(Refusal::SplitReviewFirst)),
+        "{refused:?}"
+    );
+    let refused = here.services.confirm_split(&here.anna, open.id).await;
+    assert!(
+        matches!(refused, Err(Refusal::SplitReviewFirst)),
+        "{refused:?}"
+    );
+    assert_eq!(rows(&here).await, untouched);
+
+    // Declined, then confirmed.
+    let mut lock = here.services.take_lock(&here.anna, id).await.unwrap();
+    let decline = Entry::Decline {
+        figure: "eps".to_string(),
+        year: 2024,
+        fact: waiting.fact,
+    };
+    enter(&here, &here.anna, id, &mut lock, decline)
+        .await
+        .unwrap();
+    here.services
+        .end_lock(&here.anna, id, lock.token)
+        .await
+        .unwrap();
+    here.services
+        .confirm_split(&here.anna, open.id)
+        .await
+        .unwrap();
+    let view = here.services.study(&here.anna, id).await.unwrap();
+    assert_eq!(used(&view, "eps", "2024"), (d("4.662"), "split".into()));
+    assert!(
+        !view.stored.used.contains(&waiting.fact),
+        "the declined value never enters"
+    );
+    let line = view
+        .new_data
+        .facts
+        .iter()
+        .find(|f| f.kind == "eps" && f.year == 2024)
+        .expect("the provider's other value waits");
+    let fact = view
+        .stored
+        .facts
+        .iter()
+        .find(|f| f.id == line.fact)
+        .unwrap();
+    assert_eq!(fact.value, d("4.5"));
+    // Restated exactly: the provider's revision, as before.
+    assert_eq!(used(&view, "eps", "2025").0, d("5.18"));
+    assert_eq!(used(&view, "eps", "2025").1, "eodhd");
+    assert!(view.integrity.as_ref().is_some());
+    let json = study_json(&view);
+    let year = json["years"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|y| y["year"] == 2024);
+    assert_eq!(year.unwrap()["cells"]["eps"]["source"], "rescaled");
     here.db.remove().await;
 }

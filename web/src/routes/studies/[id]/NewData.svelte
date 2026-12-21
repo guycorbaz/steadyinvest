@@ -33,7 +33,8 @@
 	/** A line is applied or declined: it leaves the list, so the focus goes to the next line's
 	 * first button, never lost on the page. The study page takes it once no line is left. */
 	async function decideLine(line: Line, apply: boolean, place: number) {
-		if (suspended) return;
+		// Only Apply waits for the split: a decline brings nothing in (review of #335).
+		if (suspended && apply) return;
 		const name = { figure: kindName(line.kind), year: String(line.year) };
 		if (!(await decide(line, apply))) return;
 		said = t(apply ? 'new-data-applied' : 'new-data-declined', name);
@@ -107,8 +108,6 @@
 									<button
 										type="button"
 										aria-label={t('new-data-decline-of', name)}
-										aria-disabled={suspended}
-										aria-describedby={suspended ? 'new-data-suspended' : undefined}
 										onclick={() => decideLine(line, false, place)}
 										class="min-h-6 rounded border border-field px-2 hover:bg-surface aria-disabled:opacity-60"
 										>{t('new-data-decline')}</button

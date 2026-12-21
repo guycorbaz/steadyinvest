@@ -29,8 +29,8 @@ pub use runs::BackupRun;
 pub use schedule::SavedSchedule;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use splits::{
-    Confirmation, Factor, FeedSplit, MOVED_WITHIN_DAYS, OpenSplit, Rejection, SplitConfirmation,
-    SplitPlan, SplitState, StoredSplit, StudyRescale,
+    Confirmation, Factor, FeedSplit, MOVED_WITHIN_DAYS, OpenSplit, Rejection, SPLIT_RESCALE,
+    SplitConfirmation, SplitPlan, SplitState, StoredSplit, StudyRescale,
 };
 pub use studies::{
     AdminEnd, Creation, DecisionLine, EditSession, Editor, FactDecision, LockState, LockTaking,

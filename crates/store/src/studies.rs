@@ -5,7 +5,7 @@ use crate::securities::{
     Fact, NewFact, Origin, add_facts, add_typed_fact, facts_of_study, insert_security,
     latest_profile, lock, profile_up_to, security,
 };
-use crate::splits::{Confirmation, StudyRescale};
+use crate::splits::{Confirmation, SPLIT_RESCALE, StudyRescale};
 use crate::{Store, StoreError};
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx;
@@ -575,15 +575,18 @@ async fn end_session(
 
 /// The rescaled revision of a study whose split a member confirms (E04-REQ-90 to 94), inside the
 /// transaction of the confirmation, under the lock of the security. Refused when another member
-/// holds the lock of the study (E04-REQ-96) or on another version. The statements fetched for the
-/// confirmation are stored first; then each typed per-share fact in use gives way to its value on
-/// the new shares, typed by the member, and each provider fact of a restated kind to the latest
-/// provider revision of its period, each with the tag it had (INV-4: nothing is erased). The
-/// member's open session holds the revision; without one, a session is taken and ended in the
-/// same transaction.
+/// holds the lock of the study (E04-REQ-96) or on another version. Only a value that a member
+/// accepted, or its exact arithmetic, enters the study (INV-2, review of #335): each typed
+/// per-share fact in use gives way to its value on the new shares, typed by the member; each
+/// provider per-share fact in use either moves to the provider's restated revision, when that is
+/// its exact rescale, or gives way to its exact rescale, stored before the fetched statements so
+/// that the provider's other value comes after it and waits beside the study. Each keeps its tag,
+/// and nothing is erased (INV-4). The member's open session holds the revision; without one, a
+/// session is taken and ended in the same transaction.
 pub(crate) async fn add_split_revision(
     db: &mut PgConnection,
     security: Uuid,
+    split: Uuid,
     rescale: &StudyRescale<'_>,
     member: Uuid,
     at: LockTime,
@@ -602,10 +605,6 @@ pub(crate) async fn add_split_revision(
     if latest != rescale.expected {
         return Ok(Err(Confirmation::Stale));
     }
-    if let Some((facts, provider)) = statements {
-        let origin = Origin::Member(Some(member));
-        add_facts(db, security, facts, provider, origin, now).await?;
-    }
     let last: Uuid =
         sqlx::query_scalar("SELECT id FROM study_revisions WHERE study_id = $1 AND number = $2")
             .bind(study)
@@ -614,27 +613,56 @@ pub(crate) async fn add_split_revision(
             .await?;
     let mut pins = pinned(db, last).await?;
     let ids: Vec<Uuid> = pins.iter().map(|p| p.fact).collect();
-    let used: Vec<(Uuid, String, String, String, String)> =
-        sqlx::query_as("SELECT id, kind, period, provider, currency FROM facts WHERE id = ANY($1)")
+    let used: Vec<(Uuid, String, String, String)> =
+        sqlx::query_as("SELECT id, kind, period, currency FROM facts WHERE id = ANY($1)")
             .bind(&ids)
             .fetch_all(&mut *db)
             .await?;
-    let latest_provider: HashMap<(String, String), Uuid> = sqlx::query_as(
-        "SELECT DISTINCT ON (kind, period) kind, period, id FROM facts \
-         WHERE security_id = $1 AND provider <> $2 AND kind = ANY($3) \
-         ORDER BY kind, period, revision DESC",
-    )
-    .bind(security)
-    .bind(TYPED)
-    .bind(rescale.restated)
-    .fetch_all(&mut *db)
-    .await?
-    .into_iter()
-    .map(|(kind, period, id): (String, String, Uuid)| ((kind, period), id))
-    .collect();
+    let figure = |id: Uuid| used.iter().find(|u| u.0 == id);
+    // The exact rescales first: a provider value stored after one of them waits beside it.
+    let mut moved = Vec::new();
     for pin in &mut pins {
-        let Some((_, kind, period, provider, currency)) = used.iter().find(|u| u.0 == pin.fact)
-        else {
+        let Some((_, kind, period, currency)) = figure(pin.fact) else {
+            continue;
+        };
+        if let Some((_, exact)) = rescale.provider.iter().find(|(id, _)| *id == pin.fact) {
+            match exact {
+                Some(value) => {
+                    let id = Uuid::now_v7();
+                    sqlx::query(
+                        "INSERT INTO facts (id, security_id, kind, period, revision, value, \
+                         currency, provider, first_seen_at, member_id, rescaled_from, split_id) \
+                         SELECT $1, $2, $3, $4, coalesce(max(revision), 0) + 1, $5, $6, $7, $8, \
+                         $9, $10, $11 FROM facts WHERE security_id = $2 AND kind = $3 \
+                         AND period = $4",
+                    )
+                    .bind(id)
+                    .bind(security)
+                    .bind(kind)
+                    .bind(period)
+                    .bind(value)
+                    .bind(currency)
+                    .bind(SPLIT_RESCALE)
+                    .bind(now.to_sqlx())
+                    .bind(member)
+                    .bind(pin.fact)
+                    .bind(split)
+                    .execute(&mut *db)
+                    .await?;
+                    pin.fact = id;
+                }
+                None => moved.push((kind.clone(), period.clone())),
+            }
+        }
+    }
+    if let Some((facts, provider)) = statements {
+        let origin = Origin::Member(Some(member));
+        add_facts(db, security, facts, provider, origin, now).await?;
+    }
+    // A typed figure after the statements: the provider's value, restated or not, is the one the
+    // member overrode already, and does not wait beside it.
+    for pin in &mut pins {
+        let Some((_, kind, period, currency)) = figure(pin.fact) else {
             continue;
         };
         if let Some((_, value)) = rescale.typed.iter().find(|(id, _)| *id == pin.fact) {
@@ -645,11 +673,25 @@ pub(crate) async fn add_split_revision(
                 currency: currency.clone(),
             };
             pin.fact = add_typed_fact(db, security, &fact, TYPED, member, now).await?;
-        } else if provider != TYPED
-            && rescale.restated.contains(&kind.as_str())
-            && let Some(id) = latest_provider.get(&(kind.clone(), period.clone()))
-        {
-            pin.fact = *id;
+            continue;
+        }
+        if !moved.contains(&(kind.clone(), period.clone())) {
+            continue;
+        }
+        // The provider's restated revision: the latest it gave of the figure.
+        let restated: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM facts WHERE security_id = $1 AND kind = $2 AND period = $3 \
+             AND provider NOT IN ($4, $5) ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(security)
+        .bind(kind)
+        .bind(period)
+        .bind(TYPED)
+        .bind(SPLIT_RESCALE)
+        .fetch_optional(&mut *db)
+        .await?;
+        if let Some(id) = restated {
+            pin.fact = id;
         }
     }
     let (session, taken) = match open {

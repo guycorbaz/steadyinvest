@@ -529,21 +529,23 @@ async fn only_the_lock_holder_applies_or_declines_and_an_undo_takes_an_apply_bac
     assert_eq!(waiting(&view, "sales", 2026), sales);
     here.services.end_lock(&bob, id, lock.token).await.unwrap();
 
-    // A split of the security waits: the lines wait with it.
+    // A split of the security waits: a line is not applied until it is decided; a decline brings
+    // nothing in and goes through (review of #335).
     here.eodhd.serve_splits("LOCK.SW", &[("2027-03-01", "2/1")]);
     here.update().await;
     let mut lock = here.services.take_lock(&bob, id).await.unwrap();
-    for apply in [true, false] {
-        let refused = enter(
-            &here,
-            &bob,
-            id,
-            &mut lock,
-            line(apply, "sales", 2026, sales),
-        )
-        .await;
-        assert!(matches!(refused, Err(Refusal::SplitWaiting)), "{refused:?}");
-    }
+    let refused = enter(&here, &bob, id, &mut lock, line(true, "sales", 2026, sales)).await;
+    assert!(matches!(refused, Err(Refusal::SplitWaiting)), "{refused:?}");
+    let view = enter(
+        &here,
+        &bob,
+        id,
+        &mut lock,
+        line(false, "sales", 2026, sales),
+    )
+    .await
+    .unwrap();
+    assert!(!view.stored.used.contains(&sales));
     here.services.end_lock(&bob, id, lock.token).await.unwrap();
     here.db.remove().await;
 }

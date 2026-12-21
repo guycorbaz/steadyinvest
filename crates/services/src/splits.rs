@@ -43,6 +43,7 @@ struct Rescaled {
     rationale: Option<String>,
     basis: String,
     typed: Vec<(Uuid, Decimal)>,
+    provider: Vec<(Uuid, Option<Decimal>)>,
 }
 
 fn too_large() -> Refusal {
@@ -164,6 +165,49 @@ fn check_restated(
         Some(false) => Err(Refusal::SplitNotRestated),
         None => Err(too_large()),
     }
+}
+
+/// PURE (review of #335): the provider's restated value is the exact rescale of the value a member
+/// accepted, within the precision of either: half a unit of the provider's last place, or of the 6th
+/// place to which the rescale is rounded.
+fn same_on_new_shares(fetched: Decimal, exact: Decimal) -> bool {
+    let provider = Decimal::new(5, fetched.scale().saturating_add(1).min(28));
+    let rounded = Decimal::new(5, 7);
+    (fetched - exact).abs() <= provider.max(rounded)
+}
+
+/// PURE (INV-2, review of #335): for each per-share provider fact that the study uses, `None` when
+/// the fetched statements restate it exactly (the pin moves to the provider's revision), or its
+/// exact rescale, which the study takes instead; the provider's other value then waits.
+fn provider_rescales(
+    stored: &StoredStudy,
+    fetched: &[NewFact],
+    factor: Factor,
+) -> Result<Vec<(Uuid, Option<Decimal>)>, Refusal> {
+    let in_use = stored.facts.iter().filter(|f| {
+        stored.used.contains(&f.id)
+            && f.provider != TYPED
+            && PER_SHARE_KINDS.contains(&f.kind.as_str())
+    });
+    let mut out = Vec::new();
+    for fact in in_use {
+        let exact = rescale(fact.value, factor).ok_or_else(too_large)?;
+        let restated = fetched
+            .iter()
+            .find(|f| f.kind == fact.kind && f.period == fact.period)
+            .is_some_and(|f| same_on_new_shares(f.value, exact));
+        out.push((fact.id, (!restated).then_some(exact)));
+    }
+    Ok(out)
+}
+
+/// PURE (review of #335): a value waits beside a per-share figure that the study uses. On the old
+/// shares, it would make no sense once the study moves to the new ones: it is reviewed first.
+fn review_first(waiting: &crate::NewData) -> bool {
+    waiting
+        .facts
+        .iter()
+        .any(|f| f.in_use.is_some() && PER_SHARE_KINDS.contains(&f.kind))
 }
 
 fn refused(confirmation: Confirmation) -> Refusal {
@@ -348,6 +392,7 @@ impl Services {
         let values = match plan.study {
             Some(study) if !plan.factor.is_one() => {
                 let (stored, _) = self.stored_study(study).await?;
+                self.check_review_first(&stored).await?;
                 let judgment = judgment_of(&stored)?;
                 rescaled_values(&stored, &judgment, plan.factor)?
             }
@@ -396,11 +441,7 @@ impl Services {
                     rationale: r.rationale.as_deref(),
                     basis: &r.basis,
                     typed: r.typed.clone(),
-                    restated: if plan.factor.is_one() {
-                        &[]
-                    } else {
-                        &PER_SHARE_KINDS
-                    },
+                    provider: r.provider.clone(),
                 }),
             };
             match self.store.confirm_split_with(&confirmation).await? {
@@ -448,9 +489,16 @@ impl Services {
         let (stored, _) = self.stored_study(study).await?;
         let judgment = judgment_of(&stored)?;
         let factor = plan.factor;
-        if let Some((fetched, _)) = statements {
-            check_restated(&stored, fetched, factor)?;
+        if !factor.is_one() {
+            self.check_review_first(&stored).await?;
         }
+        let provider = match statements {
+            Some((fetched, _)) => {
+                check_restated(&stored, fetched, factor)?;
+                provider_rescales(&stored, fetched, factor)?
+            }
+            None => Vec::new(),
+        };
         let rescaled = rescaled_judgment(&judgment, factor).ok_or_else(too_large)?;
         let typed = if factor.is_one() {
             Vec::new()
@@ -473,6 +521,42 @@ impl Services {
             rationale: stored.revision.rationale.clone(),
             basis: stored.revision.basis.clone(),
             typed,
+            provider,
         })
+    }
+
+    /// Refused while a value waits beside a per-share figure that the study uses (review of #335).
+    async fn check_review_first(&self, stored: &StoredStudy) -> Result<(), Refusal> {
+        let record = self.store.review_record(stored.id).await?;
+        let waiting = crate::new_data::of_study(stored, &crate::review::declined(&record));
+        if review_first(&waiting) {
+            return Err(Refusal::SplitReviewFirst);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(text: &str) -> Decimal {
+        text.parse().unwrap()
+    }
+
+    /// Review of #335 — the provider's restated value is the exact rescale within the precision of
+    /// either value: its last place, or the 6th place of the rescale.
+    #[test]
+    fn a_restated_value_matches_its_exact_rescale_within_either_precision() {
+        // 10 ÷ 1.036 = 9.652509652…, rounded 9.652510; the provider's 28 digits match it.
+        assert!(same_on_new_shares(
+            d("9.652509652509652509652509653"),
+            d("9.65251")
+        ));
+        // Given to 2 places: 4.83 is 4.826255 within half a cent.
+        assert!(same_on_new_shares(d("4.83"), d("4.826255")));
+        assert!(!same_on_new_shares(d("4.84"), d("4.826255")));
+        assert!(same_on_new_shares(d("4.662"), d("4.662")));
+        assert!(!same_on_new_shares(d("4.5"), d("4.662")));
     }
 }

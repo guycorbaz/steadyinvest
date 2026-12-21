@@ -761,7 +761,8 @@
 		}
 	}
 
-	function sourceName(cell: { source: 'provider' | 'typed'; provider?: string }): string {
+	function sourceName(cell: { source: server.FactCell['source']; provider?: string }): string {
+		if (cell.source === 'rescaled') return t('study-source-rescaled');
 		return cell.source === 'typed' ? t('study-source-typed') : t('study-source-provider');
 	}
 
@@ -1721,7 +1722,9 @@
 															{amount(cell.value)}<sup aria-hidden="true" class="ml-0.5 text-[0.6rem] text-muted"
 																>{cell.source === 'typed'
 																	? t('study-mark-typed')
-																	: t('study-mark-provider')}</sup
+																	: cell.source === 'rescaled'
+																		? t('study-mark-rescaled')
+																		: t('study-mark-provider')}</sup
 															>{#if cell.tag}<span
 																	aria-hidden="true"
 																	class="ml-0.5 font-semibold {cell.tag === 'validated'

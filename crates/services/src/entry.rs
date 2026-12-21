@@ -869,9 +869,11 @@ impl Services {
             Entry::Apply { figure, year, fact } | Entry::Decline { figure, year, fact } => {
                 let kind = yearly(figure, *year)?;
                 let reviewing = reviewing.ok_or(Refusal::InvalidEntry)?;
-                // Per-share figures of two share bases never meet: the split is decided first
-                // (story 8).
-                if reviewing.suspended {
+                // Per-share figures of two share bases never meet: the split is decided before a
+                // value is applied (story 8). A decline brings nothing in: it is open, so that a
+                // value on the old shares can leave the way before the split is confirmed (review
+                // of #335, `split_review_first`).
+                if reviewing.suspended && matches!(entry, Entry::Apply { .. }) {
                     return Err(Refusal::SplitWaiting);
                 }
                 let line = reviewing

@@ -173,6 +173,10 @@ pub enum Refusal {
     /// provider has not divided its per-share figures by the split yet (E04-REQ-88).
     #[error("the provider has not restated the figures yet")]
     SplitNotRestated,
+    /// A value waits beside a per-share figure that the study uses: it is reviewed first (review
+    /// of #335).
+    #[error("new data of the study waits: review it first")]
+    SplitReviewFirst,
     /// A per-share figure that the study takes from the provider is not in the fetched statements:
     /// it would stay on the old shares (story 8).
     #[error("a figure in use is missing from the statements")]

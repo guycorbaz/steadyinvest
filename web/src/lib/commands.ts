@@ -359,7 +359,8 @@ export type FactRevision = {
 /** A fact cell: `value` rounded for display, `exact` as stored. */
 export type FactCell = FactRevision & {
 	exact: string;
-	source: 'provider' | 'typed';
+	/** `rescaled`: the exact rescale of an accepted value, made by a confirmed split. */
+	source: 'provider' | 'typed' | 'rescaled';
 	provider: string;
 	/** Untagged until a member checks it (E03-REQ-39). */
 	tag: 'to_review' | 'validated' | null;

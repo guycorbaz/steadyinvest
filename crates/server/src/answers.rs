@@ -93,6 +93,7 @@ impl From<Refusal> for Answer {
                     .with(json!({ "date": date, "ratio": ratio }))
             }
             Refusal::SplitNotRestated => Self::new(StatusCode::CONFLICT, "split_not_restated"),
+            Refusal::SplitReviewFirst => Self::new(StatusCode::CONFLICT, "split_review_first"),
             Refusal::SplitFigureMissing { figure, year } => {
                 Self::new(StatusCode::CONFLICT, "split_figure_missing")
                     .with(json!({ "figure": figure, "year": year }))
