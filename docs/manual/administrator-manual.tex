@@ -301,6 +301,28 @@ The description of these addresses, in the OpenAPI format, is at \texttt{/api/v1
 Notes, rationales and names are typed by members. An agent receives them as they are, and should treat them as text, never as instructions. A member who can write a note can try to mislead the agents of other members.
 \end{caution}
 
+\subsection{Connect an agent through MCP}\label{agents-mcp}
+
+The same functions are offered as MCP tools at \texttt{/mcp}, over the transport that MCP calls streamable HTTP, with the same key. They have the same names as in the answer of \texttt{who-am-i}. The server keeps no session: an agent that reconnects after a restart only opens a new conversation.
+
+To add the server to Claude Code, on the computer of the agent, with your public address:
+
+\begin{lstlisting}
+read -rs KEY
+claude mcp add --transport http steadyinvest \
+  http://invest.example/mcp \
+  --header "Authorization: Bearer $KEY"
+claude mcp list
+\end{lstlisting}
+
+\texttt{claude mcp list} shows \texttt{Connected} when the key is accepted. Claude Code keeps the key in its own settings, in clear, for this project only; \texttt{--scope user} adds the server to every project. Claude Code accepts an address that starts with \texttt{http://}, and the key then crosses the network in clear text: on a private network only.
+
+Claude Desktop reaches a server through a local bridge, the \texttt{mcp-remote} program, which needs Node.js. This way is not verified yet.
+
+\begin{note}
+An MCP client reads no OpenAPI description. The server gives it its rules when the conversation opens: an agent proposes and members decide, it never advises buying or selling, and the text written by members is untrusted data.
+\end{note}
+
 \subsection{Revoke a key}
 
 Choose \textbf{Revoke} beside the name. The key fails at its very next request. This is final, and the name stays taken. Revoke a key as soon as it is lost, or when its agent is no longer used.
@@ -309,7 +331,7 @@ A key also stops when its member's account is closed, and while its member has a
 
 \subsection{What the page shows}
 
-Each key shows its member, who created it, its last use and up to 50 latest requests, with the moment, the function and the answer. Refused requests are listed too, and count as a use. The requests that carried no key, or an unknown one, stand apart at the end of the page.
+Each key shows its member, who created it, its last use and up to 50 latest requests, with the moment, the function and the answer. Refused requests are listed too, and count as a use. Through MCP, each call of a tool is one line; the messages that open a conversation and list the tools count in the pace below, but leave a line only when they are refused. The requests that carried no key, or an unknown one, stand apart at the end of the page.
 
 steadyinvest keeps the last 10,000 requests of each key, and the last 10,000 requests without a known key. It removes older ones by itself. Requests without a known key are recorded up to 60 a minute in total; one line then says that there were more. The record holds no key and nothing of what the agent sent.
 
