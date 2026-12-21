@@ -1,0 +1,279 @@
+// Epic 7, story 4 — an agent proposes candidates, every member reads them, and one who works on
+// studies accepts or rejects them. The agent is played by requests outside the browser, as curl
+// sends them. Anna (administrator) decides; Jade, a read-only member made here, only reads.
+// Whatever the test adds to the watchlist, it takes away; its key is revoked at the end.
+import {
+	expect,
+	request,
+	test,
+	type APIRequestContext,
+	type Browser,
+	type Page
+} from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+
+test.describe.configure({ mode: 'serial' });
+
+let anna: Page;
+let jade: Page;
+let agent: APIRequestContext;
+let bearer: string;
+let keyId: string;
+
+const PROPOSE = '/api/v1/proposals/candidates';
+const MOMENT = /\d\d\.\d\d\.\d{4} \d\d:\d\d/.source;
+/** Unlikely on the watchlist of the earlier tests: the test removes them afterwards. */
+const ACCEPTED = 'PROPO.US';
+const REJECTED = 'NOPRO.US';
+const HOSTILE = {
+	company_name: '<b>Bold</b> Holding & Co',
+	text: '<script>window.pwned = 1</script>\n**not bold** [a link](javascript:alert(1))\n<img src=x onerror="window.pwned = 2">',
+	links: ['https://example.org/report?a=1&b=2', 'http://example.com/']
+};
+const origin = () => ({ origin: process.env.STEADYINVEST_URL! });
+const card = (page: Page, symbol: string) => page.locator(`[data-proposal="${symbol}"]`).first();
+
+async function propose(symbol: string, extra: object = {}) {
+	const answer = await agent.post(PROPOSE, {
+		headers: { authorization: `Bearer ${bearer}` },
+		data: { symbol, ...HOSTILE, ...extra }
+	});
+	return { status: answer.status(), body: await answer.json() };
+}
+
+async function open(browser: Browser, name: string, password = PASSWORD): Promise<Page> {
+	const page = await (await browser.newContext()).newPage();
+	failOnErrors(page);
+	await page.goto('/');
+	await signIn(page, name, password);
+	if (password !== PASSWORD) await choosePassword(page, PASSWORD);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+		new RegExp(`^(Welcome|Bienvenue), ${name}$`)
+	);
+	return page;
+}
+
+/** Answer the next question of the page, and give its text. */
+async function answerNext(page: Page, yes: boolean): Promise<string> {
+	const dialog = await page.waitForEvent('dialog');
+	await (yes ? dialog.accept() : dialog.dismiss());
+	return dialog.message();
+}
+
+async function expectNoSidewaysScroll(page: Page) {
+	const [wide, window_] = await page.evaluate(() => [
+		document.documentElement.scrollWidth,
+		document.documentElement.clientWidth
+	]);
+	expect(wide).toBeLessThanOrEqual(window_!);
+}
+
+test.beforeAll(async ({ browser }) => {
+	agent = await request.newContext({ baseURL: process.env.STEADYINVEST_URL });
+	anna = await open(browser, 'Anna');
+	const reader = await anna.request.post('/app/members', {
+		headers: origin(),
+		data: { name: 'Jade', access_level: 'read_only' }
+	});
+	expect(reader.ok()).toBe(true);
+	jade = await open(browser, 'Jade', (await reader.json()).temporary_password);
+	const { members } = await (await anna.request.get('/app/members')).json();
+	const own = members.find((m: { name: string }) => m.name === 'Anna').id;
+	const made = await anna.request.post('/app/agent-keys', {
+		headers: origin(),
+		data: { name: 'Candidates', member: own }
+	});
+	expect(made.ok()).toBe(true);
+	bearer = (await made.json()).value;
+	const { keys } = await (await anna.request.get('/app/agent-keys')).json();
+	keyId = keys.find((k: { name: string }) => k.name === 'Candidates').id;
+});
+
+// The next tests expect Anna's language and her window as they were.
+test.afterEach(async () => {
+	await anna.locator('header select').selectOption('fr');
+	await expect(anna.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+	await anna.setViewportSize({ width: 1280, height: 720 });
+});
+
+test.afterAll(async () => {
+	// The watchlist as it was: the accepted symbol leaves it.
+	await anna?.request.post('/app/watchlist/remove', {
+		headers: origin(),
+		data: { ticker: ACCEPTED }
+	});
+	for (const page of [anna, jade]) await page?.context().close();
+	await agent?.dispose();
+});
+
+test('E07-REQ-44, 45, 51, 52, 53 — a proposal reads as the agent wrote it, as plain text', async () => {
+	expect((await propose(REJECTED)).status).toBe(200);
+	const proposed = await propose(ACCEPTED);
+	expect([proposed.status, proposed.body.symbol, proposed.body.state]).toEqual([
+		200,
+		ACCEPTED,
+		'open'
+	]);
+	// No figure beside it: refused, and nothing is stored.
+	const priced = await propose('PRICE.US', { price: 12.5 });
+	expect([priced.status, priced.body.code, priced.body.params]).toEqual([
+		400,
+		'invalid_request',
+		{ input: 'price' }
+	]);
+
+	await anna.locator('header select').selectOption('en');
+	await anna.getByRole('navigation').getByRole('link', { name: 'Proposals' }).click();
+	await expect(anna.getByRole('heading', { level: 1 })).toHaveText('Proposals');
+	await expect(card(anna, 'PRICE.US')).toHaveCount(0);
+	const one = card(anna, ACCEPTED);
+	await expect(one.locator('[data-state]')).toHaveText('open');
+	await expect(one.locator('[data-proposed]')).toHaveText(
+		new RegExp(`^Proposed ${MOMENT} by the key Candidates$`)
+	);
+	const box = one.getByRole('group', { name: "Agent's text" });
+	await expect(box).toContainText('Written by the agent and checked by nobody');
+	// The text as it was written, markup included, and none of it run or rendered.
+	await expect(box.locator('[data-text]')).toHaveText(HOSTILE.text);
+	await expect(box.locator('[data-company]')).toHaveText(HOSTILE.company_name);
+	await expect(box.locator('b, strong, img, script')).toHaveCount(0);
+	expect(await anna.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
+	const links = box.locator('[data-links] a');
+	await expect(links).toHaveText(HOSTILE.links);
+	for (const [i, link] of HOSTILE.links.entries()) {
+		await expect(links.nth(i)).toHaveAttribute('href', link);
+		await expect(links.nth(i)).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+		await expect(links.nth(i)).toHaveAttribute('target', '_blank');
+	}
+	await expectSoundPage(anna);
+	await expectNoSidewaysScroll(anna);
+	// Open, with the buttons, on a phone too.
+	const shots = process.env.SCREENSHOT_DIR;
+	if (shots) mkdirSync(shots, { recursive: true });
+	for (const width of [1280, 390]) {
+		await anna.setViewportSize({ width, height: 900 });
+		await expectNoSidewaysScroll(anna);
+		if (shots) await anna.screenshot({ path: `${shots}/proposals-open-en-${width}.png` });
+	}
+});
+
+test('E07-REQ-63 — a read-only member reads the proposals and decides nothing', async () => {
+	await jade.goto('/proposals');
+	await expect(card(jade, ACCEPTED)).toBeVisible();
+	await expect(jade.locator('[data-may-not-decide]')).toBeVisible();
+	await expect(jade.locator('main').getByRole('button')).toHaveCount(0);
+	await expectSoundPage(jade);
+});
+
+test('E07-REQ-56, 60, 61 — a member rejects one, accepts another, and each names its author', async () => {
+	await anna.locator('header select').selectOption('en');
+	await anna.goto('/proposals');
+	const rejected = card(anna, REJECTED);
+	// Declined, nothing is sent.
+	const question = answerNext(anna, false);
+	await anna.getByRole('button', { name: `Reject the proposal ${REJECTED}` }).click();
+	expect(await question).toBe(`Reject ${REJECTED}? The decision is final.`);
+	await expect(rejected.locator('[data-state]')).toHaveText('open');
+	const agreed = answerNext(anna, true);
+	await anna.getByRole('button', { name: `Reject the proposal ${REJECTED}` }).click();
+	await agreed;
+	const told = anna.getByRole('status').locator('> p');
+	await expect(told).toHaveText(`${REJECTED} is rejected.`);
+	await expect(told).toBeFocused();
+	await expect(rejected.locator('[data-state]')).toHaveText('rejected');
+	await expect(rejected.locator('[data-decision]')).toHaveText(
+		new RegExp(`^Rejected ${MOMENT} by Anna$`)
+	);
+	await expect(anna.getByRole('button', { name: `Reject the proposal ${REJECTED}` })).toHaveCount(
+		0
+	);
+
+	const accepted = answerNext(anna, true);
+	await anna.getByRole('button', { name: `Accept the proposal ${ACCEPTED}` }).click();
+	expect(await accepted).toContain('It goes on the watchlist');
+	await expect(told).toHaveText(
+		`${ACCEPTED} is accepted and on the watchlist. The next update fetches its data.`
+	);
+	await expect(card(anna, ACCEPTED).locator('[data-decision]')).toHaveText(
+		new RegExp(`^Accepted ${MOMENT} by Anna$`)
+	);
+	// On the watchlist by its symbol alone; no study.
+	await anna.getByRole('navigation').getByRole('link', { name: 'Watchlist' }).click();
+	await expect(anna.getByRole('rowheader', { name: new RegExp(ACCEPTED) })).toBeVisible();
+
+	// What the agent reads of it.
+	const mine = await agent.get('/api/v1/proposals', {
+		headers: { authorization: `Bearer ${bearer}` }
+	});
+	const lines = (await mine.json()).proposals;
+	const line = lines.find((l: { symbol: string }) => l.symbol === ACCEPTED);
+	expect([line.state, line.decided_by]).toEqual(['accepted', 'Anna']);
+});
+
+test('a revoked key keeps its proposals, named and said revoked', async () => {
+	// Another member decided first: the page says who.
+	const again = await propose(ACCEPTED);
+	expect(again.status).toBe(200);
+	const done = await anna.request.post(`/app/proposals/${again.body.id}/rejection`, {
+		headers: origin()
+	});
+	expect(done.ok()).toBe(true);
+	const revoked = await anna.request.post(`/app/agent-keys/${keyId}/revocation`, {
+		headers: origin()
+	});
+	expect(revoked.status()).toBe(204);
+	await anna.locator('header select').selectOption('en');
+	await anna.goto('/proposals');
+	await expect(card(anna, REJECTED).locator('[data-proposed]')).toHaveText(
+		new RegExp(`^Proposed ${MOMENT} by the key Candidates, revoked since$`)
+	);
+	const refused = await anna.request.post(`/app/proposals/${again.body.id}/acceptance`, {
+		headers: origin()
+	});
+	expect([refused.status(), (await refused.json()).code]).toEqual([409, 'already_decided']);
+});
+
+test('the page and the bar read in both languages at 1280 px and on a phone', async () => {
+	const shots = process.env.SCREENSHOT_DIR;
+	if (shots) mkdirSync(shots, { recursive: true });
+	for (const [language, title, label] of [
+		['en', 'Proposals', "Agent's text"],
+		['fr', 'Propositions', "Texte de l'agent"]
+	] as const) {
+		await anna.locator('header select').selectOption(language);
+		await anna.goto('/proposals');
+		await expect(anna.getByRole('heading', { level: 1 })).toHaveText(title);
+		// Decided, the agent's text is folded: open them all for the picture.
+		for (const fold of await anna.getByText(label, { exact: true }).all()) {
+			if (!(await fold.evaluate((s) => (s.parentElement as HTMLDetailsElement).open))) {
+				await fold.click();
+			}
+		}
+		await expect(anna.getByRole('group', { name: label }).first()).toBeVisible();
+		for (const width of [1280, 390]) {
+			await anna.setViewportSize({ width, height: 900 });
+			await expectNoSidewaysScroll(anna);
+			await expectSoundPage(anna);
+			if (width === 1280) {
+				// The bar holds on one line: every shown link and the menu within a few pixels of
+				// one height, far less than a second line.
+				const tops = await anna
+					.getByRole('navigation')
+					.locator('a, button')
+					.evaluateAll((all) =>
+						all
+							.map((e) => e.getBoundingClientRect())
+							.filter((r) => r.width > 0)
+							.map((r) => Math.round(r.top + window.scrollY))
+					);
+				expect(tops.length).toBeGreaterThanOrEqual(5);
+				expect(Math.max(...tops) - Math.min(...tops), `${language}: ${tops}`).toBeLessThan(8);
+			}
+			if (shots) {
+				await anna.screenshot({ path: `${shots}/proposals-${language}-${width}.png`, fullPage: true });
+			}
+		}
+	}
+	await expect(anna.getByText('Déjà sur la liste de suivi')).toHaveCount(0);
+});

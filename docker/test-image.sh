@@ -203,6 +203,9 @@ browse "$http" stale
 echo "An administrator gives an agent its key and revokes it; the agent is refused at once"
 browse "$http" agent-keys
 
+echo "An agent proposes candidates; members read them, and one who works on studies decides"
+browse "$http" proposals
+
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.
 zone() {
