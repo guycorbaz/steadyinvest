@@ -749,11 +749,31 @@
 
 	/** E03-REQ-138 — the tooltip of a typed figure, outside the scrolling table so that it is
 	 * never cut; Escape closes it (WCAG 1.4.13). */
-	let tip = $state<{ text: string; x: number; y: number } | null>(null);
+	let tip = $state<{
+		text: string;
+		x: number;
+		y: number;
+		anchor: HTMLElement;
+		hover: boolean;
+	} | null>(null);
 	function showTip(e: Event, cell: server.FactCell) {
 		if (cell.source !== 'typed') return;
-		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-		tip = { text: `${t('study-cell-typed')}. ${typedTip(cell)}`, x: r.right, y: r.top };
+		const anchor = e.currentTarget as HTMLElement;
+		const r = anchor.getBoundingClientRect();
+		const text = `${t('study-cell-typed')}. ${typedTip(cell)}`;
+		tip = { text, x: r.right, y: r.top, anchor, hover: e.type === 'mouseenter' };
+	}
+
+	/** A scroll closes a tooltip shown under the pointer (review pass 2); one shown by the focus
+	 * follows its cell, which the browser may scroll into view as it takes the focus. */
+	function scrolled() {
+		if (!tip) return;
+		if (tip.hover) {
+			tip = null;
+			return;
+		}
+		const r = tip.anchor.getBoundingClientRect();
+		tip = { ...tip, x: r.right, y: r.top };
 	}
 
 	/** E03-REQ-138 — who typed a figure, when, and the EODHD value it replaces. */
@@ -931,8 +951,8 @@
 	const td = 'px-2 py-1 text-right tabular-nums';
 </script>
 
-<!-- The tooltip of a typed figure closes when the page or the table scrolls (review pass 2). -->
-<svelte:window onkeydown={pageKey} oninput={pageInput} onscrollcapture={() => (tip = null)} />
+<!-- A scroll of the page or of the table closes the tooltip of a typed figure (review pass 2). -->
+<svelte:window onkeydown={pageKey} oninput={pageInput} onscrollcapture={scrolled} />
 
 <!-- Screens, section 6 — every draggable line has a labelled number field beside its chart: drag
      and type stay in step (E03-REQ-85). -->

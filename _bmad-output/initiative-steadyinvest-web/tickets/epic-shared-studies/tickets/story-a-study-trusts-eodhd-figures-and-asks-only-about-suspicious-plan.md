@@ -106,7 +106,7 @@ Pass 1 (2026-12-21, independent reviews run by the lead on 0c797a1), all accepte
 
 Pass 2 (2026-12-21, lead's final check of e1d881c):
 - Important, lead decision: a figure typed before the ten years was stored, pinned and never seen. The server now refuses it, `outside_window` (« Only the last ten fiscal years are studied; this year is before them. »). Sales and EPS may still go back to ten years before the window's end, since they move its start; other figures, not before the window's first year; a later year is accepted and moves the window. « Add a year » offers no year before `first_year` and says why beside its button. Typed facts already outside the window are listed on the typed line as « outside the ten years, not used ». Tests: `trusted.rs` (refusal of 2003, listing of 24 typed facts outside), unit `figures.test.ts`, browser `window.test.ts`.
-- Minor: the typed-figure tooltip closes when the page or the table scrolls.
+- Minor: a scroll closes the typed-figure tooltip shown under the pointer; one shown by the focus follows its cell (the browser scrolls a focused cell into view, which would otherwise close it at once).
 
 ## Design Notes
 
