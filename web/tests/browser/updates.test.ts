@@ -252,7 +252,8 @@ test('a member updates one security, and an administrator a selection', async ({
 		.toMatch(moment);
 	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'sélection', '1', /^1/, none, '3']);
 	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '0', /^1/, none, '1']);
-	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', yesterday, '2']);
+	// Gina's update of EXMPL.SW, after "Refresh price" stored yesterday: nothing new.
+	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', none, '2']);
 	await anna.getByLabel('Langue').selectOption('en');
 	await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('selection');
 	await expect(rows.nth(2).getByRole('cell').nth(2)).toHaveText('one security');
