@@ -138,10 +138,11 @@ pub fn walk(record: &ReviewRecord) -> Result<Review, String> {
     })
 }
 
-/// PURE (E04-REQ-77): the study as the confirmed result reads it while a review is unfinished:
-/// each fact applied in the review and still in use gives way to the one it replaced, with the tag
-/// it had before the review (`before`, the pins of the revision before it); a new year leaves. A
-/// figure typed or a cell checked meanwhile stays as it is.
+/// PURE (E04-REQ-77): the study as the confirmed result reads it while a review is unfinished.
+/// Each figure whose fact in use was applied in the review goes back to the fact and the tag that
+/// it had when the review started (`before`, the pins of the revision before it), whatever the
+/// order and the number of applies; a new year leaves. A figure typed or a cell checked meanwhile
+/// stays as it is.
 pub(crate) fn held(
     stored: &StoredStudy,
     record: &ReviewRecord,
@@ -149,26 +150,34 @@ pub(crate) fn held(
     before: &[Pinned],
 ) -> StoredStudy {
     let undone = undone(record);
+    let applied: HashSet<Uuid> = record
+        .decisions
+        .iter()
+        .filter(|l| l.decision.applied && l.number >= start && !undone.contains(&l.number))
+        .map(|l| l.decision.fact)
+        .collect();
+    let figure = |id: &Uuid| {
+        stored
+            .facts
+            .iter()
+            .find(|f| f.id == *id)
+            .map(|f| (f.kind.clone(), f.period.clone()))
+    };
     let mut held = stored.clone();
-    for line in &record.decisions {
-        let d = line.decision;
-        if !d.applied || line.number < start || undone.contains(&line.number) {
+    for current in stored.used.iter().filter(|f| applied.contains(f)) {
+        let Some(this) = figure(current) else {
             continue;
-        }
-        if !held.used.contains(&d.fact) {
-            continue;
-        }
-        held.used.retain(|f| *f != d.fact);
-        held.tags.remove(&d.fact);
-        if let Some(old) = d.replaced {
-            held.used.push(old);
-            match before
-                .iter()
-                .find(|p| p.fact == old)
-                .and_then(|p| p.tag.clone())
-            {
-                Some(tag) => held.tags.insert(old, tag),
-                None => held.tags.remove(&old),
+        };
+        held.used.retain(|f| f != current);
+        held.tags.remove(current);
+        if let Some(pin) = before
+            .iter()
+            .find(|p| figure(&p.fact).as_ref() == Some(&this))
+        {
+            held.used.push(pin.fact);
+            match &pin.tag {
+                Some(tag) => held.tags.insert(pin.fact, tag.clone()),
+                None => held.tags.remove(&pin.fact),
             };
         }
     }

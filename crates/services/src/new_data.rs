@@ -55,13 +55,13 @@ impl NewData {
 /// of the year under way moves with every run and is no result. A period is new by the fiscal year
 /// it covers, never by a filing date.
 ///
-/// Typed figures are judged one by one (review of PR #333; story 7): a figure whose used revision
-/// was typed waits only when the member typed it over a provider value, and the provider restated
-/// it since; a figure typed with no provider value before it keeps the member's value. A figure
-/// that the study does not use waits when its year is later than the latest year of the study, or
-/// when the study uses a provider figure of that year. So a study typed by hand waits only for
-/// later years, even once it uses a provider figure, and a study that pins nothing yet waits for
-/// nothing.
+/// Typed figures are judged one by one (review of PR #334): a figure whose used revision was typed
+/// waits when a provider value was stored after it and differs from it. The store never stores a
+/// provider value equal to the typed one after it, so a later revision is exactly that: a member
+/// who typed 2026 from the annual report sees EODHD's 2026 when it differs. A figure that the
+/// study does not use waits when its year is later than the latest year of the study, or when the
+/// study uses a provider figure of that year; an earlier year that the study does not hold is not
+/// offered, and a study that pins nothing yet waits for nothing.
 pub fn new_data(facts: &[YearlyFact], used: &HashSet<Uuid>, declined: &HashSet<Uuid>) -> NewData {
     let latest_year = facts
         .iter()
@@ -117,10 +117,7 @@ pub fn new_data(facts: &[YearlyFact], used: &HashSet<Uuid>, declined: &HashSet<U
             continue;
         }
         let follows = match in_use {
-            // Typed over a provider value: the provider's later revisions are offered.
-            Some(u) if u.provider == TYPED => revisions
-                .iter()
-                .any(|f| f.provider != TYPED && f.revision < u.revision),
+            // Typed or not, a later provider revision differs from it (see above).
             Some(_) => true,
             None => latest_year.is_some_and(|l| *year > l) || provider_years.contains(year),
         };
@@ -309,8 +306,10 @@ mod tests {
         );
     }
 
+    /// A study typed by hand: the provider's later values of its typed years wait as revised, a
+    /// later year waits as new, an earlier year that it does not hold does not.
     #[test]
-    fn a_study_typed_by_hand_waits_only_for_a_later_year() {
+    fn a_study_typed_by_hand_waits_for_later_values_and_years_only() {
         let facts = [
             fact(1, "sales", "2023", 1, TYPED),
             fact(2, "sales", "2024", 1, TYPED),
@@ -323,8 +322,20 @@ mod tests {
         ];
         let used: HashSet<Uuid> = [1, 2].map(Uuid::from_u128).into();
         let data = new_data(&facts, &used, &HashSet::new());
-        let found: Vec<_> = data.facts.iter().map(|f| (f.kind, f.year)).collect();
-        assert_eq!(found, [("sales", 2025), ("high_price", 2025)]);
+        let found: Vec<_> = data
+            .facts
+            .iter()
+            .map(|f| (f.kind, f.year, f.new_year))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("sales", 2025, true),
+                ("high_price", 2025, true),
+                ("sales", 2024, false),
+                ("sales", 2023, false),
+            ]
+        );
         assert_eq!(data.newest_year(), Some(2025));
         // A study that pins nothing yet has no year to follow.
         assert!(!new_data(&facts, &HashSet::new(), &HashSet::new()).waiting());
@@ -352,29 +363,34 @@ mod tests {
         assert_eq!(data.facts[0].fact, Uuid::from_u128(4));
     }
 
-    /// Review of PR #333, leftover 4: a study typed by hand that applies one provider figure keeps
-    /// its typed years; the provider's other values of them are not offered as revised.
+    /// Review of PR #334: a member types the 2026 figures from the annual report; EODHD
+    /// publishes 2026 later, with another EPS: it waits; its sales, equal to the typed ones, were
+    /// never stored and do not.
     #[test]
-    fn a_typed_study_that_applies_one_provider_figure_keeps_its_typed_years() {
+    fn a_typed_year_waits_for_a_later_provider_value_that_differs() {
         let facts = [
-            fact(1, "sales", "2024", 1, TYPED),
-            fact(2, "eps", "2024", 1, TYPED),
-            // Fetched later: other values for the year typed, and 2025.
-            fact(3, "sales", "2024", 2, "eodhd"),
-            fact(4, "eps", "2024", 2, "eodhd"),
-            fact(5, "sales", "2025", 1, "eodhd"),
-            fact(6, "eps", "2025", 1, "eodhd"),
+            fact(1, "sales", "2025", 1, "eodhd"),
+            fact(2, "eps", "2025", 1, "eodhd"),
+            fact(3, "sales", "2026", 1, TYPED),
+            fact(4, "eps", "2026", 1, TYPED),
         ];
-        // 2025 sales applied: the study now uses one provider figure.
-        let used: HashSet<Uuid> = [1, 2, 5].map(Uuid::from_u128).into();
-        let data = new_data(&facts, &used, &HashSet::new());
+        let used: HashSet<Uuid> = [1, 2, 3, 4].map(Uuid::from_u128).into();
+        assert!(!new_data(&facts, &used, &HashSet::new()).waiting());
+        let published = [
+            facts[0].clone(),
+            facts[1].clone(),
+            facts[2].clone(),
+            facts[3].clone(),
+            fact(5, "eps", "2026", 2, "eodhd"),
+        ];
+        let data = new_data(&published, &used, &HashSet::new());
         let found: Vec<_> = data
             .facts
             .iter()
-            .map(|f| (f.kind, f.year, f.new_year))
+            .map(|f| (f.kind, f.year, f.fact.as_u128(), f.new_year))
             .collect();
-        assert_eq!(found, [("eps", 2025, false)]);
-        // Typed over a provider value, a figure follows the provider's later revisions.
+        assert_eq!(found, [("eps", 2026, 5, false)]);
+        // Typed over a provider value, a figure follows the provider's later revisions too.
         let corrected = [
             fact(1, "sales", "2024", 1, "eodhd"),
             fact(2, "sales", "2024", 2, TYPED),

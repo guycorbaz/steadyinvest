@@ -66,6 +66,13 @@ fn with_2026() -> Vec<Year<'static>> {
     years
 }
 
+/// Later again: the earnings of 2024 restated once more (EPS 5.2 → 5.1).
+fn restated_again() -> Vec<Year<'static>> {
+    let mut years = with_2026();
+    years[3] = ("2024-12-31", "1330", "510");
+    years
+}
+
 /// A bar in each year from 2021, the last one two days before the set clock (14.03.2027).
 fn yearly_bars() -> Value {
     json!([
@@ -324,12 +331,32 @@ async fn a_member_applies_declines_and_confirms_and_the_verdict_switches_at_the_
         ]
     );
     assert_eq!(view.outputs, before.outputs, "still on the facts before");
-    // A run during the review changes nothing of it (INV-1).
+    // A run during the review brings another revision of the 2024 EPS (5.20 → 5.10) and changes
+    // nothing of the study (INV-1): it waits beside it, the declined one waits no more.
     let rows = study_rows(&here).await;
-    here.update().await;
+    here.eodhd
+        .serve("REVW.SW", company(&restated_again()), yearly_bars());
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
     assert_eq!(study_rows(&here).await, rows);
     let read = here.services.study(&bob, id).await.unwrap();
     assert_eq!(read.review, view.review);
+    assert_eq!(read.outputs, before.outputs);
+    assert_eq!(read.stored.used, view.stored.used);
+    let later = waiting(&read, "eps", 2024);
+    assert_ne!(later, restated);
+    assert_eq!(read.new_data.facts.len(), 1);
+    // "Confirm" waits for it; declined, the judgments await again as before.
+    let refused = enter(&here, &bob, id, &mut lock, confirm("judged_avg_high_pe")).await;
+    assert!(
+        matches!(refused, Err(Refusal::NewDataWaiting)),
+        "{refused:?}"
+    );
+    view = enter(&here, &bob, id, &mut lock, line(false, "eps", 2024, later))
+        .await
+        .unwrap();
+    assert!(!view.new_data.waiting());
+    assert_eq!(view.review.awaiting.len(), 5);
 
     // A judgment the verdict does not use awaits no confirmation.
     let refused = enter(
@@ -521,14 +548,16 @@ async fn only_the_lock_holder_applies_or_declines_and_an_undo_takes_an_apply_bac
     here.db.remove().await;
 }
 
-/// Review of PR #333, leftover 4 — a study typed by hand, then fetched by a member: the years it
-/// typed keep the member's values, also once it applies a provider figure of a later year.
+/// Review of PR #334, point 4 — a study typed by hand, then fetched by a member: a typed figure
+/// waits for a provider value that differs (sales 2024), not for an equal one (sales 2025, never
+/// stored); a later year waits as new, an earlier year that the study does not hold is not
+/// offered; an apply of a provider figure changes none of it.
 #[tokio::test]
-async fn a_study_typed_by_hand_keeps_its_typed_years_after_an_apply() {
+async fn a_study_typed_by_hand_waits_for_other_values_and_later_years_only() {
     let here = here().await.with_key().await;
     let id = here.empty_study("HAND.SW").await;
     let mut lock = here.services.take_lock(&here.anna, id).await.unwrap();
-    for (year, value) in [(2024, "1300"), (2025, "1450")] {
+    for (year, value) in [(2024, "1300"), (2025, "1460")] {
         let figure = Entry::Figure {
             figure: "sales".to_string(),
             year,
@@ -541,11 +570,24 @@ async fn a_study_typed_by_hand_keeps_its_typed_years_after_an_apply() {
     here.eodhd
         .serve("HAND.SW", company(&with_2026()), yearly_bars());
     here.services.look_up(&here.anna, "HAND.SW").await.unwrap();
+    let offered = |view: &StudyView| {
+        let mut found: Vec<(&str, i32, bool)> = view
+            .new_data
+            .facts
+            .iter()
+            .filter(|f| f.year < 2026)
+            .map(|f| (f.kind, f.year, f.new_year))
+            .collect();
+        found.sort();
+        found
+    };
     let view = here.services.study(&here.anna, id).await.unwrap();
-    let years: Vec<i32> = view.new_data.facts.iter().map(|f| f.year).collect();
+    assert_eq!(offered(&view), [("sales", 2024, false)]);
     assert!(
-        !years.is_empty() && years.iter().all(|y| *y == 2026),
-        "{years:?}"
+        view.new_data
+            .facts
+            .iter()
+            .any(|f| f.year == 2026 && f.new_year)
     );
     let sales = waiting(&view, "sales", 2026);
     let view = enter(
@@ -557,15 +599,65 @@ async fn a_study_typed_by_hand_keeps_its_typed_years_after_an_apply() {
     )
     .await
     .unwrap();
-    let years: Vec<i32> = view.new_data.facts.iter().map(|f| f.year).collect();
-    assert!(
-        !years.is_empty() && years.iter().all(|y| *y == 2026),
-        "{years:?}"
-    );
+    assert_eq!(offered(&view), [("sales", 2024, false)]);
     here.services
         .end_lock(&here.anna, id, lock.token)
         .await
         .unwrap();
+    here.db.remove().await;
+}
+
+/// Review of PR #334, point 1 — a chain of applies in one review: the 2024 EPS restated (r2)
+/// applied, a run restates it again (r3), r3 applied in place of r2. The confirmed result stands
+/// on the EPS and the tags held when the review started, never on r2.
+#[tokio::test]
+async fn a_chain_of_applies_holds_the_fact_of_the_start_of_the_review() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let id = study(&here, &bob, "CHAIN.SW").await;
+    validated(&here, &bob, id).await;
+    let before = here.services.study(&bob, id).await.unwrap();
+    let start_pins = (before.stored.used.clone(), before.stored.tags.clone());
+    results_arrive(&here, "CHAIN.SW").await;
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    let view = here.services.study(&bob, id).await.unwrap();
+    let r2 = waiting(&view, "eps", 2024);
+    let view = enter(&here, &bob, id, &mut lock, line(true, "eps", 2024, r2))
+        .await
+        .unwrap();
+    assert!(view.review.unfinished());
+    assert_eq!(view.outputs, before.outputs);
+    here.eodhd
+        .serve("CHAIN.SW", company(&restated_again()), yearly_bars());
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let view = here.services.study(&bob, id).await.unwrap();
+    let r3 = waiting(&view, "eps", 2024);
+    assert_ne!(r3, r2);
+    // The line names r2 as the value in use: the apply replaces it.
+    let line_in_use = view
+        .new_data
+        .facts
+        .iter()
+        .find(|f| f.fact == r3)
+        .and_then(|f| f.in_use);
+    assert_eq!(line_in_use, Some(r2));
+    let view = enter(&here, &bob, id, &mut lock, line(true, "eps", 2024, r3))
+        .await
+        .unwrap();
+    assert!(view.stored.used.contains(&r3) && !view.stored.used.contains(&r2));
+    assert!(view.review.unfinished());
+    assert_eq!(view.outputs, before.outputs, "the page stands on the start");
+    let held = view.held.as_ref().unwrap();
+    let mut used = held.used.clone();
+    used.sort();
+    let mut start_used = start_pins.0.clone();
+    start_used.sort();
+    assert_eq!(used, start_used);
+    assert_eq!(held.tags, start_pins.1);
+    let results = here.services.study_results(&bob, id).await.unwrap();
+    assert_eq!(Some(results.confirmed.unwrap().outputs), before.outputs);
+    here.services.end_lock(&bob, id, lock.token).await.unwrap();
     here.db.remove().await;
 }
 

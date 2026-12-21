@@ -308,9 +308,17 @@
 	): Promise<boolean> {
 		const kind = apply ? 'apply' : 'decline';
 		const saved = await save({ kind, figure: line.kind, year: line.year, fact: line.fact });
-		// A value that waits no more: the page reads the study again, with the list as it is.
+		// A value that waits no more: the page reads the study again, with the list as it is, and
+		// the focus goes to the next line, to "Review", or to the band that follows the lines.
 		if (!saved && edit.status?.kind === 'failed' && edit.status.refusal.code === 'not_waiting') {
 			await read();
+			await tick();
+			const next =
+				document.querySelector<HTMLElement>('#new-data-lines:not([hidden]) [data-apply]') ??
+				document.getElementById('new-data-review') ??
+				document.getElementById('review-band');
+			if (next) reveal(next);
+			else focusVerdict();
 		}
 		if (saved && !study?.new_data) {
 			const name = { figure: kindName(line.kind), year: String(line.year) };
@@ -327,6 +335,24 @@
 		reviewSaid = study?.review.unfinished
 			? t('review-confirmed', { judgment: judgmentName(field) })
 			: `${t('review-confirmed', { judgment: judgmentName(field) })} ${t('review-finished')}`;
+		// The button is gone: the focus goes to the next judgment that awaits, or to the verdict.
+		await tick();
+		const next = nextToConfirm();
+		if (next) reveal(next);
+		else focusVerdict();
+	}
+
+	/** The first "Confirm" still waiting, or the first "Change" of a judgment without a value. */
+	function nextToConfirm(): HTMLElement | null {
+		return (
+			document.querySelector<HTMLElement>('[data-review="awaits"] [data-confirm]') ??
+			document.querySelector<HTMLElement>('[data-review="awaits"] [data-change]')
+		);
+	}
+
+	/** The verdict bar takes the focus, as the place where the review ends. */
+	function focusVerdict() {
+		reveal(document.getElementById('study-verdict'));
 	}
 
 	/** "Change": the field of the judgment takes the focus; a value typed there is the change. */
@@ -414,6 +440,15 @@
 			case 'missing_price':
 				target = 'typed-price';
 				break;
+			case 'review': {
+				// "Review" while a line waits; otherwise the first judgment to confirm.
+				await tick();
+				const place = study?.new_data
+					? document.getElementById('new-data-review')
+					: nextToConfirm();
+				reveal(place ?? document.getElementById('judgments-title'));
+				return;
+			}
 			default:
 				if (folded.includes(1)) folded = folded.filter((s) => s !== 1);
 				target = 'add-year';
@@ -1093,7 +1128,13 @@
 	{#if study.new_data}
 		<!-- E04-REQ-67, 72 — above the bar: new data wait, the judgments are unchanged; the lock
 		     holder applies or declines each line. -->
-		<NewData data={study.new_data} {kindName} {editing} decide={decideLine} />
+		<NewData
+			data={study.new_data}
+			{kindName}
+			{editing}
+			suspended={study.open_splits.some((s) => s.state !== 'announced')}
+			decide={decideLine}
+		/>
 	{:else if study.review.unfinished}
 		<!-- E04-REQ-76, 77 — every line handled: each judgment marked below awaits "Confirm" or
 		     "Change", and the verdict stays on the earlier figures until then. -->
@@ -1115,7 +1156,9 @@
 		bind:offsetHeight={stickyHeight}
 		data-sticky
 	>
-		<VerdictBar study={shown ?? study} />
+		<div id="study-verdict" tabindex="-1">
+			<VerdictBar study={shown ?? study} />
+		</div>
 		<!-- E04-REQ-29 — beside the verdict that it hatches, on a phone too. -->
 		<div class="splits rounded-lg border-2 border-ink bg-white px-4 py-2">
 			<WaitingSplits
@@ -1258,7 +1301,7 @@
 	     says whether it awaits "Confirm" or "Change", in text; the lock holder has both buttons
 	     once no line waits (tools for a wide screen, as every other one). -->
 	{#snippet reviewRow(field: server.ReviewJudgment, hasValue: boolean)}
-		{#if study?.review.unfinished && (study.review.awaiting.includes(field) || study.review.done.includes(field))}
+		{#if study?.review.unfinished && !study.new_data && (study.review.awaiting.includes(field) || study.review.done.includes(field))}
 			{@const awaits = study.review.awaiting.includes(field)}
 			<dd
 				class="col-span-3 -mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm max-sm:col-span-2 max-sm:mt-0"
@@ -1272,6 +1315,7 @@
 						<button
 							type="button"
 							class="rounded border border-field min-h-6 px-2 hover:bg-surface max-sm:hidden"
+							data-confirm
 							aria-label={t('review-confirm-of', { judgment: judgmentName(field) })}
 							onclick={() => confirmReview(field)}>{t('review-confirm')}</button
 						>
@@ -1279,6 +1323,7 @@
 					<button
 						type="button"
 						class="rounded border border-field min-h-6 px-2 hover:bg-surface max-sm:hidden"
+						data-change
 						aria-label={t('review-change-of', { judgment: judgmentName(field) })}
 						onclick={() => changeReview(field)}>{t('review-change')}</button
 					>

@@ -13,12 +13,15 @@
 		data,
 		kindName,
 		editing,
+		suspended,
 		decide
 	}: {
 		data: server.NewData;
 		kindName: (kind: server.YearlyKind) => string;
 		/** This tab holds the lock: the lines can be applied or declined. */
 		editing: boolean;
+		/** A split of the security awaits a decision: the lines wait with it (story 8). */
+		suspended: boolean;
 		/** Apply or decline a line; true once the study that comes back is shown. */
 		decide: (line: Line, apply: boolean) => Promise<boolean>;
 	} = $props();
@@ -30,6 +33,7 @@
 	/** A line is applied or declined: it leaves the list, so the focus goes to the next line's
 	 * first button, never lost on the page. The study page takes it once no line is left. */
 	async function decideLine(line: Line, apply: boolean, place: number) {
+		if (suspended) return;
 		const name = { figure: kindName(line.kind), year: String(line.year) };
 		if (!(await decide(line, apply))) return;
 		said = t(apply ? 'new-data-applied' : 'new-data-declined', name);
@@ -48,6 +52,7 @@
 		<p id="new-data-band">{band}</p>
 		<button
 			type="button"
+			id="new-data-review"
 			aria-expanded={open}
 			aria-controls="new-data-lines"
 			onclick={() => (open = !open)}
@@ -61,6 +66,12 @@
 		<p class="max-w-prose text-sm text-muted">
 			{editing ? t('new-data-explanation-editing') : t('new-data-explanation')}
 		</p>
+		{#if editing && suspended}
+			<!-- The buttons stay in the tab order, disabled, with the reason beside them. -->
+			<p id="new-data-suspended" class="mt-1 max-w-prose text-sm max-sm:hidden" data-suspended>
+				{t('error-split-waiting')}
+			</p>
+		{/if}
 		<table class="mt-2 text-left text-sm">
 			<thead class="border-b border-line">
 				<tr>
@@ -87,15 +98,19 @@
 										type="button"
 										data-apply
 										aria-label={t('new-data-apply-of', name)}
+										aria-disabled={suspended}
+										aria-describedby={suspended ? 'new-data-suspended' : undefined}
 										onclick={() => decideLine(line, true, place)}
-										class="min-h-6 rounded border border-field px-2 hover:bg-surface"
+										class="min-h-6 rounded border border-field px-2 hover:bg-surface aria-disabled:opacity-60"
 										>{t('new-data-apply')}</button
 									>
 									<button
 										type="button"
 										aria-label={t('new-data-decline-of', name)}
+										aria-disabled={suspended}
+										aria-describedby={suspended ? 'new-data-suspended' : undefined}
 										onclick={() => decideLine(line, false, place)}
-										class="min-h-6 rounded border border-field px-2 hover:bg-surface"
+										class="min-h-6 rounded border border-field px-2 hover:bg-surface aria-disabled:opacity-60"
 										>{t('new-data-decline')}</button
 									>
 								</span>

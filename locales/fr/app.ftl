@@ -251,6 +251,7 @@ cause-limit-reached = limite du compte EODHD atteinte
 cause-budget-reached = budget du jour atteint
 cause-network = EODHD ne répond pas
 cause-provider-error = erreur chez EODHD
+cause-provider-refused = EODHD refuse la demande
 cause-unreadable-answer = réponse illisible
 cause-no-close = aucun cours de clôture dans la réponse
 cause-no-unit = unité du cours inconnue, cherchez d'abord la société

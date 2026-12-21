@@ -30,7 +30,7 @@ context:
 
 ## Boundaries & Constraints
 
-**Always:** INV-1 (Judgments are human), INV-2 (Accepted facts), INV-3 (One editor), INV-4 (Nothing erased), INV-8 (Neutral wording). Every write goes through `add_entry` (lock and version in the write transaction). The new table is history: app inserts and reads; the job neither; both in the rights tests. Typed values stay facts and stay in the history. No request to EODHD; every `Services::new` names the stand-in or `http://127.0.0.1:9`.
+**Always:** INV-1 (Judgments are human), INV-2 (Accepted facts), INV-3 (One editor), INV-4 (Nothing erased), INV-8 (Neutral wording). Every write goes through `add_entry` (lock and version in the write transaction). The new table is history: app inserts and reads; the job may read it, as it reads `study_revisions`, and never writes it; both in the rights tests (corrected after the review of PR #334). Typed values stay facts and stay in the history. No request to EODHD; every `Services::new` names the stand-in or `http://127.0.0.1:9`.
 
 **Never:** confirming or keeping a split, rescaling (story 8, 4.8); touching `judge` or the split group; a new validation blocker other than "Review of new data"; Undo outside the editing session; "review due" and Home (epic-warnings-and-reviews).
 
@@ -88,6 +88,21 @@ context:
 ## Plan Change Log
 
 ## Review Triage Log
+
+### Review pass 1 (independent reviews of PR #334 at a0475f7, coordinator, 2026-12-21)
+
+Each point checked against the code first; all confirmed except 9.
+
+1. `held` restored per apply in walk order, so a chain r1 → r2 → r3 in one review held r2. Fixed: every figure whose fact in use was applied since the start goes back to the pin and the tag of the start (`before`), whatever the order. Test `a_chain_of_applies_holds_the_fact_of_the_start_of_the_review` (outputs, pins, tags and `study_results` equal those before the review; covers the `replaced` branch). Note left on story 8.
+2. "Review of new data" in "Before validating" fell to `add-year`. Fixed: `case 'review'` goes to "Review" while a line waits, otherwise to the first "Confirm" (browser test).
+3. Focus lost after "Confirm" and after `not_waiting`. Fixed: next "Confirm" (or "Change" of an empty judgment), then the verdict (`#study-verdict`, tabindex -1); after `not_waiting`, the next line, "Review", or the band. The "Confirm" path is checked in the browser test; the `not_waiting` path is not, since that test cannot provoke it.
+4. Typed rule replaced: a typed figure waits for a provider value stored after it that differs from it (the store never stores an equal one after a typed value, so a later provider revision is exactly that). Earlier years the study does not hold are not offered. Tests `a_typed_year_waits_for_a_later_provider_value_that_differs`, `a_study_typed_by_hand_waits_for_later_values_and_years_only` (unit) and `a_study_typed_by_hand_waits_for_other_values_and_later_years_only` (service). This supersedes the leftover-4 choice; the user manual says so.
+5. Only a 4xx is the new cause `provider_refused` (« EODHD refuses the request »), which counts as an answer for the 7-day rule; a 5xx, or a redirect, stays `provider_error` and is asked again. Test extended with FOUR.SW (constructed 422 fixture `eodhd-422-constructed.json`).
+6. The run during the review now brings a new revision (EPS 2024 5.20 → 5.10); the test asserts rows, pins, outputs and review unchanged, then declines it. HTTP test: a read-only member is refused apply, decline and confirm (`not_allowed`). Plan corrected on the job's read of `study_fact_decisions`.
+7. Browser test: lock taken, then phone width; no Apply/Decline/Confirm/"Modifier : …", marks present; Iris (read-only) reads lines without a button; Decline then Undo; the verdict ratio unchanged during the review and changed after the last Confirm (high estimate left empty so that the latest EPS counts); focus after each Confirm and on the verdict.
+8. While a split suspends the security, Apply and Decline are `aria-disabled`, described by `error-split-waiting` shown beside them.
+9. The French texts already read « Valeur appliquée : { $figure } { $year } » and « Valeur écartée : … »: no change.
+10. Code changed to match the texts: the judgment marks show only once no line waits.
 
 ## Design Notes
 

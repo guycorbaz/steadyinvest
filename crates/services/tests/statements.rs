@@ -673,13 +673,13 @@ async fn statements_wait_for_the_split_feed_and_a_refused_plan_ends_their_phase(
     here.db.remove().await;
 }
 
-/// E04-REQ-61 (review of PR #333, B10) — a transient answer 500 of `/fundamentals` says nothing
-/// lasting of the ticker: its statements are asked again at the next run, where an answer 404
-/// waits its 7 days.
+/// E04-REQ-61 (reviews of PR #333, B10, and #334, point 5) — a transient answer 500 of
+/// `/fundamentals` says nothing lasting of the ticker: its statements are asked again at the next
+/// run, where an answer 404, or another 4xx such as 422, waits its 7 days.
 #[tokio::test]
 async fn a_failing_provider_retries_the_statements_and_an_unknown_ticker_waits_a_week() {
     let here = here().await.with_key().await;
-    for ticker in ["FIVE.SW", "GONE.SW"] {
+    for ticker in ["FIVE.SW", "GONE.SW", "FOUR.SW"] {
         here.eodhd
             .serve(ticker, company(&FIVE, &[], &[]), yearly_bars());
         fetch(&here, &here.anna, ticker).await;
@@ -687,18 +687,24 @@ async fn a_failing_provider_retries_the_statements_and_an_unknown_ticker_waits_a
     a_week_later(&here);
     here.eodhd.fail_fundamentals("FIVE.SW", Some(500));
     here.eodhd.fail_fundamentals("GONE.SW", Some(404));
+    here.eodhd.fail_fundamentals("FOUR.SW", Some(422));
     let run = here.update().await;
-    let statements: Vec<_> = run
+    let mut statements: Vec<_> = run
         .failed
         .iter()
         .filter(|f| f.phase == "statements")
         .map(|f| (f.symbol.as_str(), f.cause.as_str()))
         .collect();
+    statements.sort();
     assert_eq!(
         statements,
-        [("FIVE.SW", "provider_error"), ("GONE.SW", "unknown_ticker")]
+        [
+            ("FIVE.SW", "provider_error"),
+            ("FOUR.SW", "provider_refused"),
+            ("GONE.SW", "unknown_ticker")
+        ]
     );
-    for ticker in ["FIVE.SW", "GONE.SW"] {
+    for ticker in ["FIVE.SW", "GONE.SW", "FOUR.SW"] {
         here.eodhd.fail_fundamentals(ticker, None);
     }
     here.clock.advance(SignedDuration::from_hours(24));
@@ -712,6 +718,11 @@ async fn a_failing_provider_retries_the_statements_and_an_unknown_ticker_waits_a
         fundamentals_asked(&here, "GONE.SW"),
         2,
         "an answer about the ticker"
+    );
+    assert_eq!(
+        fundamentals_asked(&here, "FOUR.SW"),
+        2,
+        "another refusal 4xx is an answer too"
     );
     here.db.remove().await;
 }

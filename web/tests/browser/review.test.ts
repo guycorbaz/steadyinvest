@@ -1,10 +1,13 @@
 // A member reviews the new data line by line (epic 4, story 7). RVW.SW of the stand-in, constructed
 // for this test as a copy of RSLT.SW, publishes 2021 to 2025; Anna studies it and types its
 // judgments, then the test serves its statements with 2026 (`EODHD_ANSWERS`, a copy of
-// `docker/eodhd-stand-in`) and a run brings that year. On a phone the lines are for reading; under
-// the lock Anna applies each line with the keyboard, the verdict stays hatched "under review" and
-// validation lists the review until each judgment is confirmed, and the history names each step,
-// in both languages (E04-REQ-72, 74 to 79, 81, 83).
+// `docker/eodhd-stand-in`) and a run brings that year. Iris (read-only, created by
+// `shared.test.ts`) reads the lines without a button. On a phone the lines and the marks are for
+// reading, even under the lock; on a wide screen Anna declines a line and takes it back with
+// Undo, applies each line with the keyboard, the verdict stays on the earlier figures, hatched
+// "under review", and validation lists the review until each judgment is confirmed; the focus
+// never falls to the page, and the history names each step, in both languages (E04-REQ-72 to 79,
+// 81, 83).
 // The study of RVW.SW stays, as every study does: no later test reads it. The statements go back
 // to once a week, RVW.SW leaves the watchlist, the stand-in serves its first statements again, the
 // lock ends and Anna reads French after the test, whether it passed or not.
@@ -94,7 +97,10 @@ test.afterEach(async ({ browser }) => {
 	await page.close();
 });
 
-test('a member applies the new data line by line and confirms each judgment', async ({ page }) => {
+test('a member applies the new data line by line and confirms each judgment', async ({
+	page,
+	browser
+}) => {
 	// Two fetches, a run and some forty entries; the cleanup after the test shares this time.
 	test.setTimeout(480_000);
 	failOnErrors(page);
@@ -125,7 +131,8 @@ test('a member applies the new data line by line and confirms each judgment', as
 	for (const [label, value] of [
 		['C/B moyen haut', '20'],
 		['C/B moyen bas', '10'],
-		['Bénéfice par action estimé haut', '15'],
+		// No high estimate: the verdict then follows the latest EPS, which 2026 changes.
+		['Croissance estimée du bénéfice par action, % par an', '5'],
 		['Bénéfice par action estimé bas', '8']
 	]) {
 		await page.getByLabel(label!, { exact: true }).fill(value!);
@@ -143,21 +150,51 @@ test('a member applies the new data line by line and confirms each judgment', as
 	await page.goto(study);
 	const band = page.locator('[data-new-data-band]');
 	const review = band.getByRole('button', { name: 'Examiner' });
+	// The verdict before the review: the ratio of the figures in use.
+	const ratio = page.locator('#study-verdict').getByText(/^Hausse\/baisse /);
+	const before = await ratio.textContent();
+
+	// E04-REQ-72 — a read-only member reads the lines, without a button.
+	const iris = await (await browser.newContext()).newPage();
+	failOnErrors(iris);
+	await iris.goto('/');
+	await signIn(iris, 'Iris', PASSWORD);
+	await expect(iris.getByRole('navigation')).toBeVisible();
+	await iris.goto(study);
+	const irisBand = iris.locator('[data-new-data-band]');
+	await irisBand.getByRole('button', { name: /^(Review|Examiner)$/ }).click();
+	await expect(irisBand.locator('[data-line]').first()).toBeVisible();
+	await expect(irisBand.locator('[data-apply]')).toHaveCount(0);
+	await iris.context().close();
 
 	// E04-REQ-72 — on a phone, the lines are for reading, even under the lock.
+	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Terminer la modification' })).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 900 });
 	await review.click();
 	await expect(band.getByRole('row', { name: /^Ventes 2026/ })).toBeVisible();
-	await expect(band.getByRole('button', { name: /^Appliquer/ })).toHaveCount(0);
-	await review.click();
+	await expect(band.getByRole('button', { name: /^(Appliquer|Écarter)/ })).toHaveCount(0);
 	await page.setViewportSize({ width: 1280, height: 900 });
 
-	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'Terminer la modification' })).toBeVisible();
-	await review.click();
 	const lines = band.locator('[data-line]');
 	const count = await lines.count();
 	expect(count).toBeGreaterThan(3);
+	// E04-REQ-75 — a line declined leaves the list; Undo brings it back.
+	const first = await lines.first().getAttribute('data-line');
+	await saving(page, () => band.getByRole('button', { name: /^Écarter / }).first().click());
+	await expect(lines).toHaveCount(count - 1);
+	await expect(band.locator(`[data-line="${first}"]`)).toHaveCount(0);
+	await expect(band.locator('[data-apply]').first()).toBeFocused();
+	await expect(page.locator('#validation-blockers')).toContainText('Examen des nouvelles données');
+	const undone = page.waitForResponse((r) => /\/undo$/.test(r.url()));
+	await page.getByRole('button', { name: 'Annuler la saisie' }).click();
+	expect((await undone).status()).toBe(200);
+	await expect(lines).toHaveCount(count);
+	await expect(page.locator('#validation-blockers')).not.toContainText(
+		'Examen des nouvelles données'
+	);
+	// No mark on a judgment while a line waits.
+	await expect(page.locator('[data-review]')).toHaveCount(0);
 	// E04-REQ-74 — Ventes 2026 applied with the keyboard; the focus goes to the next line.
 	const apply = band.getByRole('button', { name: 'Appliquer Ventes 2026' });
 	await apply.focus();
@@ -177,21 +214,40 @@ test('a member applies the new data line by line and confirms each judgment', as
 	await expect(reviewBand).toBeFocused();
 	await expect(reviewBand).toContainText("Nouvelles données en cours d'examen");
 	const awaiting = page.locator('[data-review="awaits"]');
-	await expect(awaiting).toHaveCount(5);
+	await expect(awaiting).toHaveCount(6);
+	await expect(ratio).toHaveText(before!);
 	await expect(
 		page.getByRole('button', { name: 'Confirmer : C/B moyen haut' })
 	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Modifier : C/B moyen haut' })).toBeVisible();
 	await expectSoundPage(page);
+	// On a phone, the marks are for reading: no "Confirmer", no "Modifier : …".
+	await page.setViewportSize({ width: 390, height: 900 });
+	await expect(page.locator('[data-review]').first()).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Confirmer : / })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Modifier : / })).toHaveCount(0);
+	await page.setViewportSize({ width: 1280, height: 900 });
+	// The item of "Before validating" leads to the first "Confirmer".
+	await page
+		.locator('#validation-blockers')
+		.getByRole('button', { name: 'Examen des nouvelles données' })
+		.click();
+	await expect(page.locator('[data-review="awaits"] [data-confirm]').first()).toBeFocused();
 	// "Modifier" leads to the field of the judgment.
 	await page.getByRole('button', { name: 'Modifier : C/B moyen bas' }).click();
 	await expect(page.getByLabel('C/B moyen bas', { exact: true })).toBeFocused();
-	// E04-REQ-78 — each judgment confirmed; the verdict switches at the last.
-	while ((await awaiting.count()) > 0) {
-		await saving(page, () =>
-			page.getByRole('button', { name: /^Confirmer : / }).first().click()
-		);
+	// E04-REQ-78 — each judgment confirmed with the keyboard; the focus goes to the next one, and
+	// after the last to the verdict, which switches then.
+	while ((await awaiting.count()) > 1) {
+		await page.getByRole('button', { name: /^Confirmer : / }).first().focus();
+		await saving(page, () => page.keyboard.press('Enter'));
+		await expect(page.locator('[data-review="awaits"] [data-confirm]').first()).toBeFocused();
+		await expect(ratio).toHaveText(before!);
 	}
+	await page.getByRole('button', { name: /^Confirmer : / }).first().focus();
+	await saving(page, () => page.keyboard.press('Enter'));
+	await expect(page.locator('#study-verdict')).toBeFocused();
+	await expect(ratio).not.toHaveText(before!);
 	await expect(reviewBand).toHaveCount(0);
 	await expect(page.getByText(/nouvelles données en cours d'examen/)).toHaveCount(0);
 	await expect(page.locator('#validation-blockers')).not.toContainText(

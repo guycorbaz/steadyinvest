@@ -151,7 +151,11 @@ pub enum Cause {
     LimitReached,
     BudgetReached,
     Network,
+    /// EODHD answered with a failure of its own servers (a status 500 or above), or with a status
+    /// that this side does not follow (a redirect).
     ProviderError,
+    /// EODHD refused the request with another status without a meaning here (a 4xx).
+    ProviderRefused,
     UnreadableAnswer,
     /// The provider knows the ticker and gives no close.
     NoClose,
@@ -164,7 +168,7 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::NoKey,
         Self::KeyRefused,
         Self::NotInPlan,
@@ -176,6 +180,7 @@ impl Cause {
         Self::BudgetReached,
         Self::Network,
         Self::ProviderError,
+        Self::ProviderRefused,
         Self::UnreadableAnswer,
         Self::NoClose,
         Self::NoUnit,
@@ -196,6 +201,7 @@ impl Cause {
             Self::BudgetReached => "budget_reached",
             Self::Network => "network",
             Self::ProviderError => "provider_error",
+            Self::ProviderRefused => "provider_refused",
             Self::UnreadableAnswer => "unreadable_answer",
             Self::NoClose => "no_close",
             Self::NoUnit => "no_unit",
@@ -220,6 +226,7 @@ impl Cause {
             | Self::UnknownTicker
             | Self::Network
             | Self::ProviderError
+            | Self::ProviderRefused
             | Self::UnreadableAnswer
             | Self::NoClose
             | Self::NoUnit => false,
@@ -234,6 +241,7 @@ impl Cause {
             Self::UnknownTicker
             | Self::NotInPlan
             | Self::ProviderError
+            | Self::ProviderRefused
             | Self::UnreadableAnswer
             | Self::NoClose => true,
             Self::NoKey
@@ -251,10 +259,10 @@ impl Cause {
     }
 
     /// Whether a failed statements request still counts as their weekly reading (E04-REQ-61): a
-    /// lasting answer about the ticker (unknown, not in the plan, unreadable, no data) costs its 11
-    /// calls once a week. Any other status (`provider_error`, a 5xx among them) says nothing lasting:
-    /// the statements are asked again at the next run, as after a network failure (review of PR
-    /// #333, B10).
+    /// lasting answer about the ticker (unknown, not in the plan, another 4xx refusal, unreadable,
+    /// no data) costs its 11 calls once a week. A failure of EODHD's own servers (`provider_error`,
+    /// a status 500 or above) says nothing lasting: the statements are asked again at the next
+    /// run, as after a network failure (reviews of PR #333, B10, and #334, point 5).
     fn answers_for_the_statements(self) -> bool {
         self.answers_for_the_ticker() && self != Self::ProviderError
     }
@@ -270,6 +278,11 @@ impl Cause {
             ProviderError::Budget => Self::BudgetReached,
             ProviderError::TickerNotFound { .. } => Self::UnknownTicker,
             ProviderError::Network { .. } | ProviderError::TimedOut => Self::Network,
+            // A refusal of the request (4xx) is lasting; a failure of its servers (5xx), or an
+            // answer this side does not follow (a redirect), is not.
+            ProviderError::Status { status } if (400..500).contains(status) => {
+                Self::ProviderRefused
+            }
             ProviderError::Status { .. } => Self::ProviderError,
             ProviderError::NotCounted { .. } => Self::Server,
             ProviderError::Parse { .. }
