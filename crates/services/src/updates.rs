@@ -77,6 +77,30 @@ pub enum OneUpdate {
     Going,
 }
 
+/// Whether the run going covers the one security that a refused run of one asked for (lead,
+/// 2026-12-21, after the review of PR #329). Only a run of one is told: a selection of several may
+/// overlap the run going in part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Covers {
+    /// The run going is of a selection or of one security, and that security is among them.
+    Yes,
+    /// The run going is of every followed or studied security: it covers this one unless the
+    /// security was added after it read the split feeds, which gives it no price.
+    Maybe,
+    /// Nothing to say: another security, or the refused run was not of one security.
+    No,
+}
+
+impl Covers {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Yes => "yes",
+            Self::Maybe => "maybe",
+            Self::No => "no",
+        }
+    }
+}
+
 /// The phases of a run (AD-12). Each commits its own results, security by security.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Phase {
@@ -648,7 +672,8 @@ impl Services {
         only: Option<HashSet<Uuid>>,
     ) -> Result<(Uuid, RunTask), Refusal> {
         let Ok(one) = Arc::clone(&self.one_run).try_acquire_owned() else {
-            return Err(self.run_going(only.as_ref()).await);
+            let asked = only.as_ref().filter(|_| kind == RunKind::One);
+            return Err(self.run_going(asked).await);
         };
         // Read once: a pause saved during the run applies to the next one.
         let pause = self.run_pause().await?;
@@ -664,7 +689,7 @@ impl Services {
         // Another server's run, or the day served: nothing more to say of it.
         let going = Refusal::RunGoing {
             kind: None,
-            covers: false,
+            covers: Covers::No,
         };
         let started = started.await?.ok_or(going)?;
         let id = started.id;
@@ -684,21 +709,22 @@ impl Services {
         Ok((id, task))
     }
 
-    /// The refusal of a run while another one goes: the kind of that one and, for a run of some
-    /// securities, whether it covers one of them (lead, 2026-12-21).
+    /// The refusal of a run while another one goes: the kind of that one and, for a run of one
+    /// security (`asked`), whether it covers that security (lead, 2026-12-21).
     async fn run_going(&self, asked: Option<&HashSet<Uuid>>) -> Refusal {
         let place = self.run_place.lock().await;
         let Some((kind, going)) = place.going_what.as_ref() else {
             // Between the start of a run and its record: its kind is not known yet.
             return Refusal::RunGoing {
                 kind: None,
-                covers: false,
+                covers: Covers::No,
             };
         };
         let covers = match (asked, going) {
-            (None, _) => false,
-            (Some(_), None) => true,
-            (Some(asked), Some(going)) => !asked.is_disjoint(going),
+            (None, _) => Covers::No,
+            (Some(_), None) => Covers::Maybe,
+            (Some(asked), Some(going)) if asked.is_subset(going) => Covers::Yes,
+            (Some(_), Some(_)) => Covers::No,
         };
         Refusal::RunGoing {
             kind: Some(kind.code()),

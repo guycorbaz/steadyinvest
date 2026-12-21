@@ -777,7 +777,9 @@
 	{/if}
 </div>
 <div role="status">
-	{#if done}<p class="mb-4 text-sm">{done}</p>{/if}
+	{#if refreshing && study}
+		<p class="mb-4 text-sm">{t('one-updating', { symbol: study.symbol })}</p>
+	{:else if done}<p class="mb-4 text-sm">{done}</p>{/if}
 </div>
 
 {#if study}
@@ -861,11 +863,13 @@
 		{#if changes}
 			<!-- E03-REQ-116 — no entry on a narrow screen: no "Edit", no typed price. -->
 			<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:hidden">
+				<!-- `aria-disabled`, not disabled, during the wait: the focus stays on the button, as on
+				     the watchlist; the status above says what goes on. -->
 				<button
 					type="button"
 					onclick={refresh}
-					disabled={refreshing}
-					class="rounded border border-field px-3 py-1 text-sm hover:bg-surface disabled:opacity-60"
+					aria-disabled={refreshing}
+					class="rounded border border-field px-3 py-1 text-sm hover:bg-surface aria-disabled:opacity-60"
 				>
 					{t('study-refresh-price')}
 				</button>
@@ -1159,8 +1163,8 @@
 										<button
 											type="button"
 											onclick={refresh}
-											disabled={refreshing}
-											class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface disabled:opacity-60"
+											aria-disabled={refreshing}
+											class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface aria-disabled:opacity-60"
 										>
 											{t('study-refresh-price')}
 										</button>

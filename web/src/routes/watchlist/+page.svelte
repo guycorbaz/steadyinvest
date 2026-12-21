@@ -109,7 +109,8 @@
 </div>
 <div role="status">
 	{#if updating && updating !== 'selection'}
-		<p class="mt-4 text-sm" aria-busy="true">{t('one-updating', { symbol: updating })}</p>
+		<!-- No `aria-busy`: it may keep the status from being announced. -->
+		<p class="mt-4 text-sm">{t('one-updating', { symbol: updating })}</p>
 	{:else if done}<p class="mt-4 text-sm">{done}</p>{/if}
 </div>
 

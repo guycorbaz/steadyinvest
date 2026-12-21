@@ -443,6 +443,7 @@ error-run-going = { $kind ->
        *[other] A run is going
     }{ $covers ->
         [yes] , and it covers this security. Its result appears when it ends.
+        [maybe] . It may cover this security; if its price has not changed once it has ended, try again.
        *[other] . Try again once it has ended.
     }
 error-empty-selection = Tick at least one security.

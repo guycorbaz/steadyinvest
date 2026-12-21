@@ -52,7 +52,7 @@ pub use studies::{
     YearView, figures,
 };
 pub use updates::{
-    Cause, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, OneUpdate, RUN_PAUSE_MAX, RUN_PAUSE_MIN,
+    Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, OneUpdate, RUN_PAUSE_MAX, RUN_PAUSE_MIN,
     RUNS_SHOWN, RunKind, RunTask, UpdateState,
 };
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
@@ -129,11 +129,11 @@ pub enum Refusal {
     #[error("not a pause of a run")]
     InvalidRunPause { min: i32, max: i32 },
     /// The kind of the run going (`manual`, `selection`, `one`, `scheduled`) when this server
-    /// knows it, and whether it covers a security that was asked for.
+    /// knows it, and, for a run of one security asked for, whether that run covers it.
     #[error("a run is going")]
     RunGoing {
         kind: Option<&'static str>,
-        covers: bool,
+        covers: Covers,
     },
     /// A selection to update that names no security (E04-REQ-109).
     #[error("no security selected")]
