@@ -136,3 +136,8 @@ export function expansions(text: string, shown: readonly Shown[]): string {
 		.map((u) => `${u.shown.short}: ${u.shown.full}`)
 		.join(' · ');
 }
+
+/** The context key of a section of abbreviations (`TermsScope`). */
+export const TERMS_SCOPE = Symbol('terms-scope');
+/** The abbreviations spoken in a section: each short form, with the `Terms` that speaks it. */
+export type Spoken = Map<string, symbol>;

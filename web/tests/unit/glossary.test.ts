@@ -58,11 +58,15 @@ test('E03-REQ-159, 169 — a help spells out each abbreviation in the sentence o
 		const spelled = shown(language).filter((_, i) => ABBREVIATIONS[i]!.spell);
 		for (const id of Object.keys(HELP_TERMS)) {
 			const text = catalogues[language].text(id);
+			// Each sentence with its start in the text: « ; » joins two clauses of one sentence.
+			let from = 0;
+			const parts = sentences(text).map((sentence) => {
+				const start = text.indexOf(sentence, from);
+				from = start + sentence.length;
+				return { start, sentence };
+			});
 			for (const { shown: abbreviation, at } of usedIn(text, spelled)) {
-				// The sentence that holds the first use, from its start to its stop.
-				const start = Math.max(0, ...['. ', '; '].map((s) => text.lastIndexOf(s, at) + 1));
-				const stop = text.indexOf('. ', at);
-				const sentence = text.slice(start, stop === -1 ? undefined : stop + 1).toLowerCase();
+				const sentence = parts.findLast((p) => p.start <= at)!.sentence.toLowerCase();
 				if (!sentence.includes(abbreviation.full.toLowerCase()))
 					found.push(`${language} ${id}: ${abbreviation.short} without "${abbreviation.full}"`);
 			}
@@ -147,19 +151,27 @@ test('E03-REQ-163 — a text is cut at its abbreviations, and only at whole ones
 	expect(expansions('Ventes, millions', fr)).toBe('');
 });
 
+// One pass, each character once: a backslash written for one is never escaped again.
+const special: Record<string, string> = {
+	'\\': '\\textbackslash{}',
+	'&': '\\&',
+	'%': '\\%',
+	$: '\\$',
+	'#': '\\#',
+	_: '\\_',
+	'{': '\\{',
+	'}': '\\}',
+	'~': '\\textasciitilde{}',
+	'^': '\\textasciicircum{}',
+	'÷': '\\(\\div\\)',
+	'×': '\\(\\times\\)',
+	'✎': '\\siTyped{}'
+};
+const tex = (text: string) => text.replace(/[\\&%$#_{}~^÷×✎]/g, (c) => special[c]!);
+
 /** The glossary as a LaTeX appendix, from the English catalogue. */
 function appendix(): string {
 	const en = catalogues.en;
-	const tex = (text: string) =>
-		text
-			.replace(/\\/g, '\\textbackslash{}')
-			.replace(/([&%$#_{}])/g, '\\$1')
-			.replace(/~/g, '\\textasciitilde{}')
-			.replace(/\^/g, '\\textasciicircum{}')
-			.replace(/÷/g, '\\(\\div\\)')
-			.replace(/×/g, '\\(\\times\\)')
-			.replace(/✎/g, '\\siTyped{}')
-			.replace(/ %/g, '\\,\\%');
 	const items = TERMS.map(
 		(term) =>
 			`\\item[{${tex(en.text(`glossary-${term}`))}}]\\label{glossary:${term}} ${tex(en.text(`glossary-${term}-text`))}`
@@ -178,6 +190,13 @@ function appendix(): string {
 		''
 	].join('\n');
 }
+
+test('E03-REQ-168 — LaTeX escaping writes each special character once', () => {
+	expect(tex('a\\b {c} 5 % & #_ ~^')).toBe(
+		'a\\textbackslash{}b \\{c\\} 5 \\% \\& \\#\\_ \\textasciitilde{}\\textasciicircum{}'
+	);
+	expect(tex('2 ÷ 3 × ✎')).toBe('2 \\(\\div\\) 3 \\(\\times\\) \\siTyped{}');
+});
 
 test('E03-REQ-168 — the appendix of the user manual is the glossary of the application', () => {
 	const path = '../docs/manual/glossary.tex';

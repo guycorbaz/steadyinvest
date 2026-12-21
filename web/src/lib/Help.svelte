@@ -140,6 +140,7 @@
 	bind:this={bubble}
 	id="{id}-bubble"
 	role="group"
+	aria-label={t('help-of', { label })}
 	class="help-bubble"
 	hidden={!open}
 	style="left: {place.x}px; top: {place.y}px"

@@ -156,8 +156,8 @@
 			</g>
 		</svg>
 		<p class="text-sm text-muted" aria-hidden="true">
-			<span class="mr-3">▲ <Terms text={t('chart-high-pe')} /></span>
-			<span class="mr-3">▼ <Terms text={t('chart-low-pe')} /></span>
+			<span class="mr-3">▲ <Terms text={t('chart-high-pe')} speak={false} /></span>
+			<span class="mr-3">▼ <Terms text={t('chart-low-pe')} speak={false} /></span>
 			<span class="mr-3">┄ {t('chart-average')}</span>
 		</p>
 	{/if}
@@ -168,8 +168,8 @@
 			<thead>
 				<tr>
 					<th scope="col">{t('chart-year')}</th>
-					<th scope="col"><Terms text={t('chart-high-pe')} /></th>
-					<th scope="col"><Terms text={t('chart-low-pe')} /></th>
+					<th scope="col"><Terms text={t('chart-high-pe')} speak={false} /></th>
+					<th scope="col"><Terms text={t('chart-low-pe')} speak={false} /></th>
 				</tr>
 			</thead>
 			<tbody>

@@ -24,6 +24,7 @@
 	import Entry from '#lib/Entry.svelte';
 	import Help from '#lib/Help.svelte';
 	import Terms from '#lib/Terms.svelte';
+	import TermsScope from '#lib/TermsScope.svelte';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
 	import {
@@ -1933,9 +1934,13 @@
 			</h2>
 			<!-- The element that the title controls stays, folded or not. -->
 			<div id="s{section.number}-body">
+			<!-- E03-REQ-163 — each section, folded or not, speaks each abbreviation's full form once. -->
 			{#if isFolded}
-				<p class="px-4 pb-3 text-sm text-muted"><Terms text={summary(section.number)} /></p>
+				<TermsScope
+					><p class="px-4 pb-3 text-sm text-muted"><Terms text={summary(section.number)} /></p></TermsScope
+				>
 			{:else}
+				<TermsScope>
 				<div class="overflow-x-auto px-4 pb-4 text-sm">
 					{#if section.number === 1}
 						{#if f}
@@ -2257,14 +2262,14 @@
 							<thead class="border-b border-line">
 								<tr>
 									<th scope="col" class="px-2 py-1 text-left font-medium">{t('study-year')}</th>
-									<th scope="col" class={th}><Terms text={t('study-s3-a')} /></th>
-									<th scope="col" class={th}><Terms text={t('study-s3-b')} /></th>
-									<th scope="col" class={th}><Terms text={t('study-s3-c')} /></th>
-									<th scope="col" class={th}><Terms text={t('study-s3-d')} /></th>
-									<th scope="col" class={th}><Terms text={t('study-s3-e')} /></th>
-									<th scope="col" class={th}><Terms text={t('study-s3-f')} /></th>
-									<th scope="col" class={th}><Terms text={t('study-s3-g')} /></th>
-									<th scope="col" class={th}><Terms text={t('study-s3-h')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-a')} speak={false} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-b')} speak={false} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-c')} speak={false} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-d')} speak={false} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-e')} speak={false} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-f')} speak={false} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-g')} speak={false} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-h')} speak={false} /></th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-line">
@@ -2404,6 +2409,7 @@
 						</dl>
 					{/if}
 				</div>
+				</TermsScope>
 			{/if}
 			</div>
 		</section>
