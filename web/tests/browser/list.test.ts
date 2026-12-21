@@ -273,8 +273,26 @@ test('a typed correction counts as checked, and the list reads the validation at
 	const tip = row(page, 'Cut Example SA').locator('[data-stale-tip]');
 	await expect(tip).toBeVisible();
 	await expect(tip).toHaveText('Cours du 30.11.2026, périmé');
+	// The focus may scroll the page to the clock: the tooltip stays.
+	await page.evaluate(() => window.dispatchEvent(new Event('scroll')));
+	await expect(tip).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(tip).toBeHidden();
+	// A click (as a touch) shows it; under the pointer alone, Escape closes it too.
+	await clock.blur();
+	await clock.click();
+	await expect(tip).toBeVisible();
+	await clock.blur();
+	await expect(tip).toBeHidden();
+	await page.mouse.move(0, 0);
+	await clock.hover();
+	await expect(tip).toBeVisible();
+	await tip.hover();
+	await page.waitForTimeout(300); // longer than the delay after which it would close
+	await expect(tip).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(tip).toBeHidden();
+	await page.mouse.move(0, 0);
 	await expect(row(page, 'Cut Example SA').getByRole('cell').nth(CELL.price)).toHaveText(
 		'30.11.2026 (périmé)'
 	);

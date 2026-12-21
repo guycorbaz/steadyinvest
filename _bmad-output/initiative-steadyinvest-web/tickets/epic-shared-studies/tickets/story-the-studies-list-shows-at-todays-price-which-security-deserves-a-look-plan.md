@@ -82,7 +82,7 @@ context:
 - The list costs one read of each study (as the page does); the club has tens of studies, not thousands. Noted as a known cost, not optimised.
 - The position (E03-REQ-186) is `(price − forecast low) × 100 / (forecast high − forecast low)`, unbounded in the JSON so that the sort keeps below-low first; the browser clamps only the marker. `forecast_to_review` / `above_forecast_high` from the engine give the words, so the bar never contradicts the zone.
 - Above the forecast high the marker is hollow at the right end; below the forecast low it is hollow at the left end with « ◀ » outside the bar; the words are always shown and are the accessible name (`role="img"`).
-- The clock is a `<button>` (focusable without a `tabindex` on a span, which svelte-check refuses); Escape, blur, leaving and scrolling close its tooltip.
+- The clock is a `<button>` (focusable without a `tabindex` on a span, which svelte-check refuses); Escape, blur and leaving close its tooltip; it follows a scroll, since the focus itself may scroll the page (found by CI: closing on scroll hid it from the keyboard).
 - `JMP.SW` added to the stand-in (provider EPS 2024 +124 %), its sessions rewritten to D−2/D−1 by `docker/test-image.sh`; `list.test.ts` runs after `glossary.test.ts` and gives back the price of HAND.SW it moves.
 - Catalogue: "garde" in the glossary text of 3.13's typed-value sentence (commit of E03-REQ-185) read as advice; reworded here.
 
