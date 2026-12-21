@@ -28,6 +28,78 @@ export function logTicks(domain: Domain): number[] {
 	return ticks;
 }
 
+/** Story 3.11 (E03-REQ-145) — the 1-2-5 tick at or below a positive value. */
+export function tickAtOrBelow(value: number): number {
+	const base = 10 ** Math.floor(Math.log10(value));
+	for (const m of [5, 2, 1]) if (m * base <= value * (1 + 1e-9)) return Number((m * base).toPrecision(12));
+	return base;
+}
+
+/** The 1-2-5 tick at or above a positive value. */
+export function tickAtOrAbove(value: number): number {
+	const base = 10 ** Math.floor(Math.log10(value));
+	for (const m of [1, 2, 5, 10]) if (m * base >= value * (1 - 1e-9)) return Number((m * base).toPrecision(12));
+	return 10 * base;
+}
+
+/** E03-REQ-145 — an axis fitted to the values it draws: from the 1-2-5 tick at or below the lowest
+ * to the one at or above the highest; `null` without a positive value. */
+export function fittedDomain(values: number[]): Domain | null {
+	const positive = values.filter((v) => Number.isFinite(v) && v > 0);
+	if (positive.length === 0) return null;
+	const lo = tickAtOrBelow(Math.min(...positive));
+	let hi = tickAtOrAbove(Math.max(...positive));
+	if (hi <= lo) hi = tickAtOrAbove(lo * 1.01);
+	return { lo, hi, log: true };
+}
+
+/** The 1, 2 and 5 of each decade inside an axis, as on the NAIC form (E03-REQ-146). */
+export function ticks125(domain: Domain): number[] {
+	const ticks: number[] = [];
+	const first = Math.floor(Math.log10(domain.lo));
+	const last = Math.ceil(Math.log10(domain.hi));
+	for (let k = first; k <= last; k++) {
+		for (const m of [1, 2, 5]) {
+			const v = Number((m * 10 ** k).toPrecision(12));
+			if (v >= domain.lo * (1 - 1e-9) && v <= domain.hi * (1 + 1e-9)) ticks.push(v);
+		}
+	}
+	return ticks;
+}
+
+/** E03-REQ-148 — two axes that give a decade the same height: the shorter is widened about its
+ * middle to the span of the longer, so that equal slopes are equal growth on either. */
+export function sameDecades(a: Domain, b: Domain): [Domain, Domain] {
+	const span = Math.max(Math.log10(a.hi / a.lo), Math.log10(b.hi / b.lo));
+	const widen = (d: Domain): Domain => {
+		if (Math.log10(d.hi / d.lo) >= span - 1e-12) return d;
+		const mid = (Math.log10(d.lo) + Math.log10(d.hi)) / 2;
+		return { lo: 10 ** (mid - span / 2), hi: 10 ** (mid + span / 2), log: true };
+	};
+	return [widen(a), widen(b)];
+}
+
+/** E03-REQ-146 — which labels of an axis are kept, from the bottom up: each at least `gap` above
+ * the last one kept. `positions` are heights from the top (larger is lower). */
+export function spaced(positions: number[], gap: number): boolean[] {
+	const kept = positions.map(() => false);
+	const order = positions.map((_, i) => i).sort((a, b) => positions[b]! - positions[a]!);
+	let last: number | null = null;
+	for (const i of order) {
+		if (last === null || last - positions[i]! >= gap) {
+			kept[i] = true;
+			last = positions[i]!;
+		}
+	}
+	return kept;
+}
+
+/** E03-REQ-150 — every how many years a year label stands: 1 while a label of `width` fits in a
+ * year's `step`, else the smallest stride that fits. */
+export function yearStride(step: number, width: number): number {
+	return step <= 0 ? 1 : Math.max(1, Math.ceil(width / step));
+}
+
 /** From zero to the next multiple of five above every value, with room above the highest. */
 export function linearDomain(values: number[]): Domain | null {
 	const finite = values.filter((v) => Number.isFinite(v) && v > 0);

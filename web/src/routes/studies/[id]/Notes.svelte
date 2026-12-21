@@ -84,7 +84,7 @@
 	}
 </script>
 
-<section class="mt-6 rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="notes-title">
+<section class="rounded-lg border border-line bg-white px-4 py-3" aria-labelledby="notes-title">
 	<h2 id="notes-title" class="text-lg font-semibold">{t('notes-title')}</h2>
 	{#if notes.length === 0}
 		<p class="mt-2 text-sm text-muted">{t('notes-none')}</p>

@@ -160,40 +160,43 @@
 			<span class="mr-3">┄ {t('chart-average')}</span>
 		</p>
 	{/if}
-	<table class="sr-only">
-		<caption>{t('chart-table', { chart: t('chart-pe-title') })}</caption>
-		<thead>
-			<tr>
-				<th scope="col">{t('chart-year')}</th>
-				<th scope="col">{t('chart-high-pe')}</th>
-				<th scope="col">{t('chart-low-pe')}</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each s3.rows as row (row.year)}
+	<!-- In a hidden box: a caption of a table hidden by itself still shows on screen (E03-REQ-152). -->
+	<div class="sr-only">
+		<table>
+			<caption>{t('chart-table', { chart: t('chart-pe-title') })}</caption>
+			<thead>
 				<tr>
-					<th scope="row">{row.year}</th>
-					<td>{row.d == null ? t('study-none') : amount(row.d)}</td>
-					<td>{row.e == null ? t('study-none') : amount(row.e)}</td>
+					<th scope="col">{t('chart-year')}</th>
+					<th scope="col">{t('chart-high-pe')}</th>
+					<th scope="col">{t('chart-low-pe')}</th>
 				</tr>
-			{/each}
-			<tr>
-				<th scope="row">{t('chart-average')}</th>
-				<td>{s3.avg_d == null ? t('study-none') : amount(s3.avg_d)}</td>
-				<td>{s3.avg_e == null ? t('study-none') : amount(s3.avg_e)}</td>
-			</tr>
-			{#each ['judged_avg_high_pe', 'judged_avg_low_pe'] as const as field (field)}
+			</thead>
+			<tbody>
+				{#each s3.rows as row (row.year)}
+					<tr>
+						<th scope="row">{row.year}</th>
+						<td>{row.d == null ? t('study-none') : amount(row.d)}</td>
+						<td>{row.e == null ? t('study-none') : amount(row.e)}</td>
+					</tr>
+				{/each}
 				<tr>
-					<td colspan="3">
-						{t('chart-judged', {
-							judgment: names[field],
-							value: values[field] == null ? t('chart-not-set') : amount(values[field]!)
-						})}
-					</td>
+					<th scope="row">{t('chart-average')}</th>
+					<td>{s3.avg_d == null ? t('study-none') : amount(s3.avg_d)}</td>
+					<td>{s3.avg_e == null ? t('study-none') : amount(s3.avg_e)}</td>
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+				{#each ['judged_avg_high_pe', 'judged_avg_low_pe'] as const as field (field)}
+					<tr>
+						<td colspan="3">
+							{t('chart-judged', {
+								judgment: names[field],
+								value: values[field] == null ? t('chart-not-set') : amount(values[field]!)
+							})}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 </figure>
 
 <style>

@@ -183,6 +183,9 @@ browse "$http" confirm-split
 echo "A study shows its last ten fiscal years, a gap year as a row"
 browse "$http" window
 
+echo "A large company's study reads clearly: fitted axes, one or separate, the judgments beside their values, help"
+browse "$http" readable
+
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.
 zone() {

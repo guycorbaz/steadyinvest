@@ -72,7 +72,8 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	await expect(growth.locator('[data-typed-legend]')).toContainText('□ ○ ▯ creux : saisi à la main');
 	// E03-REQ-84 — the sales growth is not judged: its projection is proposed, dotted.
 	await expect(table).toContainText(/Ventes, proposé : \d+ en 2024, \d+ en 2029, \d+,\d % par an/);
-	await expect(growth.locator('svg')).toContainText('Ventes · Proposé');
+	// Story 3.11 (E03-REQ-151) — no series is named inside the plot: the legend says what is dotted.
+	await expect(growth.locator('[data-chart-legend]')).toContainText('┅ Proposé');
 	await expect(growth.locator('path[stroke-dasharray="2 4"]')).toHaveCount(1);
 	const pe = page.getByRole('figure', { name: 'C/B haut et bas par année' });
 	await expect(pe.getByRole('table')).toContainText('C/B moyen haut : 20');
@@ -136,7 +137,7 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	await expect(
 		page.getByLabel('Croissance estimée des ventes, % par an', { exact: true })
 	).toHaveValue(typed(sales));
-	await expect(growth.locator('svg')).not.toContainText('Proposé');
+	await expect(growth.locator('path[stroke-dasharray="2 4"]')).toHaveCount(0);
 	await page
 		.getByRole('button', { name: 'Détails de Croissance estimée des ventes, % par an' })
 		.click();

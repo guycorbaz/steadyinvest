@@ -92,6 +92,13 @@ class Session {
 		useNumberFormat(format);
 	}
 
+	/** E03-REQ-147 — one axis or separate axes on the growth chart, kept with the account. */
+	async chooseChartAxes(axes: server.ChartAxes): Promise<void> {
+		await server.saveChartAxes(axes);
+		const member = this.installation?.member;
+		if (member) member.chart_axes = axes;
+	}
+
 	/** The temporary password is replaced: everything else opens. */
 	passwordChosen(): void {
 		if (this.installation?.member) this.installation.member.must_change_password = false;

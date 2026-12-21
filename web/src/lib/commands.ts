@@ -9,7 +9,11 @@ export type Member = {
 	language: Language;
 	must_change_password: boolean;
 	number_format: NumberFormat;
+	/** The growth chart's axes, saved for the member (story 3.11, E03-REQ-147). */
+	chart_axes: ChartAxes;
 };
+/** One semi-log axis, as on the NAIC form, or sales left and the per-share values right. */
+export type ChartAxes = 'one' | 'separate';
 export type Installation = {
 	version: string;
 	needs_setup: boolean;
@@ -77,6 +81,8 @@ export const setUp = (code: string, name: string, password: string, language: La
 export const saveLanguage = (language: Language) => ask<void>('PUT', 'language', { language });
 export const saveNumberFormat = (number_format: NumberFormat) =>
 	ask<void>('PUT', 'number-format', { number_format });
+export const saveChartAxes = (chart_axes: ChartAxes) =>
+	ask<void>('PUT', 'chart-axes', { chart_axes });
 export const changePassword = (current: string | null, password: string) =>
 	ask<void>('PUT', 'password', { current, password });
 
@@ -538,6 +544,11 @@ export type Figures = {
 		eps_proposal: Proposal;
 		/** The latest usable year's EPS against the line, percent (negative below it). */
 		eps_gap: Figure;
+		/** E03-REQ-153 — the latest usable year's sales (in millions, as the chart) and EPS. */
+		latest: {
+			sales: { year: number; value: string } | null;
+			eps: { year: number; value: string } | null;
+		};
 	};
 	s2: {
 		rows: { year: number; a: Figure; b: Figure }[];
@@ -622,7 +633,8 @@ export type Projection = {
 	growth: string;
 	proposed: boolean;
 } | null;
-/** The chart of section 1, from the frame of the verdict (E03-REQ-83). */
+/** The chart of section 1, from the frame of the verdict (E03-REQ-83). Its sales, in the series
+ * and in the projection, are in millions, as on the NAIC form (E03-REQ-144). */
 export type Chart = {
 	series: {
 		year: number;

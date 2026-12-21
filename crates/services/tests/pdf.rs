@@ -10,7 +10,7 @@ use common::eodhd::{Here, here};
 use common::{caller, member};
 use jiff::SignedDuration;
 use steadyinvest_services::{
-    AccessLevel, Caller, Entry, Language, LockTaken, NumberFormat, Refusal, StudyRequest,
+    AccessLevel, Caller, ChartAxes, Entry, Language, LockTaken, NumberFormat, Refusal, StudyRequest,
 };
 use uuid::Uuid;
 
@@ -261,6 +261,32 @@ async fn each_reader_gets_the_study_in_their_language_and_number_format() {
 }
 
 /// E03-REQ-121 — a draft says so and is provisional; a change after the validation says it.
+/// E03-REQ-147 — the chart axes are each reader's own choice: Bob's separate axes change his PDF
+/// and his account only; Dan, who chose nothing, keeps one axis.
+#[tokio::test]
+async fn the_chart_axes_follow_each_readers_own_choice() {
+    let here = here().await;
+    let token = member(&here.services, &here.anna, "Bob", AccessLevel::Studies).await;
+    let bob = caller(&here.services, &token).await;
+    let dan = here.member("Dan", AccessLevel::ReadOnly).await;
+    let id = hand(&here, &bob, "AXES.SW").await;
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    complete(&here, &bob, id, &mut lock).await;
+    here.services
+        .set_chart_axes(&bob, ChartAxes::Separate)
+        .await
+        .unwrap();
+    let bob = caller(&here.services, &token).await;
+    let Caller::Member(me) = &bob;
+    assert_eq!(me.chart_axes, ChartAxes::Separate);
+    let separate = here.services.study_pdf(&bob, id).await.unwrap();
+    assert!(writes(&separate.bytes, "Two logarithmic scales"));
+    assert!(!writes(&separate.bytes, "One logarithmic scale"));
+    let one = here.services.study_pdf(&dan, id).await.unwrap();
+    assert!(writes(&one.bytes, "One logarithmic scale"));
+    assert!(!writes(&one.bytes, "Two logarithmic scales"));
+}
+
 #[tokio::test]
 async fn a_draft_and_a_changed_study_say_their_state() {
     let here = here().await;
