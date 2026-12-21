@@ -38,6 +38,8 @@
 
 <div class="flex flex-wrap items-center justify-between gap-4">
 	<h1 class="text-2xl font-semibold">{t('studies-title')}</h1>
+	<!-- E03-REQ-165 — the glossary explains every term of a study. -->
+	<a href="/glossary" class="mr-auto text-sm underline underline-offset-4" data-glossary>{t('glossary-link')}</a>
 	{#if changes}
 		<!-- A phone reads and adds notes; a study is created on a wider screen (UX review, item 4). -->
 		<a

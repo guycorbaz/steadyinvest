@@ -3,17 +3,24 @@
      Escape closes it without moving the focus (WCAG 1.4.13), and a click elsewhere closes one
      opened by a click. Its text is the description of the "?" at all times, so a screen reader
      reads it on focus; `aria-expanded` says whether it shows. Placed like the tooltip of a typed
-     figure (story 3.10): fixed, outside any scrolling table, following its "?" as the page scrolls. -->
+     figure (story 3.10): fixed, outside any scrolling table, following its "?" as the page scrolls.
+     Story 3.12 (E03-REQ-162) — the bubble ends with a "Glossary" link to the term it explains: Tab
+     from the "?" reaches it, and the bubble stays open while the focus is inside it. The link is
+     outside the tooltip's text, which stays the description of the "?". -->
 <script lang="ts">
+	import { glossaryHref, HELP_TERMS } from './glossary.ts';
 	import { t } from './text.svelte.ts';
 
 	type Props = {
 		/** The name of the field, for the name of the "?". */
 		label: string;
-		/** The help, from the catalogue. */
-		text: string;
+		/** The key of the help in the catalogue (`help-…`); it names the glossary term too. */
+		key: string;
 	};
-	let { label, text }: Props = $props();
+	let { label, key }: Props = $props();
+
+	const text = $derived(t(key));
+	const term = $derived(HELP_TERMS[key]);
 
 	const id = $props.id();
 	let button = $state<HTMLButtonElement | null>(null);
@@ -24,6 +31,13 @@
 	let hovered = false;
 	let place = $state({ x: 0, y: 0 });
 	let leaving: ReturnType<typeof setTimeout> | undefined;
+	let bubble = $state<HTMLElement | null>(null);
+	/** The focus is given back to the "?" by Escape: it must not open the bubble again. */
+	let givingBack = false;
+
+	/** The focus went to the "?" or into the bubble. */
+	const inside = (target: EventTarget | null) =>
+		target instanceof Node && (button?.contains(target) || bubble?.contains(target));
 
 	/** Below the "?", inside the window. */
 	function follow() {
@@ -57,28 +71,34 @@
 		}, 200);
 	}
 
-	function key(e: KeyboardEvent) {
-		if (e.key === 'Escape' && open) {
-			e.stopPropagation();
-			e.preventDefault();
-			close();
-		}
-	}
-
 	/** Escape closes a bubble shown under the pointer too, wherever the focus is. Caught before it
 	 * reaches the focused element, and stopped there: closing the help must not also close the
-	 * check panel or give back the value of a field being typed. */
+	 * check panel or give back the value of a field being typed. From the glossary link, the focus
+	 * goes back to the "?", so that it is not lost with the bubble. */
 	function anyKey(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || !open) return;
 		e.stopPropagation();
 		e.preventDefault();
+		const fromBubble = bubble?.contains(document.activeElement) ?? false;
 		close();
+		if (fromBubble) {
+			givingBack = true;
+			button?.focus();
+			givingBack = false;
+		}
+	}
+
+	/** The focus left the "?" or the bubble: it closes unless the focus stays with them. */
+	function focusLeft(e: FocusEvent) {
+		if (inside(e.relatedTarget)) return;
+		focused = false;
+		if (!hovered && !pinned) open = false;
 	}
 
 	function elsewhere(e: PointerEvent) {
 		if (!open || !pinned) return;
 		const target = e.target as Node | null;
-		if (button?.contains(target) || document.getElementById(`${id}-help`)?.contains(target)) return;
+		if (inside(target)) return;
 		close();
 	}
 </script>
@@ -96,7 +116,7 @@
 	class="help"
 	aria-label={t('help-of', { label })}
 	aria-expanded={open}
-	aria-controls="{id}-help"
+	aria-controls="{id}-bubble"
 	aria-describedby="{id}-help"
 	data-help
 	onclick={() => {
@@ -108,30 +128,31 @@
 	}}
 	onfocus={() => {
 		focused = true;
-		show();
+		if (!givingBack) show();
 	}}
-	onblur={() => {
-		focused = false;
-		if (!hovered && !pinned) open = false;
-	}}
+	onblur={focusLeft}
 	onmouseenter={() => {
 		hovered = true;
 		show();
 	}}
-	onmouseleave={leave}
-	onkeydown={key}>?</button
+	onmouseleave={leave}>?</button
 ><span
-	id="{id}-help"
-	role="tooltip"
+	bind:this={bubble}
+	id="{id}-bubble"
+	role="group"
+	aria-label={t('help-of', { label })}
 	class="help-bubble"
 	hidden={!open}
 	style="left: {place.x}px; top: {place.y}px"
 	data-help-bubble
+	onfocusout={focusLeft}
 	onmouseenter={() => {
 		hovered = true;
 		clearTimeout(leaving);
 	}}
-	onmouseleave={leave}>{text}</span
+	onmouseleave={leave}
+	><span id="{id}-help" role="tooltip">{text}</span>
+	<a href={glossaryHref(term)} class="help-glossary" data-glossary-link>{t('glossary-link')}</a></span
 >
 
 <style>
@@ -181,5 +202,17 @@
 	}
 	.help-bubble[hidden] {
 		display: none;
+	}
+	.help-glossary {
+		display: block;
+		width: fit-content;
+		margin-top: 0.25rem;
+		color: var(--color-primary);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.help-glossary:focus-visible {
+		outline: 2px solid var(--color-primary);
+		outline-offset: 1px;
 	}
 </style>

@@ -38,7 +38,7 @@ test('a study shows its last ten fiscal years, a gap year as a row', async ({ pa
 	// Review pass 2 — « Ajouter une année » offers no year before the ten years, and says why
 	// beside its button; a year inside them is offered.
 	const addYear = page.getByRole('button', { name: 'Ajouter une année' });
-	await page.getByLabel('Année à ajouter').fill('2012');
+	await page.getByLabel('Année à ajouter', { exact: true }).fill('2012');
 	await expect(addYear).toHaveAttribute('aria-disabled', 'true');
 	await expect(addYear).toHaveAccessibleDescription(
 		'Seules les dix dernières années fiscales sont étudiées ; cette année les précède.'
@@ -46,8 +46,8 @@ test('a study shows its last ten fiscal years, a gap year as a row', async ({ pa
 	// Playwright waits for an aria-disabled button to be enabled: the choice is sent as a click.
 	await addYear.dispatchEvent('click');
 	await expect(page.locator('#cell-2012-sales')).toHaveCount(0);
-	await page.getByLabel('Année à ajouter').fill('2016');
+	await page.getByLabel('Année à ajouter', { exact: true }).fill('2016');
 	await expect(addYear).not.toHaveAttribute('aria-disabled', 'true');
-	await page.getByLabel('Année à ajouter').fill('');
+	await page.getByLabel('Année à ajouter', { exact: true }).fill('');
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 });

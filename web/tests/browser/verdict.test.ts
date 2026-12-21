@@ -56,7 +56,7 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 
 	await page.getByRole('button', { name: 'Modifier' }).click();
 	for (const year of YEARS) {
-		await page.getByLabel('Année à ajouter').fill(String(year));
+		await page.getByLabel('Année à ajouter', { exact: true }).fill(String(year));
 		await page.getByRole('button', { name: 'Ajouter une année' }).click();
 	}
 	for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) {

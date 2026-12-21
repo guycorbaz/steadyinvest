@@ -2,6 +2,7 @@
 import { FluentBundle, FluentResource, type FluentVariable } from '@fluent/bundle';
 import english from '../../../locales/en/app.ftl?raw';
 import french from '../../../locales/fr/app.ftl?raw';
+import { ABBREVIATIONS, type Shown } from './glossary.ts';
 
 export const LANGUAGES = ['en', 'fr'] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -53,6 +54,15 @@ export function t(id: string, values: Record<string, FluentVariable> = {}): stri
 /** The words of the cause of a failed update, given by its code (`no_key`, `network`…). */
 export function causeText(code: string): string {
 	return t(`cause-${code.replaceAll('_', '-')}`);
+}
+
+/** E03-REQ-163 — the abbreviations of the study in the language shown, each with its full form. */
+export function shownAbbreviations(): Shown[] {
+	return ABBREVIATIONS.map((a) => ({
+		short: t(`abbr-${a.code}`),
+		full: t(`abbr-${a.code}-full`),
+		spoken: a.spoken
+	}));
 }
 
 export function hasText(id: string): boolean {

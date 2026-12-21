@@ -22,8 +22,10 @@
 		yearStride,
 		type Domain
 	} from '#lib/chart.ts';
+	import { expansions } from '#lib/glossary.ts';
 	import Help from '#lib/Help.svelte';
-	import { amount, t } from '#lib/text.svelte.ts';
+	import Terms from '#lib/Terms.svelte';
+	import { amount, shownAbbreviations, t } from '#lib/text.svelte.ts';
 	import LineHandle from './LineHandle.svelte';
 
 	type Growth = 'projected_sales_growth_pct' | 'projected_eps_growth_pct';
@@ -270,7 +272,7 @@
 	<!-- E03-REQ-147 — one axis or separate axes, saved for the member; a reader chooses too. -->
 	<fieldset bind:this={axesBox} class="flex flex-wrap items-center gap-x-4 gap-y-1" data-chart-axes>
 		<legend class="float-left mr-2 flex items-center font-medium">
-			{t('chart-axes')}<Help label={t('chart-axes')} text={t('help-chart-axes')} />
+			{t('chart-axes')}<Help label={t('chart-axes')} key="help-chart-axes" />
 		</legend>
 		{#each [['one', 'chart-axes-one'], ['separate', 'chart-axes-separate']] as const as [value, key] (value)}
 			<label class="flex min-h-6 items-center gap-2">
@@ -307,14 +309,36 @@
 				</clipPath>
 			</defs>
 			<g aria-hidden="true" class="axis">
-				<!-- The axis titles, above the plot, where no curve runs (E03-REQ-144, 151). -->
+				<!-- The axis titles, above the plot, where no curve runs (E03-REQ-144, 151). An SVG text
+				     holds no <abbr>: the title of its group gives the full forms on hover (E03-REQ-163);
+				     a screen reader reads the chart's table instead. -->
 				{#if separate}
-					<text x={4} y={12} class="title" data-axis-title="sales">{t('chart-axis-sales')}</text>
-					<text x={W - 4} y={12} text-anchor="end" class="title" data-axis-title="share"
-						>{t('chart-axis-per-share')}</text
+					<g data-axis-hover
+						><title>{expansions(t('chart-axis-sales'), shownAbbreviations())}</title><text
+							x={4}
+							y={12}
+							class="title"
+							data-axis-title="sales">{t('chart-axis-sales')}</text
+						></g
+					>
+					<g data-axis-hover
+						><title>{expansions(t('chart-axis-per-share'), shownAbbreviations())}</title><text
+							x={W - 4}
+							y={12}
+							text-anchor="end"
+							class="title"
+							data-axis-title="share">{t('chart-axis-per-share')}</text
+						></g
 					>
 				{:else}
-					<text x={4} y={12} class="title" data-axis-title="one">{t('chart-axis-one')}</text>
+					<g data-axis-hover
+						><title>{expansions(t('chart-axis-one'), shownAbbreviations())}</title><text
+							x={4}
+							y={12}
+							class="title"
+							data-axis-title="one">{t('chart-axis-one')}</text
+						></g
+					>
 				{/if}
 				{#each gridTicks as tick (tick.v)}
 					<line x1={left} x2={right} y1={tick.y} y2={tick.y} class={tick.labelled ? 'grid' : 'grid minor'} />
@@ -426,7 +450,7 @@
 		</svg>
 		<p class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted" aria-hidden="true" data-chart-legend>
 			<span>▪ {t('chart-sales-millions')}</span>
-			<span>● {t('chart-eps')}</span>
+			<span>● <Terms text={t('chart-eps')} /></span>
 			<span>┃ {t('chart-price')}</span>
 			<span>╌ {t('chart-growth-line')}</span>
 			<span>┅ {t('chart-proposed')}</span>
