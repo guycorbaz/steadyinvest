@@ -967,10 +967,6 @@ impl<'w> Doc<'w> {
         let chart_h = (self.page_h - self.y - BOTTOM - reserved_below).max(CHART_MIN_H);
         let top = self.y + AXIS_TITLE_H;
         let x0 = MARGIN + CHART_AXIS_W;
-        let x1 = self.page_w - MARGIN;
-        let plot_w = x1 - x0;
-        let (origin, span) = year_domain(first_year, last_year);
-        let px = |year: f64| year_x(year, origin, span, x0, plot_w);
         let py = |v: f64, lmin: f64, lmax: f64| {
             let t = ((v.max(1e-9).log10() - lmin) / (lmax - lmin)).clamp(0.0, 1.0);
             top + (f64::from(chart_h) * (1.0 - t)) as f32
@@ -1008,6 +1004,18 @@ impl<'w> Doc<'w> {
             (one, one)
         };
         let (price_b, eps_b) = (share_b, share_b);
+        // With separate axes the per-share labels stand right of the frame, before the guides'
+        // rates: the frame gives them their room, so the rates end where they end with one axis.
+        let x1 = self.page_w
+            - MARGIN
+            - if separate_axes {
+                right_axis_room(share_b, nf)
+            } else {
+                0.0
+            };
+        let plot_w = x1 - x0;
+        let (origin, span) = year_domain(first_year, last_year);
+        let px = |year: f64| year_x(year, origin, span, x0, plot_w);
 
         stroke_rect(&mut self.cur, x0, top, plot_w, chart_h, 0.6);
         let axis_years = axis_years(first_year, last_year);
@@ -2196,6 +2204,18 @@ fn plot_runs(points: &[(i32, Option<f64>)]) -> Vec<Vec<(i32, f64)>> {
     runs
 }
 
+/// Story 3.11 — the room that the per-share labels of separate axes take right of the frame: the
+/// widest label of the scale's ticks (every one, labelled or not), with its gaps.
+fn right_axis_room(bounds: Option<(f64, f64)>, nf: NumberStyle) -> f32 {
+    bounds.map_or(0.0, |(lo, hi)| {
+        let widest = ticks_125(lo, hi)
+            .into_iter()
+            .map(|v| text_width(&axis_label(v, nf), AXIS_TICK_SIZE))
+            .fold(0.0f32, f32::max);
+        2.0 + widest + 3.0
+    })
+}
+
 /// G1 F — where a growth guide ends: `rate_pct` compounded from `(anchor_year, anchor_eps)` over
 /// exactly the forecast horizon, so the drawn slope is the labelled rate.
 fn guide_end(anchor_year: i32, anchor_eps: f64, rate_pct: u32) -> (i32, f64) {
@@ -3014,12 +3034,100 @@ pub(crate) mod tests {
             let frame = crate::form::build_frame(&study, &demo_facts()).unwrap();
             let mut doc = Doc::new(english());
             doc.growth_chart(&frame, NumberStyle::Comma, separate);
-            let ys = sales_line_ys(&doc.finish());
+            let bytes = doc.finish();
+            let ys = sales_line_ys(&bytes);
             let mut distinct = ys.clone();
             distinct.sort_by(f32::total_cmp);
             distinct.dedup();
             assert!(distinct.len() >= 4, "separate {separate}: {ys:?}");
+            // Each point at the height that the left axis's own labels give its value in
+            // millions: two labelled ticks read from the page fix the scale.
+            let ticks: Vec<(f64, f32)> = placed_texts(&bytes)
+                .into_iter()
+                .filter(|(x, _, s)| x + text_width(s, AXIS_TICK_SIZE) <= MARGIN + CHART_AXIS_W)
+                .filter_map(|(_, y, s)| Some((s.replace(',', "").parse::<f64>().ok()?, y + 2.5)))
+                .collect();
+            assert!(ticks.len() >= 2, "separate {separate}: {ticks:?}");
+            let ((v1, y1), (v2, y2)) = (ticks[0], ticks[ticks.len() - 1]);
+            for (y, s) in ys.iter().zip(sales) {
+                let v = s.parse::<f64>().unwrap() / 1e6;
+                let t = ((v.log10() - v1.log10()) / (v2.log10() - v1.log10())) as f32;
+                let want = y1 + (y2 - y1) * t;
+                assert!(
+                    (y - want).abs() < 0.5,
+                    "separate {separate}: {y} for {v}, not {want}"
+                );
+            }
         }
+    }
+
+    /// Each text of the first page placed by a text matrix: its x, its y and the text shown.
+    fn placed_texts(bytes: &[u8]) -> Vec<(f32, f32, String)> {
+        let page = String::from_utf8_lossy(&page_streams(bytes)[0]).to_string();
+        page.split(" Tm")
+            .zip(page.split(" Tm").skip(1))
+            .filter_map(|(before, after)| {
+                let mut numbers = before.split_whitespace().rev();
+                let y = numbers.next()?.parse::<f32>().ok()?;
+                let x = numbers.next()?.parse::<f32>().ok()?;
+                let start = after.find('(')? + 1;
+                let end = start + after[start..].find(')')?;
+                Some((x, y, after[start..end].to_string()))
+            })
+            .collect()
+    }
+
+    /// Story 3.11 — with separate axes and wide per-share labels (« 20,000 »), the labels of the
+    /// right axis and the guides' rates after them stay inside the page, the rates where they
+    /// stand with one axis at the latest.
+    #[test]
+    fn wide_right_axis_labels_and_the_guide_rates_stay_inside_the_page() {
+        let mut study = demo_study();
+        for (i, y) in study.years.iter_mut().enumerate() {
+            let step = i as u32 * 1000;
+            y.eps = cell(&(800 + i as u32 * 100).to_string());
+            y.high_price = cell(&(22000 + step).to_string());
+            y.low_price = cell(&(15000 + step).to_string());
+        }
+        study.judgment.estimated_high_eps = Some(money_of("1500"));
+        study.judgment.estimated_low_eps = Some(money_of("800"));
+        let frame = crate::form::build_frame(&study, &demo_facts()).unwrap();
+        let mut doc = Doc::new(english());
+        doc.growth_chart(&frame, NumberStyle::Comma, true);
+        let texts = placed_texts(&doc.finish())
+            .into_iter()
+            .map(|(x, _, s)| (x, s))
+            .collect::<Vec<_>>();
+        let right: Vec<&(f32, String)> = texts
+            .iter()
+            .filter(|(x, _)| *x > PAGE_W - MARGIN - 40.0)
+            .collect();
+        assert!(right.iter().any(|(_, s)| s == "20,000"), "{texts:?}");
+        let rates: Vec<f32> = right
+            .iter()
+            .filter(|(_, s)| s.ends_with(" %"))
+            .map(|p| p.0)
+            .collect();
+        assert!(!rates.is_empty(), "{texts:?}");
+        for (x, s) in &right {
+            let size = if s.ends_with(" %") {
+                GUIDE_LABEL_SIZE
+            } else {
+                AXIS_TICK_SIZE
+            };
+            assert!(x + text_width(s, size) <= PAGE_W - 10.0, "{s} at {x}");
+        }
+        assert!(
+            rates.iter().all(|x| *x <= PAGE_W - MARGIN + 2.0 + 0.01),
+            "{rates:?}"
+        );
+        // And no rate stands over a right-axis label.
+        let widest = right
+            .iter()
+            .filter(|(_, s)| !s.ends_with(" %"))
+            .map(|(x, s)| x + text_width(s, AXIS_TICK_SIZE))
+            .fold(0.0f32, f32::max);
+        assert!(rates.iter().all(|x| *x > widest), "{rates:?} {widest}");
     }
 
     #[test]

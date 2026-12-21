@@ -183,6 +183,15 @@ async fn the_chart_draws_the_series_and_each_projection() {
     );
     assert_eq!(chart["sales"]["proposed"], true);
     assert_eq!(chart["sales"]["growth"], "0.0");
+    // E03-REQ-144 — the sales line in millions too, from its start to the horizon.
+    assert_eq!(
+        chart["sales"]["from"],
+        json!({ "year": 2024, "value": "0.0001" })
+    );
+    assert_eq!(
+        chart["sales"]["to"],
+        json!({ "year": 2029, "value": "0.0001" })
+    );
 
     // Judged: from the same start, at the member's growth, to the high EPS of the engine.
     let judged = editing
