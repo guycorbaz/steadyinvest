@@ -8,7 +8,7 @@
 use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use steadyinvest_contract::{FrozenVerdict, Judgment, Money};
-use steadyinvest_store::{Factor, FeedSplit, SplitRevision, StoredStudy};
+use steadyinvest_store::{Fact, Factor, FeedSplit, SplitRevision, StoredStudy};
 use uuid::Uuid;
 
 /// The yearly facts that are per share: the provider restates them, and a typed one is rescaled.
@@ -196,6 +196,50 @@ pub fn facts_through(facts: impl Iterator<Item = Uuid>, steps: &[&SplitStep]) ->
         .collect()
 }
 
+/// PURE: a fact pinned before these steps, on the shares of now: the fact that a step put in its
+/// place when the step replaced it; otherwise, for a per-share figure, its value rescaled by the
+/// step. A step replaces the facts in use only: one corrected or erased before it is not replaced.
+/// The value is `None` while it is the stored one. `None` when the fact is unknown or does not fit.
+fn pin_through(facts: &[Fact], pin: Uuid, steps: &[&SplitStep]) -> Option<(Uuid, Option<Decimal>)> {
+    let mut fact = pin;
+    let mut value: Option<Decimal> = None;
+    let kind = &facts.iter().find(|f| f.id == pin)?.kind;
+    let per_share = PER_SHARE_KINDS.contains(&kind.as_str());
+    for step in steps {
+        match step.swaps.get(&fact) {
+            Some(next) => {
+                fact = *next;
+                value = None;
+            }
+            None if per_share && !step.factor.is_one() => {
+                let now = match value {
+                    Some(v) => v,
+                    None => facts.iter().find(|f| f.id == fact)?.value,
+                };
+                value = Some(rescale(now, step.factor)?);
+            }
+            None => {}
+        }
+    }
+    Some((fact, value))
+}
+
+/// PURE (story 3.13, E03-REQ-170): the study with the facts a validation pinned in use, each on the
+/// shares of now, for this reading only: the stored facts keep their values (INV-4).
+pub fn pins_in_use(study: &mut StoredStudy, pins: &[Uuid], steps: &[&SplitStep]) -> Option<()> {
+    let read: Vec<(Uuid, Option<Decimal>)> = pins
+        .iter()
+        .map(|pin| pin_through(&study.facts, *pin, steps))
+        .collect::<Option<_>>()?;
+    study.used = read.iter().map(|(fact, _)| *fact).collect();
+    for (fact, value) in read {
+        if let Some(value) = value {
+            study.facts.iter_mut().find(|f| f.id == fact)?.value = value;
+        }
+    }
+    Some(())
+}
+
 /// The inputs of a kept verdict that are per share, by their key.
 fn per_share_input(key: &str) -> bool {
     match key.split_once('.') {
@@ -243,25 +287,7 @@ pub fn verdict_through(verdict: &FrozenVerdict, steps: &[&SplitStep]) -> Option<
 /// step. `restored` names the pins `held` put back.
 pub fn held_through(held: &mut StoredStudy, restored: &[Uuid], steps: &[&SplitStep]) -> Option<()> {
     for start in restored {
-        let mut fact = *start;
-        let mut value: Option<Decimal> = None;
-        let kind = held.facts.iter().find(|f| f.id == *start)?.kind.clone();
-        for step in steps {
-            match step.swaps.get(&fact) {
-                Some(next) => {
-                    fact = *next;
-                    value = None;
-                }
-                None if PER_SHARE_KINDS.contains(&kind.as_str()) && !step.factor.is_one() => {
-                    let now = match value {
-                        Some(v) => v,
-                        None => held.facts.iter().find(|f| f.id == fact)?.value,
-                    };
-                    value = Some(rescale(now, step.factor)?);
-                }
-                None => {}
-            }
-        }
+        let (fact, value) = pin_through(&held.facts, *start, steps)?;
         if fact != *start {
             held.used.retain(|f| f != start);
             held.used.push(fact);

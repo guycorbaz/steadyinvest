@@ -36,7 +36,9 @@ pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
     SIGNAL_GAP, lock_json,
 };
-pub use form::{history_json, notes_json, study_json, verdict_position, verdict_ratio};
+pub use form::{
+    at_price_json, history_json, notes_json, study_json, verdict_position, verdict_ratio,
+};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
@@ -58,8 +60,8 @@ pub use steadyinvest_store::{
     StudyLine, WatchLine,
 };
 pub use studies::{
-    CellView, Figures, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest,
-    StudyView, YearView, figures, session_is_stale,
+    AtPrice, CellView, Figures, Integrity, LatestPrice, ListedStudy, Opened, PRICE_STALE_DAYS,
+    SECTIONS, StudyRequest, StudyView, YearView, figures, range_pct, session_is_stale,
 };
 pub use updates::{
     Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, LastUpdate, NOT_FOUND_RUNS, OneUpdate,

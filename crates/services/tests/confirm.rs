@@ -910,3 +910,87 @@ async fn an_unrestated_trailing_eps_seen_before_the_split_day_stays_divided() {
     );
     here.db.remove().await;
 }
+
+/// Story 3.13 (E03-REQ-170) — figures corrected or erased between the validation and the split are
+/// not replaced by the split revision: the validated ones still read on the new shares, so that the
+/// list gives what the same study without a correction gives. Two splits, one after the other.
+#[tokio::test]
+async fn the_validation_at_the_price_reads_corrected_figures_on_the_new_shares() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let plain = study(&here, &bob, "SAME.SW").await;
+    let corrected = study(&here, &bob, "CORR.SW").await;
+    for id in [plain, corrected] {
+        // The judged growth, for the yield of the total return.
+        let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+        let growth = judgment("projected_eps_growth_pct", "10");
+        enter(&here, &bob, id, &mut lock, growth).await.unwrap();
+        here.services.end_lock(&bob, id, lock.token).await.unwrap();
+        validated(&here, &bob, id).await;
+    }
+    let at = async |id: Uuid| {
+        let lines = here.services.studies(&bob).await.unwrap();
+        let line = lines.into_iter().find(|l| l.line.id == id).unwrap();
+        let page = here.services.study(&bob, id).await.unwrap();
+        assert_eq!(
+            page.validated_at_price, line.at_price,
+            "the page as the list"
+        );
+        (line.state(), line.at_price.unwrap())
+    };
+    let before = at(plain).await.1;
+    assert!(before.total_return.is_some() && before.range_pct.is_some());
+
+    let mut lock = here.services.take_lock(&bob, corrected).await.unwrap();
+    for (figure, year, value) in [
+        ("eps", 2025, Some("10.5")),
+        ("dividend_per_share", 2024, None),
+        ("high_price", 2023, Some("300")),
+        ("low_price", 2022, Some("90")),
+    ] {
+        let entry = Entry::Figure {
+            figure: figure.to_string(),
+            year,
+            value: value.map(str::to_string),
+        };
+        enter(&here, &bob, corrected, &mut lock, entry)
+            .await
+            .unwrap();
+    }
+    here.services
+        .end_lock(&bob, corrected, lock.token)
+        .await
+        .unwrap();
+    // Without a split: the list keeps the validated figures.
+    assert_eq!(at(corrected).await, (StudyState::Changed, before.clone()));
+
+    let mut splits = vec![("2027-03-13", "2.000000/1.000000")];
+    for shares in ["200", "207.2"] {
+        let mut open = Vec::new();
+        for ticker in ["SAME.SW", "CORR.SW"] {
+            open.push(split_arrives(&here, ticker, &splits).await);
+        }
+        let waiting = at(corrected).await.1;
+        assert!(waiting.provisional && waiting.split_waiting);
+        for split in open {
+            here.eodhd
+                .serve(&split.symbol, company(shares, false), bars());
+            here.services.confirm_split(&bob, split.id).await.unwrap();
+        }
+        let (state, same) = at(plain).await;
+        assert_eq!(state, StudyState::Validated);
+        assert!(!same.provisional && !same.split_waiting);
+        assert_eq!(at(corrected).await, (StudyState::Changed, same.clone()));
+        assert_eq!(same.position, before.position);
+        assert_eq!(
+            same.range_pct.unwrap().round_dp(6),
+            before.range_pct.unwrap().round_dp(6)
+        );
+        assert_eq!(
+            same.total_return.unwrap().round_dp(6),
+            before.total_return.unwrap().round_dp(6)
+        );
+        splits.push(("2027-03-14", "1.036000/1.000000"));
+    }
+    here.db.remove().await;
+}

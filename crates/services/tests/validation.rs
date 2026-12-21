@@ -197,36 +197,17 @@ async fn each_blocker_refuses_the_validation_with_its_reason() {
     let bob = here.member("Bob", AccessLevel::Studies).await;
     let mut editing = complete(&here, &bob, "BLOCK.SW", true).await;
 
-    // E03-REQ-128, 131 — the typed figures are trusted: only the suspicious EPS of 2022 blocks;
-    // no price; no rationale. The study lists the same, and no "unchecked" item.
+    // E03-REQ-128, 131, 185 — the typed figures are trusted, and a typed value counts as checked
+    // even when it trips the 50 % rule (the EPS of 2022, +104.5 %): no price, no rationale block.
+    // The study lists the same, and no "unchecked" item.
     let blockers = editing.blocked().await;
-    assert_eq!(
-        kinds(&blockers),
-        ["suspicious", "rationale", "missing_price"]
-    );
-    assert_eq!(
-        blockers[0],
-        Blocker::Suspicious {
-            figure: "eps",
-            year: 2022
-        }
-    );
+    assert_eq!(kinds(&blockers), ["rationale", "missing_price"]);
     let study = study_json(&here.services.study(&bob, editing.id).await.unwrap());
-    assert_eq!(
-        study["blockers"][0],
-        json!({ "kind": "suspicious", "figure": "eps", "year": 2022 })
-    );
-    assert_eq!(study["blockers"].as_array().unwrap().len(), 3);
+    assert_eq!(study["blockers"].as_array().unwrap().len(), 2);
     assert_eq!(study["state"], "draft");
-    // E03-REQ-133 — the cell says why, in codes the page turns into words.
-    let eps_2022 = &study["years"][2]["cells"]["eps"];
-    assert_eq!(eps_2022["suspicious"]["reason"], "change");
-    assert_eq!(eps_2022["suspicious"]["from"], 2021);
-    assert_eq!(eps_2022["suspicious"]["change"], "104.5");
-    assert_eq!(study["years"][1]["cells"]["eps"]["suspicious"], Value::Null);
+    assert_eq!(study["years"][2]["cells"]["eps"]["suspicious"], Value::Null);
+    assert_eq!(study["suspicious"], json!([]));
 
-    // E03-REQ-134 — "Exact" tags it: it no longer blocks.
-    editing.enter(check("eps", 2022, true)).await;
     editing.enter(price("100")).await;
     // E03-REQ-95 — the rationale alone.
     assert_eq!(editing.blocked().await, vec![Blocker::Rationale]);
@@ -886,5 +867,169 @@ async fn an_update_leaves_a_validated_study_as_it_was() {
     assert_eq!(state().await, StudyState::Validated);
     let view = here.services.study(&bob, editing.id).await.unwrap();
     assert_eq!(view.price.unwrap().value.to_string(), "76");
+    here.db.remove().await;
+}
+
+/// The list line of a study.
+async fn listed(here: &Here, who: &Caller, id: Uuid) -> steadyinvest_services::ListedStudy {
+    let lines = here.services.studies(who).await.unwrap();
+    lines.into_iter().find(|l| l.line.id == id).unwrap()
+}
+
+fn dec(text: &str) -> Decimal {
+    Decimal::from_str(text).unwrap()
+}
+
+/// Story 3.13 (E03-REQ-170 to 175, 180, 183, 186) — the list reads the latest validation at the
+/// latest price: zone, ratio, §5 total return and position in the range from the engine, with the
+/// validated judgments, never a later draft edit; the validation keeps its own price; the study
+/// page reads the same computation; a stale price makes it provisional; a draft has none.
+#[tokio::test]
+async fn the_list_reads_the_validation_at_the_latest_price() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let draft = hand(&here, &bob, "NONE.SW").await;
+    // A range from 50 to 200 (buy up to 87.50, hold up to 162.50), EPS growth 10 % a year.
+    let mut editing = complete(&here, &bob, "TODAY.SW", false).await;
+    editing
+        .enter(judgment("projected_eps_growth_pct", Some("10")))
+        .await;
+    // Dividends, for the yield of §5.
+    for (year, value) in YEARS.iter().zip(["1", "1.1", "1.2", "1.3", "1.4"]) {
+        editing
+            .enter(Entry::Figure {
+                figure: "dividend_per_share".to_string(),
+                year: *year,
+                value: Some(value.to_string()),
+            })
+            .await;
+    }
+    editing.enter(price("100")).await;
+    editing.enter(rationale("Steady brand.")).await;
+    editing.validate().await.unwrap();
+
+    let line = listed(&here, &bob, editing.id).await;
+    let at = line.at_price.clone().unwrap();
+    assert_eq!(at.position, Some("hold"));
+    assert_eq!(at.eps_growth, Some(dec("10")));
+    assert_eq!(
+        at.range_pct.unwrap().round_dp(4),
+        dec("33.3333"),
+        "(100 − 50) ÷ 150"
+    );
+    assert!(!at.provisional);
+    let price_line = line.price.clone().unwrap();
+    assert!(!price_line.stale);
+    assert_eq!(price_line.session, here.clock.now().to_string()[..10]);
+
+    // A new price: buy zone, ratio (200 − 60) ÷ (60 − 50) = 14, the engine's §5 at 60.
+    editing.enter(price("60")).await;
+    let view = here.services.study(&bob, editing.id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Validated);
+    let engine = view.outputs.as_ref().unwrap();
+    let line = listed(&here, &bob, editing.id).await;
+    let at = line.at_price.clone().unwrap();
+    assert_eq!(at.position, Some("buy"));
+    assert_eq!(
+        at.ratio,
+        steadyinvest_core::ssg::UpsideDownside::Ratio(dec("14"))
+    );
+    assert!(
+        engine
+            .returns
+            .projected_total_annualized_return_pct
+            .is_some()
+    );
+    assert_eq!(
+        at.total_return, engine.returns.projected_total_annualized_return_pct,
+        "the total return is the engine's §5 at the same price"
+    );
+    // The study page reads the same computation.
+    assert_eq!(view.validated_at_price.as_ref(), Some(&at));
+    let json = study_json(&view);
+    assert_eq!(
+        json["validation"]["at_price"],
+        steadyinvest_services::at_price_json(&at)
+    );
+    assert_eq!(json["validation"]["at_price"]["position"], "buy");
+    // The validation keeps its own price (INV-4).
+    let kept = &view.validation.as_ref().unwrap().verdict;
+    assert_eq!(kept.inputs["q.current_price"], "100");
+    assert_eq!(steadyinvest_services::verdict_position(kept), Some("hold"));
+
+    // A later draft edit changes the study, not the list's reading.
+    editing
+        .enter(judgment("judged_avg_high_pe", Some("30")))
+        .await;
+    let view = here.services.study(&bob, editing.id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Changed);
+    assert_ne!(
+        view.outputs.as_ref().unwrap().risk_reward.forecast_high,
+        engine.risk_reward.forecast_high,
+        "the draft has another range"
+    );
+    let line = listed(&here, &bob, editing.id).await;
+    assert_eq!(line.at_price.as_ref(), Some(&at));
+    assert_eq!(view.validated_at_price.as_ref(), Some(&at));
+
+    // E03-REQ-186 — the boundaries of the zones, above the high and below the low, in agreement
+    // with the zone.
+    for (p, range, position) in [
+        ("87.5", "25", Some("buy")),
+        ("162.5", "75", Some("hold")),
+        ("200", "100", Some("sell")),
+        ("250", "133.3333", Some("above_forecast_high")),
+        ("40", "-6.6667", Some("forecast_to_review")),
+    ] {
+        editing.enter(price(p)).await;
+        let at = listed(&here, &bob, editing.id).await.at_price.unwrap();
+        assert_eq!(at.range_pct.unwrap().round_dp(4), dec(range), "{p}");
+        let zone = here.services.study(&bob, editing.id).await.unwrap();
+        assert_eq!(
+            at.position, position,
+            "{p}: the zone of the same computation"
+        );
+        assert_eq!(zone.validated_at_price.unwrap().position, position);
+    }
+
+    // E03-REQ-180 — eight days on, the price is stale: provisional, on both pages.
+    here.clock.advance(SignedDuration::from_hours(24 * 8));
+    let line = listed(&here, &bob, editing.id).await;
+    assert!(line.price.as_ref().unwrap().stale);
+    let at = line.at_price.unwrap();
+    assert!(at.provisional);
+    let view = here.services.study(&bob, editing.id).await.unwrap();
+    assert!(view.validated_at_price.unwrap().provisional);
+
+    // A study never validated: nothing at today's price, and no price.
+    let none = listed(&here, &bob, draft).await;
+    assert_eq!(none.at_price, None);
+    assert_eq!(none.price, None);
+    here.db.remove().await;
+}
+
+/// Story 3.13 (review of #342) — a study that cannot be calculated leaves its own cells empty: the
+/// rest of the list is read as before.
+#[tokio::test]
+async fn a_study_that_does_not_calculate_does_not_fail_the_list() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let (good, _) = validated(&here, &bob, "GOOD.SW").await;
+    let (broken, _) = validated(&here, &bob, "BROKEN.SW").await;
+    here.db
+        .run_as_owner(&format!(
+            "UPDATE study_validations SET verdict = '{{}}' WHERE revision_id = (SELECT v.revision_id FROM study_validations v \
+             JOIN study_revisions r ON r.id = v.revision_id WHERE r.study_id = '{}')",
+            broken.id
+        ))
+        .await;
+    let line = listed(&here, &bob, broken.id).await;
+    assert!(line.unreadable);
+    assert_eq!((line.at_price, line.price), (None, None));
+    assert!(line.line.validation.is_some(), "still said as validated");
+    let line = listed(&here, &bob, good.id).await;
+    assert!(!line.unreadable);
+    assert!(line.at_price.is_some());
+    assert_eq!(line.state(), StudyState::Validated);
     here.db.remove().await;
 }

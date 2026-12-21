@@ -88,6 +88,11 @@ test('a waiting split suspends its security until a member rejects it', async ({
 	await expect(splits(page)).toContainText('Split 3:1', { timeout: 15_000 });
 	await expect(zone).toHaveClass(/hatched/);
 	await expect(verdict).toContainText('un split attend une décision');
+	// Story 3.13 — the list says why its zone is provisional: this price is not stale.
+	await other.goto('/studies');
+	await expect(
+		other.getByRole('row').filter({ hasText: 'Example Hand AG' }).getByRole('cell').first()
+	).toHaveText(/, provisoire : split en attente de confirmation$/);
 	const before = page.getByRole('list', { name: /^Avant de valider/ }).getByRole('listitem');
 	await expect(before.first()).toHaveText(
 		/^Split 3:1 du \d\d\.\d\d\.\d{4} en attente de décision\s*$/

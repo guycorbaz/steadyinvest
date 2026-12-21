@@ -344,10 +344,20 @@ export type StudyLine = {
 	id: string;
 	symbol: string;
 	company_name: string | null;
-	state: 'draft' | 'validated' | 'changed';
-	/** The zone and the ratio of the latest validation (E03-REQ-20). */
+	/** `null`: the study could not be calculated; the server's log says why. */
+	state: 'draft' | 'validated' | 'changed' | null;
+	/** The latest validation at the latest price (story 3.13); `null` for a draft. */
 	zone: Position;
 	ratio: Ratio | null;
+	return: Figure;
+	eps_growth: Figure;
+	range: Figure;
+	provisional: boolean | null;
+	/** Why it is provisional: a split waits for a member. */
+	split_waiting: boolean | null;
+	/** The session of the latest known price, `YYYY-MM-DD`, and whether it is stale. */
+	price_date: string | null;
+	price_stale: boolean;
 	validated_at: string | null;
 	validated_by: string | null;
 	editor: string | null;
@@ -523,12 +533,30 @@ export type ComparedRow =
 			differs: boolean;
 	  };
 /** The latest validation of a study (E03-REQ-98). */
+/** The latest validation read at the latest known price by the server (story 3.13): the same
+ * computation in the list and on the study page. Figures are decimal strings. */
+export type AtPrice = {
+	position: Position;
+	ratio: Ratio;
+	/** The projected total annual return of §5, % a year. */
+	return: Figure;
+	/** The judged projected EPS growth of the validation, % a year. */
+	eps_growth: Figure;
+	/** Where the price stands in the forecast range: 0 at the low, 100 at the high, outside 0–100
+	 * beyond them (E03-REQ-186). */
+	range: Figure;
+	/** The price is stale or a split waits. */
+	provisional: boolean;
+	/** Why it is provisional: a split waits for a member. */
+	split_waiting: boolean;
+};
 export type Validation = {
 	by: string;
 	at: string;
 	revision: number;
 	differences: Difference[];
 	rows: ComparedRow[];
+	at_price: AtPrice | null;
 };
 export type Trend = 'up' | 'even' | 'down' | null;
 export type Figures = {
