@@ -298,8 +298,13 @@ async fn cells_are_checked_one_by_one_and_typed_figures_are_facts() {
         .enter(figure("sales", 2026, Some("10000")))
         .await
         .unwrap();
-    assert_eq!(study["years"][2]["cells"]["sales"]["exact"], "10000");
+    // 2026 now has sales: the window ends there, and 2025 stays as a row of missing figures
+    // (E03-REQ-125).
+    assert_eq!(study["years"][2]["year"], 2025);
+    assert_eq!(study["years"][2]["cells"]["sales"], Value::Null);
+    assert_eq!(study["years"][3]["cells"]["sales"]["exact"], "10000");
     let study = editing.enter(figure("sales", 2026, None)).await.unwrap();
+    assert_eq!(study["years"][2]["year"], 2026);
     assert_eq!(study["years"][2]["cells"]["sales"], Value::Null);
     here.db.remove().await;
 }

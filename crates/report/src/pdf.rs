@@ -1463,11 +1463,12 @@ const DINGBATS_FONT: &[u8] = b"F3";
 
 /// A sign that WinAnsi lacks, drawn from a standard-14 sign font as the screen shows it: its
 /// font, its code in that font and its width (Adobe's AFM, 1/1000 em). « ∞ » is Symbol's
-/// `infinity`, « ✓ » ZapfDingbats' `a19`.
+/// `infinity`, « ✓ » ZapfDingbats' `a19`, « ✎ » its `a15` (a figure typed by hand, E03-REQ-140).
 fn sign_glyph(c: char) -> Option<(&'static [u8], u8, u16)> {
     match c {
         '∞' => Some((SYMBOL_FONT, 0xA5, 713)),
         '✓' => Some((DINGBATS_FONT, 0x33, 755)),
+        '✎' => Some((DINGBATS_FONT, 0x2E, 911)),
         _ => None,
     }
 }
@@ -2386,6 +2387,8 @@ pub(crate) mod tests {
             revision: 1,
             printed_on: jiff::civil::date(2026, 3, 12),
             unknown_zone: None,
+            typed: &[],
+            tags: None,
         };
         crate::study::render_study_pdf(&input, english().0)
     }
@@ -3528,6 +3531,8 @@ pub(crate) mod tests {
             revision: 1,
             printed_on: jiff::civil::date(2026, 3, 12),
             unknown_zone: None,
+            typed: &[],
+            tags: None,
         };
         let mut doc = Doc::new(english());
         doc.y = PAGE_H - BOTTOM - (HEAD_FONT + 5.0 * LINE_H + 20.0);

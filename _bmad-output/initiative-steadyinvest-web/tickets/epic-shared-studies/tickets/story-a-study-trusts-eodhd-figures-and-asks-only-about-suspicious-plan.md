@@ -3,7 +3,7 @@ title: 'A study trusts EODHD figures and asks only about suspicious ones, over t
 type: feature
 ticket: '10'
 created: '2026-12-21'
-status: in-progress
+status: built
 baseline_revision: '04144b97692f342595880cf1965519e1a6a4afed'
 route: full
 route_source: auto
@@ -66,19 +66,27 @@ context:
 
 **Execution:**
 - [x] leftovers: `web/src/lib/follow.ts` `watchRuns`, watchlist watch kept; `updates.test.ts` starts read once settled.
-- [ ] `crates/store/src/studies.rs` -- load interims into `StoredStudy`.
-- [ ] `crates/services/src/studies.rs` -- `window()` inside `years()` (gap rows); effective review in `engine_study`.
-- [ ] `crates/services/src/plausibility.rs` -- checks + unit tests.
-- [ ] `crates/services/src/validation.rs`, `form.rs` -- blockers and JSON.
-- [ ] report/pdf -- typed marks and authors.
-- [ ] web -- panel, marks, summary line, chart, catalogue, unit and browser tests.
-- [ ] manuals EN/FR.
+- [x] `crates/store/src/studies.rs` -- load interims into `StoredStudy`.
+- [x] `crates/services/src/studies.rs` -- `window()` inside `years()` (gap rows); effective review in `engine_study`.
+- [x] `crates/services/src/plausibility.rs` -- checks + unit tests.
+- [x] `crates/services/src/validation.rs`, `form.rs` -- blockers and JSON.
+- [x] report/pdf -- typed marks and authors.
+- [x] web -- panel, marks, summary line, chart, catalogue, unit and browser tests.
+- [x] manuals EN/FR.
 
 **Acceptance Criteria:**
 - E03-REQ-127: WHEN the window drops years, the epic-1 reference cases shall give the same results (they hold 4–6 years).
 - E03-REQ-128: WHEN a fetched study has no flagged figure, the blockers shall hold no figure item.
 
 ## Implementation Notes
+
+- Implemented in this session, not by a subagent (step 3): the machine allows one cargo command at a time on the shared target, which a second agent could not respect.
+- Review `none` (pinned by the lead, who runs the independent review).
+- The year under way, which has prices before statements, follows the window as it is (no gap row between): it holds no sales or EPS, takes no part in a calculation, and keeps the place where its figures are typed (services `studies.rs`, test `entry.rs`).
+- `verdict-reason-to-review` keeps "figures not checked": it now names suspicious or to-review figures only.
+- Phones have no entry controls (E03-REQ-116): the panel is placed outside the sticky toolbar and is a single column; the browser test covers it at desktop width only.
+- PDF ✎ is ZapfDingbats a15 (0x2E); the manual uses `\siTyped` (pifont `\ding{46}`), TeX Gyre Heros lacking U+270E.
+- Constructed fixtures: `trusted.rs` LONG.SW, GAP.SW, RIGHTS.SW; `validation.rs` BLOCK.SW with EPS 2022 = 9; plausibility unit years; report test `a_typed_figure_is_marked_and_its_author_named`; browser: Example Hand AG EPS 2024 = 2,5 (−52,8 %).
 
 ## Plan Change Log
 
@@ -95,7 +103,7 @@ Ten-year decisions (spec §1 "usable years of the last ten fiscal years", §3 "l
 - verdict year gates: window (an old unchecked year no longer blocks);
 - chart series and horizon: window; PDF §2 already 10, annex: window.
 
-Window = [max(first year with sales or EPS, end − 9), end], end = latest year with sales or EPS; without any such year, the last 10 years that hold a figure. Gap years inside are rows with no cells.
+Window = [max(first year with sales or EPS, end − 9), end], end = latest year with sales or EPS; without any such year, the last 10 years that hold a figure. Gap years inside are rows with no cells; later years holding prices only (the year under way) follow as they are.
 
 Trust: tag `validated` → ✓; `to_review` → ?; none → ✓ unless flagged, then none (gate open). Typed figures follow the same rule.
 

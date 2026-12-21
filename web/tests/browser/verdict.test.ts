@@ -24,8 +24,9 @@ const KINDS = {
 const YEARS = [2020, 2021, 2022, 2023, 2024];
 const FIGURES: Record<keyof typeof KINDS, string[]> = {
 	sales: ['100', '110', '121', '133', '146'],
-	// The last year far below the line (E03-REQ-76).
-	eps: ['4', '4,4', '4,8', '5,3', '3'],
+	// The last year far below the line (E03-REQ-76), and more than 50 % below the year before:
+	// the one suspicious figure of the study (E03-REQ-129).
+	eps: ['4', '4,4', '4,8', '5,3', '2,5'],
 	high: ['80', '90', '95', '100', '110'],
 	low: ['50', '55', '60', '65', '70']
 };
@@ -117,7 +118,8 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 		await expect(bar).toContainText(/Rendement prévu .+ par an/);
 		// Said once to screen readers, politely.
 		await expect(live).toContainText(position);
-		// E03-REQ-82 — figures not checked: hatched, "Provisoire" in text with the date of its data.
+		// E03-REQ-82, 130 — a suspicious figure not checked: hatched, "Provisoire" in text with the
+		// date of its data.
 		await expect(zone).toHaveAttribute('data-integrity', 'provisional');
 		await expect(bar).toContainText(/Provisoire · données du \d\d\.\d\d\.\d{4} · chiffres non vérifiés/);
 	}
@@ -126,15 +128,60 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 	await expect(zone).not.toHaveClass(/full/);
 	await page.getByLabel('Saisir le cours').fill('100');
 	await saving(page, () => page.keyboard.press('Enter'));
-	// Out of the field, so that N moves to the next figure to check.
-	await page.getByRole('heading', { level: 1 }).click();
 
-	// Every figure checked: the inputs are full, but a draft stays hatched until it is validated
-	// (E03-REQ-82, screens §4).
-	for (let i = 0; i < YEARS.length * 4; i += 1) {
-		await page.keyboard.press('n');
-		await saving(page, () => page.keyboard.press(' '));
-	}
+	// E03-REQ-128, 131 — the typed figures are trusted: one item only, the suspicious one.
+	const blockers = page.getByRole('list', { name: /^Avant de valider \(\d+\) :$/ });
+	await expect(blockers.getByRole('listitem').first()).toHaveText('Chiffres suspects : 1');
+	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(1);
+	await expect(page.locator('#cell-2024-eps [data-suspicious-mark]')).toHaveText('!');
+	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
+		/\(Bénéfice par action 2024, saisi par un membre\) suspect : Bénéfice par action 2024 : −52,8 % depuis 2023$/
+	);
+	// E03-REQ-133 to 137 — the panel: the figure, why, its place, what to do; Escape closes it
+	// and gives the focus back to its item.
+	const item = blockers.getByRole('button', { name: 'Chiffres suspects : 1' });
+	await item.click();
+	await expect(item).toHaveAttribute('aria-expanded', 'true');
+	const panel = page.getByRole('region', { name: 'Vérifier un chiffre suspect' });
+	await expect(panel.getByRole('heading', { name: 'Vérifier un chiffre suspect' })).toBeFocused();
+	await expect(panel.locator('[data-reason]')).toHaveText('Bénéfice par action 2024 : −52,8 % depuis 2023');
+	await expect(panel.locator('[data-position]')).toHaveText('1 sur 1');
+	await expect(panel.locator('[data-value]')).toHaveText('2,50 CHF');
+	await expect(panel).toContainText('Comparez ce chiffre avec le rapport annuel');
+	await expectSoundPage(page);
+	await page.keyboard.press('Escape');
+	await expect(panel).toHaveCount(0);
+	await expect(item).toBeFocused();
+	await expect(item).toHaveAttribute('aria-expanded', 'false');
+	// « Corriger » opens the figure for typing in the table; Escape gives its value back.
+	await item.click();
+	await panel.getByRole('button', { name: 'Corriger' }).click();
+	const field = page.getByRole('textbox', { name: 'Bénéfice par action 2024', exact: true });
+	await expect(field).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(field).toHaveCount(0);
+	// « Exact » checks it: none is left, and nothing blocks for the figures.
+	await saving(page, () => panel.getByRole('button', { name: 'Exact' }).click());
+	await expect(panel.locator('[data-none-left]')).toHaveText('Il ne reste aucun chiffre suspect.');
+	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(/, validé\)$/);
+	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(0);
+	await expect(blockers.getByRole('button', { name: /^Chiffres suspects/ })).toHaveCount(0);
+	await panel.getByRole('button', { name: 'Fermer' }).click();
+	await expect(panel).toHaveCount(0);
+
+	// E03-REQ-138, 141 — every typed figure says so, and the line at the top names them.
+	await expect(page.locator('[data-typed-mark]')).toHaveCount(YEARS.length * 4);
+	await expect(page.locator('[data-typed-summary]')).toContainText('20 chiffres saisis à la main');
+	await expect(page.locator('[data-typed-summary]')).toContainText('Ventes 2020 (Anna)');
+	await page.locator('#cell-2021-sales').hover();
+	await expect(page.locator('#typed-2021-sales')).toBeVisible();
+	await expect(page.locator('#typed-2021-sales')).toHaveText(
+		/^saisi à la main\. Saisi par Anna le \d\d\.\d\d\.\d{4} \d\d:\d\d\. Il n'y avait pas de valeur d'EODHD avant\.$/
+	);
+	await page.locator('[data-typed-summary]').getByRole('button', { name: 'Bénéfice par action 2024 (Anna)' }).click();
+	await expect(page.locator('#cell-2024-eps')).toBeFocused();
+
+	// The inputs are full, but a draft stays hatched until it is validated (E03-REQ-82, screens §4).
 	await expect(zone).toHaveAttribute('data-integrity', 'full');
 	await expect(zone).toHaveClass(/hatched/);
 	await expect(zone).not.toHaveClass(/full/);

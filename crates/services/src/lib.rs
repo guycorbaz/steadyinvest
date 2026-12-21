@@ -13,6 +13,7 @@ mod members;
 mod new_data;
 mod notes;
 mod pdf;
+pub mod plausibility;
 mod provider;
 mod rescale;
 mod review;

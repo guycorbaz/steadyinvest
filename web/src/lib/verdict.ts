@@ -254,7 +254,7 @@ export function blockerItems(
 	const items: { key: string; text: string; place: Blocker }[] = [];
 	const counted = new Map<string, { count: number; place: Blocker }>();
 	for (const b of blockers) {
-		if (b.kind === 'unchecked' || b.kind === 'to_review' || b.kind === 'missing' || b.kind === 'currency') {
+		if (b.kind === 'suspicious' || b.kind === 'to_review' || b.kind === 'missing' || b.kind === 'currency') {
 			const seen = counted.get(b.kind);
 			if (seen) seen.count += 1;
 			else {

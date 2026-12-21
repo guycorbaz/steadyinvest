@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 use steadyinvest_contract::{
-    Cell, ForecastLowOption, FrozenCriterion, MarketFacts, Money, Review, Study, Timestamp,
+    Cell, ForecastLowOption, FrozenCriterion, MarketFacts, Money, Review, Source, Study, Timestamp,
 };
 use steadyinvest_core::method::USABLE_YEARS_FLOOR;
 use steadyinvest_core::normalize::CanonicalYear;
@@ -87,6 +87,19 @@ pub struct StudyPdf<'a> {
     /// The saved time zone that the server does not know: its days, the day printed included, are
     /// counted in Europe/Zurich, and the PDF says so.
     pub unknown_zone: Option<&'a str>,
+    /// The figures typed by hand, in the order of the annex, with their authors (E03-REQ-140).
+    pub typed: &'a [Typed],
+    /// The tag each member gave a figure, by year and kind (`sales` …): a trusted figure has none
+    /// (E03-REQ-128, 142). `None`: the review of each cell says it.
+    pub tags: Option<&'a BTreeMap<(i32, String), Review>>,
+}
+
+/// A figure typed by hand: its kind (`sales`, `eps` …), its year and the member who typed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Typed {
+    pub figure: String,
+    pub year: i32,
+    pub author: String,
 }
 
 /// A day as `dd.mm.yyyy` (E03-REQ-120).
@@ -190,7 +203,7 @@ pub fn render_study_pdf(input: &StudyPdf<'_>, words: &dyn Words) -> Vec<u8> {
     doc.gap(8.0);
     judgments(&mut doc, input, say);
     doc.new_page();
-    annex(&mut doc, study, nf, say);
+    annex(&mut doc, study, nf, say, input);
     doc.finish()
 }
 
@@ -1028,18 +1041,42 @@ fn judgments(doc: &mut Doc<'_>, input: &StudyPdf<'_>, say: Say<'_>) {
 }
 
 /// A yearly figure with the tag a member gave it: « ✓ » checked, « ? » to review, nothing while
-/// not checked; a missing figure is the em-dash.
-fn tagged(figure: String, cell: Option<&Cell>) -> String {
-    match cell.filter(|c| c.value.is_some()).map(|c| c.review) {
-        Some(Review::Validated) => format!("{figure}\u{00A0}✓"),
-        Some(Review::ToReview) => format!("{figure}\u{00A0}?"),
-        _ => figure,
+/// trusted; « ✎ » before it when it was typed by hand (E03-REQ-140); a missing figure is the
+/// em-dash. A trusted figure reaches the engine as checked (E03-REQ-128): the mark comes from
+/// the member's own tag, `tag`.
+fn tagged(figure: String, cell: Option<&Cell>, tag: Option<Review>) -> String {
+    let Some(cell) = cell.filter(|c| c.value.is_some()) else {
+        return figure;
+    };
+    let typed = if cell.source == Source::Manual {
+        "✎\u{00A0}"
+    } else {
+        ""
+    };
+    match tag {
+        Some(Review::Validated) => format!("{typed}{figure}\u{00A0}✓"),
+        Some(Review::ToReview) => format!("{typed}{figure}\u{00A0}?"),
+        _ => format!("{typed}{figure}"),
+    }
+}
+
+fn year_cell<'a>(y: &'a steadyinvest_contract::YearData, kind: &str) -> Option<&'a Cell> {
+    match kind {
+        "sales" => Some(&y.sales),
+        "eps" => Some(&y.eps),
+        "high_price" => Some(&y.high_price),
+        "low_price" => Some(&y.low_price),
+        "dividend_per_share" => y.dividend_per_share.as_ref(),
+        "pre_tax_profit" => y.pre_tax_profit.as_ref(),
+        "book_value_per_share" => y.book_value_per_share.as_ref(),
+        _ => None,
     }
 }
 
 /// The annex: every yearly figure as the study holds it (sales and pre-tax profit in millions,
 /// owner decision 2026-09-26), each with its tag.
-fn annex(doc: &mut Doc<'_>, study: &Study, nf: NumberStyle, say: Say<'_>) {
+fn annex(doc: &mut Doc<'_>, study: &Study, nf: NumberStyle, say: Say<'_>, input: &StudyPdf<'_>) {
+    let typed = input.typed;
     doc.section(&say.t("pdf-annex-title"));
     let head: Vec<String> = [
         "study-year",
@@ -1058,39 +1095,62 @@ fn annex(doc: &mut Doc<'_>, study: &Study, nf: NumberStyle, say: Say<'_>) {
     doc.grid_begin(study.years.len());
     doc.grid_row_num(&head_refs, &COLS8, true, 1);
     for y in &study.years {
-        let per_share = |c: Option<&Cell>| {
+        let tag = |kind: &str| match input.tags {
+            Some(tags) => tags.get(&(y.year, kind.to_string())).copied(),
+            None => year_cell(y, kind).map(|c| c.review),
+        };
+        let per_share = |c: Option<&Cell>, kind: &str| {
             tagged(
                 nf.fmt_dec(
                     c.and_then(|c| c.value).map(|m| m.as_decimal()),
                     DisplayField::PerShare,
                 ),
                 c,
+                tag(kind),
             )
         };
-        let price = |c: &Cell| {
+        let price = |c: &Cell, kind: &str| {
             tagged(
                 nf.fmt_dec(c.value.map(|m| m.as_decimal()), DisplayField::Price),
                 Some(c),
+                tag(kind),
             )
         };
         let cells = [
             y.year.to_string(),
-            tagged(nf.millions(y.sales.value), Some(&y.sales)),
+            tagged(nf.millions(y.sales.value), Some(&y.sales), tag("sales")),
             tagged(
                 nf.millions(y.pre_tax_profit.as_ref().and_then(|c| c.value)),
                 y.pre_tax_profit.as_ref(),
+                tag("pre_tax_profit"),
             ),
-            per_share(Some(&y.eps)),
-            price(&y.high_price),
-            price(&y.low_price),
-            per_share(y.dividend_per_share.as_ref()),
-            per_share(y.book_value_per_share.as_ref()),
+            per_share(Some(&y.eps), "eps"),
+            price(&y.high_price, "high_price"),
+            price(&y.low_price, "low_price"),
+            per_share(y.dividend_per_share.as_ref(), "dividend_per_share"),
+            per_share(y.book_value_per_share.as_ref(), "book_value_per_share"),
         ];
         let refs: Vec<&str> = cells.iter().map(String::as_str).collect();
         doc.grid_row_num(&refs, &COLS8, false, 1);
     }
     doc.grid_end(&COLS8);
     doc.small_line(&say.t("pdf-tags"));
+    // E03-REQ-140, 141 — who typed each figure typed by hand.
+    if !typed.is_empty() {
+        let list = typed
+            .iter()
+            .map(|t| {
+                let kind = match t.figure.as_str() {
+                    "dividend_per_share" => "study-kind-dividend".to_string(),
+                    "book_value_per_share" => "study-kind-book-value".to_string(),
+                    other => format!("study-kind-{}", other.replace('_', "-")),
+                };
+                format!("{} {} ({})", say.t(&kind), t.year, t.author)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        doc.small_line(&say.with("pdf-typed", &[("figures", &list)]));
+    }
 }
 
 #[cfg(test)]
@@ -1123,6 +1183,8 @@ mod tests {
             revision: 12,
             printed_on: jiff::civil::date(2026, 3, 12),
             unknown_zone: None,
+            typed: &[],
+            tags: None,
         }
     }
 
@@ -1431,6 +1493,66 @@ mod tests {
             "{text:?}"
         );
         assert!(text.iter().any(|t| t == "Average low P/E: 10"));
+    }
+
+    /// E03-REQ-140 — a figure typed by hand carries « ✎ » in the annex, and its author is named
+    /// under it; a trusted figure carries no mark, only a member's own tag does (E03-REQ-128).
+    #[test]
+    fn a_typed_figure_is_marked_and_its_author_named() {
+        let (study, facts, state) = (demo_study(), demo_facts(), validated());
+        let setters = BTreeMap::new();
+        let mut typed_study = study.clone();
+        let year = typed_study.years[4].year;
+        typed_study.years[4].eps.source = Source::Manual;
+        let typed = [Typed {
+            figure: "eps".to_string(),
+            year,
+            author: "Anna".to_string(),
+        }];
+        let tags = BTreeMap::from([((year, "sales".to_string()), Review::Validated)]);
+        let shown = |input| render_study_pdf(&input, &Catalogue::new("en"));
+        let bytes = shown(StudyPdf {
+            typed: &typed,
+            tags: Some(&tags),
+            ..input(
+                &typed_study,
+                &facts,
+                NumberStyle::Comma,
+                &state,
+                &[],
+                &setters,
+            )
+        });
+        let text = text_of(&bytes).join("\n");
+        assert!(
+            text.contains(&format!("Typed by hand: Earnings per share {year} (Anna)")),
+            "{text}"
+        );
+        let all: Vec<u8> = page_streams(&bytes).concat();
+        assert!(all.windows(4).any(|w| w == b"<2E>") || all.windows(3).any(|w| w == b"(.)"));
+        // A « ✓ » (ZapfDingbats 0x33, « (3) ») for each tag a member gave, none for a trusted
+        // figure: one more tag, one more mark.
+        let checks = |bytes: &[u8]| {
+            let all: Vec<u8> = page_streams(bytes).concat();
+            all.windows(3).filter(|w| *w == b"(3)").count()
+        };
+        let more = BTreeMap::from([
+            ((year, "sales".to_string()), Review::Validated),
+            ((year, "low_price".to_string()), Review::Validated),
+        ]);
+        let with_more = shown(StudyPdf {
+            typed: &typed,
+            tags: Some(&more),
+            ..input(
+                &typed_study,
+                &facts,
+                NumberStyle::Comma,
+                &state,
+                &[],
+                &setters,
+            )
+        });
+        assert_eq!(checks(&with_more), checks(&bytes) + 1);
     }
 
     #[test]

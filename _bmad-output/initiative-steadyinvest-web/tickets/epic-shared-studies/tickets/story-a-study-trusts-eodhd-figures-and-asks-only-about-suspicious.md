@@ -117,3 +117,4 @@ Verify: The owner opens the study of NESN.SW and reads 10 years, none before 199
 - Decision: 2026-12-21, lead: EPS is not compared with net income over shares: the stored yearly EPS is already computed from them (AD-4), so the check could never fail.
 - Decision: 2026-12-21, lead: an interim period counts for the fiscal year in which it ends (calendar year of its end date).
 - Decision: 2026-12-21, lead: "Exact" on a missing figure excludes the year from the growth lines, the NAIC treatment of an abnormal year (Handbook p. 45, r1-naic), recorded as the member's judgment.
+- Decision: 2026-12-21, lead: the year under way, which has its prices before its statements, follows the ten years as it is, without gap rows before it: it holds no sales or EPS and takes no part in a calculation, and its figures are typed in its row.

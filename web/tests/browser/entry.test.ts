@@ -1,4 +1,4 @@
-// Anna takes the lock of the study that `studies.test.ts` created, checks figures with N and Space,
+// Anna takes the lock of the study that `studies.test.ts` created, checks figures with Space,
 // types a figure with Enter and gives one back with Escape, types each judgment and opens the
 // details of one. A ✓ cell is not typed; a change without the lock, or on an earlier version, is
 // refused, and a lost lock ends editing. Her number format is `1 234,56` since that test.
@@ -31,15 +31,22 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await expect(page.getByRole('button', { name: 'Terminer la modification' })).toBeVisible();
 	await expectSoundPage(page);
 
-	// E03-REQ-39 to 43 — untagged cells; N goes to the first one, Space sets ✓, N goes on.
+	// E03-REQ-128 — the figures of EODHD are trusted: none of this study is suspicious, so N
+	// finds nothing to check and says so, and no figure carries a mark.
 	await expect(page.getByRole('button', { name: /, validé\)$/ })).toHaveCount(0);
+	await expect(page.locator('[data-suspicious-mark], [data-typed-mark]')).toHaveCount(0);
+	await expect(page.getByText(/^Chiffres suspects/)).toHaveCount(0);
+	const first = page.locator('#cell-2019-sales');
+	await first.focus();
 	await page.keyboard.press('n');
-	const first = page.locator(':focus');
-	await expect(first).toHaveAccessibleName(/^[\d\s]+(,\d+)? \(Ventes 2019, d'EODHD\)( pas encore vérifié)?$/);
+	await expect(page.getByText('Il ne reste aucun chiffre à vérifier.')).toBeVisible();
+	await expect(first).toBeFocused();
+	// E03-REQ-142 — a member still checks any figure on purpose: Space sets ✓.
+	await expect(first).toHaveAccessibleName(/^[\d\s]+(,\d+)? \(Ventes 2019, d'EODHD\)$/);
 	await saving(page, () => page.keyboard.press(' '));
 	await expect(first).toHaveAccessibleName(/\(Ventes 2019, d'EODHD, validé\)$/);
-	await page.keyboard.press('n');
-	await expect(page.locator(':focus')).toHaveAccessibleName(/\(Bénéfice par action 2019, d'EODHD\)( pas encore vérifié)?$/);
+	await page.locator('#cell-2019-eps').focus();
+	await expect(page.locator(':focus')).toHaveAccessibleName(/\(Bénéfice par action 2019, d'EODHD\)$/);
 	await saving(page, () => page.keyboard.press(' '));
 	await expect(page.locator(':focus')).toHaveAccessibleName(/, validé\)$/);
 	// Space on a ✓ cell: to review, never untagged again.
@@ -47,8 +54,12 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await expect(page.locator(':focus')).toHaveAccessibleName(
 		/\(Bénéfice par action 2019, d'EODHD, à revoir\)$/
 	);
+	// N goes to a figure to review, from anywhere.
+	await first.focus();
 	await page.keyboard.press('n');
-	await expect(page.locator(':focus')).toHaveAccessibleName(/\(Cours haut 2019, d'EODHD\)( pas encore vérifié)?$/);
+	await expect(page.locator('#cell-2019-eps')).toBeFocused();
+	await page.locator('#cell-2019-high_price').focus();
+	await expect(page.locator(':focus')).toHaveAccessibleName(/\(Cours haut 2019, d'EODHD\)$/);
 	// A ✓ cell is protected: it is not typed until its ✓ is cleared, and the page says why.
 	const checked = page.getByRole('button', { name: /\(Ventes 2019, d'EODHD, validé\)$/ });
 	await checked.focus();
@@ -60,19 +71,27 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await expect(page.getByRole('button', { name: /tout|toutes|all/i })).toHaveCount(0);
 
 	// E03-REQ-35, 36, 38 — Enter saves a typed figure with a comma; Escape gives the value back.
-	const sales = page.getByRole('button', { name: /\(Ventes 2024, d'EODHD\)( pas encore vérifié)?$/ });
+	const sales = page.getByRole('button', { name: /\(Ventes 2024, d'EODHD\)$/ });
 	await sales.focus();
 	await page.keyboard.press('Enter');
 	const field = page.getByRole('textbox', { name: 'Ventes 2024', exact: true });
 	await expect(field).toBeFocused();
 	await field.fill('10500,5');
 	await saving(page, () => page.keyboard.press('Enter'));
-	const typed = page.getByRole('button', { name: /^10\s501 \(Ventes 2024, saisi par un membre\) pas encore vérifié$/ });
+	const typed = page.getByRole('button', { name: /^10\s501 \(Ventes 2024, saisi par un membre\)$/ });
 	await expect(typed).toBeFocused();
-	// A typed figure starts unchecked: tinted, and said in words to a screen reader (UX review
-	// 2026-12-18, item 9).
-	await expect(typed).toHaveClass(/\bunchecked\b/);
-	await expect(typed.locator('[data-unchecked-word]')).toHaveText('pas encore vérifié');
+	// E03-REQ-138, 141 — a typed figure carries ✎ and says, as its description, who typed it and
+	// the value of EODHD it replaces; the line at the top names it. 10 500,5 from 10 400 is not
+	// suspicious.
+	await expect(typed.locator('[data-typed-mark]')).toHaveText('✎');
+	await expect(typed.locator('[data-suspicious-mark]')).toHaveCount(0);
+	await expect(typed).toHaveAccessibleDescription(
+		/^saisi à la main\. Saisi par Anna le \d\d\.\d\d\.\d{4} \d\d:\d\d\. Il remplace 10\s400 d'EODHD\.$/
+	);
+	await expect(page.locator('#typed-2024-sales')).toBeVisible();
+	await expect(page.locator('[data-typed-summary]')).toHaveText(
+		/^✎\s*1 chiffre saisi à la main :\s*Ventes 2024 \(Anna\)$/
+	);
 	await page.keyboard.press('Enter');
 	await field.fill('1');
 	await page.keyboard.press('Escape');
@@ -115,7 +134,7 @@ test('a member checks and types figures and types every judgment', async ({ page
 	await saving(page, () => page.getByRole('radio', { name: '(c) plus bas sévère récent' }).check());
 	await expect(page.getByText(/^\(c\) plus bas sévère récent = 80,00 · retenu$/)).toBeVisible();
 	await saving(page, () => page.getByRole('checkbox', { name: 'Laisser 2019 de côté' }).check());
-	// N in a field is a letter: it does not move to the next unchecked cell.
+	// N in a field is a letter: it does not move to the next figure to check.
 	const rationale = page.getByLabel('Justification', { exact: true });
 	await rationale.fill('Marques solides.\nMarges stables. Croissa');
 	await page.keyboard.type('nce.');

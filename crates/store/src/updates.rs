@@ -231,7 +231,7 @@ async fn add_interims(
 }
 
 /// The latest revision of each interim period of a security, oldest period first.
-async fn interims_of(
+pub(crate) async fn interims_of(
     db: &mut PgConnection,
     security: Uuid,
 ) -> Result<Vec<StoredInterim>, sqlx::Error> {

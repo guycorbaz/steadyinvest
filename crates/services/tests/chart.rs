@@ -160,7 +160,9 @@ async fn the_chart_draws_the_series_and_each_projection() {
     assert_eq!(
         chart["series"][5],
         json!({ "year": 2024, "usable": true, "sales": "100", "eps": "3.05",
-            "high_price": "100.00", "low_price": "50.00" })
+            "high_price": "100.00", "low_price": "50.00",
+            // E03-REQ-139 — typed by hand, each figure: another point shape.
+            "typed": ["sales", "eps", "high_price", "low_price"] })
     );
     assert_eq!(chart["horizon"], 2029);
     // E03-REQ-84 — not judged: the line itself, proposed.

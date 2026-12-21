@@ -6,7 +6,7 @@
      (screens, section 1). A table gives the same values to screen readers. -->
 <script lang="ts">
 	import type { Chart, LineJudgment } from '#lib/commands.ts';
-	import { growthAt, logDomain, logTicks, scale, snap, valueAt } from '#lib/chart.ts';
+	import { growthAt, logDomain, logTicks, runs, scale, snap, valueAt } from '#lib/chart.ts';
 	import { amount, t } from '#lib/text.svelte.ts';
 	import LineHandle from './LineHandle.svelte';
 
@@ -63,11 +63,25 @@
 		return points.map(([px, py], i) => `${i === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
 	}
 
-	function history(key: 'sales' | 'eps'): [number, number][] {
+	type Point = Chart['series'][number];
+	/** The points of a series: x, y, and whether the figure was typed by hand (E03-REQ-139). */
+	function history(key: 'sales' | 'eps'): [number, number, boolean][] {
 		return chart.series
 			.filter((s) => num(s[key]) > 0)
-			.map((s) => [x(s.year), y(num(s[key]))]);
+			.map((s) => [x(s.year), y(num(s[key])), s.typed.includes(key)]);
 	}
+
+	/** The line of a series, broken at each year without a value (E03-REQ-125). */
+	function path(key: 'sales' | 'eps'): string {
+		return runs(chart.series, (s: Point) => num(s[key]) > 0)
+			.map((run) => polyline(run.map((s) => [x(s.year), y(num(s[key]))])))
+			.join(' ');
+	}
+
+	/** A point typed by hand: a hollow diamond, whatever its series (E03-REQ-139). */
+	const diamond = (px: number, py: number) =>
+		`M${px},${py - 5} L${px + 5},${py} L${px},${py + 5} L${px - 5},${py} Z`;
+	const anyTyped = $derived(chart.series.some((s) => s.typed.length > 0));
 
 	/** A projection as drawn: its start, the growth shown, and where that growth leads. */
 	const projections = $derived(
@@ -184,13 +198,28 @@
 							/>
 						{/if}
 					{/each}
-					<path d={polyline(history('sales'))} class="history" />
-					{#each history('sales') as [px, py] (px)}
-						<rect x={px - 3} y={py - 3} width="6" height="6" class="mark" />
+					<path d={path('sales')} class="history" />
+					{#each history('sales') as [px, py, typed] (px)}
+						{#if typed}
+							<path d={diamond(px, py)} class="typed" data-typed-point="sales" />
+						{:else}
+							<rect x={px - 3} y={py - 3} width="6" height="6" class="mark" />
+						{/if}
 					{/each}
-					<path d={polyline(history('eps'))} class="history eps" />
-					{#each history('eps') as [px, py] (px)}
-						<circle cx={px} cy={py} r="3.5" class="mark" />
+					<path d={path('eps')} class="history eps" />
+					{#each history('eps') as [px, py, typed] (px)}
+						{#if typed}
+							<path d={diamond(px, py)} class="typed" data-typed-point="eps" />
+						{:else}
+							<circle cx={px} cy={py} r="3.5" class="mark" />
+						{/if}
+					{/each}
+					{#each chart.series as s (s.year)}
+						{#each ['high_price', 'low_price'] as const as end (end)}
+							{#if s.typed.includes(end) && num(s[end]) > 0}
+								<path d={diamond(x(s.year), y(num(s[end])))} class="typed" data-typed-point={end} />
+							{/if}
+						{/each}
 					{/each}
 				</g>
 				{#each projections as p (p.field)}
@@ -246,6 +275,7 @@
 			<span class="mr-3">● {t('chart-eps')}</span>
 			<span class="mr-3">┃ {t('chart-price')}</span>
 			<span class="mr-3">┅ {t('chart-proposed')}</span>
+			{#if anyTyped}<span class="mr-3" data-typed-legend>◇ {t('chart-typed')}</span>{/if}
 		</p>
 	{/if}
 	<!-- E03-REQ-89 — the same values for screen readers. -->
@@ -264,10 +294,12 @@
 			{#each chart.series as s (s.year)}
 				<tr>
 					<th scope="row">{s.year}</th>
-					<td>{s.sales == null ? t('study-none') : amount(s.sales)}</td>
-					<td>{s.eps == null ? t('study-none') : amount(s.eps)}</td>
-					<td>{s.high_price == null ? t('study-none') : amount(s.high_price)}</td>
-					<td>{s.low_price == null ? t('study-none') : amount(s.low_price)}</td>
+					{#each ['sales', 'eps', 'high_price', 'low_price'] as const as key (key)}
+						<td
+							>{s[key] == null ? t('study-none') : amount(s[key])}{#if s.typed.includes(key)}
+								({t('chart-typed')}){/if}</td
+						>
+					{/each}
 				</tr>
 			{/each}
 			{#each ['sales', 'eps'] as const as key (key)}
@@ -320,5 +352,10 @@
 	}
 	.mark {
 		fill: var(--color-muted);
+	}
+	.typed {
+		fill: white;
+		stroke: var(--color-ink);
+		stroke-width: 1.5;
 	}
 </style>

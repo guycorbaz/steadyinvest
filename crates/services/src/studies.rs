@@ -21,6 +21,8 @@ const NAME_MAX: usize = 100;
 /// installation's zone (E04-REQ-50; epic Notes, "one stale rule"): the verdict is then provisional
 /// (E03-REQ-82) and validation is refused. The one rule of the watchlist, the study and the PDF.
 pub const PRICE_STALE_DAYS: i64 = 7;
+/// The fiscal years a study shows and calculates on (E03-REQ-123): the ten columns of the NAIC form.
+pub const WINDOW_YEARS: i32 = 10;
 /// The sections of the form, which a member folds (E03-REQ-22).
 pub const SECTIONS: std::ops::RangeInclusive<i16> = 1..=5;
 
@@ -107,6 +109,8 @@ pub struct StudyView {
     /// The inputs of the verdict that are not ✓ and fresh, from the same frame: what blocks a
     /// validation (E03-REQ-91).
     pub open_gates: Vec<OpenGate>,
+    /// The figures of the window that a plausibility check flags, tagged or not (E03-REQ-129).
+    pub flags: Vec<crate::plausibility::Flag>,
     /// The present verdict in the shape of a validated one, figures rounded to 6 decimals: the
     /// present side of the comparison (E03-REQ-105). `None` with the outputs.
     pub record: Option<FrozenVerdict>,
@@ -273,8 +277,10 @@ fn provenance(fact: &Fact) -> Provenance {
     }
 }
 
-/// A cell for the engine, with the tag a member gave it: only a validated cell opens its gate.
-fn cell(fact: Option<&Fact>, tag: Option<&str>) -> Cell {
+/// A cell for the engine, with the tag a member gave it. A figure without a tag is trusted, EODHD
+/// or typed, unless a plausibility check flags it (`suspicious`): only a suspicious figure without
+/// a tag, a figure « to review » or a missing one keeps its gate open (E03-REQ-128, 132).
+fn cell(fact: Option<&Fact>, tag: Option<&str>, suspicious: bool) -> Cell {
     Cell {
         value: fact.map(|f| Money::from(f.value)),
         source: fact.map_or(Source::Provider, source_of),
@@ -282,6 +288,7 @@ fn cell(fact: Option<&Fact>, tag: Option<&str>) -> Cell {
         review: match tag {
             Some("validated") => Review::Validated,
             Some("to_review") => Review::ToReview,
+            _ if fact.is_some() && !suspicious => Review::Validated,
             _ => Review::None,
         },
         coverage: if fact.is_some() {
@@ -326,16 +333,47 @@ pub(crate) fn years(stored: &StoredStudy) -> Vec<YearView> {
             },
         );
     }
-    years
-        .into_iter()
-        .map(|(year, mut cells)| YearView {
-            year,
-            cells: YEARLY_KINDS
-                .iter()
-                .map(|kind| (*kind, cells.remove(kind)))
-                .collect(),
+    let Some(window) = window(&years) else {
+        return Vec::new();
+    };
+    // A year of the window without any figure stays a row of missing figures (E03-REQ-125). The
+    // year under way, which has its prices before its statements, follows the window as it is: it
+    // has no sales or EPS to take part in a calculation, and its figures are typed there.
+    let later: Vec<i32> = years.range(window.end() + 1..).map(|(y, _)| *y).collect();
+    window
+        .chain(later)
+        .map(|year| {
+            let mut cells = years.remove(&year).unwrap_or_default();
+            YearView {
+                year,
+                cells: YEARLY_KINDS
+                    .iter()
+                    .map(|kind| (*kind, cells.remove(kind)))
+                    .collect(),
+            }
         })
         .collect()
+}
+
+/// The fiscal years that a study shows and calculates on, as the NAIC form does (owner decision of
+/// 2026-12-21, E03-REQ-123, 124, 127): the last [`WINDOW_YEARS`], ending with the latest year that
+/// has sales or EPS, never before the first one. Without sales or EPS, the last ten years that
+/// hold a figure. The facts outside it stay stored and pinned (E03-REQ-126).
+fn window<V>(years: &BTreeMap<i32, BTreeMap<&str, V>>) -> Option<std::ops::RangeInclusive<i32>> {
+    let statements = || {
+        years
+            .iter()
+            .filter(|(_, cells)| cells.contains_key("sales") || cells.contains_key("eps"))
+            .map(|(year, _)| *year)
+    };
+    let (first, end) = match (statements().min(), statements().max()) {
+        (Some(first), Some(end)) => (first, end),
+        _ => {
+            let end = *years.keys().next_back()?;
+            (i32::MIN, end)
+        }
+    };
+    Some(first.max(end.saturating_sub(WINDOW_YEARS - 1))..=end)
 }
 
 /// The study in the shape of the engine's single construction path (`report::form`).
@@ -346,9 +384,15 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
             .find(|(k, _)| *k == kind)
             .and_then(|(_, c)| c.as_ref())
     }
+    let flags = crate::plausibility::flags(years, &stored.interims, &judgment.excluded_years);
     let full = |y: &YearView, kind: &str| {
         let c = get(y, kind);
-        cell(c.map(|c| &c.fact), c.and_then(|c| c.tag.as_deref()))
+        let suspicious = flags.iter().any(|f| f.year == y.year && f.figure == kind);
+        cell(
+            c.map(|c| &c.fact),
+            c.and_then(|c| c.tag.as_deref()),
+            suspicious,
+        )
     };
     let optional = |y: &YearView, kind: &str| get(y, kind).map(|_| full(y, kind));
     let mut study = Study::new(
@@ -754,6 +798,7 @@ impl Services {
             Reading::Earlier => crate::LastUpdate::default(),
         };
         let suspended = open_splits.iter().any(OpenSplit::suspends);
+        let flags = crate::plausibility::flags(&years, &stored.interims, &judgment.excluded_years);
         let integrity =
             integrity.map(|i| i.with_review(review.unfinished()).with_waiting(suspended));
         Ok(StudyView {
@@ -771,6 +816,7 @@ impl Services {
             bases,
             typed_currency,
             open_gates,
+            flags,
             record,
             validation,
             notes,

@@ -376,10 +376,25 @@ export type FactCell = FactRevision & {
 	/** `rescaled`: the exact rescale of an accepted value, made by a confirmed split. */
 	source: 'provider' | 'typed' | 'rescaled';
 	provider: string;
-	/** Untagged until a member checks it (E03-REQ-39). */
+	/** Untagged until a member checks it (E03-REQ-39); untagged and not suspicious, it is
+	 * trusted (E03-REQ-128). */
 	tag: 'to_review' | 'validated' | null;
 	earlier: FactRevision[];
+	/** Why a check flags it, tagged or not (E03-REQ-129). */
+	suspicious: SuspiciousReason | null;
+	/** Typed by hand: the EODHD value it replaces, if any (E03-REQ-138). */
+	replaces: { value: string; provider: string; at: string } | null;
 };
+/** Why a check flags a figure (E03-REQ-129): codes and figures, the page writes the words. */
+export type SuspiciousReason =
+	| { reason: 'change'; from: number; change: string }
+	| { reason: 'sign_change'; from: number }
+	| { reason: 'missing'; before: number; after: number }
+	| { reason: 'does_not_add_up' | 'high_below_low' };
+/** A figure that a check flags and that no member checked yet (E03-REQ-131). */
+export type Suspicious = SuspiciousReason & { figure: YearlyKind; year: number };
+/** A figure typed by hand in the window (E03-REQ-141). */
+export type TypedFigure = { figure: YearlyKind; year: number; author: string | null; at: string };
 export const YEARLY_KINDS = [
 	'sales',
 	'eps',
@@ -439,7 +454,7 @@ export type Verdict = {
 /** What blocks a validation, with its place (E03-REQ-91). */
 export type Blocker =
 	| { kind: 'waiting_split'; date: string; new_shares: string; old_shares: string }
-	| { kind: 'unchecked' | 'to_review' | 'missing'; figure: YearlyKind; year: number }
+	| { kind: 'suspicious' | 'to_review' | 'missing'; figure: YearlyKind; year: number }
 	| { kind: 'currency'; figure: YearlyKind; year: number; currency: string }
 	| { kind: 'proposed' | 'empty_judgment'; field: DecimalJudgment }
 	| {
@@ -609,6 +624,8 @@ export type Chart = {
 		eps: Figure;
 		high_price: Figure;
 		low_price: Figure;
+		/** The figures of the year typed by hand: another point shape (E03-REQ-139). */
+		typed: ('sales' | 'eps' | 'high_price' | 'low_price')[];
 	}[];
 	horizon: number | null;
 	sales: Projection;
@@ -646,6 +663,10 @@ export type Study = {
 	state: 'draft' | 'validated' | 'changed';
 	validation: Validation | null;
 	blockers: Blocker[];
+	/** The figures that a check flags and no member checked, in the order of the table. */
+	suspicious: Suspicious[];
+	/** The figures typed by hand in the window, in the order of the table. */
+	typed: TypedFigure[];
 	open_splits: OpenSplit[];
 	price: {
 		value: string;
