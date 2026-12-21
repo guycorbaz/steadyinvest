@@ -85,6 +85,7 @@ context:
 - Help: `web/src/lib/Help.svelte`, 19 places (7 figure columns, 11 judgments, the axes choice); a unit test checks that every key exists, the catalogue test checks EN/FR and the wording.
 - Fixture: `docker/eodhd-stand-in/*/CNSTR.SW`, "Constructed Large Figures SA" (sales 84–94 billion, EPS 2.4–6.1, prices 66–129, 2015–2024), used by `web/tests/browser/readable.test.ts`, run by `docker/test-image.sh` after `window`.
 - The browser test found the first label gaps too small (a text box is about 1.4 times its font size): tick gap 17 units, rate gap 14 units.
+- Looking at the PDF of CNSTR.SW showed the sales line pressed against the top of the plot: the axis read sales in millions, the line full units. Both now read one list of points; `large_sales_are_drawn_on_their_axis_not_pressed_against_its_edge` reads the line from the page (it fails with the old code).
 - Only English manuals exist (`docs/manual/user-manual.tex`, `administrator-manual.tex`); the user manual is updated, the administrator manual has nothing on studies.
 
 ## Plan Change Log
