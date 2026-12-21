@@ -93,6 +93,20 @@ context:
 
 ## Review Triage Log
 
+**Pass 1 — independent reviews of 947a9d4 (lead, 2026-12-21).** Each point checked against the code first.
+
+- IMPORTANT 1, INV-2 — confirmed: `add_split_revision` repinned every per-share provider fact to the latest provider revision, so a waiting or declined revision could enter. **Lead's decision:** (a) the confirmation, and its question, are refused with `split_review_first` while a value waits beside a per-share figure in use; (b) each pinned per-share provider fact is rescaled exactly. If the provider's restated value equals that within either precision (half a unit of its last place, or of the 6th place), the pin moves to it. Otherwise the study takes the exact rescale as a new fact (provider `split`, `rescaled_from` and `split_id` naming the pinned revision and the split, migration 0018), stored before the fetched statements so that the provider's value comes after it and waits. Typed rescales stay after the statements: the provider's value is the one the member overrode, and does not wait. Tests: `only_an_accepted_value_or_its_exact_rescale_enters_the_study`, plus a unit test of the precision.
+  - Found while doing it: story 7 refused Decline while a split waits, and (a) refused the confirmation while a line waits: a dead end. **Choice:** Decline is open while a split waits (it brings nothing in); Apply stays refused. Covered by `review.rs` and review.test.ts. For the next text reconciliation.
+- IMPORTANT 2 — confirmed. "Keep" now depends on `!rescales && !listed` (the button: unlisted and in use). An unlisted entry that rescales shows "Confirm", with `split-confirm-unlisted`. Keep has its own `split-keep-final`. Browser test: Keep of a history entry, Confirm of an unlisted one.
+- 3 — confirmed. Beside a settled winner (confirmed while listed, or kept), every open entry of the group that nothing uses is Replaced. Narrowed: a winner the provider no longer lists may have moved, so the new date waits and stays confirmable (the earlier lead tests hold). Store tests updated: the chain, and the two dates (`NotWaiting` instead of `BesideAnother`).
+- 4 — done. Store test with a rescale for a study the security does not have gives `Changed`.
+- 5 — with 1b, no per-share provider figure stays on the old basis: it moves to an exact restatement, or takes the exact rescale. Dividend and book value of every year in use follow 1b (all of `PER_SHARE_KINDS`). `trailing_eps` is not pinned: one stored before the day of a split in use is divided when read in the present (as the price); one fetched later is the provider's. No test on trailing EPS (the constructed companies have no quarters).
+- 6 — not accurate to advise a rejection: it would leave the highs and lows on the old shares. The dead end is described in both manuals; **open question for the owner**.
+- 7 — documented in the user manual.
+- 8 — `split-error-study-locked`, `split-error-stale-version`, and `error-split-figure-missing` now say what to do next (type the figure, then confirm again).
+- 9 — the manual now matches the display: exact values ("13, then 6.5").
+- 10 — confirm-split.test.ts covers Keep, `split_figure_missing` (no 2025 balance sheet; also in services), Gina's lock, and exact strings in Anna's format ("6,5", "4,25"). `split_changed` is not reachable from a browser; it is covered in the store.
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.
