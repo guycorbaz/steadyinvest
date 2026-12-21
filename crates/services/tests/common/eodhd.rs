@@ -127,6 +127,8 @@ struct Inner {
     failing_splits: HashMap<String, Failure>,
     /// Answers to `/eod` that take the place of the prices.
     failing: HashMap<String, Failure>,
+    /// Answers to `/fundamentals` that take the place of the statements.
+    failing_fundamentals: HashMap<String, Failure>,
     /// Requests for this symbol get no answer.
     held: Option<String>,
     /// The connection of these price requests is closed without an answer.
@@ -239,6 +241,11 @@ async fn answer(
     {
         return failure.clone().into_response();
     }
+    if what == "fundamentals"
+        && let Some(failure) = inner.failing_fundamentals.get(&symbol)
+    {
+        return failure.clone().into_response();
+    }
     if what == "splits"
         && let Some(failure) = inner.failing_splits.get(&symbol)
     {
@@ -327,6 +334,20 @@ impl Eodhd {
                 inner.failing.insert(symbol.to_string(), failure)
             }
             None => inner.failing.remove(symbol),
+        };
+    }
+
+    /// Answer the next requests for the fundamentals of `symbol` with this failure; `None` ends it.
+    pub fn fail_fundamentals(&self, symbol: &str, status: Option<u16>) {
+        let mut inner = self.inner.lock().unwrap();
+        match status {
+            Some(status) => {
+                let failure = Failure::constructed(status);
+                inner
+                    .failing_fundamentals
+                    .insert(symbol.to_string(), failure)
+            }
+            None => inner.failing_fundamentals.remove(symbol),
         };
     }
 

@@ -177,6 +177,8 @@ export type RunState = {
 	securities: number;
 	/** The currencies in use other than CHF, one request each in a run of all. */
 	rates: Rate[];
+	/** The statements are fetched at every run, not once a week (E04-REQ-62). */
+	statements_daily: boolean;
 	/** The calls of the provider's day, in universal time: runs and members together. */
 	calls_today: number;
 	limit_reached: boolean;
@@ -254,6 +256,8 @@ export type WatchedSecurity = {
 	followed_by: string;
 	followed_at: string;
 	study: string | null;
+	/** Its study has new data waiting (E04-REQ-68). */
+	new_data: boolean;
 	open_splits: OpenSplit[];
 };
 /** `study`: the study the security already has. */
@@ -309,6 +313,8 @@ export type StudyLine = {
 	editor: string | null;
 	/** The number of notes, corrections included. */
 	notes: number;
+	/** New data waits beside it (E04-REQ-68). */
+	new_data: boolean;
 	created_by: string;
 	created_at: string;
 };
@@ -601,6 +607,8 @@ export type Study = {
 	} | null;
 	/** The last update of the security failed, and why (E04-REQ-43). */
 	last_update: UpdateFailure | null;
+	/** What waits beside the study (E04-REQ-65 to 67); `null` when nothing waits. */
+	new_data: NewData | null;
 	/** The saved time zone that the server does not know: the age of the price counts in
 	 * Europe/Zurich. */
 	unknown_zone: string | null;
@@ -618,6 +626,21 @@ export type Study = {
 	/** Oldest first; empty for an earlier revision (E03-REQ-106 to 111). */
 	notes: Note[];
 };
+/** A value of a yearly figure, rounded for display, with its currency. */
+export type ShownValue = { value: string; currency: string };
+/** The yearly facts that wait beside a study (E04-REQ-65 to 67). `year`: the newest year new to
+ * the study, which the band names; `null` when only revised figures wait. Each line: the waiting
+ * value beside the one the study uses (`null` for a new figure). */
+export type NewData = {
+	year: number | null;
+	lines: {
+		kind: YearlyKind;
+		year: number;
+		new_year: boolean;
+		waiting: ShownValue | null;
+		in_use: ShownValue | null;
+	}[];
+};
 /** A note: plain text, shown as text, never as HTML. */
 export type Note = {
 	id: string;
@@ -634,6 +657,9 @@ export type Note = {
 	can_withdraw: boolean;
 };
 export const readStudy = (id: string) => ask<Study>('GET', `studies/${encodeURIComponent(id)}`);
+/** E04-REQ-62 — the statements at every run, or once a week. */
+export const saveStatementFrequency = (daily: boolean) =>
+	ask<void>('PUT', 'provider/statements', { daily });
 /** "Refresh price": the run of kind "one" of the study's security (E04-REQ-105). */
 export const refreshPrice = (id: string) =>
 	ask<OneUpdate>('POST', `studies/${encodeURIComponent(id)}/price`);

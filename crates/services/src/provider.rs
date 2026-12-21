@@ -117,7 +117,7 @@ pub(crate) fn refusal(error: &IngestionError, key: &str, ticker: &str) -> Refusa
 /// Each fact of a fetch with its period and currency (AD-3). Statement figures are in the
 /// currency of their year's statements, prices in the quote currency. An absent value stores
 /// nothing.
-fn facts(fetched: &FetchedFinancials) -> Vec<NewFact> {
+pub(crate) fn facts(fetched: &FetchedFinancials) -> Vec<NewFact> {
     let quote = &fetched.native_currency;
     let mut facts = Vec::new();
     for year in &fetched.canonical.years {
@@ -319,6 +319,7 @@ impl Services {
     pub async fn watched(&self, caller: &Caller) -> Result<Watched, Refusal> {
         let lines = self.watchlist(caller).await?;
         let mut updates = self.last_updates(caller).await?;
+        let waiting = self.new_data_of_studies().await?;
         let days = self.days().await?;
         let today = days.of(self.clock.now());
         let lines = lines
@@ -329,6 +330,9 @@ impl Services {
                     .as_ref()
                     .is_some_and(|p| crate::session_is_stale(&p.session_date, today)),
                 last_update: updates.remove(&line.symbol).unwrap_or_default(),
+                new_data: line
+                    .study
+                    .is_some_and(|study| waiting.get(&study).is_some_and(|d| d.waiting())),
                 line,
             })
             .collect();
@@ -362,6 +366,8 @@ pub struct WatchedLine {
     /// The session of its price is more than 7 calendar days before today (E04-REQ-50).
     pub stale: bool,
     pub last_update: crate::LastUpdate,
+    /// Its study has new data waiting (E04-REQ-68).
+    pub new_data: bool,
 }
 
 /// The watchlist, with the zone in which its days are counted.

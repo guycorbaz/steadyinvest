@@ -33,7 +33,8 @@ use crate::provider::{
 };
 use std::sync::Arc;
 
-const DEFAULT_BASE_URL: &str = "https://eodhd.com/api";
+/// The address of the live EODHD API: the server's default, never a test's.
+pub const EODHD_ADDRESS: &str = "https://eodhd.com/api";
 
 /// The EODHD HTTP adapter. `base_url` is injectable so tests / a mock can point elsewhere.
 /// Every request waits for its turn at the [`Pacer`] (E03-REQ-08) and is counted there by the
@@ -47,11 +48,6 @@ pub struct EodhdProvider {
 }
 
 impl EodhdProvider {
-    /// A provider against the live EODHD API.
-    pub fn new() -> Self {
-        Self::with_base_url(DEFAULT_BASE_URL)
-    }
-
     /// A provider against an arbitrary base URL (a mock server in an integration test).
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
         EodhdProvider {
@@ -180,6 +176,34 @@ impl EodhdProvider {
         })
     }
 
+    /// The answers that describe a company without its split feed, which the same run has read
+    /// already: the fundamentals (10 calls), then the daily prices that give the yearly highs and
+    /// lows (1 call). The fundamentals leave only when both fit in the daily budget (E04-REQ-12).
+    pub async fn fetch_statements(
+        &self,
+        ticker: &str,
+        api_key: Option<&str>,
+    ) -> Result<RawCompany, ProviderError> {
+        let token = api_key.ok_or(ProviderError::InvalidOrAbsentKey)?;
+        let fundamentals_url = format!(
+            "{}/fundamentals/{ticker}?api_token={token}&fmt=json",
+            self.base_url
+        );
+        let eod_url = format!(
+            "{}/eod/{ticker}?api_token={token}&period=d&fmt=json&order=a",
+            self.base_url
+        );
+        let fundamentals = self
+            .get(&fundamentals_url, ticker, FUNDAMENTALS_CALLS, OTHER_CALLS)
+            .await?;
+        let prices = self.get(&eod_url, ticker, OTHER_CALLS, 0).await?;
+        Ok(RawCompany {
+            fundamentals,
+            prices,
+            splits: Vec::new(),
+        })
+    }
+
     /// The fundamentals, the daily prices and the split feed, in that order.
     async fn company_answers(
         &self,
@@ -257,12 +281,6 @@ impl RawCompany {
             fetch_day,
             ticker,
         )
-    }
-}
-
-impl Default for EodhdProvider {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

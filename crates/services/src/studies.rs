@@ -28,6 +28,8 @@ pub const SECTIONS: std::ops::RangeInclusive<i16> = 1..=5;
 #[derive(Debug, Clone)]
 pub struct ListedStudy {
     pub line: StudyLine,
+    /// What waits beside it (E04-REQ-68).
+    pub new_data: crate::NewData,
     pub validation: Option<crate::validation::ValidationView>,
     /// The member who edits it now.
     pub editor: Option<String>,
@@ -118,6 +120,9 @@ pub struct StudyView {
     pub open_splits: Vec<OpenSplit>,
     /// How the last update of the security went (E04-REQ-43). Empty for an earlier revision.
     pub last_update: crate::LastUpdate,
+    /// The yearly facts that wait beside the study (E04-REQ-65 to 67). Empty for an earlier
+    /// revision.
+    pub new_data: crate::NewData,
     /// The saved time zone that the server does not know: the age of the price is counted in
     /// Europe/Zurich, and the page says so.
     pub unknown_zone: Option<String>,
@@ -512,6 +517,7 @@ impl Services {
     pub async fn studies(&self, caller: &Caller) -> Result<Vec<ListedStudy>, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
         let now = self.clock.now();
+        let mut waiting = self.new_data_of_studies().await?;
         self.store
             .studies()
             .await?
@@ -533,6 +539,7 @@ impl Services {
                     .filter(|e| e.last_input + crate::entry::IDLE > now)
                     .map(|e| e.name.clone());
                 Ok(ListedStudy {
+                    new_data: waiting.remove(&line.id).unwrap_or_default(),
                     line,
                     validation,
                     editor,
@@ -638,6 +645,10 @@ impl Services {
             Reading::Present | Reading::Preview => self.last_update_of(&stored.symbol).await?,
             Reading::Earlier => crate::LastUpdate::default(),
         };
+        let new_data = match reading {
+            Reading::Present | Reading::Preview => crate::new_data::of_study(&stored),
+            Reading::Earlier => crate::NewData::default(),
+        };
         let suspended = open_splits.iter().any(OpenSplit::suspends);
         let integrity = integrity.map(|i| i.with_waiting(suspended));
         Ok(StudyView {
@@ -660,6 +671,7 @@ impl Services {
             notes,
             open_splits,
             last_update,
+            new_data,
             unknown_zone: days.unknown,
         })
     }

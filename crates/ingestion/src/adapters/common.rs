@@ -18,6 +18,24 @@ use serde_json::Value;
 
 use crate::error::ProviderError;
 
+/// The hosts of the real providers, which no test may ask: a test that reaches one panics.
+#[cfg(feature = "testing")]
+const REAL_HOSTS: [&str; 2] = ["eodhd.com", "api.twelvedata.com"];
+
+/// Panics when `url` names a real provider (feature `testing`, enabled by the tests only).
+#[cfg(feature = "testing")]
+fn refuse_a_real_provider(url: &str) {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', ':', '?']).next().unwrap_or_default();
+    let real = REAL_HOSTS
+        .iter()
+        .any(|h| host == *h || host.ends_with(&format!(".{h}")));
+    assert!(
+        !real,
+        "a test asked a real provider ({host}): name a stand-in"
+    );
+}
+
 /// The shared `reqwest` client with sane timeouts (#39). Without these, a hung connection never
 /// resolves, so the off-thread fetch/key-test never returns and the UI latches "Récupération…" /
 /// "Test… en cours" with no recovery. A connect + overall-request bound guarantees every job
@@ -52,6 +70,8 @@ pub(crate) async fn get_json(
     url: &str,
     ticker: &str,
 ) -> Result<Value, ProviderError> {
+    #[cfg(feature = "testing")]
+    refuse_a_real_provider(url);
     let resp = http.get(url).send().await.map_err(|e| {
         // A connection that never opened carried no request.
         if e.is_timeout() && !e.is_connect() {
@@ -898,5 +918,29 @@ mod tests {
         assert_eq!(fiscal_year_end_month(ymd("2023-10-01")), 9);
         assert_eq!(fiscal_year_end_month(ymd("2024-06-30")), 6);
         assert_eq!(fiscal_year_end_month(ymd("2024-12-31")), 12);
+    }
+}
+
+#[cfg(all(test, feature = "testing"))]
+mod guard {
+    use super::refuse_a_real_provider;
+
+    #[test]
+    fn a_stand_in_passes() {
+        refuse_a_real_provider("http://127.0.0.1:9/fundamentals/X.SW?api_token=k");
+        refuse_a_real_provider("http://eodhd/eod/X.SW");
+        refuse_a_real_provider("http://noteodhd.com.example/api");
+    }
+
+    #[test]
+    #[should_panic(expected = "a test asked a real provider (eodhd.com)")]
+    fn eodhd_panics() {
+        refuse_a_real_provider("https://eodhd.com/api/fundamentals/X.SW?api_token=k");
+    }
+
+    #[test]
+    #[should_panic(expected = "a test asked a real provider (api.twelvedata.com)")]
+    fn twelve_data_panics() {
+        refuse_a_real_provider("https://api.twelvedata.com/time_series?symbol=X");
     }
 }

@@ -2,7 +2,8 @@
      and 20 — "Update now", the daily call budget and the log of the runs; E04-REQ-44 — the cause of
      a stop above it. E04-REQ-33 to 38 — the
      update time, the installation's time zone and the next scheduled run. E04-REQ-54, 55, 60 — the
-     latest rate of each currency in use, the rates not updated and the sessions a run brought. -->
+     latest rate of each currency in use, the rates not updated and the sessions a run brought.
+     E04-REQ-62 — the statements once a week or at every run. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import {
@@ -14,13 +15,15 @@
 		saveProviderKey,
 		saveRunPause,
 		saveSchedule,
+		saveStatementFrequency,
 		startRun,
 		type RunState,
 		type Schedule
 	} from '#lib/commands.ts';
+	import Choice from '#lib/Choice.svelte';
 	import Field from '#lib/Field.svelte';
 	import Form from '#lib/Form.svelte';
-	import { failedCount, failures, rateText, runLength } from '#lib/runs.ts';
+	import { failedCount, failures, rateText, runLength, statementsFailedCount } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { splitText } from '#lib/verdict.ts';
 	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
@@ -33,6 +36,8 @@
 	let found = $state<RunState | null>(null);
 	let budget = $state('');
 	let pause = $state('');
+	/** `weekly` or `daily`, as the field shows it. */
+	let statements = $state('weekly');
 	let schedule = $state<Schedule | null>(null);
 	/** The fields of the schedule: shown while on, or once "Turn on" is chosen. */
 	let scheduling = $state(false);
@@ -104,18 +109,40 @@
 		await session.attempt(read);
 	}
 
+	/** The words of a group of failures: the split feed, the statements, or the prices. The end
+	 * of the statements phase reads as one sentence, not as "Statements, statements…". */
+	function failureId(one: { splits: boolean; statements: boolean; cause: string }): string {
+		if (one.splits) return 'runs-failed-splits';
+		if (one.statements && one.cause === 'statements_not_in_plan') return 'runs-failed-statements-plan';
+		return one.statements ? 'runs-failed-statements' : 'runs-failed-with';
+	}
+
+	async function saveStatements() {
+		const daily = statements === 'daily';
+		await saveStatementFrequency(daily);
+		if (found) found.statements_daily = daily;
+		await session.attempt(read);
+	}
+
 	/** E04-REQ-101 — about how long a run lasts, in minutes from one minute on, rounded up as in
 	 * the administrator manual. */
 	function lengthText(state: RunState): string {
-		const seconds = runLength(state.securities, state.run_pause, state.rates.length);
+		const seconds = runLength(
+			state.securities,
+			state.run_pause,
+			state.rates.length,
+			state.statements_daily
+		);
 		const securities = count(state.securities);
 		const length =
 			seconds < 60
 				? t('pause-length-seconds', { securities, seconds: count(seconds) })
 				: t('pause-length-minutes', { securities, minutes: count(Math.ceil(seconds / 60)) });
-		if (state.rates.length === 0) return length;
 		// A number, not text: the sentence takes its plural from it.
-		return `${length} ${t('pause-length-rates', { currencies: state.rates.length })}`;
+		const rates =
+			state.rates.length === 0 ? '' : t('pause-length-rates', { currencies: state.rates.length });
+		const statements = t(state.statements_daily ? 'pause-length-daily' : 'pause-length-weekly');
+		return [length, rates, statements].filter((part) => part !== '').join(' ');
 	}
 
 	async function saveBudget() {
@@ -164,6 +191,7 @@
 		keySaved = (await readProvider()).key_saved;
 		budget = String(found?.budget ?? '');
 		pause = String(found?.run_pause ?? '');
+		statements = found?.statements_daily ? 'daily' : 'weekly';
 		loaded = true;
 	}
 
@@ -199,12 +227,19 @@
 		// The discriminator rule: the result is this run's only if it bears its identifier.
 		const run = found?.runs.find((r) => r.id === started);
 		if (!run) return;
-		// Securities and rates are counted apart (E04-REQ-55).
+		// Securities, rates and statements are counted apart (E04-REQ-55, 61).
 		const rates = run.rates_failed.length;
+		const statements = statementsFailedCount(run);
 		const ended = run.stop
 			? t('runs-stopped', { cause: cause(run.stop) })
 			: t('runs-done', { updated: run.updated, failed: failedCount(run) });
-		made = rates === 0 ? ended : `${ended} ${t('runs-done-rates', { count: rates })}`;
+		made = [
+			ended,
+			rates === 0 ? '' : t('runs-done-rates', { count: rates }),
+			statements === 0 ? '' : t('runs-done-statements', { count: statements })
+		]
+			.filter((part) => part !== '')
+			.join(' ');
 	}
 
 	const cause = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
@@ -283,6 +318,22 @@
 				min="1"
 				max="60"
 				step="1"
+			/>
+		</Form>
+	</section>
+
+	<!-- E04-REQ-61, 62 — the statements of a security once a week, or at every run. -->
+	<section class="mt-10 max-w-md space-y-5" aria-labelledby="statements">
+		<h2 id="statements" class="text-lg font-semibold">{t('statements-title')}</h2>
+		<p>{t('statements-explanation')}</p>
+		<Form action={t('statements-save')} done={t('statements-saved')} send={saveStatements}>
+			<Choice
+				label={t('statements-label')}
+				bind:value={statements}
+				options={[
+					{ value: 'weekly', text: t('statements-weekly') },
+					{ value: 'daily', text: t('statements-daily') }
+				]}
 			/>
 		</Form>
 	</section>
@@ -468,17 +519,20 @@
 										{count(0)}
 									{:else}
 										<details>
-											<!-- Securities, then the rates apart (E04-REQ-55). -->
+											<!-- Securities, then the rates and the statements apart (E04-REQ-55, 61). -->
 											<summary class="cursor-pointer">
 												{count(failedCount(run))}
 												{#if run.rates_failed.length > 0}
 													{t('runs-failed-rates', { count: run.rates_failed.length })}
 												{/if}
+												{#if statementsFailedCount(run) > 0}
+													{t('runs-failed-statements-count', { count: statementsFailedCount(run) })}
+												{/if}
 											</summary>
 											<ul class="mt-1 space-y-1">
-												{#each failures(run) as one (`${one.splits}:${one.cause}`)}
+												{#each failures(run) as one (`${one.splits}:${one.statements}:${one.cause}`)}
 													<li class="wrap-anywhere">
-														{t(one.splits ? 'runs-failed-splits' : 'runs-failed-with', {
+														{t(failureId(one), {
 															cause: cause(one.cause),
 															symbols: one.symbols.join(', ')
 														})}

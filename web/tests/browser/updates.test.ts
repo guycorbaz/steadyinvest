@@ -94,10 +94,15 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	// E04-REQ-100, 101 — the pause of a run, 5 s by default, and how long a run of the two
 	// securities lasts. One second for the next tests, whose runs would else take longer.
 	const length = first.locator('[data-length]');
+	// The statements, read once a week by default, are said apart (E04-REQ-62).
+	const weekly =
+		' Les comptes lus une fois par semaine ajoutent deux requêtes pour chaque titre dont les comptes sont dus.';
 	await expect(first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' })).toHaveValue(
 		'5'
 	);
-	await expect(length).toHaveText('Une mise à jour des 2 titres suivis ou étudiés dure environ 20 secondes.');
+	await expect(length).toHaveText(
+		'Une mise à jour des 2 titres suivis ou étudiés dure environ 20 secondes.' + weekly
+	);
 	// Past 60 s the browser holds the form back; the server refuses it too (`http.rs`).
 	const seconds = first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' });
 	await seconds.fill('61');
@@ -112,7 +117,9 @@ test('an administrator updates by hand, one run at a time, and reads the log', a
 	await first.getByRole('spinbutton', { name: 'Secondes entre deux requêtes' }).fill('1');
 	await first.getByRole('button', { name: 'Enregistrer la pause' }).click();
 	await expect(first.getByText(/^La pause est enregistrée\./)).toBeVisible();
-	await expect(length).toHaveText('Une mise à jour des 2 titres suivis ou étudiés dure environ 4 secondes.');
+	await expect(length).toHaveText(
+		'Une mise à jour des 2 titres suivis ou étudiés dure environ 4 secondes.' + weekly
+	);
 
 	// Off until a time is saved; "Activer" proposes 06:00 in Europe/Zurich.
 	const status = first.locator('[data-schedule]');

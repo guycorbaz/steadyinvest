@@ -36,4 +36,5 @@ axum = { workspace = true }
 tracing-subscriber = { workspace = true }
 steadyinvest-store = { workspace = true, features = ["testing"] }
 steadyinvest-mail = { workspace = true, features = ["testing"] }
+steadyinvest-ingestion = { workspace = true, features = ["testing"] }
 fluent-syntax = { workspace = true }

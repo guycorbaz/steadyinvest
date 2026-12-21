@@ -2226,6 +2226,7 @@ dependencies = [
  "sha2",
  "steadyinvest-contract",
  "steadyinvest-core",
+ "steadyinvest-ingestion",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -2265,6 +2266,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "steadyinvest-ingestion",
  "steadyinvest-services",
  "steadyinvest-store",
  "tokio",

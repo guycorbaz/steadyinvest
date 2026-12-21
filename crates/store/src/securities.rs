@@ -1,6 +1,7 @@
 //! Securities, their facts and the watchlist. Records are added, never changed (INV-4).
 
 use crate::splits::{FeedSplit, accepted_splits, add_splits};
+use crate::studies::{TYPED, YEARLY_KINDS};
 use crate::{Store, StoreError};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
@@ -158,6 +159,9 @@ pub(crate) enum Origin {
 }
 
 /// Add a new revision of each fact whose value or currency changed; an unchanged fact adds nothing.
+/// A yearly figure is compared with the latest revision that a provider gave, not with one that a
+/// member typed: a typed figure fetched again unchanged is no restated figure, which would wait
+/// beside the study at every fetch (E04-REQ-65). A price keeps the latest revision, typed or not.
 pub(crate) async fn add_facts(
     db: &mut PgConnection,
     security: Uuid,
@@ -171,31 +175,62 @@ pub(crate) async fn add_facts(
         Origin::Run(run) => (None, Some(run)),
     };
     let rows = sqlx::query(
-        "SELECT DISTINCT ON (kind, period) kind, period, revision, value, currency \
-         FROM facts WHERE security_id = $1 ORDER BY kind, period, revision DESC",
+        "SELECT DISTINCT ON (kind, period) kind, period, revision, value, currency, \
+         max(revision) OVER (PARTITION BY kind, period) AS last \
+         FROM facts WHERE security_id = $1 AND (provider <> $2 OR NOT (kind = ANY($3))) \
+         ORDER BY kind, period, revision DESC",
     )
     .bind(security)
+    .bind(TYPED)
+    .bind(&YEARLY_KINDS[..])
     .fetch_all(&mut *db)
     .await?;
     let mut latest = HashMap::new();
     for r in rows {
         let key: (String, String) = (r.try_get("kind")?, r.try_get("period")?);
         let value: (i32, Decimal, String) = (
-            r.try_get("revision")?,
+            r.try_get("last")?,
             r.try_get("value")?,
             r.try_get("currency")?,
         );
         latest.insert(key, value);
     }
+    // The latest typed revision of each yearly figure. One that only a member typed has no
+    // provider revision to compare with: the fetched one comes after the typed ones.
+    let typed: Vec<(String, String, i32, Decimal, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (kind, period) kind, period, revision, value, currency FROM facts \
+         WHERE security_id = $1 AND provider = $2 AND kind = ANY($3) \
+         ORDER BY kind, period, revision DESC",
+    )
+    .bind(security)
+    .bind(TYPED)
+    .bind(&YEARLY_KINDS[..])
+    .fetch_all(&mut *db)
+    .await?;
+    let typed: HashMap<(String, String), (i32, Decimal, String)> = typed
+        .into_iter()
+        .map(|(kind, period, last, value, currency)| ((kind, period), (last, value, currency)))
+        .collect();
     for fact in facts {
         let key = (fact.kind.clone(), fact.period.clone());
+        let (last_typed, typed_value) = typed
+            .get(&key)
+            .map_or((0, None), |(r, v, c)| (*r, Some((v, c))));
+        let provider_revision = latest.get(&key).map_or(0, |(r, _, _)| *r);
+        // A provider that now says what a member typed after its latest revision: the typed
+        // figure in use already holds the value, and nothing is new.
+        if last_typed > provider_revision
+            && typed_value.is_some_and(|(v, c)| *v == fact.value && *c == fact.currency)
+        {
+            continue;
+        }
         let revision = match latest.get(&key) {
             // Decimal equality is by value: 1.50 and 1.5 are one fact.
             Some((_, value, currency)) if *value == fact.value && *currency == fact.currency => {
                 continue;
             }
-            Some((revision, _, _)) => revision + 1,
-            None => 1,
+            Some((revision, _, _)) => (*revision).max(last_typed) + 1,
+            None => last_typed + 1,
         };
         sqlx::query(
             "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \

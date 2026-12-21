@@ -18,8 +18,10 @@ const CHANGEABLE: [(&str, &str); 4] = [
 /// What the job may add to, beyond reading (AD-7, E04-REQ-16): a table that is not listed is
 /// refused, so a new one stays out of its reach until someone lists it here. It changes and deletes
 /// nothing.
-const JOB_WRITES: [&str; 11] = [
+const JOB_WRITES: [&str; 12] = [
     "facts",
+    // Measured as the statements give them (AD-4).
+    "interim_periods",
     // The split feed as it was read, never a decision about it.
     "splits",
     "split_feeds",

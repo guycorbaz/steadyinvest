@@ -149,6 +149,16 @@ pause-length-rates = { $currencies ->
         [one] This includes one request for the rate of the currency in use.
        *[other] This includes one request for the rate of each of the { $currencies } currencies in use.
     }
+pause-length-daily = This includes the statements of each security, two requests each, read at every update.
+pause-length-weekly = The statements read once a week add two requests for each security whose statements are due.
+
+statements-title = Statements of the companies
+statements-explanation = Once a week, an update reads the statements of each security 7 days after their last reading; at every update, it reads them each time. The statements of a security take two requests, 11 calls of the daily budget (10 for the fundamentals, 1 for the daily prices). New results wait beside each study until a member reviews them; they never change a study.
+statements-label = Fetch the statements
+statements-weekly = Once a week
+statements-daily = At every update
+statements-save = Save the frequency
+statements-saved = The frequency is saved. It applies from the next update.
 
 schedule-title = Scheduled update
 schedule-off = Off. Updates start only when you choose "Update now". Time zone of the installation: { $zone }.
@@ -177,6 +187,14 @@ runs-failed-rates = { $count ->
         [one] and 1 rate
        *[other] and { $count } rates
     }
+runs-done-statements = { $count ->
+        [one] The statements of one security were not read.
+       *[other] The statements of { $count } securities were not read.
+    }
+runs-failed-statements-count = { $count ->
+        [one] and the statements of 1 security
+       *[other] and the statements of { $count } securities
+    }
 runs-log = Last 30 updates
 runs-none = There is no update yet.
 runs-start-time = Start
@@ -195,6 +213,8 @@ runs-stopped = Stopped: { $cause }
 runs-last-stopped = Last update stopped before its end: { $cause }.
 runs-failed-with = { $cause }: { $symbols }
 runs-failed-splits = Split feed, { $cause }: { $symbols }
+runs-failed-statements = Statements, { $cause }: { $symbols }
+runs-failed-statements-plan = Statements not in the EODHD subscription: { $symbols }
 runs-failed-rate = Rate { $currency } to CHF, { $cause }
 runs-sessions = Sessions brought
 runs-sessions-range = { $first } to { $last }
@@ -226,6 +246,7 @@ cause-key-refused = key refused
 cause-not-in-plan = not in the EODHD subscription
 cause-splits-not-in-plan = split feeds not in the EODHD subscription
 cause-rates-not-in-plan = exchange rates not in the EODHD subscription
+cause-statements-not-in-plan = statements not in the EODHD subscription
 cause-unknown-ticker = unknown ticker
 cause-limit-reached = limit of the EODHD account reached
 cause-budget-reached = daily budget reached
@@ -309,6 +330,15 @@ study-none = —
 study-state-draft = Draft
 study-state-validated = Validated
 study-state-changed = Changed since validation
+study-new-data-mark = New data waiting
+new-data-year = { $year } results are available. Your judgments are unchanged.
+new-data-revised = Revised figures are available. Your judgments are unchanged.
+new-data-review = Review
+new-data-explanation = The study keeps the values it uses. Each line shows the value that waits beside it.
+new-data-figure = Figure
+new-data-in-use = In use
+new-data-waiting = Waiting
+new-data-none = —
 study-price = Price
 study-price-of = { $value } { $currency } of { $date }
 study-price-of-stale = { $value } { $currency } of { $date }, stale

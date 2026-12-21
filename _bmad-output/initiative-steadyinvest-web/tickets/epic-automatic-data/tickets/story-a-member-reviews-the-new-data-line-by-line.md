@@ -67,3 +67,4 @@ Verify: The owner applies the 2026 results of a study, confirms each judgment, s
 - Assumption: "Confirmed unchanged" counts as a confirmation of the judgment (r2-finance, stale study).
 - Assumption: applying a value makes a validated study "Changed since validation" (E03-REQ-102).
 - Assumption: a later revision of a declined value is pending again.
+- From story 6: 'Review' on the study page (web/src/routes/studies/[id]/NewData.svelte) lists the waiting values read-only; pending is computed in crates/services/src/new_data.rs from the latest provider revision against the pins of the study's latest revision (a later typed pin counts as used): declined fact revisions must be subtracted there, and Services::study_results already gives the latest-data result.

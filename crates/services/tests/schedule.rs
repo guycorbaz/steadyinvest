@@ -311,6 +311,7 @@ async fn other_server(here: &Here) -> Services {
         here.db.shared_store().await,
         here.clock.clone(),
         here.db.private_folder.clone(),
+        &here.eodhd.address,
     )
     .unwrap();
     other.with_eodhd_at(&here.eodhd.address, here.pace.clone())

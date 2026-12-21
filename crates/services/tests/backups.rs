@@ -206,6 +206,7 @@ async fn a_lost_record_neither_repeats_the_night_nor_removes_the_others() {
         db.shared_store().await,
         clock.clone(),
         db.private_folder.clone(),
+        common::NOWHERE,
     )
     .unwrap();
     let again = again.with_backups(backups.clone());
@@ -294,6 +295,7 @@ async fn after_a_restore_on_a_new_machine_the_nightly_backup_is_written_that_day
         new.shared_store().await,
         clock.clone(),
         new.private_folder.clone(),
+        common::NOWHERE,
     )
     .unwrap()
     .with_backups(quick(new.backups()));
@@ -337,6 +339,7 @@ async fn the_stop_waits_for_a_backup_or_records_it_as_stopped() {
         db.shared_store().await,
         clock.clone(),
         db.private_folder.clone(),
+        common::NOWHERE,
     )
     .unwrap()
     .with_backups(backups);
@@ -373,6 +376,7 @@ async fn a_nightly_backup_cut_by_the_stop_is_written_at_the_next_start() {
         db.shared_store().await,
         clock.clone(),
         db.private_folder.clone(),
+        common::NOWHERE,
     )
     .unwrap()
     .with_backups(backups);

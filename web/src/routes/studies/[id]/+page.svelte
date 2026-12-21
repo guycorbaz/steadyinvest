@@ -41,6 +41,7 @@
 	import History from './History.svelte';
 	import Notes from './Notes.svelte';
 	import PeChart from './PeChart.svelte';
+	import NewData from './NewData.svelte';
 	import VerdictBar from './VerdictBar.svelte';
 	import WaitingSplits from '#lib/WaitingSplits.svelte';
 
@@ -1044,6 +1045,11 @@
 			</p>
 		{/if}
 	</div>
+
+	{#if study.new_data}
+		<!-- E04-REQ-67 — above the bar: new data wait, the judgments are unchanged. -->
+		<NewData data={study.new_data} {kindName} />
+	{/if}
 
 	<!-- E03-REQ-77 — the verdict bar stays in view at the top of the study, with the tools of the
 	     lock holder below it. -->

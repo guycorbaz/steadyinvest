@@ -57,6 +57,10 @@ jobs:
       - name: Clippy (deny warnings)
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
+      # No test may reach a real provider: their hosts lead nowhere on this runner.
+      - name: Real providers out of reach
+        run: echo "127.0.0.1 eodhd.com api.twelvedata.com" | sudo tee -a /etc/hosts
+
       - name: Tests
         run: cargo test --all --locked
 
@@ -109,6 +113,9 @@ jobs:
         working-directory: web
       - run: npx playwright install --with-deps chromium
         working-directory: web
+      # No test may reach a real provider: their hosts lead nowhere on this runner.
+      - name: Real providers out of reach
+        run: echo "127.0.0.1 eodhd.com api.twelvedata.com" | sudo tee -a /etc/hosts
       - run: docker/test-image.sh test
       # A release publishes this very image, not a second build.
       - if: github.ref_type == 'tag'

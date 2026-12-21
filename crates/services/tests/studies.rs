@@ -402,6 +402,7 @@ async fn a_study_survives_a_restart_and_its_watchlist_line_goes_without_touching
         restarted.clone(),
         here.clock.clone(),
         here.db.private_folder.clone(),
+        &here.eodhd.address,
     )
     .unwrap();
     let bob = caller(

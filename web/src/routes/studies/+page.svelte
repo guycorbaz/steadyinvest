@@ -1,5 +1,6 @@
 <!-- E03-REQ-20 — the studies: state, the zone and the ratio of the latest validation, its date
-     and validator, who edits now, the number of notes (corrections included). -->
+     and validator, who edits now, the number of notes (corrections included). E04-REQ-68 — a mark
+     beside the state of a study with new data waiting. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as server from '#lib/commands.ts';
@@ -25,6 +26,15 @@
 </script>
 
 <svelte:head><title>{t('studies-title')} · {t('app-name')}</title></svelte:head>
+
+<!-- The mark of new data, in words beside the state, never by colour alone. -->
+{#snippet waiting(line: server.StudyLine)}
+	{#if line.new_data}
+		<span class="ml-2 rounded border border-primary px-1.5 text-xs text-primary" data-new-data>
+			{t('study-new-data-mark')}
+		</span>
+	{/if}
+{/snippet}
 
 <div class="flex flex-wrap items-center justify-between gap-4">
 	<h1 class="text-2xl font-semibold">{t('studies-title')}</h1>
@@ -61,7 +71,7 @@
 					<span class="text-muted">· {line.symbol}</span>
 					<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
 						<dt class="text-muted">{t('studies-state')}</dt>
-						<dd>{stateOf(line)}</dd>
+						<dd>{stateOf(line)}{@render waiting(line)}</dd>
 						<dt class="text-muted">{t('studies-zone')}</dt>
 						<dd>{line.zone ? positionText(line.zone) : t('study-none')}</dd>
 						<dt class="text-muted">{t('studies-ratio')}</dt>
@@ -108,7 +118,7 @@
 								</a>
 							</th>
 							<td class="px-3 py-2">{line.symbol}</td>
-							<td class="px-3 py-2">{stateOf(line)}</td>
+							<td class="px-3 py-2">{stateOf(line)}{@render waiting(line)}</td>
 							<td class="px-3 py-2">{line.zone ? positionText(line.zone) : t('study-none')}</td>
 							<td class="px-3 py-2">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
 							<td class="px-3 py-2">

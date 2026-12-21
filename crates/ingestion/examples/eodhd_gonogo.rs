@@ -10,7 +10,7 @@
 //! `AAPL.US` works with EODHD's `demo` key too, so a smoke test needs no paid key:
 //!     EODHD_API_KEY=demo cargo run -p steadyinvest-ingestion --example eodhd_gonogo -- AAPL.US
 
-use steadyinvest_ingestion::adapters::eodhd::EodhdProvider;
+use steadyinvest_ingestion::adapters::eodhd::{EODHD_ADDRESS, EodhdProvider};
 use steadyinvest_ingestion::{Provider, fetch_canonical, install_crypto_provider};
 
 #[tokio::main]
@@ -30,7 +30,7 @@ async fn main() {
 
     println!("→ Fetching {ticker} from EODHD (live)…\n");
 
-    let provider = Provider::Eodhd(EodhdProvider::new());
+    let provider = Provider::Eodhd(EodhdProvider::with_base_url(EODHD_ADDRESS));
     match fetch_canonical(&provider, &ticker, Some(&api_key)).await {
         Ok(fetched) => {
             let c = &fetched.canonical;
