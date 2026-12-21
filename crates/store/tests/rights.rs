@@ -1,5 +1,6 @@
 //! E02-REQ-05 — the application role reads and adds history, and cannot change it. AD-7 — the role
-//! of the job writes facts, splits, rates, runs and the call count, and nothing else.
+//! of the job writes facts, splits, rates, runs, the call count and the profile of a security that a
+//! run describes (E07-REQ-58), and nothing else.
 
 use steadyinvest_store::Store;
 use steadyinvest_store::testing::TestDatabase;
@@ -68,6 +69,10 @@ async fn the_application_cannot_change_or_delete_history() {
         "UPDATE agent_key_revocations SET revoked_at = now()",
         "DELETE FROM agent_key_revocations",
         "UPDATE agent_requests SET status = 200",
+        "UPDATE candidate_proposals SET body = 'other'",
+        "DELETE FROM candidate_proposals",
+        "UPDATE proposal_decisions SET kind = 'accepted'",
+        "DELETE FROM proposal_decisions",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
@@ -96,7 +101,7 @@ async fn the_application_cannot_change_or_delete_history() {
 /// E04-REQ-16, E04-REQ-17 — the list is the whole of it: a new table is refused until it is listed.
 #[tokio::test]
 async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
-    const WRITABLE: [&str; 12] = [
+    const WRITABLE: [&str; 13] = [
         "exchange_rates",
         "facts",
         "interim_periods",
@@ -106,6 +111,7 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "run_ends",
         "run_results",
         "runs",
+        "security_profiles",
         "split_feeds",
         "split_listings",
         "splits",
@@ -174,6 +180,13 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "SELECT FROM agent_key_revocations",
         "SELECT FROM agent_requests",
         "INSERT INTO agent_requests VALUES (gen_random_uuid(), NULL, NULL, now(), 200, NULL)",
+        "SELECT FROM candidate_proposals",
+        "SELECT FROM proposal_decisions",
+        "INSERT INTO candidate_proposals SELECT * FROM candidate_proposals",
+        "INSERT INTO proposal_decisions SELECT * FROM proposal_decisions",
+        "INSERT INTO securities VALUES (gen_random_uuid(), 'X.SW', now())",
+        "UPDATE security_profiles SET name = 'other'",
+        "DELETE FROM security_profiles",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
     ] {

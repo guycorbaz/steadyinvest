@@ -135,6 +135,54 @@ pub(crate) async fn security(
         .await
 }
 
+/// Whether the security of `$id` (an SQL expression) is on the watchlist: followed, or studied and
+/// not removed there since its study (E03-REQ-12).
+macro_rules! listed_sql {
+    ($id:literal) => {
+        concat!(
+            "coalesce((SELECT kind = 'follow' OR t.created_at > e.happened_at \
+             FROM watchlist_events e LEFT JOIN studies t ON t.security_id = e.security_id \
+             WHERE e.security_id = ",
+            $id,
+            " ORDER BY e.happened_at DESC, e.id DESC LIMIT 1), \
+             EXISTS (SELECT FROM studies WHERE security_id = ",
+            $id,
+            "))"
+        )
+    };
+}
+pub(crate) use listed_sql;
+
+/// Whether this security is on the watchlist now.
+pub(crate) async fn listed(db: &mut PgConnection, id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(concat!("SELECT ", listed_sql!("$1")))
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
+/// Add a security to the watchlist (`follow`) or remove it there, with the member and the moment.
+pub(crate) async fn add_watch_event(
+    db: &mut PgConnection,
+    id: Uuid,
+    member: Uuid,
+    follow: bool,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO watchlist_events (id, security_id, member_id, kind, happened_at) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(id)
+    .bind(member)
+    .bind(if follow { "follow" } else { "remove" })
+    .bind(now.to_sqlx())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn insert_security(
     db: &mut PgConnection,
     symbol: &str,
@@ -430,7 +478,7 @@ async fn add_feed(
 }
 
 /// Add the profile when it differs from the latest one.
-async fn add_profile(
+pub(crate) async fn add_profile(
     db: &mut PgConnection,
     security: Uuid,
     profile: &Profile,
@@ -568,30 +616,10 @@ impl Store {
         let Some(id) = security(&mut tx, symbol).await? else {
             return Ok(WatchChange::UnknownSecurity);
         };
-        // A studied security is listed until someone removes it there (E03-REQ-12).
-        let listed: bool = sqlx::query_scalar(
-            "SELECT coalesce((SELECT kind = 'follow' OR t.created_at > e.happened_at \
-             FROM watchlist_events e LEFT JOIN studies t ON t.security_id = e.security_id \
-             WHERE e.security_id = $1 ORDER BY e.happened_at DESC, e.id DESC LIMIT 1), \
-             EXISTS (SELECT FROM studies WHERE security_id = $1))",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if listed == follow {
+        if listed(&mut tx, id).await? == follow {
             return Ok(WatchChange::Unchanged);
         }
-        sqlx::query(
-            "INSERT INTO watchlist_events (id, security_id, member_id, kind, happened_at) \
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(id)
-        .bind(member)
-        .bind(if follow { "follow" } else { "remove" })
-        .bind(now.to_sqlx())
-        .execute(&mut *tx)
-        .await?;
+        add_watch_event(&mut tx, id, member, follow, now).await?;
         tx.commit().await?;
         Ok(WatchChange::Done)
     }

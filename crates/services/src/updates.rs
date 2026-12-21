@@ -10,15 +10,15 @@ use rust_decimal::Decimal;
 use std::collections::BTreeSet;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use steadyinvest_ingestion::{
     IngestionError, InterimPeriod, PeriodCheck, Provider, ProviderError, SessionClose, ToCheck,
-    fetch_closes, fetch_rate_closes, fetch_splits, fetch_statements, subunit_major,
+    fetch_closes, fetch_company, fetch_rate_closes, fetch_splits, fetch_statements, subunit_major,
 };
 use steadyinvest_store::{
-    JobStore, NewFact, NewInterim, OpenSplit, RATE_QUOTE, RunLine, RunOutcome, RunSecurity,
-    StartedRun, StoreError, StoredRate,
+    JobStore, NewFact, NewInterim, OpenSplit, Profile, RATE_QUOTE, RunLine, RunOutcome,
+    RunSecurity, StartedRun, StoreError, StoredRate,
 };
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -527,6 +527,9 @@ struct Work {
     provider: Provider,
     key: Result<String, Cause>,
     services: Services,
+    /// The securities that this run described (E07-REQ-58): their statements came with the
+    /// description, and are not asked a second time.
+    described: Mutex<HashSet<Uuid>>,
 }
 
 impl Phases for Work {
@@ -552,6 +555,7 @@ impl Work {
         match phase {
             Phase::Splits => self.store_splits(security).await.map(|()| None),
             Phase::Prices => self.store_closes(security).await,
+            Phase::Statements if self.was_described(security) => Ok(None),
             Phase::Statements => self.store_statements(security).await.map(|()| None),
             Phase::Rates => Ok(None),
         }
@@ -689,9 +693,21 @@ impl Work {
         done
     }
 
+    fn was_described(&self, security: &RunSecurity) -> bool {
+        let described = self
+            .described
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        described.contains(&security.id)
+    }
+
     /// Read the split feed of one security with one request, and record its new entries
-    /// (E04-REQ-22 to 25).
+    /// (E04-REQ-22 to 25). A security that neither a fetch nor a study described is described
+    /// first, and its feed comes with it (E07-REQ-58).
     async fn store_splits(&self, security: &RunSecurity) -> Result<(), Cause> {
+        if security.quote_currency.is_none() {
+            return self.describe(security).await;
+        }
         let key = self.key.as_ref().map_err(|cause| *cause)?;
         let symbol = &security.symbol;
         let feed = fetch_splits(&self.provider, symbol, Some(key))
@@ -704,6 +720,60 @@ impl Work {
             .await
             .map_err(own_failure(self.run))?;
         Ok(())
+    }
+
+    /// Describe a followed security that no fetch described, such as an accepted candidate, with
+    /// the requests of "Fetch the company": fundamentals, daily prices and split feed, 12 calls in
+    /// the paced line and the budget of the run (E07-REQ-58). The job stores the feed, the profile,
+    /// the yearly facts and the interim periods; no price: the prices phase stores the closes as
+    /// traded. A symbol that EODHD does not know gets `unknown_ticker` (E07-REQ-85).
+    async fn describe(&self, security: &RunSecurity) -> Result<(), Cause> {
+        let key = self.key.as_ref().map_err(|cause| *cause)?;
+        let symbol = &security.symbol;
+        let company = fetch_company(&self.provider, symbol, Some(key))
+            .await
+            .map_err(|e| self.not_updated(symbol, key, &e))?;
+        let feed = crate::splits::to_store(company.splits());
+        let now = self.services.clock.now();
+        let today = provider_day(now);
+        let figures = |accepted: &[steadyinvest_store::FeedSplit]| {
+            let fetched = company
+                .canonical(&crate::splits::from_store(accepted), today)
+                .map_err(|e| NotStored::Cause(self.not_updated(symbol, key, &e)))?;
+            let profile = Profile {
+                name: fetched.company.name.clone(),
+                exchange: fetched.company.exchange.clone(),
+                quote_currency: fetched.native_currency.clone(),
+                statement_currency: fetched.statement_currency.clone(),
+                provider: fetched.provider.to_string(),
+                listing_subunit: fetched.listing_subunit.clone(),
+            };
+            let facts = crate::provider::facts(&fetched)
+                .into_iter()
+                .filter(|f| f.kind != "price")
+                .collect();
+            let interims = fetched.interim.iter().map(interim).collect();
+            Ok::<_, NotStored>((profile, facts, interims))
+        };
+        let tag = company.provider();
+        match self
+            .job
+            .record_description(self.run, symbol, &feed, tag, now, figures)
+            .await
+        {
+            Ok(true) => {
+                let mut described = self
+                    .described
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                described.insert(security.id);
+                Ok(())
+            }
+            // Gone between the list and now: only a failure of this side does that.
+            Ok(false) => Err(Cause::Server),
+            Err(NotStored::Database(e)) => Err(own_failure(self.run)(e)),
+            Err(NotStored::Cause(cause)) => Err(cause),
+        }
     }
 
     /// The cause of a failed request, after its details went to the log without the key.
@@ -724,6 +794,10 @@ impl Work {
     async fn store_closes(&self, security: &RunSecurity) -> Result<Brought, Cause> {
         let key = self.key.as_ref().map_err(|cause| *cause)?;
         let symbol = &security.symbol;
+        // Described by the splits phase of this run, which the list of this phase read again.
+        let Some(quote_currency) = security.quote_currency.clone() else {
+            return Err(Cause::Server);
+        };
         let subunit = security.listing_subunit.as_deref();
         if !security.fetched && steadyinvest_ingestion::ticker::hundredths_venue(symbol) {
             return Err(Cause::NoUnit);
@@ -748,7 +822,7 @@ impl Work {
                 kind: "price".to_string(),
                 period: c.session.to_string(),
                 value: c.close,
-                currency: security.quote_currency.clone(),
+                currency: quote_currency.clone(),
             })
             .collect();
         let now = self.services.clock.now();
@@ -1270,6 +1344,7 @@ impl Services {
             provider: self.provider_for_run(run, pause),
             key,
             services: self.clone(),
+            described: Mutex::default(),
         }
     }
 

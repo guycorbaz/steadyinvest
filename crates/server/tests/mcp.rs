@@ -154,20 +154,28 @@ async fn an_mcp_client_reads_what_the_api_reads() {
         .await;
     let url = serve(&here).await;
     let doc = steadyinvest_server::openapi();
-    let operations: Vec<(String, Value)> = doc["paths"]
+    // Every operation, with its method: GET for a read, POST for a proposal.
+    let operations: Vec<(String, String, Value)> = doc["paths"]
         .as_object()
         .unwrap()
         .iter()
-        .map(|(path, methods)| (path.clone(), methods["get"].clone()))
-        .filter(|(_, operation)| operation["operationId"] != "openapi")
+        .flat_map(|(path, methods)| {
+            let methods = methods.as_object().unwrap().clone();
+            methods
+                .into_iter()
+                .map(move |(method, operation)| (path.clone(), method, operation))
+        })
+        .filter(|(_, _, operation)| operation["operationId"] != "openapi")
         .collect();
     let names: BTreeSet<&str> = AgentFunction::ALL.iter().map(|f| f.name()).collect();
+    let reads = operations.iter().filter(|o| o.1 == "get").count();
 
     for key in [&here.key, &cleo, &anna] {
         let client = connect(&url, key).await;
         let info = client.peer_info().unwrap();
         let instructions = info.instructions.clone().unwrap();
         assert!(instructions.contains("An agent proposes and members decide"));
+        assert!(instructions.contains("A candidate carries no figure"));
         assert!(instructions.contains(agent_rules()));
         assert!(!instructions.contains(HOME) && !instructions.contains("127.0.0.1"));
         let server = info.server_info.clone().unwrap();
@@ -182,7 +190,7 @@ async fn an_mcp_client_reads_what_the_api_reads() {
         let listed: BTreeSet<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
         assert_eq!(listed, names);
         assert_eq!(tools.len(), operations.len());
-        for (path, operation) in &operations {
+        for (path, method, operation) in &operations {
             let name = operation["operationId"].as_str().unwrap();
             let tool = tools.iter().find(|t| t.name == name).unwrap();
             assert_eq!(
@@ -192,7 +200,20 @@ async fn an_mcp_client_reads_what_the_api_reads() {
             assert!(!tool.description.as_deref().unwrap_or("").is_empty());
             let schema = Value::Object((*tool.input_schema).clone());
             assert_eq!(schema["type"], "object");
+            assert_eq!(schema["additionalProperties"], false);
             let inputs: Vec<&Value> = operation["parameters"].as_array().unwrap().iter().collect();
+            let annotations = tool.annotations.clone().unwrap();
+            assert_eq!(annotations.destructive_hint, Some(false), "{name}");
+            if method == "post" {
+                // A proposal: the input of the tool is the body of the route, and it writes.
+                assert!(inputs.is_empty(), "{path}");
+                let body = &operation["requestBody"]["content"]["application/json"]["schema"];
+                assert_eq!(&schema, body, "{name}");
+                assert_eq!(annotations.read_only_hint, Some(false), "{name}");
+                assert_eq!(annotations.idempotent_hint, Some(false), "{name}");
+                continue;
+            }
+            assert_eq!(method, "get", "{path}");
             assert_eq!(
                 schema["required"].as_array().unwrap().len(),
                 inputs.len(),
@@ -209,9 +230,7 @@ async fn an_mcp_client_reads_what_the_api_reads() {
                     input["description"]
                 );
             }
-            let annotations = tool.annotations.clone().unwrap();
             assert_eq!(annotations.read_only_hint, Some(true), "{name}");
-            assert_eq!(annotations.destructive_hint, Some(false), "{name}");
 
             // The same answer as the route of the same function.
             let bearer = format!("Bearer {key}");
@@ -240,9 +259,129 @@ async fn an_mcp_client_reads_what_the_api_reads() {
     let (known, _) = here.log().await;
     let mut calls: Vec<&str> = known.iter().map(String::as_str).collect();
     calls.retain(|line| line.ends_with(" 200 -"));
-    let expected = 2 * operations.len();
+    let expected = 2 * reads;
     assert_eq!(calls.len(), expected, "the API and MCP: {known:?}");
     assert!(known.iter().all(|l| !l.starts_with("mcp ")), "{known:?}");
+    here.db.remove().await;
+}
+
+/// E07-REQ-44, 45, 12, 39, 63 — `propose_candidate` through MCP stores what the route stores and
+/// answers alike, with one line in the log, written with the proposal; a figure beside it is a tool
+/// error; a read-only key proposes nothing; no tool accepts. Nothing reaches the data provider.
+#[tokio::test]
+async fn an_agent_proposes_a_candidate_through_mcp_as_through_the_api() {
+    let (eodhd, seen) = counting_provider().await;
+    let here = Here::with_eodhd(&eodhd).await;
+    let (_, _, cleo) = here.member("Cleo", AccessLevel::ReadOnly).await;
+    let url = serve(&here).await;
+    let client = connect(&url, &here.key).await;
+    let candidate = |symbol: &str| {
+        json!({ "symbol": symbol, "company_name": "Roche Holding AG",
+            "text": "<script>alert(1)</script> **bold**",
+            "links": ["https://www.roche.com/"] })
+    };
+    let result = call(&client, "propose_candidate", candidate("ROG.SW"))
+        .await
+        .unwrap();
+    assert_eq!(result.is_error, Some(false), "{result:?}");
+    let by_mcp = text(&result);
+    assert_eq!(
+        (by_mcp["symbol"].as_str(), by_mcp["state"].as_str()),
+        (Some("ROG.SW"), Some("open"))
+    );
+    let bearer = here.bearer();
+    let by_api = here
+        .send(
+            "POST",
+            "/api/v1/proposals/candidates",
+            &[("authorization", &bearer)],
+            &candidate("NOVN.SW"),
+        )
+        .await;
+    assert_eq!(by_api.status.as_u16(), 200, "{}", by_api.body);
+    let fields = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(fields(&by_mcp), fields(&by_api.body));
+    assert_eq!(by_mcp["how_to_read"], by_api.body["how_to_read"]);
+
+    let mut with_price = candidate("UBSG.SW");
+    with_price["price"] = json!("25.10");
+    let refused = call(&client, "propose_candidate", with_price)
+        .await
+        .unwrap();
+    assert_eq!(refused.is_error, Some(true));
+    assert_eq!(text(&refused)["code"], "invalid_request");
+    assert_eq!(text(&refused)["params"], json!({ "input": "price" }));
+    let again = call(&client, "propose_candidate", candidate("rog.sw"))
+        .await
+        .unwrap();
+    assert_eq!(text(&again)["code"], "already_proposed");
+
+    // Its own proposals, as the route gives them.
+    let listed = call(&client, "list_my_proposals", json!({})).await.unwrap();
+    let route = here
+        .ask("GET", "/api/v1/proposals", &[("authorization", &bearer)])
+        .await;
+    assert_eq!(text(&listed), route.body);
+    assert_eq!(route.body["proposals"].as_array().unwrap().len(), 2);
+    for tool in ["accept_proposal", "reject_proposal", "decide_proposal"] {
+        let refused = call(&client, tool, json!({})).await;
+        assert!(matches!(refused, Err(ServiceError::McpError(_))), "{tool}");
+    }
+    client.cancel().await.unwrap();
+
+    let read_only = connect(&url, &cleo).await;
+    let refused = call(&read_only, "propose_candidate", candidate("ABBN.SW"))
+        .await
+        .unwrap();
+    assert_eq!(text(&refused)["code"], "not_allowed");
+    read_only.cancel().await.unwrap();
+    assert_eq!(seen.load(Ordering::SeqCst), 0, "no request to EODHD");
+
+    // One line for each call: the proposals wrote theirs, the gate added none.
+    let (known, _) = here.log().await;
+    assert_eq!(
+        known,
+        [
+            "mcp 200 not_found",
+            "mcp 200 not_found",
+            "mcp 200 not_found",
+            "list_my_proposals 200 -",
+            "list_my_proposals 200 -",
+            "propose_candidate 200 already_proposed",
+            "propose_candidate 200 invalid_request",
+            "propose_candidate 200 -",
+            "propose_candidate 200 -",
+        ]
+    );
+    here.db.remove().await;
+}
+
+/// Note of story 1 — without its line, no proposal: the agent is told that it failed.
+#[tokio::test]
+async fn a_proposal_without_its_line_fails_on_both_surfaces() {
+    let here = Here::new().await;
+    let url = serve(&here).await;
+    let client = connect(&url, &here.key).await;
+    let role = format!("{}_app", here.db.access.database);
+    here.db
+        .run_as_owner(&format!("REVOKE INSERT ON agent_requests FROM {role}"))
+        .await;
+    let candidate = json!({ "symbol": "ROG.SW", "company_name": "Roche",
+        "text": "Text.", "links": ["https://www.roche.com/"] });
+    let by_mcp = call(&client, "propose_candidate", candidate.clone()).await;
+    assert!(by_mcp.is_err(), "{by_mcp:?}");
+    let bearer = here.bearer();
+    let by_api = here
+        .send(
+            "POST",
+            "/api/v1/proposals/candidates",
+            &[("authorization", &bearer)],
+            &candidate,
+        )
+        .await;
+    assert_eq!(by_api.status.as_u16(), 500);
+    let page = here.services.proposals(&here.anna).await.unwrap();
+    assert!(page.lines.is_empty());
     here.db.remove().await;
 }
 

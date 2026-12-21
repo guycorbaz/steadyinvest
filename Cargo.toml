@@ -38,6 +38,8 @@ tokio = { version = "1.52", features = ["rt", "rt-multi-thread", "macros"] }
 # to reqwest's TLS.
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 serde = { version = "1", features = ["derive"] }
+# The source links of a candidate proposed by an agent: http or https only (epic 7, story 4).
+url = "2.5.9"
 serde_json = "1"
 thiserror = "2"
 proptest = "1"

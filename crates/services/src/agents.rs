@@ -7,6 +7,10 @@
 use crate::accounts::{checked_name, new_token};
 use crate::agent_reads::{NotesAnswer, StudiesAnswer, StudyAnswer};
 use crate::method_rules::MethodRules;
+use crate::proposals::{
+    COMPANY_NAME_MAX, Candidate, LINK_MAX, LINKS_MAX, PROPOSE_CANDIDATE, ProposalsAnswer,
+    ProposedAnswer, TEXT_MAX,
+};
 use crate::secret::sha256;
 use crate::{AccessLevel, Agent, Caller, Member, Permission, Refusal, Services};
 use jiff::{SignedDuration, Timestamp};
@@ -33,9 +37,10 @@ pub const REQUESTS_KEPT: i64 = 10_000;
 const PURGE_EVERY: u64 = 100;
 
 /// Everything that an agent may ask, the same list for `/api/v1` and `/mcp` (AD-15). Both surfaces
-/// offer each function by [`Self::name`] with [`Self::description`], [`Self::inputs`] and
+/// offer each function by [`Self::name`] with [`Self::description`], [`Self::input_schema`] and
 /// [`Self::answer_schema`], read what an agent sends with [`Self::call`], and run it with
-/// [`Services::agent_call`]: a surface decides nothing of its own.
+/// [`Services::agent_call`]: a surface decides nothing of its own. No function accepts or rejects
+/// a proposal, or writes anything but a proposal (INV-13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentFunction {
     WhoAmI,
@@ -43,31 +48,105 @@ pub enum AgentFunction {
     ReadStudy,
     ReadNotes,
     ReadMethodRules,
+    ProposeCandidate,
+    ListMyProposals,
 }
 
-/// A value that a function needs. Each one is the identifier of a study so far.
+/// What a value that a function needs holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputKind {
+    Uuid,
+    /// A ticker with the suffix of its exchange.
+    Symbol,
+    /// A text of 1 to `max` characters.
+    Text {
+        max: usize,
+    },
+    /// 1 to 10 `http` or `https` addresses.
+    Links,
+}
+
+/// A value that a function needs. A function that only reads takes its inputs in the address; one
+/// that proposes takes them in a JSON body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentInput {
     pub name: &'static str,
     pub description: &'static str,
-    /// As in a JSON schema.
-    pub format: &'static str,
+    pub kind: InputKind,
+}
+
+impl AgentInput {
+    /// Its JSON schema, the same in the OpenAPI description and in the MCP tool.
+    pub fn schema(&self) -> serde_json::Value {
+        use serde_json::json;
+        let mut schema = match self.kind {
+            InputKind::Uuid => json!({ "type": "string", "format": "uuid" }),
+            InputKind::Symbol => json!({
+                "type": "string",
+                "maxLength": crate::provider::TICKER_MAX,
+                "pattern": "^[A-Za-z0-9._-]+\\.[A-Za-z]+$",
+            }),
+            InputKind::Text { max } => {
+                json!({ "type": "string", "minLength": 1, "maxLength": max })
+            }
+            InputKind::Links => json!({
+                "type": "array",
+                "minItems": 1,
+                "maxItems": LINKS_MAX,
+                "items": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": LINK_MAX,
+                    "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
+                },
+            }),
+        };
+        schema["description"] = self.description.into();
+        schema
+    }
 }
 
 const STUDY_ID: AgentInput = AgentInput {
     name: "id",
     description: "The identifier of a study, as list_studies gives it.",
-    format: "uuid",
+    kind: InputKind::Uuid,
 };
 
+const CANDIDATE: [AgentInput; 4] = [
+    AgentInput {
+        name: "symbol",
+        description: "The ticker with the suffix of its exchange, as EODHD writes it, such as ROG.SW or AAPL.US.",
+        kind: InputKind::Symbol,
+    },
+    AgentInput {
+        name: "company_name",
+        description: "The name of the company, 1 to 200 characters.",
+        kind: InputKind::Text {
+            max: COMPANY_NAME_MAX,
+        },
+    },
+    AgentInput {
+        name: "text",
+        description: "Why the club may want to study this company, 1 to 4000 characters of plain text. Members read it as written, marked as the agent's text. Put no figure in place of a source: a figure found on the Internet never enters a study.",
+        kind: InputKind::Text { max: TEXT_MAX },
+    },
+    AgentInput {
+        name: "links",
+        description: "The sources of the text: 1 to 10 http or https addresses.",
+        kind: InputKind::Links,
+    },
+];
+
 /// What an agent asks, its inputs read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentCall {
     WhoAmI,
     ListStudies,
     ReadStudy(Uuid),
     ReadNotes(Uuid),
     ReadMethodRules,
+    ProposeCandidate(Candidate),
+    ListMyProposals,
 }
 
 /// What a function answers: one typed document, its fields in the order that reads best.
@@ -79,6 +158,16 @@ pub enum AgentReading {
     Study(Box<StudyAnswer>),
     Notes(NotesAnswer),
     MethodRules(MethodRules),
+    Proposed(ProposedAnswer),
+    Proposals(ProposalsAnswer),
+}
+
+impl AgentReading {
+    /// Whether its function wrote the line of its request itself, with what it stored, in one
+    /// transaction: the gate then writes no second one (note of story 1).
+    pub fn recorded(&self) -> bool {
+        matches!(self, Self::Proposed(_))
+    }
 }
 
 /// The schemas that a document refers to, by name, in JSON.
@@ -138,12 +227,14 @@ fn lift_descriptions(value: &mut serde_json::Value) {
 }
 
 impl AgentFunction {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::WhoAmI,
         Self::ListStudies,
         Self::ReadStudy,
         Self::ReadNotes,
         Self::ReadMethodRules,
+        Self::ProposeCandidate,
+        Self::ListMyProposals,
     ];
 
     pub fn name(self) -> &'static str {
@@ -153,6 +244,8 @@ impl AgentFunction {
             Self::ReadStudy => "read_study",
             Self::ReadNotes => "read_notes",
             Self::ReadMethodRules => "read_method_rules",
+            Self::ProposeCandidate => PROPOSE_CANDIDATE,
+            Self::ListMyProposals => "list_my_proposals",
         }
     }
 
@@ -174,22 +267,62 @@ impl AgentFunction {
             Self::ReadMethodRules => {
                 "Gives the rules of the NAIC method that steadyinvest applies: formulas, zones, warnings and what a validation needs, with the pages of the SSG Handbook. Read it before you interpret a study."
             }
+            Self::ProposeCandidate => {
+                "Proposes a company that the club may want to study: its symbol, its name, your text and the links to your sources. A candidate carries no figure: no price, ratio or other number as a field. Members see it on their Proposals page and accept it onto the watchlist or reject it; steadyinvest asks the data provider nothing for it. Needs a key of a member who works on studies; at most 50 open proposals for each key, and one open proposal for each symbol."
+            }
+            Self::ListMyProposals => {
+                "Lists the proposals of this key, open ones first, with what members decided: accepted or rejected, by whom and when."
+            }
+        }
+    }
+
+    /// Whether it writes: it then takes its inputs in a JSON body, and is never repeated without
+    /// effect. Only proposals are written (INV-13).
+    pub fn writes(self) -> bool {
+        match self {
+            Self::ProposeCandidate => true,
+            Self::WhoAmI
+            | Self::ListStudies
+            | Self::ReadStudy
+            | Self::ReadNotes
+            | Self::ReadMethodRules
+            | Self::ListMyProposals => false,
         }
     }
 
     pub fn inputs(self) -> &'static [AgentInput] {
         match self {
             Self::ReadStudy | Self::ReadNotes => &[STUDY_ID],
-            Self::WhoAmI | Self::ListStudies | Self::ReadMethodRules => &[],
+            Self::ProposeCandidate => &CANDIDATE,
+            Self::WhoAmI | Self::ListStudies | Self::ReadMethodRules | Self::ListMyProposals => &[],
         }
+    }
+
+    /// The JSON schema of all its inputs together: the body of a function that writes, and the
+    /// input of its MCP tool. Every input is required, and no other is read.
+    pub fn input_schema(self) -> serde_json::Value {
+        let mut properties = serde_json::Map::new();
+        for input in self.inputs() {
+            properties.insert(input.name.to_string(), input.schema());
+        }
+        let required: Vec<&str> = self.inputs().iter().map(|i| i.name).collect();
+        serde_json::json!({
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": false,
+        })
     }
 
     fn needs(self) -> Permission {
         match self {
             Self::WhoAmI => Permission::KnowOneself,
-            Self::ListStudies | Self::ReadStudy | Self::ReadNotes | Self::ReadMethodRules => {
-                Permission::ReadStudies
-            }
+            Self::ListStudies
+            | Self::ReadStudy
+            | Self::ReadNotes
+            | Self::ReadMethodRules
+            | Self::ListMyProposals => Permission::ReadStudies,
+            Self::ProposeCandidate => Permission::Propose,
         }
     }
 
@@ -201,13 +334,33 @@ impl AgentFunction {
             Self::ReadStudy => schema_of::<StudyAnswer>(named),
             Self::ReadNotes => schema_of::<NotesAnswer>(named),
             Self::ReadMethodRules => schema_of::<MethodRules>(named),
+            Self::ProposeCandidate => schema_of::<ProposedAnswer>(named),
+            Self::ListMyProposals => schema_of::<ProposalsAnswer>(named),
         }
     }
 
-    /// Read the inputs, given by name as an agent sent them.
-    pub fn call<'a>(self, given: impl Fn(&str) -> Option<&'a str>) -> Result<AgentCall, Refusal> {
+    /// Read the inputs, given by name as an agent sent them: an input that the function does not
+    /// take is refused, never ignored, so that no figure slips in beside a candidate (E07-REQ-45).
+    pub fn call(
+        self,
+        given: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<AgentCall, Refusal> {
+        if let Some(other) = given
+            .keys()
+            .find(|name| !self.inputs().iter().any(|i| i.name == name.as_str()))
+        {
+            return Err(Refusal::UnknownInput {
+                name: other.chars().take(INPUT_NAME_SHOWN).collect(),
+            });
+        }
+        let text = |input: &AgentInput| {
+            given
+                .get(input.name)
+                .and_then(serde_json::Value::as_str)
+                .ok_or(Refusal::InvalidInput { name: input.name })
+        };
         let study = || {
-            let id = given(STUDY_ID.name).and_then(|id| Uuid::try_parse(id).ok());
+            let id = text(&STUDY_ID).ok().and_then(|id| Uuid::try_parse(id).ok());
             id.ok_or(Refusal::InvalidInput {
                 name: STUDY_ID.name,
             })
@@ -218,9 +371,31 @@ impl AgentFunction {
             Self::ReadStudy => AgentCall::ReadStudy(study()?),
             Self::ReadNotes => AgentCall::ReadNotes(study()?),
             Self::ReadMethodRules => AgentCall::ReadMethodRules,
+            Self::ListMyProposals => AgentCall::ListMyProposals,
+            Self::ProposeCandidate => {
+                let [symbol, company_name, text_input, links] = &CANDIDATE;
+                let links = given
+                    .get(links.name)
+                    .and_then(serde_json::Value::as_array)
+                    .and_then(|all| {
+                        all.iter()
+                            .map(|l| l.as_str().map(str::to_string))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .ok_or(Refusal::InvalidInput { name: links.name })?;
+                AgentCall::ProposeCandidate(Candidate {
+                    symbol: text(symbol)?.to_string(),
+                    company_name: text(company_name)?.to_string(),
+                    text: text(text_input)?.to_string(),
+                    links,
+                })
+            }
         })
     }
 }
+
+/// The characters of an unknown input that a refusal repeats.
+const INPUT_NAME_SHOWN: usize = 64;
 
 /// A new key: its value is given once, to whoever created it. The database holds only its hash.
 pub struct NewKey {
@@ -506,6 +681,12 @@ impl Services {
                 refusal: answer.refusal.map(str::to_string),
             })
             .await?;
+        self.after_agent_line(key).await;
+        Ok(())
+    }
+
+    /// Count a line of the log of `key`, and remove its older lines now and then.
+    pub(crate) async fn after_agent_line(&self, key: Option<Uuid>) {
         let lines = {
             let mut recorded = self.recorded.lock().unwrap_or_else(PoisonError::into_inner);
             let lines = recorded.entry(key).or_default();
@@ -518,7 +699,6 @@ impl Services {
                 tracing::warn!(error = %e, "the log of the agents is not purged");
             }
         }
-        Ok(())
     }
 
     /// Run what an agent asks (E07-REQ-22 to 27, 35): the commands of the web application, with
@@ -543,6 +723,13 @@ impl Services {
                 .await
                 .map(|n| AgentReading::Notes(NotesAnswer::of(id, n))),
             AgentCall::ReadMethodRules => self.method_rules(caller).map(AgentReading::MethodRules),
+            AgentCall::ProposeCandidate(candidate) => self
+                .propose_candidate(caller, &candidate)
+                .await
+                .map(AgentReading::Proposed),
+            AgentCall::ListMyProposals => {
+                self.my_proposals(caller).await.map(AgentReading::Proposals)
+            }
         };
         read.map_err(|refusal| match refusal {
             Refusal::UnknownStudy => Refusal::NotFound,

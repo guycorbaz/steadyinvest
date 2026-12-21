@@ -2,16 +2,18 @@
 //! stands before both, and records every request that passes or not.
 
 use crate::answers::{Answer, RefusalCode};
-use crate::mcp::{LARGEST_MESSAGE, MCP_NAME, ToolRefusal};
+use crate::mcp::{LARGEST_MESSAGE, MCP_NAME, ToolOutcome};
 use crate::routes::{Reply, Shared, header};
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, MatchedPath, RawPathParams, Request, State};
 use axum::http::Method;
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, any, get};
+use axum::routing::{MethodRouter, any, get, post};
 use axum::{Json, Router};
+use serde_json::{Map, Value};
 use std::borrow::Cow;
 use std::time::Duration;
 use steadyinvest_services::{AgentAnswer, AgentFunction, AgentReading, Caller, KEY_MARK, Refusal};
@@ -20,7 +22,8 @@ use tracing::Instrument;
 pub(crate) const API: &str = "/api/v1";
 pub(crate) const MCP: &str = "/mcp";
 
-/// The address of each function on `/api/v1`. Its inputs are the parameters of the path.
+/// The address of each function on `/api/v1`. A function that reads takes its inputs in the path,
+/// with GET; one that writes takes them in a JSON body, with POST ([`AgentFunction::writes`]).
 pub(crate) fn path(function: AgentFunction) -> &'static str {
     match function {
         AgentFunction::WhoAmI => "/api/v1/who-am-i",
@@ -28,7 +31,33 @@ pub(crate) fn path(function: AgentFunction) -> &'static str {
         AgentFunction::ReadStudy => "/api/v1/studies/{id}",
         AgentFunction::ReadNotes => "/api/v1/studies/{id}/notes",
         AgentFunction::ReadMethodRules => "/api/v1/method-rules",
+        AgentFunction::ProposeCandidate => "/api/v1/proposals/candidates",
+        AgentFunction::ListMyProposals => "/api/v1/proposals",
     }
+}
+
+/// The method of a function's address.
+pub(crate) fn method(function: AgentFunction) -> Method {
+    if function.writes() {
+        Method::POST
+    } else {
+        Method::GET
+    }
+}
+
+/// Beside the answer of a function that wrote the line of its request itself, in the transaction of
+/// what it stored: the gate writes no second one (note of story 1).
+#[derive(Clone, Copy)]
+pub(crate) struct Recorded;
+
+/// The answer of a function, marked when it recorded its request itself.
+fn reading(read: AgentReading) -> Response {
+    let recorded = read.recorded();
+    let mut response = Json(read).into_response();
+    if recorded {
+        response.extensions_mut().insert(Recorded);
+    }
+    response
 }
 
 /// The description of `/api/v1` (E07-REQ-33): it holds no data, and no key is asked for it.
@@ -36,20 +65,33 @@ pub(crate) const OPENAPI: &str = "/api/v1/openapi.json";
 /// Its name in the log of the agents.
 const OPENAPI_NAME: &str = "openapi";
 
-/// Each function, read from its address and answered (E07-REQ-35): the services decide everything.
+/// Each function, read from its address or its body and answered (E07-REQ-35): the services decide
+/// everything.
 fn answer(function: AgentFunction) -> MethodRouter<Shared> {
+    if function.writes() {
+        return post(
+            async move |State(shared): State<Shared>,
+                        Extension(caller): Extension<Caller>,
+                        sent: Result<Json<Map<String, Value>>, JsonRejection>|
+                        -> Reply<Response> {
+                let Json(given) = sent.map_err(|_| Refusal::InvalidInput { name: "body" })?;
+                let call = function.call(&given)?;
+                Ok(reading(shared.services.agent_call(&caller, call).await?))
+            },
+        );
+    }
     get(
         async move |State(shared): State<Shared>,
                     Extension(caller): Extension<Caller>,
                     params: Result<RawPathParams, _>|
-                    -> Reply<Json<AgentReading>> {
+                    -> Reply<Response> {
             let params = params.map_err(|_| Refusal::InvalidInput { name: "path" })?;
-            let call = function.call(|name| {
-                params
-                    .iter()
-                    .find_map(|(key, value)| (key == name).then_some(value))
-            })?;
-            Ok(Json(shared.services.agent_call(&caller, call).await?))
+            let given = params
+                .iter()
+                .map(|(key, value)| (key.to_string(), Value::String(value.to_string())))
+                .collect();
+            let call = function.call(&given)?;
+            Ok(reading(shared.services.agent_call(&caller, call).await?))
         },
     )
 }
@@ -236,13 +278,13 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
                         Message::Protocol => quiet = true,
                         Message::Tool(called) => {
                             function = Some(called);
-                            let refusal = ToolRefusal::default();
+                            let outcome = ToolOutcome::default();
                             // rmcp answers a tool that it does not list before any of ours runs.
                             if called == MCP_NAME {
-                                refusal.set("not_found");
+                                outcome.refuse("not_found");
                             }
-                            request.extensions_mut().insert(refusal.clone());
-                            tool = Some(refusal);
+                            request.extensions_mut().insert(outcome.clone());
+                            tool = Some(outcome);
                         }
                         Message::Other => {}
                     }
@@ -268,8 +310,14 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
         }
     };
     let refusal = response.extensions().get::<RefusalCode>().map(|c| c.0);
-    let refusal = refusal.or_else(|| tool.and_then(|t| t.get()));
+    let refusal = refusal.or_else(|| tool.as_ref().and_then(ToolOutcome::refusal));
     if quiet && response.status().is_success() {
+        return Ok(response);
+    }
+    // Its function wrote the line with what it stored, in one transaction.
+    let recorded = response.extensions().get::<Recorded>().is_some()
+        || tool.as_ref().is_some_and(ToolOutcome::recorded);
+    if recorded && response.status().is_success() {
         return Ok(response);
     }
     let answer = AgentAnswer {

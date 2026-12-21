@@ -68,6 +68,26 @@ fn moment(row: &sqlx::postgres::PgRow, column: &str) -> Result<Timestamp, sqlx::
     Ok(at.to_jiff())
 }
 
+/// One line of the log, in the transaction of the function that wrote, when it wrote.
+pub(crate) async fn add_agent_request(
+    db: &mut sqlx::PgConnection,
+    request: &AgentRequest,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO agent_requests (id, key_id, function, requested_at, status, refusal) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(request.key)
+    .bind(&request.function)
+    .bind(request.at.to_sqlx())
+    .bind(i32::from(request.status))
+    .bind(&request.refusal)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 impl Store {
     pub async fn add_agent_key(
         &self,
@@ -191,19 +211,8 @@ impl Store {
     }
 
     pub async fn record_agent_request(&self, request: &AgentRequest) -> Result<(), StoreError> {
-        sqlx::query(
-            "INSERT INTO agent_requests (id, key_id, function, requested_at, status, refusal) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(request.key)
-        .bind(&request.function)
-        .bind(request.at.to_sqlx())
-        .bind(i32::from(request.status))
-        .bind(&request.refusal)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        let mut db = self.pool.acquire().await?;
+        Ok(add_agent_request(&mut db, request).await?)
     }
 
     /// Keep the latest `kept` requests of a key, or of those without a known key. The index gives

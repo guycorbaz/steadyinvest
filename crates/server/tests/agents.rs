@@ -18,14 +18,21 @@ async fn a_key_says_who_it_is_until_it_is_revoked() {
         me.body,
         json!({ "key": "Claude laptop", "member": "Ben", "access_level": "studies",
             "functions": ["who_am_i", "list_studies", "read_study", "read_notes",
-                "read_method_rules"] })
+                "read_method_rules", "propose_candidate", "list_my_proposals"] })
     );
     assert_eq!(me.headers["cache-control"], "no-store");
     here.services
         .set_access_level(&here.anna, here.ben, AccessLevel::ReadOnly)
         .await
         .unwrap();
-    assert_eq!(here.who().await.body["access_level"], "read_only");
+    let me = here.who().await;
+    assert_eq!(me.body["access_level"], "read_only");
+    // E07-REQ-12 — a read-only member's key proposes nothing.
+    assert!(
+        !me.body["functions"]
+            .to_string()
+            .contains("propose_candidate")
+    );
 
     let revoke = format!("/app/agent-keys/{}/revocation", here.key_id);
     let signed = [("cookie", here.session.as_str()), ("origin", HOME)];

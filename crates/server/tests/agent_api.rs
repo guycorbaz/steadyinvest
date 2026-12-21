@@ -1063,6 +1063,17 @@ async fn the_description_lists_every_route_and_no_other() {
     let id = Uuid::now_v7().to_string();
     for path in &described {
         let methods = doc["paths"][path].as_object().unwrap();
+        if methods.contains_key("post") {
+            // A proposal takes a body: an empty one names the first input that it lacks.
+            assert_eq!(methods.keys().collect::<Vec<_>>(), ["post"], "{path}");
+            let got = here
+                .send("POST", path, &[("authorization", &bearer)], &json!({}))
+                .await;
+            assert_eq!(got.refusal(), (400, "invalid_request"), "{path}");
+            let got = here.ask("GET", path, &[("authorization", &bearer)]).await;
+            assert_eq!(got.refusal(), (405, "not_found"), "{path}");
+            continue;
+        }
         assert_eq!(methods.keys().collect::<Vec<_>>(), ["get"], "{path}");
         let got = here
             .ask(
@@ -1102,6 +1113,36 @@ async fn the_answers_and_the_description_hold_the_same_fields() {
         assert!(schema.is_object(), "{template}");
         walk(schemas, schema, &answer, &path, &mut met);
     }
+    // A proposal, and the proposals of the key after one decision (story 4).
+    let bearer = f.here.bearer();
+    let candidate = json!({ "symbol": "ROG.SW", "company_name": "Roche Holding AG",
+        "text": "Text.", "links": ["https://www.roche.com/"] });
+    let path = "/api/v1/proposals/candidates";
+    let proposed = f
+        .here
+        .send("POST", path, &[("authorization", &bearer)], &candidate)
+        .await;
+    assert_eq!(proposed.status.as_u16(), 200, "{}", proposed.body);
+    let schema =
+        &doc["paths"][path]["post"]["responses"]["200"]["content"]["application/json"]["schema"];
+    walk(schemas, schema, &proposed.body, path, &mut met);
+    let id: Uuid = proposed.body["id"].as_str().unwrap().parse().unwrap();
+    let decision = steadyinvest_services::ProposalDecision::Reject;
+    f.here
+        .services
+        .decide_proposal(&f.here.anna, id, decision)
+        .await
+        .unwrap();
+    let open = json!({ "symbol": "NOVN.SW", "company_name": "Novartis AG",
+        "text": "Text.", "links": ["https://www.novartis.com/"] });
+    f.here
+        .send("POST", path, &[("authorization", &bearer)], &open)
+        .await;
+    let path = "/api/v1/proposals";
+    let listed = f.here.ask("GET", path, &[("authorization", &bearer)]).await;
+    let schema =
+        &doc["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"];
+    walk(schemas, schema, &listed.body, path, &mut met);
     let refusal = f
         .here
         .ask(

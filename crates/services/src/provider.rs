@@ -12,7 +12,7 @@ use steadyinvest_store::{Fact, FeedSplit, NewFact, Profile, WatchChange, WatchLi
 
 /// A key holds letters, digits, dots, hyphens and underscores: it goes into a request address.
 const KEY_MAX: usize = 200;
-const TICKER_MAX: usize = 30;
+pub(crate) const TICKER_MAX: usize = 30;
 /// Shorter than the 30 seconds the server gives a request (`server::routes::REQUEST_WAIT`).
 const FETCH_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 
