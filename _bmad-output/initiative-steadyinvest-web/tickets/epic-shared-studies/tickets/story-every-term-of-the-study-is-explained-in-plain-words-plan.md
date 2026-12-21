@@ -11,7 +11,7 @@ risk: medium
 review: none
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
   - docs/method/ssg-method-spec-v1.md
@@ -94,6 +94,17 @@ context:
 ## Review Triage Log
 
 - Review pinned `none` by the lead's mandate: the lead runs the independent review of PR #340. No lens ran.
+- Review pass 1 (lead, independent review of PR #340 at bfc13f1): no important defect; minor points, all fixed:
+
+| # | Finding | Verdict | Fix |
+|---|---------|---------|-----|
+| 1 | Hidden full form spoken at every abbreviation; also in headers and the P/E chart | low | `TermsScope` per section (folded or not): spoken at the first occurrence only; `speak={false}` in §3 headers and the P/E chart; the title kept everywhere for the pointer (NVDA and VoiceOver ignore it, JAWS reads it only with « expand abbreviations »), stated in `Terms.svelte` and the screens document; `terms.test.ts` |
+| 2 | Bubble group without a name; « Glossary » in a column name | low | `aria-label` « Help: <field> »; the column keeps its `aria-labelledby` name, checked with an open bubble in the browser test |
+| 3 | LaTeX escaping could escape its own backslashes; dead « %» rule | low | one pass over each special character; rule removed; unit test |
+| 4 | Suspicious-figure definition vague | low | EN/FR say: « Exact » clears it (a missing figure: the year leaves the lines, as an exclusion by hand); a corrected value clears it only if no check flags it, otherwise it stays suspicious and blocks until « Exact » (`validation.rs` l.281–291, `entry.rs` typed facts untagged, `CheckPanel.svelte` « Still unusual ») — behaviour unchanged |
+| 5 | French: « avant impôt », split title, ten-years sentence | low | fixed; « rendement des capitaux propres » as in section 2; ten-years sentence with the 1998 example, EN too; appendix regenerated |
+| 6 | Screens: glossary links and page | low | « Built (story 3.12) » paragraph in section 3 |
+| 7 | Tests: Tab out of the link, English glossary, click from a hover, « ; » as a sentence end | low | three browser checks added; the spelled-out check now uses whole sentences |
 
 ## Design Notes
 
