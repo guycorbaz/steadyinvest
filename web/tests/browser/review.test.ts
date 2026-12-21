@@ -95,8 +95,8 @@ test.afterEach(async ({ browser }) => {
 });
 
 test('a member applies the new data line by line and confirms each judgment', async ({ page }) => {
-	// Two fetches and two runs, one second apart, and some forty entries.
-	test.setTimeout(240_000);
+	// Two fetches, a run and some forty entries; the cleanup after the test shares this time.
+	test.setTimeout(480_000);
 	failOnErrors(page);
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
@@ -200,7 +200,7 @@ test('a member applies the new data line by line and confirms each judgment', as
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 
 	// E04-REQ-83 — the history names each step and its author.
-	await page.getByRole('button', { name: 'Historique' }).click();
+	await page.getByRole('button', { name: 'Historique', exact: true }).click();
 	const history = page.getByRole('table', { name: 'Historique' });
 	await expect(history.getByRole('row', { name: /Valeur appliquée : Ventes 2026/ })).toContainText(
 		'Anna'
