@@ -232,3 +232,35 @@ async fn a_waiting_split_is_no_failed_update() {
     assert_eq!(study_json(&view)["last_update"], serde_json::Value::Null);
     here.db.remove().await;
 }
+
+/// E04-REQ-42 — a security fetched by a member, then updated alone while EODHD does not answer:
+/// its line says why.
+#[tokio::test]
+async fn a_fetched_security_updated_alone_says_why() {
+    let here = here().await.with_key().await;
+    let fundamentals = fundamentals("Example Foods SA", "CHF", "900");
+    here.eodhd.serve("A.SW", fundamentals, bars("84.50"));
+    here.services.look_up(&here.anna, "A.SW").await.unwrap();
+    let request = steadyinvest_services::StudyRequest {
+        ticker: "A.SW".to_string(),
+        empty: false,
+        currency: None,
+        company_name: None,
+    };
+    here.services
+        .create_study(&here.anna, &request)
+        .await
+        .unwrap();
+    here.clock.advance(SignedDuration::from_mins(1));
+    here.eodhd.drop_connection("A.SW");
+    let one = here.services.update_one(&here.anna, "A.SW").await.unwrap();
+    assert!(
+        matches!(one, steadyinvest_services::OneUpdate::Failed { .. }),
+        "{one:?}"
+    );
+    assert_eq!(
+        updates(&here).await["A.SW"].failed,
+        failure("network", false)
+    );
+    here.db.remove().await;
+}
