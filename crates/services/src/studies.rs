@@ -659,17 +659,27 @@ impl Services {
             None => years.clone(),
         };
         let mut price = latest(&stored.facts, "price");
+        let mut trailing_eps = latest(&stored.facts, "trailing_eps");
         // A close is stored as traded: one older than a split in use is on the old shares, and
-        // reads on the new ones (story 8). An earlier revision reads the price of its time as it
-        // was, beside the judgments of its time.
-        if let (Some(p), Reading::Present | Reading::Preview) = (price.as_mut(), reading) {
+        // reads on the new ones (story 8). So does a trailing EPS stored before the day of a split
+        // in use: the provider gave it on the old shares; one fetched later, by the confirmation or
+        // after it, is the provider's on the new ones (review of #335). An earlier revision reads
+        // them as they were, beside the judgments of its time.
+        if let Reading::Present | Reading::Preview = reading {
             let splits = self.store.splits_in_use(&stored.symbol, now).await?;
-            let factor = crate::rescale::after_day(&splits, &p.period);
-            p.value = factor
-                .and_then(|f| crate::rescale::rescale(p.value, f))
-                .ok_or_else(|| Refusal::Internal("a price does not fit".to_string()))?;
+            let on_new_shares = |value: rust_decimal::Decimal, day: &str| {
+                crate::rescale::after_day(&splits, day)
+                    .and_then(|f| crate::rescale::rescale(value, f))
+                    .ok_or_else(|| Refusal::Internal("a per-share figure does not fit".to_string()))
+            };
+            if let Some(p) = price.as_mut() {
+                p.value = on_new_shares(p.value, &p.period)?;
+            }
+            if let Some(t) = trailing_eps.as_mut() {
+                let seen = t.first_seen_at.to_string();
+                t.value = on_new_shares(t.value, seen.get(..10).unwrap_or(&seen))?;
+            }
         }
-        let trailing_eps = latest(&stored.facts, "trailing_eps");
         let days = self.days().await?;
         let today = days.of(now);
         let price_stale = price
