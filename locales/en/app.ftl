@@ -641,6 +641,7 @@ error-invalid-entry = This entry does not fit the study. Reload the page.
 error-invalid-number = Type a number, with a point or a comma for the decimals.
 error-rationale-too-long = The rationale can have at most { $max } characters.
 error-nothing-to-undo = No entry of yours in this editing session is left to undo.
+error-outside-window = Only the last ten fiscal years are studied; this year is before them.
 error-checked-cell = This figure is checked (✓). Clear the ✓ first: the figure is then to review and can be typed.
 
 # One editor at a time (epic 3, story 4)
@@ -897,6 +898,7 @@ typed-summary = { $count ->
 check-still = Still unusual: confirm it with « Exact » if the value is right.
 typed-summary-many = { $count } figures typed by hand.
 typed-see-list = See the list
+typed-outside = outside the ten years, not used
 typed-item = { $figure } { $year } ({ $author })
 typed-by = Typed by { $author } on { $date }.
 typed-replaces = It replaces { $value } from EODHD.

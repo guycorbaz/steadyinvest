@@ -675,7 +675,16 @@
 		}
 	}
 
+	/** « Add a year » offers no year before the ten years of the study (review pass 2 of story
+	 * 3.10): a figure typed there would never be seen. The reason stands beside the button. */
+	const yearTooEarly = $derived.by(() => {
+		const year = Number(newYear);
+		const first = study?.first_year ?? null;
+		return first !== null && /^\d{4}$/.test(newYear.trim()) && year < first;
+	});
+
 	function addYear() {
+		if (yearTooEarly) return;
 		const year = Number(newYear);
 		if (Number.isInteger(year) && year >= 1900 && year <= 2200) {
 			extraYears = [...extraYears, year];
@@ -922,7 +931,8 @@
 	const td = 'px-2 py-1 text-right tabular-nums';
 </script>
 
-<svelte:window onkeydown={pageKey} oninput={pageInput} />
+<!-- The tooltip of a typed figure closes when the page or the table scrolls (review pass 2). -->
+<svelte:window onkeydown={pageKey} oninput={pageInput} onscrollcapture={() => (tip = null)} />
 
 <!-- Screens, section 6 — every draggable line has a labelled number field beside its chart: drag
      and type stay in step (E03-REQ-85). -->
@@ -1107,11 +1117,12 @@
 		<!-- E03-REQ-141 — the figures typed by hand, each leading to its cell. -->
 		{#snippet typedLinks(list: server.TypedFigure[])}
 			{#each list as typed, i (`${typed.year}:${typed.figure}`)}
-				<button
-					type="button"
-					class="text-primary underline underline-offset-4"
-					onclick={() => goToTyped(typed)}>{typedItem(typed)}</button
-				>{#if i < list.length - 1}<span aria-hidden="true">·</span>{/if}
+				{#if typed.outside}<span data-typed-outside>{typedItem(typed)}</span
+					>{:else}<button
+						type="button"
+						class="text-primary underline underline-offset-4"
+						onclick={() => goToTyped(typed)}>{typedItem(typed)}</button
+					>{/if}{#if i < list.length - 1}<span aria-hidden="true">·</span>{/if}
 			{/each}
 		{/snippet}
 		{#if study.typed.length > TYPED_INLINE}
@@ -1812,13 +1823,12 @@
 										class="w-24 rounded border border-field px-2 py-1"
 									/>
 								</label>
-								<button
-									type="button"
+								<Button
+									class="px-3 py-1"
+									label={t('study-add-year')}
+									reason={yearTooEarly ? t('error-outside-window') : null}
 									onclick={addYear}
-									class="button px-3 py-1"
-								>
-									{t('study-add-year')}
-								</button>
+								/>
 							</div>
 						{/if}
 						{#if rows.length > 0}

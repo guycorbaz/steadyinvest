@@ -11,7 +11,7 @@ risk: high
 review: none
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 1
+review_loop_iteration: 2
 context:
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
   - docs/method/ssg-method-spec-v1.md
@@ -103,6 +103,10 @@ Pass 1 (2026-12-21, independent reviews run by the lead on 0c797a1), all accepte
 - Tint: neutral grey #e7e5e4 instead of amber.
 - E03-REQ-137: phone not applicable (E03-REQ-116), story and epic amended.
 - Tests added: browser `window.test.ts` (constructed TENY.SW: 2015–2024, empty 2021 row), N to the suspicious figure, « Exact » on a missing figure; services `the_window_moves_only_when_a_member_applies_a_new_year` (MOVE.SW).
+
+Pass 2 (2026-12-21, lead's final check of e1d881c):
+- Important, lead decision: a figure typed before the ten years was stored, pinned and never seen. The server now refuses it, `outside_window` (« Only the last ten fiscal years are studied; this year is before them. »). Sales and EPS may still go back to ten years before the window's end, since they move its start; other figures, not before the window's first year; a later year is accepted and moves the window. « Add a year » offers no year before `first_year` and says why beside its button. Typed facts already outside the window are listed on the typed line as « outside the ten years, not used ». Tests: `trusted.rs` (refusal of 2003, listing of 24 typed facts outside), unit `figures.test.ts`, browser `window.test.ts`.
+- Minor: the typed-figure tooltip closes when the page or the table scrolls.
 
 ## Design Notes
 

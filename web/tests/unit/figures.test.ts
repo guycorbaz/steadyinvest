@@ -38,7 +38,17 @@ test('a suspicious figure says why, with the sign of its change', () => {
 
 test('a figure typed by hand is named with its year and its author', () => {
 	useLanguage('en');
-	expect(strip(typedItem({ figure: 'sales', year: 2019, author: 'Anna', at: '2026-12-21T10:00:00Z' }))).toBe(
+	const at = '2026-12-21T10:00:00Z';
+	expect(strip(typedItem({ figure: 'sales', year: 2019, author: 'Anna', at, outside: false }))).toBe(
 		'Sales 2019 (Anna)'
 	);
+	// Outside the ten years: listed, said not used (review pass 2 of story 3.10).
+	expect(strip(typedItem({ figure: 'sales', year: 2012, author: 'Anna', at, outside: true }))).toBe(
+		'Sales 2012 (Anna), outside the ten years, not used'
+	);
+	useLanguage('fr');
+	expect(strip(typedItem({ figure: 'sales', year: 2012, author: 'Anna', at, outside: true }))).toBe(
+		'Ventes 2012 (Anna), hors des dix ans, non utilisé'
+	);
+	useLanguage('en');
 });

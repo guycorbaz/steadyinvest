@@ -394,7 +394,14 @@ export type SuspiciousReason =
 /** A figure that a check flags and that no member checked yet (E03-REQ-131). */
 export type Suspicious = SuspiciousReason & { figure: YearlyKind; year: number };
 /** A figure typed by hand in the window (E03-REQ-141). */
-export type TypedFigure = { figure: YearlyKind; year: number; author: string | null; at: string };
+export type TypedFigure = {
+	figure: YearlyKind;
+	year: number;
+	author: string | null;
+	at: string;
+	/** Typed for a year outside the ten years that the study shows: not used. */
+	outside: boolean;
+};
 export const YEARLY_KINDS = [
 	'sales',
 	'eps',
@@ -667,6 +674,8 @@ export type Study = {
 	suspicious: Suspicious[];
 	/** The figures typed by hand in the window, in the order of the table. */
 	typed: TypedFigure[];
+	/** The first year « Add a year » offers; `null`: any (story 3.10, review pass 2). */
+	first_year: number | null;
 	open_splits: OpenSplit[];
 	price: {
 		value: string;

@@ -55,9 +55,12 @@ export function suspiciousText(figure: YearlyKind, year: number, reason: Suspici
 }
 
 /** One figure typed by hand, as the line at the top of the study names it: « Sales 2019 (Anna) ». */
-export const typedItem = (typed: TypedFigure) =>
-	t('typed-item', {
+export const typedItem = (typed: TypedFigure) => {
+	const item = t('typed-item', {
 		figure: kindName(typed.figure),
 		year: String(typed.year),
 		author: typed.author ?? t('study-none')
 	});
+	// Outside the ten years: listed, so that nothing typed stays invisible (review pass 2).
+	return typed.outside ? `${item}, ${t('typed-outside')}` : item;
+};

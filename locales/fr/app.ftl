@@ -640,6 +640,7 @@ error-invalid-entry = Cette saisie ne correspond pas à l'étude. Rechargez la p
 error-invalid-number = Tapez un nombre, avec un point ou une virgule pour les décimales.
 error-rationale-too-long = La justification peut compter au plus { $max } caractères.
 error-nothing-to-undo = Il ne reste aucune saisie de votre part à annuler dans cette session de modification.
+error-outside-window = Seules les dix dernières années fiscales sont étudiées ; cette année les précède.
 error-checked-cell = Ce chiffre est vérifié (✓). Retirez d'abord le ✓ : le chiffre passe à revoir et peut être saisi.
 
 # Un seul rédacteur à la fois (épique 3, histoire 4)
@@ -896,6 +897,7 @@ typed-summary = { $count ->
 check-still = Toujours inhabituel : confirmez-le avec « Exact » si la valeur est juste.
 typed-summary-many = { $count } chiffres saisis à la main.
 typed-see-list = Voir la liste
+typed-outside = hors des dix ans, non utilisé
 typed-item = { $figure } { $year } ({ $author })
 typed-by = Saisi par { $author } le { $date }.
 typed-replaces = Il remplace { $value } d'EODHD.

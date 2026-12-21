@@ -855,11 +855,50 @@ fn typed_json(view: &StudyView) -> Value {
                     "year": y.year,
                     "author": c.fact.author,
                     "at": c.fact.first_seen_at.to_string(),
+                    "outside": false,
                 }))
             })
         })
         .collect();
-    json!(typed)
+    // A typed figure that the study holds outside its ten years is listed too, as not used:
+    // nothing typed stays invisible (review pass 2 of story 3.10).
+    let shown: std::collections::BTreeSet<(i32, &str)> = view
+        .years
+        .iter()
+        .flat_map(|y| {
+            y.cells
+                .iter()
+                .filter(|(_, c)| c.is_some())
+                .map(move |(k, _)| (y.year, *k))
+        })
+        .collect();
+    let mut outside: Vec<(i32, usize, Value)> = view
+        .stored
+        .facts
+        .iter()
+        .filter(|f| view.stored.used.contains(&f.id) && f.provider == steadyinvest_store::TYPED)
+        .filter_map(|f| {
+            let order = steadyinvest_store::YEARLY_KINDS
+                .iter()
+                .position(|k| *k == f.kind)?;
+            let year = f.period.parse::<i32>().ok()?;
+            let kind = steadyinvest_store::YEARLY_KINDS[order];
+            (!shown.contains(&(year, kind))).then(|| {
+                let item = json!({
+                    "figure": kind,
+                    "year": year,
+                    "author": f.author,
+                    "at": f.first_seen_at.to_string(),
+                    "outside": true,
+                });
+                (year, order, item)
+            })
+        })
+        .collect();
+    outside.sort_by_key(|(year, order, _)| (*year, *order));
+    let mut all: Vec<Value> = outside.into_iter().map(|(_, _, v)| v).collect();
+    all.extend(typed);
+    json!(all)
 }
 
 /// The whole study as the page reads it.
@@ -965,6 +1004,8 @@ pub fn study_json(view: &StudyView) -> Value {
         "suspicious": suspicious_json(view),
         // E03-REQ-141 — the figures typed by hand in the window, in the order of the table.
         "typed": typed_json(view),
+        // The first year that « Add a year » offers (review pass 2 of story 3.10); `null`: any.
+        "first_year": crate::studies::first_typable_year(&view.stored, "sales"),
         "figures": figures(view),
         "chart": chart(view),
         "verdict": verdict_json(view),

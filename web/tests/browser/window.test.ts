@@ -35,5 +35,18 @@ test('a study shows its last ten fiscal years, a gap year as a row', async ({ pa
 	const blockers = page.getByRole('list', { name: /^Avant de valider \(\d+\) :$/ });
 	await expect(blockers.getByRole('button', { name: 'Chiffres suspects : 2' })).toBeVisible();
 	await expect(page.locator('#cell-2021-sales [data-suspicious-mark]')).toHaveText('!');
+	// Review pass 2 — « Ajouter une année » offers no year before the ten years, and says why
+	// beside its button; a year inside them is offered.
+	const addYear = page.getByRole('button', { name: 'Ajouter une année' });
+	await page.getByLabel('Année à ajouter').fill('2012');
+	await expect(addYear).toHaveAttribute('aria-disabled', 'true');
+	await expect(addYear).toHaveAccessibleDescription(
+		'Seules les dix dernières années fiscales sont étudiées ; cette année les précède.'
+	);
+	await addYear.click();
+	await expect(page.locator('#cell-2012-sales')).toHaveCount(0);
+	await page.getByLabel('Année à ajouter').fill('2016');
+	await expect(addYear).not.toHaveAttribute('aria-disabled', 'true');
+	await page.getByLabel('Année à ajouter').fill('');
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 });

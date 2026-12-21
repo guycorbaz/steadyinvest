@@ -131,6 +131,7 @@ impl From<Refusal> for Answer {
             Refusal::NewDataWaiting => Self::new(StatusCode::CONFLICT, "new_data_waiting"),
             Refusal::NothingToConfirm => Self::new(StatusCode::CONFLICT, "nothing_to_confirm"),
             Refusal::CheckedCell => Self::new(StatusCode::CONFLICT, "checked_cell"),
+            Refusal::OutsideWindow => Self::new(StatusCode::UNPROCESSABLE_ENTITY, "outside_window"),
             Refusal::EmptyNote => bad("empty_note"),
             Refusal::NoteTooLong { max } => bad("note_too_long").with(json!({ "max": max })),
             Refusal::UnknownNote => Self::new(StatusCode::NOT_FOUND, "unknown_note"),

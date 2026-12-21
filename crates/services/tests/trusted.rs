@@ -115,11 +115,39 @@ async fn a_study_shows_and_calculates_on_the_last_ten_fiscal_years() {
     assert_eq!(study["suspicious"], json!([]));
     // E03-REQ-126 — every fact stays pinned: 4 × 2 + 14 × 4 figures.
     assert_eq!(view.stored.used.len(), 64);
-    // E03-REQ-141 — the typed figures of the window, with their author.
-    assert_eq!(study["typed"].as_array().unwrap().len(), 40);
-    assert_eq!(study["typed"][0]["figure"], "sales");
-    assert_eq!(study["typed"][0]["year"], 2004);
-    assert_eq!(study["typed"][0]["author"], "Bob");
+    // E03-REQ-141 — the typed figures of the window, with their author; those typed before it
+    // (prices 1990–1993, figures 2000–2003) are listed first, as not used (review pass 2).
+    let typed = study["typed"].as_array().unwrap();
+    assert_eq!(typed.len(), 64);
+    let outside = typed.iter().filter(|t| t["outside"] == true).count();
+    assert_eq!(outside, 4 * 2 + 4 * 4);
+    assert_eq!(
+        (&typed[0]["figure"], &typed[0]["year"]),
+        (&json!("high_price"), &json!(1990))
+    );
+    let first_inside = &typed[outside];
+    assert_eq!(first_inside["figure"], "sales");
+    assert_eq!(first_inside["year"], 2004);
+    assert_eq!(first_inside["author"], "Bob");
+    assert_eq!(first_inside["outside"], false);
+    assert_eq!(study["first_year"], 2004);
+
+    // Review pass 2 — a figure typed before the ten years is refused, nothing written; a later
+    // year moves the window.
+    for kind in ["sales", "high_price"] {
+        let refused = here
+            .services
+            .enter(&bob, id, lock.token, lock.version, &figure(kind, 2003, "1"))
+            .await;
+        assert!(matches!(refused, Err(Refusal::OutsideWindow)), "{kind}");
+    }
+    let unchanged = here.services.study(&bob, id).await.unwrap();
+    assert_eq!(unchanged.stored.revision.number, lock.version);
+    let later = enter(&here, &bob, id, &mut lock, figure("sales", 2014, "200")).await;
+    assert_eq!(
+        years(&study_json(&later)),
+        (2005..=2014).collect::<Vec<_>>()
+    );
     here.db.remove().await;
 }
 

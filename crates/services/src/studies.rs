@@ -376,6 +376,30 @@ fn window<V>(years: &BTreeMap<i32, BTreeMap<&str, V>>) -> Option<std::ops::Range
     Some(first.max(end.saturating_sub(WINDOW_YEARS - 1))..=end)
 }
 
+/// The first year for which a member may type a figure of `kind` (lead decision, review pass 2 of
+/// story 3.10): a typed value is never stored where the study would not show it. Sales and EPS may
+/// extend the window back up to ten years before its end (they move its start, as a later year
+/// moves its end); any other figure, the first year of the window. `None` without a window: an
+/// empty study takes any year.
+pub(crate) fn first_typable_year(stored: &StoredStudy, kind: &str) -> Option<i32> {
+    let mut years: BTreeMap<i32, BTreeMap<&str, ()>> = BTreeMap::new();
+    for fact in stored.facts.iter().filter(|f| stored.used.contains(&f.id)) {
+        let (Some(k), Ok(year)) = (
+            YEARLY_KINDS.iter().find(|k| **k == fact.kind),
+            fact.period.parse::<i32>(),
+        ) else {
+            continue;
+        };
+        years.entry(year).or_default().insert(k, ());
+    }
+    let window = window(&years)?;
+    Some(if kind == "sales" || kind == "eps" {
+        window.end().saturating_sub(WINDOW_YEARS - 1)
+    } else {
+        *window.start()
+    })
+}
+
 /// The study in the shape of the engine's single construction path (`report::form`).
 pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[YearView]) -> Study {
     fn get<'a>(y: &'a YearView, kind: &str) -> Option<&'a CellView> {
