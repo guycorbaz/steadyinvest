@@ -142,13 +142,38 @@ An administrator also ticks securities on the watchlist and chooses \textbf{Upda
 
 When EODHD lists a new share split of a security, the watchlist and the study show, for example, \emph{Split 2:1 of 16.03.2027 awaiting a decision. Price alerts suspended.} The ratio gives the new shares first. EODHD lists spin-offs and small share dividends as splits too, with ratios such as 1.036:1. Until a member decides, closing prices stay as traded and the yearly highs and lows are not rescaled, the verdict is hatched and \emph{Provisional} with the reason \emph{a split awaits a decision}, and the study cannot be validated. A study that is open shows it within a few seconds.
 
-With the studies level, on a wider screen than a phone, choose \textbf{Reject} beside an entry that is not a split of these shares, such as a spin-off. The page asks first, because a rejection is final: nothing takes it back. Your name and the date are recorded, the suspension ends, and no price and no judgment changes. The same entry does not wait again; if EODHD corrects its ratio, the corrected entry waits. Never reject a genuine split: leave it waiting. This version cannot confirm a split yet.
+With the studies level, on a wider screen than a phone, choose \textbf{Reject} beside an entry that is not a split of these shares, such as a spin-off. The page asks first, because a rejection is final: nothing takes it back. Your name and the date are recorded, the suspension ends, and no price and no judgment changes. The same entry does not wait again; if EODHD corrects its ratio, the corrected entry waits. Never reject a genuine split: confirm it (page \pageref{confirm-split}).
 
-Two other sentences may stand there. \emph{Split 2:1 of 16.03.2027 announced. Nothing is suspended before that day.} names a split dated in the future (in UTC); it waits from its date on and cannot be rejected before. \emph{Split 2:1 of 16.03.2027 no longer listed by the provider, awaiting a decision. Price alerts suspended.} names a split that EODHD withdrew, or moved to another date; the new date then waits beside it. The stored prices stay, and the yearly highs and lows still count an earlier split that is in use. Such a split has no \textbf{Reject}: the page says that it cannot be rejected, because the stored yearly highs and lows are calculated with it, and rejecting it would put them back on the old number of shares beside earnings per share already restated. It waits, and the verdict stays provisional, until a later version lets a member keep it. A split no longer listed that nothing uses yet can be rejected; if EODHD lists it again, it waits again.
+Two other sentences may stand there. \emph{Split 2:1 of 16.03.2027 announced. Nothing is suspended before that day.} names a split dated in the future (in UTC); it waits from its date on and cannot be rejected before. \emph{Split 2:1 of 16.03.2027 no longer listed by the provider, awaiting a decision. Price alerts suspended.} names a split that EODHD withdrew, or moved to another date; the new date then waits beside it. The stored prices stay, and the yearly highs and lows still count an earlier split that is in use. Such a split has no \textbf{Reject}: the page says that it cannot be rejected, because the stored yearly highs and lows are calculated with it, and rejecting it would put them back on the old number of shares beside earnings per share already restated. Choose \textbf{Keep}: no value changes and the wait ends. A split no longer listed that nothing uses yet can be rejected; if EODHD lists it again, it waits again.
 
 A split counts as history and does not wait only when EODHD listed it the first time that steadyinvest read the splits of the security, with a date before the first figure or the study of that security here. Two cases are not marked. If you fetch the company again while a split waits, EODHD may already give the earnings, dividend and book value per share on the new number of shares, beside highs and lows on the old one: check them against the company's report before you use them. And if you typed figures from a report older than a split in the history, check that they use the present number of shares.
 
 \textbf{Refresh price} and \textbf{Update} read the splits of the security first, then its prices. If the splits cannot be read, no price is stored and the last one stays.
+
+\subsection{Confirming a split}\label{confirm-split}
+
+With the studies level, on a wider screen than a phone, choose \textbf{Confirm} beside a genuine split. The page asks first and shows each value per share of the study that the split moves, before and after, in your number format: the estimated high and low earnings per share, the recent severe low, the present full-year dividend, and each per-share figure that you typed, for example \emph{Estimated high earnings per share 13.00, then 6.50}. A confirmation is final: \textbf{Undo} does not take it back.
+
+On \textbf{Confirm}, steadyinvest reads the statements and the prices of the security again from EODHD, once, with the pause of an update and within the daily call budget, the yearly highs and lows rescaled by the split. Then, in one step, it records your name and the date, ends the suspension, and adds one revision of the study under your name:
+\begin{itemize}
+    \item each value per share above is divided by the ratio, exactly, then rounded half up to 6 decimal places, once: \(13 \div 1.036 = 12.548263\);
+    \item the figures per share that EODHD restated (earnings, dividend, book value, highs and lows) replace those that the study used, keeping their check; a year that the study did not use waits beside it as new data;
+    \item a figure that you typed is replaced by its value divided by the ratio, under your name, still checked; the value before stays in the earlier values of the cell;
+    \item the P/E ratios, the growth rates and the upside/downside ratio do not change; the price is read on the new number of shares.
+\end{itemize}
+A validated study stays validated: its validation is read on the new number of shares, so that the comparison with the validation shows no difference, and the zones of the validation are rescaled too. The history says, for example, \emph{Split 2:1 of 16.03.2027 confirmed}, with your name. A study without the split that waited, such as one of another security, does not change. A security without a study gets only its restated statements.
+
+Nothing is recorded, and the split still waits, when:
+\begin{itemize}
+    \item the statements cannot be read: the question says why, for example \emph{EODHD does not answer};
+    \item EODHD has not divided the earnings per share yet: the latest year of the study has the same earnings per share as before. Confirm it after a later update;
+    \item EODHD no longer gives a per-share figure that the study uses;
+    \item another member edits the study: the question names that member. While you edit it yourself, the revision joins your editing session; \textbf{Undo} then takes back your later entries, never the split nor what came before it;
+    \item the split is announced: it can be confirmed from its date, in universal time.
+\end{itemize}
+A split confirmed while you review new data leaves the review as it was: the verdict under review stays on the figures of the start of the review, read on the new number of shares.
+
+When the split replaces another entry of the same split, such as the same split moved by EODHD to another date, the figures are on the new number of shares already: the question says so, nothing is read again and no value changes.
 
 \subsection{New results}\label{new-results}
 
