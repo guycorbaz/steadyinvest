@@ -42,11 +42,9 @@ test('the rates of the currencies in use arrive with an update', async ({ page }
 	const [, last] = sessions('refresh/eod/EURCHF.FOREX');
 	const eur = page.locator('[data-rate="EUR"]');
 	const usd = page.locator('[data-rate="USD"]');
-	// The page follows the run under way; a reload settles it if the run ended before.
-	await expect(async () => {
-		await page.reload();
-		await expect(eur).toContainText('0,9421', { timeout: 1000 });
-	}).toPass({ timeout: 90_000 });
+	// The page follows the run under way and reads the rates again when it ends.
+	// Its text in full when it fails.
+	await expect(rates).toContainText('0,9421', { timeout: 60_000 });
 	await expect(eur).toHaveText(`EUR0,9421${last}`);
 	await expect(usd).toHaveText(`USD0,8815${last}`);
 	await expect(rates.getByRole('columnheader', { name: 'CHF pour une unité' })).toBeVisible();
