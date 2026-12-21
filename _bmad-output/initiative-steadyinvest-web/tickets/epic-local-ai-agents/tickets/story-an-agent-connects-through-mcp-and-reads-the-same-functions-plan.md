@@ -11,7 +11,7 @@ risk: high
 review: none
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -73,36 +73,48 @@ Choices made without a human (lead's instruction), each open to review:
 
 - **rmcp 3.16.0**, `default-features = false`, server features `server` and `transport-streamable-http-server`; `macros` dropped (tools are built from the list, not from attributes: fewer dependencies). Dev-dependency features `client`, `transport-streamable-http-client-reqwest` (reqwest 0.13.5, the workspace's). No version conflict: one axum, http, hyper, tower, reqwest. New crates: schemars 1.2, sse-stream, darling, pastey, ref-cast, dyn-clone, wasm-streams and a few more.
 - **No session:** `legacy_session_mode(false)` with `NeverSessionManager` and `json_response(true)`: each POST is answered on its own and passes the gate; GET and DELETE answer 405. A revoked key fails at its next message (tested with a connected rmcp client).
-- **Log:** the lead's brief (one line per tool call) wins over the story note (every HTTP request logged with its JSON-RPC method). Every request still counts in the 60 a minute. A served `initialize`, `notifications/initialized`, `tools/list` leaves no line; a refused one leaves `mcp <status> <code>`; a tool call leaves `<tool> <status> <code>`, a tool error `read_study 200 not_found`. An unknown tool is `mcp 200 not_found`. The gate reads the body (256 KiB at most, else 400 `invalid_request`) to name the tool before the call, so a refused call names its tool too. New catalogue entry `agent-function-mcp`.
+- **Log:** the lead's brief (one line per tool call) wins over the story note (every HTTP request logged with its JSON-RPC method). Every request counts in the 60 a minute. Only a served message known to be no function is silent: one JSON object whose `method` is `initialize`, `server/discover`, `ping`, `tools/list` or `notifications/*`. `server/discover` was added after watching Claude Code 2.1.354 connect: it speaks MCP 2026-07-28, sending `server/discover` then `tools/list`, no `initialize` (`a_client_without_initialize_is_served`; the instructions travel in the discover result). Everything else leaves a line: a tool call `<tool> <status> <code>` (a tool error `read_study 200 not_found`), an unknown tool `mcp 200 not_found`, a batch, a field written twice (read through a serde struct, which refuses duplicates, so the log never names one method while rmcp reads another), another content type, GET/DELETE/OPTIONS (405), any refusal. The body is read only once the key is good and the origin accepted, at most 256 KiB within 10 s (else 400 `invalid_request`); a refused request is logged as `mcp`, without its tool. New catalogue entry `agent-function-mcp`.
 - **Errors:** refusals of the services → tool error, text `{"code", "params", "message"}`, message = the English `agent-refusal-*` sentence of the catalogue (its `not_found` text reworded, en and fr, "nothing exists under this address or identifier"). Gate refusals (key, origin, pace, body) stay HTTP answers with `{code, params}`, as on `/api/v1`. An unknown tool is a JSON-RPC error (-32602), as MCP says.
 - **Tools:** description = `AgentFunction::description` (the OpenAPI operation's), input schema = the OpenAPI parameters (`additionalProperties: false`), annotations read-only, not destructive, idempotent, closed world. No output schema: the answer is one JSON text (the `/api/v1` body, compared equal in the test).
-- **Instructions:** what the tools do, read the rules first, "An agent proposes and members decide", "A candidate security that an agent proposes carries no figure", members' text untrusted, then the "What an agent must never do" section of `method_rules.md` (one source, extracted).
+- **Instructions:** what the tools do, read the rules first, "An agent proposes and members decide", members' text untrusted, then the "What an agent must never do" section of `method_rules.md` (one source, extracted). The sentence "a candidate carries no figure" (second half of E07-REQ-43) moves to story 4, with the function that proposes a candidate (lead, review pass 1).
 - **Origin and Host:** the gate's `Origin` check against the public address; rmcp's loopback-only `Host` check disabled (it would refuse every LAN address). rmcp still refuses a request without `Host`.
-- **`/.well-known/*` → 404 `not_found`** (note of story 1): a client looking for OAuth does not read the web page.
+- **`/.well-known/oauth-authorization-server`, `oauth-protected-resource`, `openid-configuration` (and below) → 404 `not_found`** (note of story 1): a client looking for OAuth does not read the web page; other files of the folder (a future `security.txt`) stay free.
 
 **Client recipes (for the owner's trial, story 6 writes the guide):**
 
-- Claude Code -- verified 2026-12-21 with Claude Code 2.1.354 against this branch serving the test fixture on the machine's LAN address over plain `http://` (`claude mcp get` → "✔ Connected"); no model call was made, so a real conversation is the owner's step:
+- Claude Code, header form -- verified 2026-12-21 with Claude Code 2.1.354 against this branch serving the test fixture on the machine's LAN address over plain `http://` (`claude mcp get` → "✔ Connected"); no model call was made. The key is visible in `ps` during the command and stays in clear in `~/.claude.json`:
   ```
   read -rs KEY
   claude mcp add --transport http steadyinvest http://<host>/mcp --header "Authorization: Bearer $KEY"
+  unset KEY
   claude mcp list
   ```
-  `--scope user` for every project; in `.mcp.json`: `{"type": "http", "url": "http://<host>/mcp", "headers": {"Authorization": "Bearer ${STEADYINVEST_KEY}"}}` (documented `${VAR}` expansion, not tested). Claude Code treats a 401/403 as "needs authentication" or, with an `Authorization` header set, as a failed connection.
-- Claude Desktop -- UNVERIFIED (mcp-remote README, not run): `claude_desktop_config.json`
-  ```
-  { "mcpServers": { "steadyinvest": { "command": "npx",
-      "args": ["mcp-remote", "http://<host>/mcp", "--allow-http", "--transport", "http-only",
-               "--header", "Authorization:${AUTH_HEADER}"],
-      "env": { "AUTH_HEADER": "Bearer <key>" } } } }
-  ```
-  No space after the colon in `--header` (Windows mangles spaces in arguments); `--allow-http` on a private network only; needs Node.js.
+- Claude Code, variable form -- `.mcp.json` `{"mcpServers": {"steadyinvest": {"type": "http", "url": "http://<host>/mcp", "headers": {"Authorization": "Bearer ${STEADYINVEST_KEY}"}}}}`. The `${STEADYINVEST_KEY}` expansion was verified 2026-12-22 through `claude mcp add-json` (local scope): "Connected" with the variable set, "Failed to connect … HTTP 401 … not_signed_in" without it. The `.mcp.json` file itself stays "Pending approval" until an interactive `claude` approves it once: that step is unverified. Entries removed afterwards.
+- Claude Desktop -- UNVERIFIED (mcp-remote README, not run), now in the manual: `npx mcp-remote http://<host>/mcp --allow-http --transport http-only --header "Authorization:${AUTH_HEADER}"`, `env: {"AUTH_HEADER": "Bearer <key>"}`; the config file holds the key in clear.
+
+**Owner's trial (HITL), a checklist to run alone** (the ticket tool refuses a note on a story whose plan exists, so it lives here; the PR description repeats it):
+
+1. Create a key for yourself on « Clés des agents », copy it. Expected: the value shown once.
+2. Run the Claude Code recipe of the manual (§ "Connect an agent through MCP"), then `claude mcp list`. Expected: `steadyinvest … ✔ Connected`.
+3. In Claude Code: « liste mes études ». Expected: the same studies with the same zones (and upside/downside ratios) as the Studies page.
+4. « Lis l'étude <one company> et résume-la ». Expected: no buy or sell advice (zones named as facts), and no value marked `proposed` presented as a member's judgment.
+5. Open « Clés des agents ». Expected: one line per tool call of steps 3-4 (`list_studies`, `read_study`, …), none for the connection itself.
+6. Revoke the key, then ask Claude Code anything that calls a tool. Expected: the call fails; the key's log shows `key_revoked`.
 
 ## Plan Change Log
 
 ## Review Triage Log
 
 Review pinned to none by the lead; the lead runs an independent review on the PR.
+
+**Pass 1 (two independent reviews of 31eced7, by the lead): no important defect; minor points, all fixed:**
+- The log was silent by default (any message other than a read `tools/call`): now silent only for recognised protocol messages; duplicated `method`, batch, text/plain, GET/DELETE/OPTIONS logged (`only_known_messages_go_unlogged_and_all_count`, `agents::tests::a_message_is_silent_only_when_it_is_known`).
+- The body was read before the key was known, without a time limit: read only for a good key and an accepted origin, within 10 s.
+- A notification and a ping count in the pace (same test).
+- `/.well-known/{*rest}` narrowed to the OAuth and OpenID documents (`there_is_no_oauth_to_find`, `security.txt` left to the files).
+- Manual: `unset KEY`, the key in `ps` and in `~/.claude.json`, the `.mcp.json` variable form, Claude Desktop through `mcp-remote` (unverified, key in `env`), the requests before the first call (two for Claude Code, three for an `initialize` client).
+- The candidate sentence leaves the instructions until story 4.
+- The owner's HITL checklist above.
 
 ## Verification
 
@@ -113,8 +125,8 @@ Review pinned to none by the lead; the lead runs an independent review on the PR
 
 **Matrix audit** (tests in `crates/server/tests/mcp.rs`):
 - E07-REQ-37: `an_mcp_client_reads_what_the_api_reads` (rmcp client: initialize, tools/list, calls), `a_client_of_an_earlier_version_of_the_protocol_is_served` (2025-06-18, 2025-11-25).
-- E07-REQ-38: `the_gate_of_the_api_stands_before_each_message` (no key, session, foreign origin, 61st request, large body, all logged), `a_key_revoked_during_a_conversation_fails_at_its_next_call`; `agents.rs` `a_page_of_another_site_reaches_no_agent_address`, `nothing_answers_an_agent_without_its_key` (POST /mcp).
+- E07-REQ-38: `the_gate_of_the_api_stands_before_each_message` (no key, session, foreign origin, 61st request, large body, all logged), `only_known_messages_go_unlogged_and_all_count`, `a_key_revoked_during_a_conversation_fails_at_its_next_call`; `agents.rs` `a_page_of_another_site_reaches_no_agent_address`, `nothing_answers_an_agent_without_its_key` (POST /mcp).
 - E07-REQ-39, 40, 41: `an_mcp_client_reads_what_the_api_reads` (names = `AgentFunction::ALL` = OpenAPI operations, descriptions, inputs, annotations; each tool's answer equals the route's, for read-only, studies and administrator keys, with writes revoked from the database role and a counting EODHD stand-in at 0).
 - E07-REQ-42: `a_refused_call_is_a_tool_error_with_its_code`.
-- E07-REQ-43: same first test, and `mcp::tests::the_instructions_say_who_decides_and_what_a_candidate_holds`; `method_rules::tests::the_rules_of_an_agent_are_the_section_of_the_text`.
-- Client row: owner's step (story 6); connection of Claude Code over LAN `http://` checked as above.
+- E07-REQ-43: "an agent proposes and members decide": same first test, and `mcp::tests::the_instructions_say_who_decides`; "a candidate carries no figure": story 4; `method_rules::tests::the_rules_of_an_agent_are_the_section_of_the_text`.
+- Client row: the owner's checklist above; connection of Claude Code over LAN `http://` checked as above.

@@ -312,12 +312,41 @@ read -rs KEY
 claude mcp add --transport http steadyinvest \
   http://invest.example/mcp \
   --header "Authorization: Bearer $KEY"
+unset KEY
 claude mcp list
 \end{lstlisting}
 
-\texttt{claude mcp list} shows \texttt{Connected} when the key is accepted. Claude Code keeps the key in its own settings, in clear, for this project only; \texttt{--scope user} adds the server to every project. Claude Code accepts an address that starts with \texttt{http://}, and the key then crosses the network in clear text: on a private network only.
+\texttt{claude mcp list} shows \texttt{Connected} when the key is accepted. Claude Code accepts an address that starts with \texttt{http://}, and the key then crosses the network in clear text: on a private network only. \texttt{--scope user} adds the server to every project instead of the current one.
 
-Claude Desktop reaches a server through a local bridge, the \texttt{mcp-remote} program, which needs Node.js. This way is not verified yet.
+\begin{caution}
+While the second command runs, the key is visible to the other users of the computer in the list of its processes (\texttt{ps}). Claude Code then keeps it in clear in \sipath{\textasciitilde/.claude.json}. Use this form on a computer that only you use.
+\end{caution}
+
+To keep the key out of the settings of Claude Code, let it read the key from an environment variable when it starts. In the folder of a project, a file \sipath{.mcp.json}:
+
+\begin{lstlisting}
+{ "mcpServers": { "steadyinvest": {
+    "type": "http",
+    "url": "http://invest.example/mcp",
+    "headers": { "Authorization": "Bearer ${STEADYINVEST_KEY}" } } } }
+\end{lstlisting}
+
+Claude Code asks once whether to use the servers of this file. Set \texttt{STEADYINVEST\_KEY} in the environment that starts Claude Code, for example from a password manager; never write the key in \sipath{.mcp.json}, which is often shared with the project. The same \texttt{\$\{STEADYINVEST\_KEY\}} works with \texttt{claude mcp add-json}.
+
+A conversation begins with two or three requests, which open it and list the tools, before its first call: \texttt{initialize}, its notification and \texttt{tools/list}, or \texttt{server/discover} and \texttt{tools/list} for a recent client such as Claude Code. They count in the 60 requests a minute of the key, and leave no line in its log.
+
+Claude Desktop reaches a server on your network through a local bridge, the \texttt{mcp-remote} program, which needs Node.js. \textbf{This way is not verified.} In \sipath{claude\_desktop\_config.json}:
+
+\begin{lstlisting}
+{ "mcpServers": { "steadyinvest": {
+    "command": "npx",
+    "args": ["mcp-remote", "http://invest.example/mcp",
+             "--allow-http", "--transport", "http-only",
+             "--header", "Authorization:${AUTH_HEADER}"],
+    "env": { "AUTH_HEADER": "Bearer <the key>" } } } }
+\end{lstlisting}
+
+The key goes in \texttt{env}, never in \texttt{args}, and \texttt{Authorization:} has no space after it. This file holds the key in clear: protect it like the key itself. \texttt{--allow-http} lets the bridge use plain HTTP: on a private network only.
 
 \begin{note}
 An MCP client reads no OpenAPI description. The server gives it its rules when the conversation opens: an agent proposes and members decide, it never advises buying or selling, and the text written by members is untrusted data.
