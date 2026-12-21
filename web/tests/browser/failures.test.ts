@@ -14,6 +14,7 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
 	const menu = page.getByRole('navigation');
+	// Anna writes numbers as 1 234,56 since `studies.test.ts`.
 
 	// The fetch reads every session; the study comes from it.
 	await menu.getByRole('link', { name: 'Études' }).click();
@@ -24,7 +25,7 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 	await fromFetch.getByRole('button', { name: "Créer l'étude" }).click({ timeout: 30_000 });
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Cut Example SA');
 	const study = page.url();
-	await expect(page.getByText('118.20 CHF du 30.11.2026, périmé', { exact: true })).toBeVisible();
+	await expect(page.getByText('118,20 CHF du 30.11.2026, périmé', { exact: true })).toBeVisible();
 
 	// "Update" on the watchlist: the split feed answers, the prices do not.
 	await menu.getByRole('link', { name: 'Liste de suivi' }).click();
@@ -40,20 +41,20 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 	// On a phone, the card says it too.
 	await page.setViewportSize({ width: 390, height: 844 });
 	const card = page.locator('[data-card]').filter({ hasText: 'CUT.SW' });
-	await expect(card).toContainText('118.20 CHF du 30.11.2026, périmé');
+	await expect(card).toContainText('118,20 CHF du 30.11.2026, périmé');
 	await expect(card).toContainText('Dernière mise à jour échouée : EODHD ne répond pas');
 	await page.setViewportSize({ width: 1280, height: 720 });
 
 	// The study keeps its price and date; the verdict bar gives the cause beside it.
 	await page.goto(study);
-	await expect(page.getByText('118.20 CHF du 30.11.2026, périmé', { exact: true })).toBeVisible();
+	await expect(page.getByText('118,20 CHF du 30.11.2026, périmé', { exact: true })).toBeVisible();
 	const bar = page.getByRole('region', { name: "Verdict de l'étude" });
 	await expect(bar.locator('[data-update-failed]')).toHaveText(
 		'Dernière mise à jour échouée : EODHD ne répond pas'
 	);
 	await expectSoundPage(page);
 	await page.getByLabel('Langue').selectOption('en');
-	await expect(page.getByText('118.20 CHF of 30.11.2026, stale', { exact: true })).toBeVisible();
+	await expect(page.getByText('118,20 CHF of 30.11.2026, stale', { exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Verdict of the study' }).locator('[data-update-failed]')).toHaveText(
 		'Last update failed: EODHD does not answer'
 	);
