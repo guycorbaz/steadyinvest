@@ -332,7 +332,7 @@ A person alone or a small group completes validated studies in the browser.
 | **S10** | A study trusts EODHD figures and asks only about suspicious ones, over the last ten years (owner's trial of 0.1.0-rc.2, built after S9) | E03-REQ-123 to 143 | INV-1, INV-4, INV-8 |
 | **S11** | The study page reads clearly and is worked on in one place (owner's trial of 0.1.0-rc.2, built after S10) | E03-REQ-144 to 158 | INV-1, INV-5, INV-8 |
 | **S12** | Every term of the study is explained in plain words (owner's request after rc.3, built after S11) | E03-REQ-159 to 169 | INV-1, INV-8 |
-| **S13** | The studies list shows, at today's price, which security deserves a look (owner's decisions 2026-12-21 after rc.3, built after S12) | E03-REQ-170 to 186 | INV-1, INV-4, INV-5, INV-8 |
+| **S13** | The studies list shows, at today's price, which security deserves a look (owner's decisions 2026-12-21 after rc.3, built after S12) | E03-REQ-170 to 186 | INV-1, INV-4, INV-8 |
 
 ## Done when
 

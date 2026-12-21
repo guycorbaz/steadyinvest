@@ -176,7 +176,7 @@ test('a typed correction counts as checked, and the list reads the validation at
 	// E03-REQ-186 — Example Hand AG: its typed price above the forecast high, then below the low.
 	await studies(page);
 	await page.getByRole('link', { name: 'Example Hand AG' }).click();
-	const hand = page.url();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Hand AG');
 	await page.getByRole('button', { name: 'Modifier' }).click();
 	await page.getByLabel('Saisir le cours').fill('10000');
 	await saving(page, () => page.keyboard.press('Enter'));
@@ -194,7 +194,7 @@ test('a typed correction counts as checked, and the list reads the validation at
 	);
 	await expect(handRow.getByRole('cell').nth(CELL.zone)).toHaveText('Au-dessus du prix haut prévu');
 	await page.getByRole('link', { name: 'Example Hand AG' }).click();
-	await expect(page).toHaveURL(hand);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Hand AG');
 	await page.getByRole('button', { name: 'Modifier' }).click();
 	await page.getByLabel('Saisir le cours').fill('1');
 	await saving(page, () => page.keyboard.press('Enter'));
@@ -215,7 +215,7 @@ test('a typed correction counts as checked, and the list reads the validation at
 	expectOrdered((await columnTexts(page, CELL.range)).map(figure), 'ascending');
 	// Its price given back, for the tests that follow.
 	await page.getByRole('link', { name: 'Example Hand AG' }).click();
-	await expect(page).toHaveURL(hand);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Example Hand AG');
 	await page.getByRole('button', { name: 'Modifier' }).click();
 	await page.getByLabel('Saisir le cours').fill('100');
 	await saving(page, () => page.keyboard.press('Enter'));

@@ -3,7 +3,7 @@ title: "The studies list shows, at today's price, which security deserves a look
 type: feature
 ticket: '13'
 created: '2026-12-21'
-status: in-progress
+status: built
 baseline_revision: '7bca9038d48bf8054812d61161fb5e000edcf839'
 route: full
 route_source: auto
@@ -110,3 +110,5 @@ context:
 - `cd web && npm run check && npm test` -- green
 - full `cargo test --all -- --test-threads=4`, clippy, fmt at the end -- green (golden included)
 - browser tests: CI image build
+
+**Results (2026-12-21):** full local suite, clippy and fmt green; `npm run check` and `npm test` green; CI of the PR green, browser tests included. Not covered in a browser: a validated study with a stale price (the clock's « zone provisoire » and « provisoire » beside the zone and the bar); the service test covers the flag, no test the words.
