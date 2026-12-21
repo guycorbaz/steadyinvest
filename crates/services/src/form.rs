@@ -75,6 +75,35 @@ fn cell_json(kind: &str, cell: &CellView) -> Value {
     })
 }
 
+/// What waits beside the study (E04-REQ-65 to 67): the newest new year that the band names, and
+/// each waiting value beside the value in use, for "Review". `null` when nothing waits.
+fn new_data_json(view: &StudyView) -> Value {
+    if !view.new_data.waiting() {
+        return Value::Null;
+    }
+    let value =
+        |id: uuid::Uuid| {
+            view.stored.facts.iter().find(|f| f.id == id).map(
+                |f| json!({ "value": shown(f.value, field_of(&f.kind)), "currency": f.currency }),
+            )
+        };
+    let lines: Vec<Value> = view
+        .new_data
+        .facts
+        .iter()
+        .map(|w| {
+            json!({
+                "kind": w.kind,
+                "year": w.year,
+                "new_year": w.new_year,
+                "waiting": value(w.fact),
+                "in_use": w.in_use.and_then(value),
+            })
+        })
+        .collect();
+    json!({ "year": view.new_data.newest_year(), "lines": lines })
+}
+
 /// The judgments as the member typed them, exact, with who set each one and when (E03-REQ-45 to
 /// 51). Their figures for display are in sections 1 and 4.
 fn judgment_json(view: &StudyView) -> Value {
@@ -807,6 +836,7 @@ pub fn study_json(view: &StudyView) -> Value {
         "open_splits": crate::splits::open_splits_json(&view.open_splits),
         "price": price,
         "last_update": last_update,
+        "new_data": new_data_json(view),
         "unknown_zone": view.unknown_zone,
         "trailing_eps": trailing,
         "folded": view.folded,

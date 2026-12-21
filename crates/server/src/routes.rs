@@ -72,6 +72,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/provider/runs", get(runs).post(start_run))
         .route("/provider/budget", put(save_budget))
         .route("/provider/pause", put(save_run_pause))
+        .route("/provider/statements", put(save_statement_frequency))
         .route("/provider/schedule", get(schedule).put(save_schedule))
         .route("/securities/fetch", post(look_up))
         .route("/securities/update", post(update_one))
@@ -687,6 +688,7 @@ async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Va
     Ok(Json(json!({
         "budget": state.budget,
         "run_pause": state.run_pause,
+        "statements_daily": state.statements_daily,
         "securities": state.securities,
         "rates": rates,
         "calls_today": state.calls_today,
@@ -724,6 +726,26 @@ async fn save_run_pause(
     shared
         .services
         .save_run_pause(&caller, sent.seconds)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct SaveStatementFrequency {
+    daily: bool,
+}
+
+/// E04-REQ-62 — the statements at every run, or once a week.
+async fn save_statement_frequency(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SaveStatementFrequency>, JsonRejection>,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    let daily = body(sent)?.daily;
+    shared
+        .services
+        .save_statement_frequency(&caller, daily)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -827,6 +849,7 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
         .into_iter()
         .map(|watched| {
             let (line, stale, update) = (watched.line, watched.stale, watched.last_update);
+            let new_data = watched.new_data;
             let failed = update
                 .failed
                 .map(|f| json!({ "cause": f.cause, "splits": f.splits }));
@@ -851,6 +874,8 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                 "followed_by": line.followed_by,
                 "followed_at": line.followed_at.to_string(),
                 "study": line.study,
+                // E04-REQ-68 — its study has new data waiting.
+                "new_data": new_data,
                 "open_splits":
                     open_splits_json(open.iter().filter(|w| w.symbol == line.symbol)),
             })
@@ -965,6 +990,8 @@ async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
                 "validated_by": validated.map(|v| v.by.clone()),
                 "editor": listed.editor,
                 "notes": listed.line.notes,
+                // E04-REQ-68 — new data waits beside it.
+                "new_data": listed.new_data.waiting(),
                 "created_by": listed.line.created_by,
                 "created_at": listed.line.created_at.to_string(),
             })

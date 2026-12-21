@@ -334,6 +334,12 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             admin,
         ),
         ("PUT", app("provider/pause"), json!({ "seconds": 5 }), admin),
+        (
+            "PUT",
+            app("provider/statements"),
+            json!({ "daily": true }),
+            admin,
+        ),
         ("GET", app("provider/schedule"), json!({}), admin),
         (
             "PUT",
@@ -687,8 +693,9 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     let state = here.get("/app/provider/runs", &admin).await.body;
     assert_eq!(
         state,
-        json!({ "budget": 10000, "run_pause": 5, "securities": 0, "rates": [], "calls_today": 0,
-            "limit_reached": false, "running": false, "runs": [], "open_splits": [] })
+        json!({ "budget": 10000, "run_pause": 5, "statements_daily": false, "securities": 0,
+            "rates": [], "calls_today": 0, "limit_reached": false, "running": false, "runs": [],
+            "open_splits": [] })
     );
     let budget = async |calls: Value| {
         let sent = json!({ "daily_calls": calls });
@@ -716,6 +723,22 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     }
     let state = here.get("/app/provider/runs", &admin).await.body;
     assert_eq!(state["run_pause"], 7);
+
+    // E04-REQ-62 — the statements at every run, then once a week again.
+    for daily in [true, false] {
+        let sent = json!({ "daily": daily });
+        let saved = here
+            .send("PUT", "/app/provider/statements", &admin, sent)
+            .await;
+        assert_eq!(saved.status, StatusCode::NO_CONTENT);
+        let state = here.get("/app/provider/runs", &admin).await.body;
+        assert_eq!(state["statements_daily"], daily);
+    }
+    let wrong = json!({ "daily": "yes" });
+    let refused = here
+        .send("PUT", "/app/provider/statements", &admin, wrong)
+        .await;
+    assert_eq!(refused.body["code"], "invalid_request");
 
     // E04-REQ-34, 38 — off, with the suggestion; then the time, the zone and the next run.
     let schedule = here.get("/app/provider/schedule", &admin).await.body;

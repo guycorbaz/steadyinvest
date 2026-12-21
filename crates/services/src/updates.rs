@@ -13,12 +13,12 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use steadyinvest_ingestion::{
-    IngestionError, Provider, ProviderError, SessionClose, fetch_closes, fetch_rate_closes,
-    fetch_splits, subunit_major,
+    IngestionError, InterimPeriod, PeriodCheck, Provider, ProviderError, SessionClose, ToCheck,
+    fetch_closes, fetch_rate_closes, fetch_splits, fetch_statements, subunit_major,
 };
 use steadyinvest_store::{
-    JobStore, NewFact, OpenSplit, RATE_QUOTE, RunLine, RunOutcome, RunSecurity, StartedRun,
-    StoreError, StoredRate,
+    JobStore, NewFact, NewInterim, OpenSplit, RATE_QUOTE, RunLine, RunOutcome, RunSecurity,
+    StartedRun, StoreError, StoredRate,
 };
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -144,6 +144,9 @@ pub enum Cause {
     /// Three rates in a row refused with an answer 403: the subscription covers no exchange rate.
     /// It ends the rates phase only; the key still serves prices and statements.
     RatesNotInPlan,
+    /// Three statements in a row refused with an answer 403: the subscription covers no
+    /// fundamentals. It ends the statements phase only.
+    StatementsNotInPlan,
     UnknownTicker,
     LimitReached,
     BudgetReached,
@@ -161,12 +164,13 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::NoKey,
         Self::KeyRefused,
         Self::NotInPlan,
         Self::SplitsNotInPlan,
         Self::RatesNotInPlan,
+        Self::StatementsNotInPlan,
         Self::UnknownTicker,
         Self::LimitReached,
         Self::BudgetReached,
@@ -186,6 +190,7 @@ impl Cause {
             Self::NotInPlan => "not_in_plan",
             Self::SplitsNotInPlan => "splits_not_in_plan",
             Self::RatesNotInPlan => "rates_not_in_plan",
+            Self::StatementsNotInPlan => "statements_not_in_plan",
             Self::UnknownTicker => "unknown_ticker",
             Self::LimitReached => "limit_reached",
             Self::BudgetReached => "budget_reached",
@@ -211,6 +216,7 @@ impl Cause {
             | Self::ServerStopped => true,
             Self::NotInPlan
             | Self::RatesNotInPlan
+            | Self::StatementsNotInPlan
             | Self::UnknownTicker
             | Self::Network
             | Self::ProviderError
@@ -234,6 +240,7 @@ impl Cause {
             | Self::KeyRefused
             | Self::SplitsNotInPlan
             | Self::RatesNotInPlan
+            | Self::StatementsNotInPlan
             | Self::LimitReached
             | Self::BudgetReached
             | Self::Network
@@ -364,6 +371,53 @@ pub(crate) fn currencies_in_use<'a>(codes: impl IntoIterator<Item = &'a str>) ->
     currencies.into_iter().collect()
 }
 
+/// So many days after their last fetch, the statements of a security are fetched again
+/// (E04-REQ-61; epic Notes, owner to confirm).
+pub const STATEMENTS_EVERY_DAYS: i32 = 7;
+
+/// PURE (E04-REQ-61): whether the statements of a security are due, from the moment of their last
+/// fetch, in days of the installation's zone: 7 days or more after it, or never fetched.
+pub(crate) fn statements_due(last: Option<Timestamp>, now: Timestamp, days: &crate::Days) -> bool {
+    last.is_none_or(|last| {
+        let since = days.of(now) - days.of(last);
+        since.get_days() >= STATEMENTS_EVERY_DAYS
+    })
+}
+
+/// Why the statements of a security were not stored: the database, or the answer.
+enum NotStored {
+    Database(StoreError),
+    Cause(Cause),
+}
+
+impl From<StoreError> for NotStored {
+    fn from(e: StoreError) -> Self {
+        Self::Database(e)
+    }
+}
+
+/// An interim period as the store keeps it, with the code of its check (AD-4).
+fn interim(period: &InterimPeriod) -> NewInterim {
+    let measure = match period.check {
+        PeriodCheck::Confirmed => "confirmed",
+        PeriodCheck::SameRhythm => "same_rhythm",
+        PeriodCheck::ToCheck(ToCheck::DoesNotAddUp) => "does_not_add_up",
+        PeriodCheck::ToCheck(ToCheck::UnknownRhythm) => "unknown_rhythm",
+        PeriodCheck::ToCheck(ToCheck::OtherCurrency) => "other_currency",
+        PeriodCheck::ToCheck(ToCheck::LooksCumulative) => "looks_cumulative",
+    };
+    NewInterim {
+        start: period.start,
+        end: period.end,
+        months: i32::try_from(period.months).unwrap_or(i32::MAX),
+        sales: period.sales,
+        net_profit: period.net_profit,
+        shares: period.shares,
+        currency: period.currency.clone(),
+        measure: measure.to_string(),
+    }
+}
+
 /// A currency in use and its latest stored rate to CHF, if any (E04-REQ-54).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RateLine {
@@ -382,6 +436,8 @@ pub struct UpdateState {
     pub securities: usize,
     /// The currencies in use, each with its latest rate (E04-REQ-54); one request each in a run.
     pub rates: Vec<RateLine>,
+    /// The statements are fetched at every run, not once a week (E04-REQ-62).
+    pub statements_daily: bool,
     /// The calls of this provider day, of runs and members together.
     pub calls_today: i64,
     /// The provider said today that the limit of the account is reached.
@@ -462,8 +518,7 @@ impl Phases for Work {
             }
             Phase::Prices => self.each_security(phase).await,
             Phase::Rates => self.each_rate().await,
-            // The place of the next story: statements (6).
-            Phase::Statements => Ok(()),
+            Phase::Statements => self.each_security(phase).await,
         }
     }
 }
@@ -474,35 +529,53 @@ impl Work {
         match phase {
             Phase::Splits => self.store_splits(security).await.map(|()| None),
             Phase::Prices => self.store_closes(security).await,
-            Phase::Rates | Phase::Statements => Ok(None),
+            Phase::Statements => self.store_statements(security).await.map(|()| None),
+            Phase::Rates => Ok(None),
         }
     }
 
     /// The securities of a phase. A price or a statement may be on the shares of a new split: it is
     /// asked only once this run has read the split feed of its security, and the cause of that feed
     /// speaks for those left out. The statements phase leaves out the suspended ones too
-    /// (E04-REQ-27).
-    async fn securities_of(&self, phase: Phase) -> Result<Vec<RunSecurity>, StoreError> {
-        let mut securities = self.job.securities_to_update().await?;
+    /// (E04-REQ-27), those that no fetch described, and those whose statements are not due
+    /// (E04-REQ-61, 62).
+    async fn securities_of(&self, phase: Phase) -> Result<Vec<RunSecurity>, Cause> {
+        let failure = own_failure(self.run);
+        let mut securities = self.job.securities_to_update().await.map_err(&failure)?;
         match &self.only {
             Some(only) => securities.retain(|s| only.contains(&s.id)),
             // A ticker that EODHD did not know on the last runs is asked no more by the runs of
             // all, until a member fetches it; one that a member updates or selects is asked
             // (E04-REQ-46 to 48).
             None => {
-                let outcomes = self.job.recent_outcomes().await?;
+                let outcomes = self.job.recent_outcomes().await.map_err(&failure)?;
                 securities.retain(|s| !not_found(&outcomes, &s.symbol));
             }
         }
         if matches!(phase, Phase::Prices | Phase::Statements) {
             let read = Phase::Splits.code();
-            let read = self.job.securities_done(self.run, read).await?;
+            let read = self
+                .job
+                .securities_done(self.run, read)
+                .await
+                .map_err(&failure)?;
             securities.retain(|s| read.contains(&s.id));
         }
         if phase == Phase::Statements {
             let now = self.services.clock.now();
-            let held = self.job.securities_held(now).await?;
+            let held = self.job.securities_held(now).await.map_err(&failure)?;
             securities.retain(|s| !held.contains(&s.id));
+            // A security that no fetch described has its figures typed by hand: the run writes no
+            // profile, and its statements stay with the members.
+            securities.retain(|s| s.fetched);
+            if !self.job.statements_daily().await.map_err(&failure)? {
+                let fetched = self.job.statements_fetched().await.map_err(&failure)?;
+                let days = self.services.days().await.map_err(|e| {
+                    tracing::error!(run = %self.run, error = %e, "the days of a run cannot be read");
+                    Cause::Server
+                })?;
+                securities.retain(|s| statements_due(fetched.get(&s.id).copied(), now, &days));
+            }
         }
         Ok(securities)
     }
@@ -513,34 +586,38 @@ impl Work {
         if matches!(cause, Cause::Server | Cause::ServerStopped) {
             return;
         }
-        let left = async {
-            let now = self.services.clock.now();
-            for security in self.securities_of(phase).await? {
-                let (code, why) = (phase.code(), Some(cause.code()));
-                self.job
-                    .record_result(self.run, code, security.id, why, now)
-                    .await?;
-            }
-            Ok::<_, StoreError>(())
+        let Ok(securities) = self.securities_of(phase).await else {
+            return;
         };
-        if let Err(e) = left.await {
-            own_failure(self.run)(e);
+        let now = self.services.clock.now();
+        for security in securities {
+            let (code, why) = (phase.code(), Some(cause.code()));
+            let recorded = self
+                .job
+                .record_result(self.run, code, security.id, why, now);
+            if let Err(e) = recorded.await {
+                own_failure(self.run)(e);
+                return;
+            }
         }
     }
 
     /// Do the phase for each security, and record its result before the next one. Once a cause stops
     /// the run, the securities left get that cause. A server that stops, or a database that fails, leaves
-    /// them without a result: the cause is then that of the run alone.
+    /// them without a result: the cause is then that of the run alone. Three statements refused in a
+    /// row as outside the subscription end that phase alone: the securities left bear
+    /// `statements_not_in_plan`, and the run goes on.
     async fn each_security(&self, phase: Phase) -> Result<(), Cause> {
         let failure = own_failure(self.run);
-        let securities = self.securities_of(phase).await.map_err(&failure)?;
+        let securities = self.securities_of(phase).await?;
         let mut refused = 0;
         // Without a key, no security is worth a start, and a run of none says so too.
         let mut done = self.key.as_ref().map(|_| ()).map_err(|cause| *cause);
+        let mut phase_ended = None;
         for security in &securities {
-            let result = match done {
-                Ok(()) => self.update(phase, security).await,
-                Err(cause) => Err(cause),
+            let result = match (done, phase_ended) {
+                (Err(cause), _) | (Ok(()), Some(cause)) => Err(cause),
+                (Ok(()), None) => self.update(phase, security).await,
             };
             let (brought, cause) = match result {
                 Ok(brought) => (brought, None),
@@ -568,11 +645,13 @@ impl Work {
                 done = Err(cause);
             } else if refused == REFUSED_IN_A_ROW {
                 // On the split feeds, the subscription leaves them out; on prices, the key is
-                // refused (lead, 2026-12-20).
-                done = Err(match phase {
-                    Phase::Splits => Cause::SplitsNotInPlan,
-                    _ => Cause::KeyRefused,
-                });
+                // refused (lead, 2026-12-20); on statements, the subscription leaves the
+                // fundamentals out, and the prices stay.
+                match phase {
+                    Phase::Splits => done = Err(Cause::SplitsNotInPlan),
+                    Phase::Statements => phase_ended = Some(Cause::StatementsNotInPlan),
+                    Phase::Prices | Phase::Rates => done = Err(Cause::KeyRefused),
+                }
             }
         }
         done
@@ -646,6 +725,43 @@ impl Work {
             .await
             .map_err(own_failure(self.run))?;
         Ok(brought)
+    }
+
+    /// Fetch the statements of one security, fundamentals then daily prices, never sent again in
+    /// this run, and store each yearly figure and interim period that changed as a revision
+    /// (E04-REQ-61, 63, 64). The yearly highs and lows are rebased only by the splits stored as
+    /// history or confirmed (E04-REQ-26). No price is stored here: the prices phase stores the
+    /// closes as traded. Trailing EPS follows the market (E03-REQ-26).
+    async fn store_statements(&self, security: &RunSecurity) -> Result<(), Cause> {
+        let key = self.key.as_ref().map_err(|cause| *cause)?;
+        let symbol = &security.symbol;
+        let company = fetch_statements(&self.provider, symbol, Some(key))
+            .await
+            .map_err(|e| self.not_updated(symbol, key, &e))?;
+        let now = self.services.clock.now();
+        // The splits count from their date in universal time, as in a member's fetch.
+        let today = provider_day(now);
+        let figures = |accepted: &[steadyinvest_store::FeedSplit]| {
+            let fetched = company
+                .canonical(&crate::splits::from_store(accepted), today)
+                .map_err(|e| NotStored::Cause(self.not_updated(symbol, key, &e)))?;
+            let facts = crate::provider::facts(&fetched)
+                .into_iter()
+                .filter(|f| f.kind != "price")
+                .collect();
+            let interims = fetched.interim.iter().map(interim).collect();
+            Ok::<_, NotStored>((facts, interims))
+        };
+        let tag = company.provider();
+        match self
+            .job
+            .record_statements(self.run, symbol, tag, now, figures)
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(NotStored::Database(e)) => Err(own_failure(self.run)(e)),
+            Err(NotStored::Cause(cause)) => Err(cause),
+        }
     }
 
     /// The currencies of this run: those of every followed or studied security, or of its
@@ -801,6 +917,7 @@ impl Services {
             run_pause: self.run_pause().await?,
             securities: self.securities_of_all().await?,
             rates: self.rates_in_use().await?,
+            statements_daily: self.store.statements_daily().await?,
         })
     }
 
@@ -873,6 +990,20 @@ impl Services {
         Ok(self.store.save_run_pause(seconds, member, now).await?)
     }
 
+    /// Daily statements, or once a week (E04-REQ-62); it applies from the next run on.
+    pub async fn save_statement_frequency(
+        &self,
+        caller: &Caller,
+        daily: bool,
+    ) -> Result<(), Refusal> {
+        let member = caller.allowed(Permission::ManageProvider)?.id;
+        let now = self.clock.now();
+        Ok(self
+            .store
+            .save_statement_frequency(daily, member, now)
+            .await?)
+    }
+
     /// The budget applies from the next request on (E04-REQ-11).
     pub async fn save_daily_budget(&self, caller: &Caller, calls: i64) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
@@ -933,8 +1064,9 @@ impl Services {
         };
         let stop = ended.map_err(|e| Refusal::Internal(format!("the run broke off: {e}")))?;
         let results = self.store.results_of(run, security).await?;
-        // The split feed comes first: without it no price was asked.
-        let failed = Phase::ORDER.iter().find_map(|phase| {
+        // The split feed comes first: without it no price was asked. The statements say nothing of
+        // the price that the page shows; the run log names their failure.
+        let failed = [Phase::Splits, Phase::Prices].iter().find_map(|phase| {
             let cause = results.iter().find(|r| r.0 == phase.code())?.1.clone()?;
             let splits = *phase == Phase::Splits;
             Some(OneUpdate::Failed { splits, cause })
@@ -1244,12 +1376,14 @@ mod tests {
     async fn a_waiting_split_holds_the_statements_of_its_security_alone() {
         let db = TestDatabase::create().await;
         let store = db.store().await;
+        // Never EODHD: a port where nothing answers, so that the request fails on the network.
         let services = Services::new(
             store.clone(),
             Arc::new(SystemClock),
             db.private_folder.clone(),
         )
-        .unwrap();
+        .unwrap()
+        .with_eodhd_address("http://127.0.0.1:9");
         let now = SystemClock.now();
         let profile = Profile {
             name: None,
@@ -1264,8 +1398,10 @@ mod tests {
              now(), false, NULL)",
         )
         .await;
+        // Fetched a week ago: their statements are due.
+        let week_ago = now - jiff::SignedDuration::from_hours(7 * 24);
         for symbol in ["FREE.SW", "HELD.SW", "LEFT.SW"] {
-            let fetched = store.record_fetch(symbol, &profile, &[], None, now);
+            let fetched = store.record_fetch(symbol, &profile, &[], None, week_ago);
             let id = fetched.await.unwrap();
             db.run_as_owner(&format!(
                 "INSERT INTO watchlist_events SELECT gen_random_uuid(), '{id}', id, 'follow', \

@@ -10,6 +10,7 @@ mod entry;
 mod form;
 mod mail;
 mod members;
+mod new_data;
 mod notes;
 mod pdf;
 mod provider;
@@ -35,6 +36,7 @@ pub use entry::{
 pub use form::{history_json, notes_json, study_json, verdict_position, verdict_ratio};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
+pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
@@ -48,13 +50,13 @@ pub use steadyinvest_store::{
     StudyLine, WatchLine,
 };
 pub use studies::{
-    CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
-    YearView, figures, session_is_stale,
+    CellView, Figures, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest,
+    StudyView, YearView, figures, session_is_stale,
 };
 pub use updates::{
     Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, LastUpdate, NOT_FOUND_RUNS, OneUpdate,
-    RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RateLine, RunKind, RunTask, UpdateFailure,
-    UpdateState,
+    RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RateLine, RunKind, RunTask, STATEMENTS_EVERY_DAYS,
+    UpdateFailure, UpdateState,
 };
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
