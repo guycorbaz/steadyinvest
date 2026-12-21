@@ -186,6 +186,7 @@ test('a typed correction counts as checked, and the list reads the validation at
 	await expect(handBar.getByRole('img')).toHaveAccessibleName('Au-dessus du prix haut prévu');
 	// The marker is held at the right end.
 	await expect(handBar.locator('[data-marker]')).toHaveAttribute('style', /left: 100%/);
+	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	await studies(page);
 	const handRow = row(page, 'Example Hand AG');
 	await expect(handRow.getByRole('cell').nth(CELL.range).getByRole('img')).toHaveAccessibleName(
@@ -193,12 +194,14 @@ test('a typed correction counts as checked, and the list reads the validation at
 	);
 	await expect(handRow.getByRole('cell').nth(CELL.zone)).toHaveText('Au-dessus du prix haut prévu');
 	await page.goto(hand);
+	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
 	await page.getByLabel('Saisir le cours').fill('1');
 	await saving(page, () => page.keyboard.press('Enter'));
 	await expect(handBar.getByRole('img')).toHaveAccessibleName('Sous le prix bas prévu');
 	// Below the forecast low: the marker at the left end, and an arrow outside the bar.
 	await expect(handBar.locator('[data-range="below"]')).toContainText('◀');
 	await expect(handBar.locator('[data-marker]')).toHaveAttribute('style', /left: 0%/);
+	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	await studies(page);
 	await expect(handRow.getByRole('cell').nth(CELL.range).getByRole('img')).toHaveAccessibleName(
 		'Sous le prix bas prévu'
@@ -211,6 +214,7 @@ test('a typed correction counts as checked, and the list reads the validation at
 	expectOrdered((await columnTexts(page, CELL.range)).map(figure), 'ascending');
 	// Its price given back, for the tests that follow.
 	await page.goto(hand);
+	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
 	await page.getByLabel('Saisir le cours').fill('100');
 	await saving(page, () => page.keyboard.press('Enter'));
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
