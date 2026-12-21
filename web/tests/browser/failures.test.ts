@@ -34,7 +34,10 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 		page.getByRole('alert').filter({ hasText: "CUT.SW n'est pas mis à jour : EODHD ne répond pas." })
 	).toBeVisible({ timeout: 30_000 });
 	await page.reload();
-	const failed = page.locator('[data-update-failed]').filter({ visible: true });
+	// Each line of the table is a group of rows of its own; HAND.SW, which EODHD does not know,
+	// says its own cause.
+	const line = page.locator('tbody').filter({ hasText: 'CUT.SW' });
+	const failed = line.locator('[data-update-failed]');
 	await expect(failed).toHaveText('Dernière mise à jour échouée : EODHD ne répond pas');
 	await expect(page.getByRole('cell', { name: '30.11.2026, périmé' })).toBeVisible();
 	await expectSoundPage(page);
@@ -59,9 +62,7 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 		'Last update failed: EODHD does not answer'
 	);
 	await page.goto('/watchlist');
-	await expect(page.locator('[data-update-failed]').filter({ visible: true })).toHaveText(
-		'Last update failed: EODHD does not answer'
-	);
+	await expect(failed).toHaveText('Last update failed: EODHD does not answer');
 	await expect(page.getByRole('cell', { name: '30.11.2026, stale' })).toBeVisible();
 
 	// A budget of one call, already used today: "Update now" stops before any request, and the
