@@ -251,6 +251,31 @@ A person alone or a small group completes validated studies in the browser.
 
 - **E03-REQ-158 — Split test:** The browser test of the splits shall pass every time: after a rejection on the watchlist, it shall wait for the list read again, not for the message said first.
 
+#### Every term explained (owner's request after rc.3)
+
+##### Help bubbles
+
+- **E03-REQ-159 — Plain first sentence:** Every help text, in English and French, shall begin with a sentence that says in plain words what the value is and spells out every abbreviation it uses (for example « Le C/B (cours ÷ bénéfice par action) indique combien d'années de bénéfice coûte une action. »).
+- **E03-REQ-160 — Method second:** Only after that sentence shall a help text say how the NAIC method uses the value; it shall stay short (at most four sentences), neutral, and never advise.
+- **E03-REQ-161 — Every field:** Every field and parameter of the study page shall have a help, including those still without one after story 11.
+- **E03-REQ-162 — Glossary link:** Each help bubble shall end with a "Glossary" link to the anchor of the term it explains; the link shall be reachable with Tab from its "?", and the bubble shall stay open while the focus is inside it.
+
+##### Abbreviations
+
+- **E03-REQ-163 — Full form:** Every abbreviation shown in the table headers, the legends, the rows of sections 1 to 5 and the charts of the study (EPS/BPA, P/E/C/B, Div., options (a)–(d) and the others found) shall show its full form, in the member's language, on hover and to screen readers.
+
+##### Glossary
+
+- **E03-REQ-164 — Glossary page:** The application shall have a glossary page at `/glossary`, open to every signed-in member, in the member's language, with one anchor per term; it shall be usable with the keyboard alone and read without horizontal scrolling at 390 px.
+- **E03-REQ-165 — Reaching it:** The study page and the studies list shall link to the glossary, and every help bubble shall link to its term (E03-REQ-162).
+- **E03-REQ-166 — Terms:** The glossary shall define at least: earnings per share (EPS, BPA); the P/E ratio (C/B, « aussi appelé PER » in French); high and low P/E; average P/E; current P/E; relative value; dividend yield; payout ratio; pre-tax profit margin; return on equity; book value per share; growth rate; trend line; semi-logarithmic scale; five-year horizon; trailing twelve months (TTM); forecast high and low price; options (a)–(d) of the forecast low price; upside/downside ratio; buy, hold and sell zones; total return; split; suspicious figure; figure typed by hand (✎).
+- **E03-REQ-167 — Definitions:** Each definition shall hold one to three plain sentences, neutral, consistent with the method specification and the screens document; the tables keep « C/B », as on the French NAIC form, and the glossary says « C/B, aussi appelé PER ».
+- **E03-REQ-168 — Manual appendix:** The English user manual shall end with a glossary appendix that holds the same terms, each with its own label; a test shall fail when a term of the application is missing from the manual or the reverse.
+
+##### Checks
+
+- **E03-REQ-169 — Catalogue checks:** Tests shall check that every help key exists in English and French, that every abbreviation used in a help text is spelled out in it or has a glossary term, and that every glossary term exists in both languages.
+
 ## Story Coverage Matrix
 
 | Story | Slice | Requirements | Invariants |
@@ -266,6 +291,7 @@ A person alone or a small group completes validated studies in the browser.
 | **S9** | A member exports the study as a PDF in their language | E03-REQ-117 to 122 | INV-8 |
 | **S10** | A study trusts EODHD figures and asks only about suspicious ones, over the last ten years (owner's trial of 0.1.0-rc.2, built after S9) | E03-REQ-123 to 143 | INV-1, INV-4, INV-8 |
 | **S11** | The study page reads clearly and is worked on in one place (owner's trial of 0.1.0-rc.2, built after S10) | E03-REQ-144 to 158 | INV-1, INV-5, INV-8 |
+| **S12** | Every term of the study is explained in plain words (owner's request after rc.3, built after S11) | E03-REQ-159 to 169 | INV-1, INV-8 |
 
 ## Done when
 
@@ -320,3 +346,4 @@ A person alone or a small group completes validated studies in the browser.
 - Step for a person: the owner types the EODHD key on the "Data provider" page and fetches one real company, with few requests.
 - Decision: 2026-12-21, owner's trial of 0.1.0-rc.2 on NESN.SW, through the lead (changes E03-REQ-39 to 41 and 93): EODHD figures are trusted by default; only figures that automatic plausibility checks flag (a change above 50 % of sales or EPS, a sign change of EPS, interim periods that do not add up, a value missing inside the series, a high below the low) need a member's check and block validation, through a check panel. The study and the PDF show the last 10 fiscal years, never a year before the first one with sales or EPS; older facts stay stored. A figure typed by hand is marked everywhere with its author. Story 10 (E03-REQ-123 to 143).
 - Decision: 2026-12-21, owner's trial of 0.1.0-rc.2 on NESN.SW, through the lead: the growth chart shows sales in millions on axes fitted to the values drawn, with "One axis" (default, the NAIC grid) or "Separate axes" (sales left, per-share values right, same height per decade) chosen and saved per member, page and PDF; each judgment shows beside it the values the NAIC form uses for it, in a panel kept in view; every field and parameter has a help bubble, EN and FR. Story 11 (E03-REQ-144 to 158).
+- Decision: 2026-12-21, owner's request after 0.1.0-rc.3, through the lead: help bubbles that stand on their own (a plain first sentence that spells out every abbreviation, then the method), abbreviations with their full form on hover and to screen readers, and a glossary page linked from the study and from each bubble, kept consistent with an appendix of the user manual; the tables keep « C/B », the glossary says « C/B, aussi appelé PER ». Story 12 (E03-REQ-159 to 169).
