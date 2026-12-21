@@ -3,7 +3,7 @@ title: 'Every term of the study is explained in plain words'
 type: feature
 ticket: '12'
 created: '2026-12-21'
-status: in-progress
+status: built
 baseline_revision: 'd71716494798ef5f5511e52791d12cb3c95a3cb8'
 route: full
 route_source: auto
@@ -84,9 +84,12 @@ context:
 - "First sentence" read as: each abbreviation is spelled out in the sentence where it first stands (the owner's example does so in the first); a help whose first sentence needs no abbreviation brings it later with its full form.
 - Catalogue test: « investors » (the NAIC's English name, kept in the French full form) added to `NEUTRAL`.
 - `Année à ajouter` now has a "?" whose name contains it: `verdict.test.ts` and `window.test.ts` use `exact: true`. `entry.test.ts` l.135 reads the §4 line with its hidden full forms; `readable.test.ts` finds the tooltip inside the bubble.
+- Verified: `npm run check`, `npm test` (57), `cargo test --all -- --test-threads=4` (864 passed, golden included), clippy, fmt, manual build; CI run 50844259443 green with every browser test, `glossary.test.ts` included.
 - Manual built locally (`build.sh 0.1.0-rc.3`, copy in the scratchpad): appendix A, 32 items, no missing character; ✎ through `\siTyped{}`, ÷ and × in math.
 
 ## Plan Change Log
+
+- 2026-12-21: CI found two gaps the plan did not foresee. `studies.test.ts` read the section 3 summary as plain text: it now reads it with the hidden full forms. Svelte 5 removes the whitespace at the start of a tag, so the hidden full form stuck to its abbreviation (« C/B(cours ÷ … ) »): the space now sits in the expression, and `web/tests/unit/terms.test.ts` (server-side render) fails without it. Escape from the glossary link gave the focus back to the "?", which opened the bubble again: a flag keeps it closed.
 
 ## Review Triage Log
 
