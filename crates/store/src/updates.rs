@@ -7,6 +7,7 @@ use crate::{NewFact, Store, StoreError, TYPED};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff_sqlx::ToSqlx;
+use rust_decimal::Decimal;
 use sqlx::postgres::PgPool;
 use sqlx::{Connection, PgConnection, Row};
 use std::collections::{HashMap, HashSet};
@@ -14,6 +15,10 @@ use uuid::Uuid;
 
 /// One run at a time in the whole database (AD-12). Two keys, like the lock of a security.
 pub(crate) const LOCK_RUN: (i32, i32) = (7_305_816, 0);
+/// The code of the stop of a run cut by the stop of its server: it did not serve its day.
+const SERVER_STOPPED: &str = "server_stopped";
+/// The currency of the portfolio: every rate is taken against it (epic Notes).
+pub const RATE_QUOTE: &str = "CHF";
 
 /// The database as the role of the job sees it. It holds only what a run may do: a command of a
 /// member is not here, and PostgreSQL would refuse it.
@@ -54,7 +59,27 @@ pub struct RunLine {
     /// Securities whose prices were updated and no phase failed.
     pub updated: i64,
     pub failed: Vec<FailedSecurity>,
+    /// The currencies whose rate to CHF was not updated, with the code of the cause (E04-REQ-55).
+    pub rates_failed: Vec<FailedRate>,
     pub calls: i64,
+    /// The first and the last session that the run brought, of a security or a rate (E04-REQ-60).
+    pub sessions: Option<(Date, Date)>,
+}
+
+/// A currency whose rate a run could not update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedRate {
+    pub currency: String,
+    /// A code.
+    pub cause: String,
+}
+
+/// A stored rate of a currency to CHF: the latest revision of its session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredRate {
+    pub currency: String,
+    pub session: Date,
+    pub rate: Decimal,
 }
 
 /// What one run did for a security: each of its phases splits and prices, with the code of its
@@ -132,8 +157,9 @@ impl JobStore {
     }
 
     /// Start a run that serves a day of the installation's zone, or any run with `None`. `None` in
-    /// return when a run is going, or when a run served that day already (E04-REQ-36): the day is
-    /// unique in the table, whatever clock or time the server has.
+    /// return when a run is going, or when a finished run served that day already (E04-REQ-36,
+    /// 56), whatever clock or time the server has. A run of the day that was cut with its server,
+    /// with no end or stopped with it, did not serve it: the day runs again.
     pub async fn start_run_for(
         &self,
         kind: &str,
@@ -152,15 +178,21 @@ impl JobStore {
             return Ok(None);
         }
         let id = Uuid::now_v7();
+        // Under the lock no other run goes: a run of the day without an end was cut with its
+        // server, and only a finished one serves the day (E04-REQ-56).
         let added = sqlx::query(
             "INSERT INTO runs (id, kind, member_id, started_at, scheduled_for) \
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (scheduled_for) DO NOTHING",
+             SELECT $1, $2, $3, $4, $5 \
+             WHERE $5::date IS NULL OR NOT EXISTS (SELECT FROM runs r \
+               JOIN run_ends e ON e.run_id = r.id \
+               WHERE r.scheduled_for = $5 AND e.stop IS DISTINCT FROM $6)",
         )
         .bind(id)
         .bind(kind)
         .bind(member)
         .bind(now.to_sqlx())
         .bind(day.map(|d| d.to_sqlx()))
+        .bind(SERVER_STOPPED)
         .execute(&mut db)
         .await?
         .rows_affected();
@@ -171,13 +203,21 @@ impl JobStore {
         Ok(Some(StartedRun { id, lock: db }))
     }
 
-    /// Whether a run served this day of the installation's zone.
-    pub async fn day_served(&self, day: Date) -> Result<bool, StoreError> {
-        let served =
-            sqlx::query_scalar("SELECT EXISTS (SELECT FROM runs WHERE scheduled_for = $1)")
-                .bind(day.to_sqlx())
-                .fetch_one(&self.pool)
-                .await?;
+    /// Whether a run served this day of the installation's zone: one that finished, or `going`,
+    /// the run that this server has under way. A run that ended with a failure of the server or a
+    /// stop of the provider served it too: the next day's run resumes from the latest stored
+    /// sessions (E04-REQ-59), and a failing database is not asked again at each tick.
+    pub async fn day_served(&self, day: Date, going: Option<Uuid>) -> Result<bool, StoreError> {
+        let served = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM runs r LEFT JOIN run_ends e ON e.run_id = r.id \
+             WHERE r.scheduled_for = $1 \
+             AND (r.id = $2 OR (e.run_id IS NOT NULL AND e.stop IS DISTINCT FROM $3)))",
+        )
+        .bind(day.to_sqlx())
+        .bind(going)
+        .bind(SERVER_STOPPED)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(served)
     }
 
@@ -317,19 +357,168 @@ impl JobStore {
         cause: Option<&str>,
         now: Timestamp,
     ) -> Result<(), StoreError> {
+        self.record_result_with(run, phase, security, cause, None, now)
+            .await
+    }
+
+    /// The same, with the first and the last session that its request brought (E04-REQ-60).
+    pub async fn record_result_with(
+        &self,
+        run: Uuid,
+        phase: &str,
+        security: Uuid,
+        cause: Option<&str>,
+        sessions: Option<(Date, Date)>,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
         sqlx::query(
-            "INSERT INTO run_results (run_id, phase, security_id, cause, recorded_at) \
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO run_results \
+             (run_id, phase, security_id, cause, recorded_at, first_session, last_session) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(run)
         .bind(phase)
         .bind(security)
         .bind(cause)
         .bind(now.to_sqlx())
+        .bind(sessions.map(|s| s.0.to_sqlx()))
+        .bind(sessions.map(|s| s.1.to_sqlx()))
         .execute(&self.pool)
         .await?;
         Ok(())
     }
+
+    /// The quote and statement currencies of every followed or studied security, as stored: the
+    /// latest profile, else the study (E04-REQ-53). Codes in hundredths stay as they are.
+    pub async fn currencies_of_securities(&self) -> Result<Vec<(Uuid, String)>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT s.id, c.code FROM securities s \
+             LEFT JOIN studies t ON t.security_id = s.id \
+             LEFT JOIN LATERAL (SELECT kind FROM watchlist_events e WHERE e.security_id = s.id \
+               ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
+             LEFT JOIN LATERAL (SELECT quote_currency, statement_currency FROM security_profiles x \
+               WHERE x.security_id = s.id ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
+             CROSS JOIN LATERAL (VALUES (coalesce(p.quote_currency, t.quote_currency)), \
+               (coalesce(p.statement_currency, t.statement_currency))) c (code) \
+             WHERE (w.kind = 'follow' OR t.id IS NOT NULL) AND c.code IS NOT NULL \
+             ORDER BY s.symbol, c.code",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| Ok((r.try_get("id")?, r.try_get("code")?)))
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
+    }
+
+    /// The latest stored rate to CHF of each currency: the latest session, its latest revision.
+    pub async fn latest_rates(&self) -> Result<Vec<StoredRate>, StoreError> {
+        latest_rates(&self.pool).await
+    }
+
+    /// Store the rates to CHF of a currency that a run brought, oldest session first: a new
+    /// revision of each one whose value changed, nothing for the others (INV-4, INV-5).
+    pub async fn record_rates(
+        &self,
+        run: Uuid,
+        currency: &str,
+        rates: &[(Date, Decimal)],
+        provider: &str,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let rows = sqlx::query(
+            "SELECT DISTINCT ON (session_date) session_date, revision, rate FROM exchange_rates \
+             WHERE base_currency = $1 AND quote_currency = $2 \
+             ORDER BY session_date, revision DESC",
+        )
+        .bind(currency)
+        .bind(RATE_QUOTE)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut latest = HashMap::new();
+        for r in &rows {
+            let session: jiff_sqlx::Date = r.try_get("session_date")?;
+            let value: (i32, Decimal) = (r.try_get("revision")?, r.try_get("rate")?);
+            latest.insert(session.to_jiff(), value);
+        }
+        let mut sorted = rates.to_vec();
+        sorted.sort_by_key(|r| r.0);
+        for (session, rate) in sorted {
+            let revision = match latest.get(&session) {
+                // Equal by value: 0.93 and 0.930 are one rate.
+                Some((_, stored)) if *stored == rate => continue,
+                Some((revision, _)) => revision + 1,
+                None => 1,
+            };
+            sqlx::query(
+                "INSERT INTO exchange_rates (id, base_currency, quote_currency, session_date, \
+                 revision, rate, provider, first_seen_at, run_id) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(currency)
+            .bind(RATE_QUOTE)
+            .bind(session.to_sqlx())
+            .bind(revision)
+            .bind(rate)
+            .bind(provider)
+            .bind(now.to_sqlx())
+            .bind(run)
+            .execute(&mut *tx)
+            .await?;
+            latest.insert(session, (revision, rate));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// What the rates phase did for a currency: updated with the sessions it brought, or the
+    /// cause why not.
+    pub async fn record_rate_result(
+        &self,
+        run: Uuid,
+        currency: &str,
+        cause: Option<&str>,
+        sessions: Option<(Date, Date)>,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO rate_results \
+             (run_id, currency, cause, first_session, last_session, recorded_at) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(run)
+        .bind(currency)
+        .bind(cause)
+        .bind(sessions.map(|s| s.0.to_sqlx()))
+        .bind(sessions.map(|s| s.1.to_sqlx()))
+        .bind(now.to_sqlx())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+async fn latest_rates(pool: &PgPool) -> Result<Vec<StoredRate>, StoreError> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (base_currency) base_currency, session_date, rate \
+         FROM exchange_rates WHERE quote_currency = $1 \
+         ORDER BY base_currency, session_date DESC, revision DESC",
+    )
+    .bind(RATE_QUOTE)
+    .fetch_all(pool)
+    .await?;
+    let mut rates = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let session: jiff_sqlx::Date = r.try_get("session_date")?;
+        rates.push(StoredRate {
+            currency: r.try_get("base_currency")?,
+            session: session.to_jiff(),
+            rate: r.try_get("rate")?,
+        });
+    }
+    Ok(rates)
 }
 
 impl Store {
@@ -368,6 +557,11 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// The latest stored rate to CHF of each currency, for the "Data provider" page (E04-REQ-54).
+    pub async fn latest_rates(&self) -> Result<Vec<StoredRate>, StoreError> {
+        latest_rates(&self.pool).await
+    }
+
     /// The last runs, the latest first (E04-REQ-20).
     pub async fn last_runs(&self, count: i64) -> Result<Vec<RunLine>, StoreError> {
         let rows = sqlx::query(
@@ -376,7 +570,13 @@ impl Store {
                AS calls, \
              (SELECT count(*) FROM (SELECT FROM run_results x WHERE x.run_id = r.id \
                GROUP BY x.security_id HAVING count(x.cause) = 0 AND bool_or(x.phase = 'prices')) y) \
-               AS updated \
+               AS updated, \
+             (SELECT min(b.first_session) FROM (SELECT first_session FROM run_results x \
+               WHERE x.run_id = r.id UNION ALL SELECT first_session FROM rate_results z \
+               WHERE z.run_id = r.id) b) AS first_session, \
+             (SELECT max(b.last_session) FROM (SELECT last_session FROM run_results x \
+               WHERE x.run_id = r.id UNION ALL SELECT last_session FROM rate_results z \
+               WHERE z.run_id = r.id) b) AS last_session \
              FROM runs r LEFT JOIN run_ends e ON e.run_id = r.id \
              ORDER BY r.started_at DESC, r.id DESC LIMIT $1",
         )
@@ -387,6 +587,8 @@ impl Store {
         for r in &rows {
             let started: jiff_sqlx::Timestamp = r.try_get("started_at")?;
             let ended: Option<jiff_sqlx::Timestamp> = r.try_get("ended_at")?;
+            let first: Option<jiff_sqlx::Date> = r.try_get("first_session")?;
+            let last: Option<jiff_sqlx::Date> = r.try_get("last_session")?;
             runs.push(RunLine {
                 id: r.try_get("id")?,
                 kind: r.try_get("kind")?,
@@ -395,7 +597,9 @@ impl Store {
                 stop: r.try_get("stop")?,
                 updated: r.try_get("updated")?,
                 failed: Vec::new(),
+                rates_failed: Vec::new(),
                 calls: r.try_get("calls")?,
+                sessions: first.zip(last).map(|(f, l)| (f.to_jiff(), l.to_jiff())),
             });
         }
         let ids: Vec<Uuid> = runs.iter().map(|r| r.id).collect();
@@ -416,8 +620,27 @@ impl Store {
             };
             failed.entry(r.try_get("run_id")?).or_default().push(one);
         }
+        let rates = sqlx::query(
+            "SELECT run_id, currency, cause FROM rate_results \
+             WHERE run_id = ANY($1) AND cause IS NOT NULL ORDER BY currency, recorded_at",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut rates_failed: HashMap<Uuid, Vec<FailedRate>> = HashMap::new();
+        for r in &rates {
+            let one = FailedRate {
+                currency: r.try_get("currency")?,
+                cause: r.try_get("cause")?,
+            };
+            rates_failed
+                .entry(r.try_get("run_id")?)
+                .or_default()
+                .push(one);
+        }
         for run in &mut runs {
             run.failed = failed.remove(&run.id).unwrap_or_default();
+            run.rates_failed = rates_failed.remove(&run.id).unwrap_or_default();
         }
         Ok(runs)
     }

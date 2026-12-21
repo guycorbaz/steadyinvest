@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::eodhd::{Here, here};
+use common::eodhd::{Here, bars, closes, fundamentals, here};
 use jiff::{SignedDuration, Timestamp};
 use steadyinvest_services::{AccessLevel, Clock, Refusal, Services};
 
@@ -283,10 +283,9 @@ async fn scheduling_turned_off_starts_no_further_run() {
     here.db.remove().await;
 }
 
-/// A time saved after its arrival waits for the next day; a server that was stopped at the update
-/// time does not start it on its own start: story 5 catches up (E04-REQ-56).
+/// A time saved after its arrival waits for the next day.
 #[tokio::test]
-async fn a_time_that_arrived_before_the_save_or_the_start_waits_for_the_next_day() {
+async fn a_time_that_arrived_before_the_save_waits_for_the_next_day() {
     let here = here().await;
     set(&here, "2027-01-15T07:00:00Z");
     tick(&here.services).await;
@@ -300,19 +299,163 @@ async fn a_time_that_arrived_before_the_save_or_the_start_waits_for_the_next_day
         .next
         .unwrap();
     assert_eq!(next.0.to_string(), "2027-01-16");
+    set(&here, "2027-01-16T05:00:00Z");
+    assert!(tick(&here.services).await);
+    assert_eq!(scheduled(&here).await.len(), 1);
+    here.db.remove().await;
+}
 
-    // Another server on the same database starts after the next 06:00.
+/// Another server on the same database, with the stand-in and the key of this one.
+async fn other_server(here: &Here) -> Services {
     let other = Services::new(
         here.db.shared_store().await,
         here.clock.clone(),
         here.db.private_folder.clone(),
     )
     .unwrap();
-    set(&here, "2027-01-16T05:30:00Z");
-    assert!(!tick(&other).await, "it did not watch 06:00 arrive");
-    set(&here, "2027-01-17T05:00:00Z");
-    assert!(tick(&other).await);
-    assert_eq!(scheduled(&here).await.len(), 1);
+    other.with_eodhd_at(&here.eodhd.address, here.pace.clone())
+}
+
+/// E04-REQ-56, 57, 58, 60 — a server stopped for three days starts after the update time: one run
+/// at once, one request for each security and each rate from its latest stored session, the
+/// sessions stored oldest first, and the log names the first and the last session it brought. It
+/// runs once, also when a second server starts beside it.
+#[tokio::test]
+async fn a_server_stopped_for_three_days_catches_up_at_once() {
+    let here = here().await.with_key().await;
+    set(&here, "2027-01-14T12:00:00Z");
+    let mut company = fundamentals("Example Pharma SA", "USD", "900");
+    company["General"]["CurrencyCode"] = serde_json::json!("CHF");
+    here.eodhd.serve("NOVN.SW", company, bars("84.50"));
+    here.services.look_up(&here.anna, "NOVN.SW").await.unwrap();
+    here.services.follow(&here.anna, "NOVN.SW").await.unwrap();
+    save(&here, Some("06:00"), "Europe/Zurich").await;
+    let before = [("2027-01-13", "84.00"), ("2027-01-14", "84.50")];
+    here.eodhd.serve_prices("NOVN.SW", closes(&before));
+    let rates = [("2027-01-13", "0.9010"), ("2027-01-14", "0.9020")];
+    here.eodhd.serve_prices("USDCHF.FOREX", closes(&rates));
+    set(&here, "2027-01-15T05:00:00Z");
+    assert!(tick(&here.services).await, "the run of the 15th");
+
+    // The server stops; the stand-in has three sessions more, in no order.
+    let missed = [
+        ("2027-01-14", "84.50"),
+        ("2027-01-19", "86.00"),
+        ("2027-01-15", "85.00"),
+        ("2027-01-18", "85.50"),
+    ];
+    here.eodhd.serve_prices("NOVN.SW", closes(&missed));
+    let missed = [
+        ("2027-01-14", "0.9020"),
+        ("2027-01-15", "0.9030"),
+        ("2027-01-18", "0.9040"),
+        ("2027-01-19", "0.9050"),
+    ];
+    here.eodhd.serve_prices("USDCHF.FOREX", closes(&missed));
+    set(&here, "2027-01-19T08:00:00Z");
+    let (first, second) = (other_server(&here).await, other_server(&here).await);
+    let seen = here.eodhd.seen().len();
+    // Both start: one run, whichever wins the lock.
+    let (a, b) = tokio::join!(first.scheduled_update(), second.scheduled_update());
+    let started: Vec<_> = [a.unwrap(), b.unwrap()].into_iter().flatten().collect();
+    assert_eq!(started.len(), 1, "one run at once");
+    for (_, run) in started {
+        run.await.unwrap();
+    }
+    assert!(!tick(&first).await, "the day is served");
+    assert!(!tick(&second).await);
+    let asked: Vec<_> = here.eodhd.seen()[seen..]
+        .iter()
+        .map(|s| (s.path.clone(), s.from.clone()))
+        .collect();
+    let from = Some("2027-01-14".to_string());
+    assert_eq!(
+        asked,
+        [
+            ("splits/NOVN.SW".to_string(), Some("1900-01-01".to_string())),
+            ("eod/NOVN.SW".to_string(), from.clone()),
+            ("eod/USDCHF.FOREX".to_string(), from),
+        ]
+    );
+    let runs = here.services.update_state(&here.anna).await.unwrap().runs;
+    assert_eq!(
+        (runs[0].kind.as_str(), runs[0].stop.as_deref()),
+        ("scheduled", None)
+    );
+    let (first, last) = runs[0].sessions.unwrap();
+    assert_eq!(
+        (first.to_string(), last.to_string()),
+        ("2027-01-15".into(), "2027-01-19".into())
+    );
+    let store = here.db.shared_store().await;
+    for (table, kind) in [("facts", "kind = 'price'"), ("exchange_rates", "true")] {
+        let disorder = format!(
+            "SELECT FROM (SELECT {period}, lag({period}) OVER (ORDER BY id) AS before \
+             FROM {table} WHERE run_id = '{run}' AND {kind}) x WHERE before >= {period}",
+            period = if table == "facts" {
+                "period::date"
+            } else {
+                "session_date"
+            },
+            run = runs[0].id,
+        );
+        assert_eq!(
+            store.run_as_application(&disorder).await.unwrap(),
+            0,
+            "{table}"
+        );
+    }
+    let brought = format!(
+        "SELECT FROM exchange_rates WHERE run_id = '{}' AND revision = 1",
+        runs[0].id
+    );
+    assert_eq!(store.run_as_application(&brought).await.unwrap(), 3);
+    here.db.remove().await;
+}
+
+/// E04-REQ-56 — a scheduled run cut with its server, without an end or stopped with it, did not
+/// serve its day: the next start runs it. One that ended, also on a stop of the provider, did.
+#[tokio::test]
+async fn a_scheduled_run_cut_with_its_server_runs_again_at_the_start() {
+    let here = here().await;
+    set(&here, "2027-01-14T12:00:00Z");
+    save(&here, Some("06:00"), "Europe/Zurich").await;
+    let job = here.db.shared_store().await.job().clone();
+    let day = |text: &str| text.parse::<jiff::civil::Date>().unwrap();
+    for (date, at, stop, again) in [
+        ("2027-01-15", "2027-01-15T05:00:00Z", None, true),
+        (
+            "2027-01-16",
+            "2027-01-16T05:00:00Z",
+            Some("server_stopped"),
+            true,
+        ),
+        (
+            "2027-01-17",
+            "2027-01-17T05:00:00Z",
+            Some("budget_reached"),
+            false,
+        ),
+        ("2027-01-18", "2027-01-18T05:00:00Z", Some("server"), false),
+    ] {
+        set(&here, at);
+        let now = here.clock.now();
+        let cut = job.start_run_for("scheduled", None, Some(day(date)), now);
+        let cut = cut.await.unwrap().expect("the place is free");
+        match stop {
+            // Its server died: the connection of the lock goes with it.
+            None => drop(cut),
+            Some(stop) => job.end_run(cut, Some(stop), now).await.unwrap(),
+        }
+        let store = here.db.shared_store().await;
+        while store.run_going().await.unwrap() {
+            tokio::task::yield_now().await;
+        }
+        here.clock.advance(SignedDuration::from_hours(2));
+        let other = other_server(&here).await;
+        assert_eq!(tick(&other).await, again, "{date}");
+        assert!(!tick(&other).await, "{date}: once");
+    }
     here.db.remove().await;
 }
 

@@ -145,6 +145,7 @@ pause-save = Save the pause
 pause-saved = The pause is saved. It applies from the next update.
 pause-length-seconds = An update of the { $securities } followed or studied securities takes about { $seconds } seconds.
 pause-length-minutes = An update of the { $securities } followed or studied securities takes about { $minutes } minutes.
+pause-length-rates = This includes one request for the rate of each of the { $currencies } currencies in use.
 
 schedule-title = Scheduled update
 schedule-off = Off. Updates start only when you choose "Update now". Time zone of the installation: { $zone }.
@@ -183,6 +184,15 @@ runs-stopped = Stopped: { $cause }
 runs-last-stopped = Last update stopped before its end: { $cause }.
 runs-failed-with = { $cause }: { $symbols }
 runs-failed-splits = Split feed, { $cause }: { $symbols }
+runs-failed-rate = Rate { $currency } to CHF, { $cause }
+runs-sessions = Sessions brought
+runs-sessions-range = { $first } to { $last }
+rates-title = Exchange rates to CHF
+rates-none = No security followed or studied is quoted or reports in a currency other than CHF.
+rates-currency = Currency
+rates-rate = CHF for one unit
+rates-session = Session
+rates-missing = No rate stored yet
 
 ## Splits that await a member
 

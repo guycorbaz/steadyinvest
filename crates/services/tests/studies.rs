@@ -192,7 +192,12 @@ async fn a_price_in_hundredths_needs_a_fetch_first() {
         }
     );
     let paths: Vec<_> = here.eodhd.seen().into_iter().map(|s| s.path).collect();
-    assert_eq!(paths, ["splits/VOD.LSE"], "no price is asked");
+    // The rate of its currency is asked all the same (E04-REQ-53).
+    assert_eq!(
+        paths,
+        ["splits/VOD.LSE", "eod/GBPCHF.FOREX"],
+        "no price is asked"
+    );
 
     // Once a fetch described it, a line quoted in the major unit is refreshed.
     let mut company = fundamentals("Example Dollar Line", "USD", "900");

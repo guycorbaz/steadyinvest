@@ -28,8 +28,10 @@ pub struct ScheduleView {
 }
 
 /// PURE: the day of the zone whose scheduled run is due at `now`: its time has arrived, and not
-/// before `since`. A time saved after it, or a server that did not watch it arrive, waits for the
-/// next day. Story 5 lets a server that was stopped catch up here (E04-REQ-56).
+/// before `since`, the last change of the schedule. A time saved after it waits for the next day.
+/// A server that was stopped while the time arrived finds the day due at its start, and runs it at
+/// once unless a finished run served it (E04-REQ-56): only the latest day, each security and rate
+/// then resuming from its latest stored session.
 pub(crate) fn due_day(
     time: Time,
     zone: &TimeZone,
@@ -81,10 +83,10 @@ impl Services {
         changed_at: Timestamp,
     ) -> Result<Option<(Date, Time)>, Refusal> {
         let mut now = self.clock.now();
-        // Before the scheduler watches, nothing that arrived is its own to serve.
-        let watching = self.watching_since.get().copied().unwrap_or(now);
-        if let Some(day) = due_day(time, zone, now, watching.max(changed_at))
-            && !self.store.job().day_served(day).await?
+        let going = self.run_place.lock().await.going;
+        let served = async |day| self.store.job().day_served(day, going).await;
+        if let Some(day) = due_day(time, zone, now, changed_at)
+            && !served(day).await?
         {
             let at = arrival(day, time, zone).map_or(time, |at| zone.to_datetime(at).time());
             return Ok(Some((day, at)));
@@ -94,7 +96,7 @@ impl Services {
             let Some((day, at)) = next_arrival(time, zone, now) else {
                 return Ok(None);
             };
-            if !self.store.job().day_served(day).await? {
+            if !served(day).await? {
                 return Ok(Some((day, zone.to_datetime(at).time())));
             }
             now = at;
@@ -127,12 +129,12 @@ impl Services {
         Ok(())
     }
 
-    /// Start the scheduled run if its time has arrived (E04-REQ-36). To be asked every few seconds:
-    /// the first call marks when this server began to watch. A run going makes it wait: the next
-    /// call tries again, until the day's run starts or the next day's time comes.
+    /// Start the scheduled run if its time has arrived and no finished run served its day
+    /// (E04-REQ-36, 56). To be asked every few seconds, and at once when the server starts: a day
+    /// missed while it was stopped, or whose run was cut with it, runs then. A run going makes it
+    /// wait: the next call tries again, until the day's run starts or the next day's time comes.
     pub async fn scheduled_update(&self) -> Result<Option<(Uuid, RunTask)>, Refusal> {
         let now = self.clock.now();
-        let watching = *self.watching_since.get_or_init(|| now);
         let Some(saved) = self.store.schedule().await? else {
             return Ok(None);
         };
@@ -143,10 +145,11 @@ impl Services {
             return Ok(None);
         };
         // Saved again unchanged, the time does not wait for its next arrival.
-        let Some(day) = due_day(time, &zone, now, watching.max(saved.changed_at)) else {
+        let Some(day) = due_day(time, &zone, now, saved.changed_at) else {
             return Ok(None);
         };
-        if self.store.job().day_served(day).await? {
+        // The run of this server, if it serves the day, makes `start_run` refuse.
+        if self.store.job().day_served(day, None).await? {
             return Ok(None);
         }
         match self

@@ -43,9 +43,9 @@ pub use splits::{PriceAlerts, open_splits_json};
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
-    Access, BackupError, BackupFile, BackupRun, Backups, Fact, FailedSecurity, Kind, Price,
-    Profile, RunLine, SplitState, Store, StoreError, StoredSplit, StoredStudy, StudyLine,
-    WatchLine,
+    Access, BackupError, BackupFile, BackupRun, Backups, Fact, FailedRate, FailedSecurity, Kind,
+    Price, Profile, RunLine, SplitState, Store, StoreError, StoredRate, StoredSplit, StoredStudy,
+    StudyLine, WatchLine,
 };
 pub use studies::{
     CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
@@ -53,13 +53,14 @@ pub use studies::{
 };
 pub use updates::{
     Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, LastUpdate, NOT_FOUND_RUNS, OneUpdate,
-    RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RunKind, RunTask, UpdateFailure, UpdateState,
+    RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RateLine, RunKind, RunTask, UpdateFailure,
+    UpdateState,
 };
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use steadyinvest_ingestion::Pacer;
 use steadyinvest_ingestion::adapters::eodhd::EodhdProvider;
 use tokio::sync::{Semaphore, watch};
@@ -261,9 +262,6 @@ pub struct Services {
     one_wait: std::time::Duration,
     /// True once the server stops: a run under way then ends.
     stopping: Arc<watch::Sender<bool>>,
-    /// When the scheduler of this server began to watch: a time that arrived before is not its own
-    /// to serve (story 5 catches up).
-    watching_since: Arc<OnceLock<jiff::Timestamp>>,
     /// The saved zone last found unknown to this server, said once in the log.
     unknown_zone: Arc<Mutex<Option<String>>>,
     backups: Option<Backups>,
@@ -301,7 +299,6 @@ impl Services {
             run_place: Arc::default(),
             one_wait: updates::ONE_WAIT,
             stopping: Arc::new(watch::Sender::new(false)),
-            watching_since: Arc::default(),
             unknown_zone: Arc::default(),
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),

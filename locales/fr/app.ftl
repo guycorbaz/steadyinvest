@@ -144,6 +144,7 @@ pause-save = Enregistrer la pause
 pause-saved = La pause est enregistrée. Elle s'applique dès la prochaine mise à jour.
 pause-length-seconds = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $seconds } secondes.
 pause-length-minutes = Une mise à jour des { $securities } titres suivis ou étudiés dure environ { $minutes } minutes.
+pause-length-rates = Ce temps compte une requête pour le cours de chacune des { $currencies } monnaies utilisées.
 
 schedule-title = Mise à jour planifiée
 schedule-off = Désactivée. Les mises à jour ne partent que lorsque vous choisissez « Mettre à jour maintenant ». Fuseau horaire de l'installation : { $zone }.
@@ -182,6 +183,15 @@ runs-stopped = Arrêtée : { $cause }
 runs-last-stopped = La dernière mise à jour s'est arrêtée avant la fin : { $cause }.
 runs-failed-with = { $cause } : { $symbols }
 runs-failed-splits = Liste des splits, { $cause } : { $symbols }
+runs-failed-rate = Cours { $currency } en CHF, { $cause }
+runs-sessions = Séances apportées
+runs-sessions-range = du { $first } au { $last }
+rates-title = Cours de change en CHF
+rates-none = Aucun titre suivi ou étudié n'est coté ni ne publie ses comptes dans une autre monnaie que le CHF.
+rates-currency = Monnaie
+rates-rate = CHF pour une unité
+rates-session = Séance
+rates-missing = Aucun cours enregistré pour l'instant
 
 ## Splits that await a member
 

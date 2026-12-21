@@ -687,7 +687,7 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     let state = here.get("/app/provider/runs", &admin).await.body;
     assert_eq!(
         state,
-        json!({ "budget": 10000, "run_pause": 5, "securities": 0, "calls_today": 0,
+        json!({ "budget": 10000, "run_pause": 5, "securities": 0, "rates": [], "calls_today": 0,
             "limit_reached": false, "running": false, "runs": [], "open_splits": [] })
     );
     let budget = async |calls: Value| {

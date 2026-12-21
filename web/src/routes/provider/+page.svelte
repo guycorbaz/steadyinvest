@@ -1,7 +1,8 @@
 <!-- E03-REQ-01, E03-REQ-02 — the key is typed here and never shown again. E04-REQ-01, 02, 11, 19
      and 20 — "Update now", the daily call budget and the log of the runs; E04-REQ-44 — the cause of
      a stop above it. E04-REQ-33 to 38 — the
-     update time, the installation's time zone and the next scheduled run. -->
+     update time, the installation's time zone and the next scheduled run. E04-REQ-54, 55, 60 — the
+     latest rate of each currency in use, the rates not updated and the sessions a run brought. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import {
@@ -106,11 +107,14 @@
 	/** E04-REQ-101 — about how long a run lasts, in minutes from one minute on, rounded up as in
 	 * the administrator manual. */
 	function lengthText(state: RunState): string {
-		const seconds = runLength(state.securities, state.run_pause);
+		const seconds = runLength(state.securities, state.run_pause, state.rates.length);
 		const securities = count(state.securities);
-		return seconds < 60
-			? t('pause-length-seconds', { securities, seconds: count(seconds) })
-			: t('pause-length-minutes', { securities, minutes: count(Math.ceil(seconds / 60)) });
+		const length =
+			seconds < 60
+				? t('pause-length-seconds', { securities, seconds: count(seconds) })
+				: t('pause-length-minutes', { securities, minutes: count(Math.ceil(seconds / 60)) });
+		if (state.rates.length === 0) return length;
+		return `${length} ${t('pause-length-rates', { currencies: count(state.rates.length) })}`;
 	}
 
 	async function saveBudget() {
@@ -370,6 +374,38 @@
 		</section>
 	{/if}
 
+	<!-- E04-REQ-53, 54 — each currency in use other than CHF, with its latest rate and session; a
+	     currency without a stored rate says so, never a zero. -->
+	<section class="mt-10" aria-labelledby="rates">
+		<h2 id="rates" class="text-lg font-semibold">{t('rates-title')}</h2>
+		{#if found.rates.length === 0}
+			<p class="mt-2">{t('rates-none')}</p>
+		{:else}
+			<table class="mt-2 rounded-lg border border-line bg-white text-left text-sm" data-rates>
+				<thead class="border-b border-line">
+					<tr>
+						<th scope="col" class="px-3 py-2">{t('rates-currency')}</th>
+						<th scope="col" class="px-3 py-2 text-right">{t('rates-rate')}</th>
+						<th scope="col" class="px-3 py-2">{t('rates-session')}</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-line">
+					{#each found.rates as line (line.currency)}
+						<tr data-rate={line.currency}>
+							<th scope="row" class="px-3 py-2 font-medium">{line.currency}</th>
+							{#if line.rate !== null && line.session !== null}
+								<td class="px-3 py-2 text-right">{amount(line.rate)}</td>
+								<td class="px-3 py-2 whitespace-nowrap">{shortDay(line.session)}</td>
+							{:else}
+								<td class="px-3 py-2" colspan="2">{t('rates-missing')}</td>
+							{/if}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</section>
+
 	<section class="mt-10" aria-labelledby="runs">
 		<h2 id="runs" class="text-lg font-semibold">{t('runs-title')}</h2>
 		<p class="mt-2 max-w-2xl">{t('runs-explanation')}</p>
@@ -399,6 +435,7 @@
 							<th scope="col" class="px-3 py-2">{t('runs-kind')}</th>
 							<th scope="col" class="px-3 py-2 text-right">{t('runs-updated')}</th>
 							<th scope="col" class="px-3 py-2">{t('runs-failed')}</th>
+							<th scope="col" class="px-3 py-2">{t('runs-sessions')}</th>
 							<th scope="col" class="px-3 py-2 text-right">{t('runs-calls')}</th>
 						</tr>
 					</thead>
@@ -423,11 +460,13 @@
 								<td class="px-3 py-2">{t(`runs-kind-${run.kind}`)}</td>
 								<td class="px-3 py-2 text-right">{count(run.updated)}</td>
 								<td class="px-3 py-2">
-									{#if run.failed.length === 0}
+									{#if run.failed.length === 0 && run.rates_failed.length === 0}
 										{count(0)}
 									{:else}
 										<details>
-											<summary class="cursor-pointer">{count(failedCount(run))}</summary>
+											<summary class="cursor-pointer">
+												{count(failedCount(run) + run.rates_failed.length)}
+											</summary>
 											<ul class="mt-1 space-y-1">
 												{#each failures(run) as one (`${one.splits}:${one.cause}`)}
 													<li class="wrap-anywhere">
@@ -437,8 +476,28 @@
 														})}
 													</li>
 												{/each}
+												{#each run.rates_failed as one (one.currency)}
+													<li class="wrap-anywhere" data-rate-failed={one.currency}>
+														{t('runs-failed-rate', {
+															currency: one.currency,
+															cause: cause(one.cause)
+														})}
+													</li>
+												{/each}
 											</ul>
 										</details>
+									{/if}
+								</td>
+								<td class="px-3 py-2 whitespace-nowrap" data-sessions>
+									{#if run.sessions && run.sessions.first === run.sessions.last}
+										{shortDay(run.sessions.first)}
+									{:else if run.sessions}
+										{t('runs-sessions-range', {
+											first: shortDay(run.sessions.first),
+											last: shortDay(run.sessions.last)
+										})}
+									{:else}
+										{t('runs-unknown')}
 									{/if}
 								</td>
 								<td class="px-3 py-2 text-right">{count(run.calls)}</td>

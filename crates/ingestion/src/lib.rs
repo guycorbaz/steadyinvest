@@ -22,7 +22,7 @@ pub use error::{IngestionError, ProviderError};
 pub use fetch::{
     FakeProvider, FetchedCompany, FetchedFinancials, FieldKind, Provider, dependency_digest,
     fetch_canonical, fetch_close, fetch_closes, fetch_company, fetch_fx_rate, fetch_price,
-    fetch_splits, fetch_splits_and_close, min_request_interval, supports,
+    fetch_rate_closes, fetch_splits, fetch_splits_and_close, min_request_interval, supports,
 };
 pub use interim::{InterimPeriod, NoTrailingEps, PeriodCheck, ToCheck, TrailingEps};
 pub use meter::{CallMeter, FUNDAMENTALS_CALLS, OTHER_CALLS};

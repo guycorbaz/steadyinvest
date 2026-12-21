@@ -12,7 +12,9 @@ const run = (failed: [string, string, string][]): Run => ({
 	stop: null,
 	updated: 0,
 	failed: failed.map(([symbol, phase, cause]) => ({ symbol, phase, cause })),
-	calls: 0
+	rates_failed: [],
+	calls: 0,
+	sessions: null
 });
 
 test('a security counts once, and a failed split feed is told apart', () => {
@@ -35,4 +37,9 @@ test('a run lasts two requests a security, each after the pause of a run', () =>
 	expect(runLength(0, 5)).toBe(0);
 	expect(runLength(50, 5)).toBe(500);
 	expect(runLength(3, 1)).toBe(6);
+});
+
+test('each currency in use adds one request for its rate', () => {
+	expect(runLength(2, 5, 2)).toBe(30);
+	expect(runLength(0, 5, 1)).toBe(5);
 });

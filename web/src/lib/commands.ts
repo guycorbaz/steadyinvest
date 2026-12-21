@@ -160,14 +160,23 @@ export type Run = {
 	stop: string | null;
 	updated: number;
 	failed: { symbol: string; phase: string; cause: string }[];
+	/** The currencies whose rate to CHF was not updated (E04-REQ-55). */
+	rates_failed: { currency: string; cause: string }[];
 	calls: number;
+	/** The first and the last session that the run brought, `YYYY-MM-DD` (E04-REQ-60). */
+	sessions: { first: string; last: string } | null;
 };
+/** A currency in use and its latest rate to CHF, an exact decimal as text; none while no run stored
+ * one (E04-REQ-54). */
+export type Rate = { currency: string; rate: string | null; session: string | null };
 export type RunState = {
 	budget: number;
 	/** The pause of a run between two requests, in seconds (E04-REQ-100). */
 	run_pause: number;
 	/** The securities of the next run (E04-REQ-101). */
 	securities: number;
+	/** The currencies in use other than CHF, one request each in a run of all. */
+	rates: Rate[];
 	/** The calls of the provider's day, in universal time: runs and members together. */
 	calls_today: number;
 	limit_reached: boolean;
