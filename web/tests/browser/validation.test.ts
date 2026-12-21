@@ -61,9 +61,13 @@ test('a study is validated once nothing blocks it, then compared with its valida
 
 	// The case of the story: three figures to review, one proposed value, an empty rationale.
 	await page.getByRole('heading', { level: 1 }).click();
+	// A trusted figure takes ✓ at the first Space and "to review" at the second (E03-REQ-142).
 	for (const id of ['cell-2021-eps', 'cell-2023-sales', 'cell-2024-low_price']) {
 		await page.locator(`#${id}`).focus();
 		await saving(page, () => page.keyboard.press(' '));
+		await expect(page.locator(`#${id}`)).toHaveAccessibleName(/, validé\)$/);
+		await saving(page, () => page.keyboard.press(' '));
+		await expect(page.locator(`#${id}`)).toHaveAccessibleName(/, à revoir\)$/);
 	}
 	for (const label of [
 		'Bénéfice par action estimé haut',
