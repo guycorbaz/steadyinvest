@@ -219,7 +219,8 @@ test('a member updates one security, and an administrator a selection', async ({
 	};
 	await savePause('5');
 	// E04-REQ-112, 113 — a choice of an inactive or working button sends nothing: the requests
-	// that start an update are counted.
+	// that start an update are counted, and read again at the end, once the run has ended and
+	// any late request would have been sent.
 	let starts = 0;
 	anna.on('request', (r) => {
 		const path = new URL(r.url()).pathname;
@@ -237,7 +238,6 @@ test('a member updates one security, and an administrator a selection', async ({
 	await expect(updateSelection).toHaveCSS('cursor', 'not-allowed');
 	await updateSelection.click({ force: true });
 	await expect(anna.locator('[data-outcome], [data-refusal]')).toHaveCount(0);
-	expect(starts).toBe(0);
 	await expect(anna.getByRole('button', { name: 'Mise à jour en cours…' })).toHaveCount(0);
 	await expect(anna.getByRole('button', { name: 'Mettre à jour tous les titres' })).toBeVisible();
 	await anna.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' }).check();
@@ -255,7 +255,6 @@ test('a member updates one security, and an administrator a selection', async ({
 	await expect(all).toHaveAttribute('aria-disabled', 'true');
 	await expect(all).toHaveAccessibleDescription('Une mise à jour est en cours');
 	await expect(anna.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' })).not.toBeChecked();
-	expect(starts).toBe(1);
 	// E04-REQ-111 — a page that did not start the run reads it from the runs: its buttons wait,
 	// with the reason beside them.
 	const other = await open('Anna');
@@ -285,6 +284,18 @@ test('a member updates one security, and an administrator a selection', async ({
 	await expect(said(anna, 'status', outcome)).toBeVisible({ timeout: 30_000 });
 	// The other page saw the run end: its buttons act again.
 	await expect(otherAll).not.toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 });
+	// Settled: the forced choices above sent nothing, only the one real choice (E04-REQ-112, 113).
+	expect(starts).toBe(1);
+	// Anna's page keeps watching the runs after its own (review of story 4.10): a selection that
+	// the other page starts now makes her buttons wait, then act again once it ends. Three
+	// requests with the pause of five seconds: longer than the five seconds between two reads.
+	await other.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' }).check();
+	await other.getByRole('checkbox', { name: 'Sélectionner HAND.SW' }).check();
+	await other.getByRole('button', { name: 'Mettre à jour la sélection' }).click();
+	await expect(all).toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 });
+	await expect(all).toHaveAccessibleDescription('Une mise à jour est en cours');
+	await expect(said(other, 'status', outcome)).toBeVisible({ timeout: 30_000 });
+	await expect(all).not.toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 });
 	await other.context().close();
 	await expect(updateSelection).toHaveAttribute('aria-disabled', 'true');
 	await expect(anna.getByRole('button', { name: 'Mise à jour en cours…' })).toHaveCount(0);
@@ -303,14 +314,16 @@ test('a member updates one security, and an administrator a selection', async ({
 	await expect(anna.getByRole('heading', { name: 'Mises à jour' })).toBeVisible();
 	const rows = anna.getByRole('row');
 	await expect(rows.nth(1).getByRole('cell').nth(1)).toHaveText(moment);
+	// The other page's selection, then Anna's.
 	await expect(rows.nth(1).getByRole('cell')).toHaveText([moment, moment, 'sélection', '1', /^1/, none, '3']);
-	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'un titre', '0', /^1/, none, '1']);
+	await expect(rows.nth(2).getByRole('cell')).toHaveText([moment, moment, 'sélection', '1', /^1/, none, '3']);
+	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'un titre', '0', /^1/, none, '1']);
 	// Gina's update of EXMPL.SW, after "Refresh price" stored yesterday: nothing new.
-	await expect(rows.nth(3).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', none, '2']);
+	await expect(rows.nth(4).getByRole('cell')).toHaveText([moment, moment, 'un titre', '1', '0', none, '2']);
 	await anna.getByLabel('Langue').selectOption('en');
 	await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('selection');
-	await expect(rows.nth(2).getByRole('cell').nth(2)).toHaveText('one security');
-	await expect(rows.nth(4).getByRole('cell').nth(2)).toHaveText('all securities');
+	await expect(rows.nth(3).getByRole('cell').nth(2)).toHaveText('one security');
+	await expect(rows.nth(5).getByRole('cell').nth(2)).toHaveText('all securities');
 	await anna.getByLabel('Language').selectOption('fr'); // as the next tests expect it
 	await savePause('1');
 	await anna.context().close();

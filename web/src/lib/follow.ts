@@ -33,6 +33,33 @@ export async function followRuns(f: Following): Promise<void> {
 	}
 }
 
+/** How often a page that watches the runs reads them while none goes. */
+const WATCH_MS = 5000;
+
+export type Watching = {
+	/** Whether the page is still open. */
+	open: () => boolean;
+	/** Whether a run goes, as the last read said: the page then asks every second. */
+	underWay: () => boolean;
+	/** Read the runs again. */
+	take: () => Promise<void>;
+};
+
+/** Watch the runs for as long as the page is open, whatever this page starts meanwhile: every 5
+ * seconds while none goes, every second while one goes, every 5 seconds after three failed
+ * reads. A hidden tab does not ask (review of story 4.10, the watchlist). */
+export async function watchRuns(w: Watching): Promise<void> {
+	let failures = 0;
+	while (w.open()) {
+		if (!document.hidden) {
+			const failed = await session.attempt(w.take);
+			failures = failed ? failures + 1 : 0;
+		}
+		const fast = w.underWay() && failures < TRIES;
+		await new Promise((done) => setTimeout(done, fast ? FOLLOW_MS : WATCH_MS));
+	}
+}
+
 export const causeOfStop = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
 
 /** How a run ended, as the "Data provider" page says it: securities, rates and statements apart
