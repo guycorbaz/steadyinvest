@@ -2686,7 +2686,10 @@ pub(crate) mod tests {
         let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
         // Nestlé-like magnitudes: EPS 3.1–4.4, prices 62–118, sales 85'000–95'000 millions.
         let (lo, hi) = fitted_log_bounds(&[3.1, 4.4, 62.0, 118.0]).unwrap();
-        assert!(close(10f64.powf(lo), 2.0) && close(10f64.powf(hi), 200.0), "{lo} {hi}");
+        assert!(
+            close(10f64.powf(lo), 2.0) && close(10f64.powf(hi), 200.0),
+            "{lo} {hi}"
+        );
         let (lo, hi) = fitted_log_bounds(&[85_000.0, 95_000.0]).unwrap();
         assert!(close(10f64.powf(lo), 50_000.0) && close(10f64.powf(hi), 100_000.0));
         assert!(close(tick_at_or_below(2.0), 2.0) && close(tick_at_or_above(2.0), 2.0));

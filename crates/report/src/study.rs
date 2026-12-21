@@ -1535,14 +1535,20 @@ mod tests {
         let base = input(&study, &facts, NumberStyle::Comma, &state, &[], &setters);
         let shown = |input| text_of(&render_study_pdf(&input, &Catalogue::new("en"))).join("\n");
         let one = shown(base);
-        assert!(one.contains("Sales in millions; EPS and price per share"), "{one}");
+        assert!(
+            one.contains("Sales in millions; EPS and price per share"),
+            "{one}"
+        );
         assert!(!one.contains("Sales, millions"));
         assert!(one.contains("Sales in millions (thin green line)"));
         let two = shown(StudyPdf {
             separate_axes: true,
             ..base
         });
-        assert!(two.contains("Sales, millions") && two.contains("Per share: EPS, price"), "{two}");
+        assert!(
+            two.contains("Sales, millions") && two.contains("Per share: EPS, price"),
+            "{two}"
+        );
         assert!(two.contains("same height for a decade"), "{two}");
     }
 

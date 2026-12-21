@@ -119,8 +119,7 @@ impl TryFrom<store::Member> for Member {
             language: Language::from_code(&m.language).ok_or_else(|| unknown("language"))?,
             number_format: NumberFormat::from_code(&m.number_format)
                 .ok_or_else(|| unknown("number format"))?,
-            chart_axes: ChartAxes::from_code(&m.chart_axes)
-                .ok_or_else(|| unknown("chart axes"))?,
+            chart_axes: ChartAxes::from_code(&m.chart_axes).ok_or_else(|| unknown("chart axes"))?,
             name: m.name,
             must_change_password: m.password_temporary,
         })
