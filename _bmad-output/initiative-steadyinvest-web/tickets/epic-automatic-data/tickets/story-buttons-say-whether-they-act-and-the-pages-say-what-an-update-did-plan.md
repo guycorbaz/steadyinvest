@@ -3,7 +3,7 @@ title: "Buttons say whether they act, and the pages say what an update did"
 type: feature
 ticket: 10
 created: '2026-12-21'
-status: in-progress
+status: built
 baseline_revision: '3535ec080675d50fa4e9bc60138af117b682daab'
 route: full
 route_source: auto
