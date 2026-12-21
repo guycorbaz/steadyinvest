@@ -107,6 +107,15 @@ context:
 - 9 — the manual now matches the display: exact values ("13, then 6.5").
 - 10 — confirm-split.test.ts covers Keep, `split_figure_missing` (no 2025 balance sheet; also in services), Gina's lock, and exact strings in Anna's format ("6,5", "4,25"). `split_changed` is not reachable from a browser; it is covered in the store.
 
+**Pass 2 — final check of 94bcd61 (lead, 2026-12-21).** Each point checked against the code first.
+
+- IMPORTANT 1, INV-2 — confirmed: the tolerance of half a step, bounds included, let 2.6 in for 2.65. **Lead's rule:** the provider's value counts as the same only when it equals the exact quotient, or is at least as precise as the accepted value and equals the quotient rounded half up to its own places. Places are compared up to 20, since two 28-digit divisions differ in the last digit. Unit test covers 2.6 beside 5.3, a value without decimals (3 beside 5.3: refused; 3 beside 5 or 6: equal), 28 digits, and 9.65/9.66 beside 10.00. One consequence of the rule: 2.7 beside 5.3 counts as the same.
+- 2 — only entries directly near the settled winner are replaced, with no chaining, and an Announced entry never is. The known limit of story 2 is restored and tested: a genuine split 50 days away, linked by a stray entry, still waits.
+- 3 — **Choice:** a TTM read on or before a split's UTC day (≥) is divided. A TTM read after that day but before the member's confirmation is left out until a newer one, because its basis is unknown. History entries decided by nobody predate the figures. `Store::decided_splits` supplies the decision times. Unit test with a constructed TTM.
+- 4 — the server computes `keeps` (unlisted and in use) for the line and for the question.
+- 5 — `split_question` no longer refuses; the confirmation refuses `split_review_first` before any fetch. The alert in the question offers "Review the new data": it closes the question and opens Review with the focus on it (a link to the study from the watchlist). Exercised in confirm-split.test.ts: a revised 2024 EPS waits, the refusal shows, Anna follows the action and declines the value.
+- 6 — the test sets Anna's number format and puts the earlier one back in afterEach; it does the same for the statements frequency.
+
 ## Design Notes
 
 Choices made without a human (lead's mandate); the report names them.
