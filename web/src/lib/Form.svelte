@@ -37,6 +37,7 @@
 	let answer = $state<Refusal | null>(null);
 	let sent = $state(false);
 	let sending = $state(false);
+	const refusal = $derived(sent ? answer : notice);
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
@@ -52,11 +53,6 @@
 
 <form onsubmit={submit} class="space-y-5">
 	{@render children?.()}
-	<div role="alert">
-		{#if notice && !sent}
-			<p class="rounded bg-error-soft px-3 py-2 text-sm wrap-anywhere text-error">{notice.text()}</p>
-		{/if}
-	</div>
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 		<Button
 			type="submit"
@@ -68,10 +64,11 @@
 			class={['px-4 py-2 font-medium', wide && 'w-full'].filter(Boolean).join(' ')}
 		/>
 	</div>
-	<!-- The answer stands under the button that asked for it (owner's trial of 0.1.0-rc.2). -->
+	<!-- The answer stands under the button that asked for it (owner's trial of 0.1.0-rc.2), and so
+	     does a notice given before anything is sent: one alert for both, as before. -->
 	<div role="alert">
-		{#if sent && answer}
-			<p class="rounded bg-error-soft px-3 py-2 text-sm wrap-anywhere text-error">{answer.text()}</p>
+		{#if refusal}
+			<p class="rounded bg-error-soft px-3 py-2 text-sm wrap-anywhere text-error">{refusal.text()}</p>
 		{/if}
 	</div>
 	<div role="status">
