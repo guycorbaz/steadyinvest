@@ -125,3 +125,16 @@ hitl = true
 risk = "high"
 references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-5, AD-8, AD-9, AD-11)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (Reading and editing, Validation, History)"]
 refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "Buttons say whether they act, and the pages say what an update did"
+description = "One button style for the whole application: an inactive button is grey with its reason beside it, a working one says so, and hover and press show. An update asked when the day's budget is reached is refused at once; the watchlist follows the run it started and says how it ended, and offers \"Update all securities\" to administrators; the message of a backup holds its download link. With the two leftovers of the last review of story 8."
+verify = "The owner ticks nothing and reads \"Tick at least one security\" beside a grey \"Update the selection\"; updates a selection and reads \"2 securities updated\" on the watchlist; with the budget spent, reads \"Daily budget reached: N calls of M\" under the button at once; makes a backup and downloads it from the message."
+covers = ["E04-REQ-110", "E04-REQ-111", "E04-REQ-112", "E04-REQ-113", "E04-REQ-114", "E04-REQ-115", "E04-REQ-116", "E04-REQ-117", "E04-REQ-118", "E04-REQ-119", "E04-REQ-120", "E04-REQ-121"]
+after = [8]
+hitl = false
+risk = "medium"
+references = ["source — owner's trial of 0.1.0-rc.2, 2026-12-21", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1 (Accessibility) and 3 (Watchlist, Data provider)"]
+refine = false
