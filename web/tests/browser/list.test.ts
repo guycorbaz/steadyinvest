@@ -266,11 +266,9 @@ test('a typed correction counts as checked, and the list reads the validation at
 	// words in a tooltip; no zone, as it was never validated.
 	const clock = row(page, 'Cut Example SA').locator('[data-stale-clock]');
 	await expect(clock).toHaveAccessibleName('Cours du 30.11.2026, périmé');
-	await row(page, 'Cut Example SA').getByRole('cell').first().click();
+	// From the company link, the clock is the element before it in the order of the keyboard.
+	await row(page, 'Cut Example SA').getByRole('link', { name: 'Cut Example SA' }).focus();
 	await page.keyboard.press('Shift+Tab');
-	await page.keyboard.press('Shift+Tab');
-	for (let i = 0; i < 4 && !(await clock.evaluate((c) => c === document.activeElement)); i += 1)
-		await page.keyboard.press('Shift+Tab');
 	await expect(clock).toBeFocused();
 	const tip = row(page, 'Cut Example SA').locator('[data-stale-tip]');
 	await expect(tip).toBeVisible();
