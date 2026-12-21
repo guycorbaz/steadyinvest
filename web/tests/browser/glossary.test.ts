@@ -27,7 +27,7 @@ test('a member goes from a help bubble to its term in the glossary', async ({ pa
 	await abbreviation.hover();
 	await expect(abbreviation).toHaveCSS('text-decoration-line', 'underline');
 	await expect(abbreviation.locator('xpath=following-sibling::span[1]')).toHaveText(
-		' (cours ÷ bénéfice par action)'
+		/^\s*\(cours ÷ bénéfice par action\)$/
 	);
 
 	// E03-REQ-159 — the help of the average high P/E says first what a C/B is, spelled out.

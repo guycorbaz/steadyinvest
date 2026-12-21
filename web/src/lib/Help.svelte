@@ -32,6 +32,8 @@
 	let place = $state({ x: 0, y: 0 });
 	let leaving: ReturnType<typeof setTimeout> | undefined;
 	let bubble = $state<HTMLElement | null>(null);
+	/** The focus is given back to the "?" by Escape: it must not open the bubble again. */
+	let givingBack = false;
 
 	/** The focus went to the "?" or into the bubble. */
 	const inside = (target: EventTarget | null) =>
@@ -79,7 +81,11 @@
 		e.preventDefault();
 		const fromBubble = bubble?.contains(document.activeElement) ?? false;
 		close();
-		if (fromBubble) button?.focus();
+		if (fromBubble) {
+			givingBack = true;
+			button?.focus();
+			givingBack = false;
+		}
 	}
 
 	/** The focus left the "?" or the bubble: it closes unless the focus stays with them. */
@@ -122,7 +128,7 @@
 	}}
 	onfocus={() => {
 		focused = true;
-		show();
+		if (!givingBack) show();
 	}}
 	onblur={focusLeft}
 	onmouseenter={() => {

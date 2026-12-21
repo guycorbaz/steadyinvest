@@ -10,16 +10,19 @@
 
 	const known = (id: string): id is Term => (TERMS as readonly string[]).includes(id);
 
-	// Each arrival at an anchor, from a bubble or from the list of terms.
-	$effect(() => {
-		const id = decodeURIComponent(page.url.hash.slice(1));
+	/** The heading of the term that the address names takes the focus. */
+	function arrive(hash: string) {
+		const id = decodeURIComponent(hash.slice(1));
 		if (!known(id)) return;
-		void tick().then(() => {
-			const heading = document.getElementById(`${id}-term`);
-			heading?.focus();
-		});
-	});
+		void tick().then(() => document.getElementById(`${id}-term`)?.focus());
+	}
+
+	// Each arrival at an anchor: from a bubble (a navigation), or from the list of terms (a change of
+	// the hash alone, which the window says as well).
+	$effect(() => arrive(page.url.hash));
 </script>
+
+<svelte:window onhashchange={() => arrive(location.hash)} />
 
 <svelte:head><title>{t('glossary-title')} · {t('app-name')}</title></svelte:head>
 
