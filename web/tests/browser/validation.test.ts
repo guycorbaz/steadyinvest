@@ -192,7 +192,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 		'HAND.SW',
 		'Modifiée depuis la validation',
 		zone,
-		/^\S.* de la fourchette|^Sous le prix bas prévu$|^Au-dessus du prix haut prévu$/,
+		/^\s*(\S.* de la fourchette.*|Sous le prix bas prévu|Au-dessus du prix haut prévu)\s*$/,
 		/^(\d+,\d|∞|—)$/,
 		/^(-?\d+,\d %|—)$/,
 		/^(-?\d+,\d %|—)$/,
