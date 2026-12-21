@@ -38,7 +38,8 @@
 		names: Record<Growth, string>;
 		/** One semi-log axis, or sales left and the per-share values right (E03-REQ-147). */
 		axes: ChartAxes;
-		onaxes: (axes: ChartAxes) => void;
+		/** Saves the choice: the reason when it is refused, else `null`. */
+		onaxes: (axes: ChartAxes) => Promise<string | null>;
 		onmove: (field: LineJudgment, value: string) => void;
 		onsettle: (field: LineJudgment, value: string) => void;
 		onabandon?: () => void;
@@ -63,6 +64,14 @@
 	const GAP = Math.ceil(LABEL * 1.4) + 1;
 	const RATE_GAP = Math.ceil(RATE * 1.4) + 1;
 	const axesId = $props.id();
+	let axesBox = $state<HTMLFieldSetElement | null>(null);
+	/** Why the last choice of axes was not saved; the radios then show the saved one again. */
+	let axesRefused = $state<string | null>(null);
+	async function chooseAxes(chosen: ChartAxes) {
+		axesRefused = await onaxes(chosen);
+		if (axesRefused === null) return;
+		for (const radio of axesBox?.querySelectorAll('input') ?? []) radio.checked = radio.value === axes;
+	}
 
 	const num = (v: string | null | undefined) => (v == null ? NaN : Number(v));
 	const lines = [
@@ -259,7 +268,7 @@
 		{t(separate ? 'chart-growth-hint-separate' : 'chart-growth-hint-one')}
 	</p>
 	<!-- E03-REQ-147 — one axis or separate axes, saved for the member; a reader chooses too. -->
-	<fieldset class="flex flex-wrap items-center gap-x-4 gap-y-1" data-chart-axes>
+	<fieldset bind:this={axesBox} class="flex flex-wrap items-center gap-x-4 gap-y-1" data-chart-axes>
 		<legend class="float-left mr-2 flex items-center font-medium">
 			{t('chart-axes')}<Help label={t('chart-axes')} text={t('help-chart-axes')} />
 		</legend>
@@ -271,11 +280,16 @@
 					name="{axesId}-axes"
 					{value}
 					checked={axes === value}
-					onchange={() => onaxes(value)}
+					onchange={() => chooseAxes(value)}
 				/>
 				{t(key)}
 			</label>
 		{/each}
+		{#if axesRefused}
+			<p class="text-sm text-error" role="alert" data-axes-refused>
+				{t('chart-axes-refused', { reason: axesRefused })}
+			</p>
+		{/if}
 	</fieldset>
 	{#if !drawable || chart.series.length === 0}
 		<p>{t('chart-nothing')}</p>

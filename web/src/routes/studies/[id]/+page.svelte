@@ -731,9 +731,10 @@
 
 	/** E03-REQ-147 — one axis or separate axes on the growth chart, saved for the member. */
 	const axes = $derived(session.installation?.member?.chart_axes ?? 'one');
-	async function chooseAxes(chosen: server.ChartAxes) {
+	/** The reason of a refusal, said beside the choice by the chart, or `null` once saved. */
+	async function chooseAxes(chosen: server.ChartAxes): Promise<string | null> {
 		const refused = await session.attempt(() => session.chooseChartAxes(chosen));
-		if (refused) refusal = refused;
+		return refused ? refused.text() : null;
 	}
 
 	/** E03-REQ-156 — the help of a judgment, from the catalogue. */
@@ -2004,8 +2005,13 @@
 									<tr>
 										<th scope="col" class="px-2 py-1 text-left font-medium">{t('study-year')}</th>
 										{#each server.YEARLY_KINDS as kind (kind)}
-											<th scope="col" class={th}
-												>{kindName(kind)}<Help label={kindName(kind)} text={figureHelp(kind)} /></th
+											<!-- Named by its name only: the "?" stays out of each cell's
+											     header (review of PR #338). -->
+											<th scope="col" class={th} aria-labelledby="column-{kind}"
+												><span id="column-{kind}">{kindName(kind)}</span><Help
+													label={kindName(kind)}
+													text={figureHelp(kind)}
+												/></th
 											>
 										{/each}
 									</tr>

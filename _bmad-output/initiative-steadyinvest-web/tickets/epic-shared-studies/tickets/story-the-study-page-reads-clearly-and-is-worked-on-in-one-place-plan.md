@@ -11,7 +11,7 @@ risk: medium
 review: none
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
   - docs/method/ssg-method-spec-v1.md
@@ -95,6 +95,18 @@ context:
 ## Review Triage Log
 
 - Review pinned `none` by the lead's mandate: the lead runs the independent review of PR #338. No lens ran.
+- Review pass 1 (lead, two independent reviews of PR #338 at 2ac016b): no important defect; minor points, all fixed:
+
+| # | Finding | Verdict | Fix |
+|---|---------|---------|-----|
+| 1 | A refused axes choice left the radio on the new value, `chart-axes-refused` unused | low | radios set back to the saved value, reason beside the choice; browser test intercepts the save |
+| 2 | FR help: rationale gender, book value wording, estimated low EPS worded as an order | low | reworded EN and FR as descriptions |
+| 3 | Escape on a hovered help also reached the field or the check panel | medium | caught in the capture phase and stopped; browser test: the typed value stays |
+| 4 | A figure column's header was named « Ventes Aide : Ventes » | low | `aria-labelledby` on the name only; browser test on the column header |
+| 5 | Screens: keyboard order of the panel at `lg` unstated | low | stated: the panel comes first |
+| 6 | Tests: vertical bounds of labels; `chart.sales` from/to in millions; PDF point heights | low | added; the PDF test reads the left axis's own labels and checks each sales point's height |
+| 7 | PDF separate axes: wide right labels push the guide rates off the page | medium | the frame gives the right labels their measured room (`right_axis_room`); test with « 20,000 » fails without it |
+| 8 | Manual: missing « and » before « ! » | low | fixed |
 
 ## Design Notes
 

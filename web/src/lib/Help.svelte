@@ -65,9 +65,14 @@
 		}
 	}
 
-	/** Escape closes a bubble shown under the pointer too, wherever the focus is. */
+	/** Escape closes a bubble shown under the pointer too, wherever the focus is. Caught before it
+	 * reaches the focused element, and stopped there: closing the help must not also close the
+	 * check panel or give back the value of a field being typed. */
 	function anyKey(e: KeyboardEvent) {
-		if (e.key === 'Escape' && open) close();
+		if (e.key !== 'Escape' || !open) return;
+		e.stopPropagation();
+		e.preventDefault();
+		close();
 	}
 
 	function elsewhere(e: PointerEvent) {
@@ -79,7 +84,7 @@
 </script>
 
 <svelte:window
-	onkeydown={anyKey}
+	onkeydowncapture={anyKey}
 	onpointerdown={elsewhere}
 	onscrollcapture={() => open && follow()}
 	onresize={() => open && follow()}

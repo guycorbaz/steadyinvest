@@ -29,9 +29,10 @@ async function expectNoLabelMeets(chart: Locator) {
 		chart.locator('[data-tick], [data-year-label], [data-fan-label], [data-axis-title]')
 	);
 	expect(all.length).toBeGreaterThan(10);
-	// None outside the drawing either.
+	// None outside the drawing either, sideways or above and below.
 	const svg = (await chart.boundingBox())!;
 	expect(all.filter((b) => b.x < svg.x || b.x + b.width > svg.x + svg.width)).toEqual([]);
+	expect(all.filter((b) => b.y < svg.y || b.y + b.height > svg.y + svg.height)).toEqual([]);
 	const met = all.flatMap((a, i) => all.slice(i + 1).filter((b) => meet(a, b)).map((b) => [a, b]));
 	expect(met).toEqual([]);
 }
@@ -133,7 +134,19 @@ test('the study of a large company reads clearly, from the chart to the judgment
 
 	// E03-REQ-147 to 149 — separate axes: sales on the left, the per-share values on the right, each
 	// fitted; the earnings line uses more of the height; the choice survives a reload.
+	// A refused choice: the radios show the saved one again and the reason stands beside them.
+	await page.route('**/app/chart-axes', (route) =>
+		route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"internal","params":{}}' })
+	);
+	await growth.getByRole('radio', { name: 'Axes séparés' }).click();
+	await expect(growth.locator('[data-axes-refused]')).toContainText(
+		"Le choix des axes n'est pas enregistré"
+	);
+	await expect(growth.getByRole('radio', { name: 'Un axe' })).toBeChecked();
+	await expect(chart).toHaveAttribute('data-axes', 'one');
+	await page.unroute('**/app/chart-axes');
 	await growth.getByRole('radio', { name: 'Axes séparés' }).check();
+	await expect(growth.locator('[data-axes-refused]')).toHaveCount(0);
 	await expect(chart).toHaveAttribute('data-axes', 'separate');
 	await expect(chart.locator('[data-axis-title="sales"]')).toHaveText('Ventes, millions');
 	await expect(chart.locator('[data-axis-title="share"]')).toHaveText('BPA et cours');
@@ -234,10 +247,26 @@ test('the study of a large company reads clearly, from the chart to the judgment
 	await page.locator('h1').click();
 	await expect(bubble).toBeHidden();
 	const column = page.getByRole('button', { name: 'Aide : Ventes' });
+	const columnBubble = page.locator(`#${await column.getAttribute('aria-controls')}`);
 	await column.hover();
-	await expect(page.locator(`#${await column.getAttribute('aria-controls')}`)).toBeVisible();
+	await expect(columnBubble).toBeVisible();
 	await page.mouse.move(0, 0);
-	await expect(page.locator(`#${await column.getAttribute('aria-controls')}`)).toBeHidden();
+	await expect(columnBubble).toBeHidden();
+	// The column is named by its name alone, without its "?".
+	await expect(page.getByRole('columnheader', { name: 'Ventes', exact: true })).toHaveCount(1);
+	// Escape closes a bubble opened under the pointer and nothing else: the value being typed
+	// stays; a second Escape then gives back the value before, as always.
+	const field = page.locator('#j-judged_avg_high_pe');
+	await field.fill('25');
+	await column.hover();
+	await expect(columnBubble).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(columnBubble).toBeHidden();
+	await expect(field).toHaveValue('25');
+	await expect(field).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(field).toHaveValue('');
+	await page.mouse.move(0, 0);
 	await expectSoundPage(page);
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 
