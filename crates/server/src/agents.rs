@@ -3,35 +3,61 @@
 
 use crate::answers::{Answer, RefusalCode};
 use crate::routes::{Reply, Shared, header};
-use axum::extract::{Extension, MatchedPath, Request, State};
+use axum::extract::{Extension, MatchedPath, RawPathParams, Request, State};
+use axum::http::Method;
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, any, get};
 use axum::{Json, Router};
-use serde_json::{Value, json};
 use std::borrow::Cow;
-use steadyinvest_services::{AgentAnswer, AgentFunction, Caller, KEY_MARK, Refusal};
+use steadyinvest_services::{AgentAnswer, AgentFunction, AgentReading, Caller, KEY_MARK, Refusal};
 use tracing::Instrument;
 
 pub(crate) const API: &str = "/api/v1";
 pub(crate) const MCP: &str = "/mcp";
 
-/// The address of a function, and what answers there.
-fn route(function: AgentFunction) -> (&'static str, MethodRouter<Shared>) {
+/// The address of each function on `/api/v1`. Its inputs are the parameters of the path.
+pub(crate) fn path(function: AgentFunction) -> &'static str {
     match function {
-        AgentFunction::WhoAmI => ("/api/v1/who-am-i", get(who_am_i)),
+        AgentFunction::WhoAmI => "/api/v1/who-am-i",
+        AgentFunction::ListStudies => "/api/v1/studies",
+        AgentFunction::ReadStudy => "/api/v1/studies/{id}",
+        AgentFunction::ReadNotes => "/api/v1/studies/{id}/notes",
+        AgentFunction::ReadMethodRules => "/api/v1/method-rules",
     }
+}
+
+/// The description of `/api/v1` (E07-REQ-33): it holds no data, and no key is asked for it.
+pub(crate) const OPENAPI: &str = "/api/v1/openapi.json";
+/// Its name in the log of the agents.
+const OPENAPI_NAME: &str = "openapi";
+
+/// Each function, read from its address and answered (E07-REQ-35): the services decide everything.
+fn answer(function: AgentFunction) -> MethodRouter<Shared> {
+    get(
+        async move |State(shared): State<Shared>,
+                    Extension(caller): Extension<Caller>,
+                    params: Result<RawPathParams, _>|
+                    -> Reply<Json<AgentReading>> {
+            let params = params.map_err(|_| Refusal::InvalidInput { name: "path" })?;
+            let call = function.call(|name| {
+                params
+                    .iter()
+                    .find_map(|(key, value)| (key == name).then_some(value))
+            })?;
+            Ok(Json(shared.services.agent_call(&caller, call).await?))
+        },
+    )
 }
 
 /// Both surfaces of the agents, every unknown address of them included. `/mcp` holds nothing yet, and
 /// its gate is there already. `nest` would leave `/api/v1/` to the pages of the web application.
 pub(crate) fn surfaces(shared: &Shared) -> Router<Shared> {
-    let mut all = Router::new();
+    let mut all = Router::new().route(OPENAPI, get(crate::openapi::document));
     for function in AgentFunction::ALL {
-        let (path, answer) = route(function);
-        all = all.route(path, answer);
+        all = all.route(path(function), answer(function));
     }
     for surface in [API, MCP] {
         for rest in ["", "/", "/{*rest}"] {
@@ -68,12 +94,14 @@ fn from_elsewhere(shared: &Shared, headers: &HeaderMap) -> bool {
     headers.get_all(ORIGIN).iter().any(|o| o.as_bytes() != own)
 }
 
-/// The function that the router found for this address.
-fn asked(request: &Request) -> Option<AgentFunction> {
-    let path = request.extensions().get::<MatchedPath>()?;
-    AgentFunction::ALL
-        .into_iter()
-        .find(|f| route(*f).0 == path.as_str())
+/// The name of the function that the router found for this address.
+fn asked(request: &Request) -> Option<&'static str> {
+    let matched = request.extensions().get::<MatchedPath>()?.as_str();
+    if matched == OPENAPI {
+        return Some(OPENAPI_NAME);
+    }
+    let mut all = AgentFunction::ALL.into_iter();
+    all.find(|f| path(*f) == matched).map(AgentFunction::name)
 }
 
 /// Read the key, refuse or pass, and record. The work goes on when the agent hangs up, so that a
@@ -104,9 +132,20 @@ async fn admit(shared: Shared, mut request: Request, next: Next) -> Result<Respo
     let response = if !crowd && from_elsewhere(&shared, request.headers()) {
         Answer::other_address(shared.address.origin()).into_response()
     } else {
-        match arrival.caller {
+        // The description asks no key: it holds no data (story 2). Under the pace and the log of the
+        // requests without a known key, all the same.
+        let open = function == Some(OPENAPI_NAME)
+            && [Method::GET, Method::HEAD].contains(request.method());
+        let caller = match arrival.caller {
+            Err(Refusal::SessionEnded) if open && arrival.key.is_none() => Ok(None),
+            Ok(caller) => Ok(Some(caller)),
+            Err(refusal) => Err(refusal),
+        };
+        match caller {
             Ok(caller) => {
-                request.extensions_mut().insert(caller);
+                if let Some(caller) = caller {
+                    request.extensions_mut().insert(caller);
+                }
                 // On its own, so that a function that panics leaves its line too.
                 let work = tokio::spawn(next.run(request).in_current_span());
                 work.await.unwrap_or_else(|e| {
@@ -176,20 +215,6 @@ pub(crate) fn without_key(path: &str) -> Cow<'_, str> {
         }
         read = next;
     }
-}
-
-/// E07-REQ-20
-async fn who_am_i(
-    State(shared): State<Shared>,
-    Extension(caller): Extension<Caller>,
-) -> Reply<Json<Value>> {
-    let me = shared.services.who_am_i(&caller)?;
-    Ok(Json(json!({
-        "key": me.key,
-        "member": me.member,
-        "access_level": me.access_level.code(),
-        "functions": me.functions,
-    })))
 }
 
 #[cfg(test)]

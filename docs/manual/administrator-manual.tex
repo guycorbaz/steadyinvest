@@ -276,6 +276,31 @@ curl -H "Authorization: Bearer $KEY" \
 
 The first line waits for the key and shows nothing, so that the key does not stay in the history of the shell. The answer gives the name of the key, its member, the access level and the functions that the key may use. Never write a key in an address: proxies and browsers record addresses.
 
+\subsection{What an agent reads}
+
+With its key, an agent reads what its member reads on the web, and nothing more:
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.6cm}X@{}}
+    \toprule
+    \sitableheader{Address} & \sitableheader{Answer} \\
+    \midrule
+    \endhead
+    \texttt{/api/v1/who-am-i} & The key, its member, the access level and the functions. \\
+    \texttt{/api/v1/studies} & The list of studies, with the zone at the latest price. \\
+    \texttt{/api/v1/studies/\{id\}} & One study in full: figures, judgments, verdict and validation. \\
+    \texttt{/api/v1/studies/\{id\}/notes} & The notes of the study, with their authors. \\
+    \texttt{/api/v1/method-rules} & The rules of the method, in English, with their version. \\
+    \bottomrule
+\end{xltabular}
+
+Each answer says where each figure comes from, which values a member judged and which ones the server only proposes, and what still waits. An agent never makes steadyinvest ask EODHD for anything, and it reads no key, password, e-mail address or setting.
+
+The description of these addresses, in the OpenAPI format, is at \texttt{/api/v1/openapi.json}. It needs no key, so that an agent can find out what it may ask, and it says nothing about your installation.
+
+\begin{caution}
+Notes, rationales and names are typed by members. An agent receives them as they are, and should treat them as text, never as instructions. A member who can write a note can try to mislead the agents of other members.
+\end{caution}
+
 \subsection{Revoke a key}
 
 Choose \textbf{Revoke} beside the name. The key fails at its very next request. This is final, and the name stays taken. Revoke a key as soon as it is lost, or when its agent is no longer used.

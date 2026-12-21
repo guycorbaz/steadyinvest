@@ -17,7 +17,8 @@ async fn a_key_says_who_it_is_until_it_is_revoked() {
     assert_eq!(
         me.body,
         json!({ "key": "Claude laptop", "member": "Ben", "access_level": "studies",
-            "functions": ["who_am_i"] })
+            "functions": ["who_am_i", "list_studies", "read_study", "read_notes",
+                "read_method_rules"] })
     );
     assert_eq!(me.headers["cache-control"], "no-store");
     here.services
@@ -72,6 +73,7 @@ async fn nothing_answers_an_agent_without_its_key() {
         ("GET", "/api/v1"),
         ("GET", "/api/v1/"),
         ("GET", "/api/v1/studies"),
+        ("GET", "/api/v1/nothing"),
         ("POST", "/api/v1/members/1/close"),
         ("GET", "/mcp"),
         ("POST", "/mcp"),
@@ -104,13 +106,16 @@ async fn nothing_answers_an_agent_without_its_key() {
 
     // With a key, an unknown address is one, and its line names no function.
     let bearer = here.bearer();
-    for (method, path) in &addresses[1..] {
+    let unknown = addresses[1..]
+        .iter()
+        .filter(|(_, p)| *p != "/api/v1/studies");
+    for (method, path) in unknown {
         let got = here.ask(method, path, &[("authorization", &bearer)]).await;
         let status = if *path == WHO { 405 } else { 404 };
         assert_eq!(got.refusal(), (status, "not_found"), "{method} {path}");
     }
     let (known, _) = here.log().await;
-    assert_eq!(known.len(), addresses.len() - 1);
+    assert_eq!(known.len(), addresses.len() - 2);
     assert_eq!(known.last().unwrap(), "who_am_i 405 not_found");
     assert!(known.iter().rev().skip(1).all(|l| l == "- 404 not_found"));
     here.db.remove().await;

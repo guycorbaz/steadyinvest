@@ -589,7 +589,7 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
 }
 
 /// E07-REQ-11, 13, INV-13 — the key of an administrator opens no command of the web application, and
-/// none of them exists under `/api/v1`.
+/// none of them exists under `/api/v1`: the list of studies there is the agents' own reading.
 #[tokio::test]
 async fn a_key_reaches_no_command_of_the_web_application() {
     let here = Installation::at(HOME).await;
@@ -625,6 +625,11 @@ async fn a_key_reaches_no_command_of_the_web_application() {
             }
             let outside = path.replacen("/app/", "/api/v1/", 1);
             let got = ask(key, method, &outside, body).await;
+            if (*method, outside.as_str()) == ("GET", "/api/v1/studies") {
+                // The reading function of the agents (story 2): its own answer, not the page's.
+                assert!(got.body["how_to_read"].is_array(), "{}", got.body);
+                continue;
+            }
             assert_eq!(got.body["code"], "not_found", "{method} {outside}");
         }
     }

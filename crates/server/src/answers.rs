@@ -122,6 +122,10 @@ impl From<Refusal> for Answer {
             Refusal::UnknownSecurity => Self::new(StatusCode::NOT_FOUND, "unknown_security"),
             Refusal::NotFollowed => Self::new(StatusCode::CONFLICT, "not_followed"),
             Refusal::UnknownStudy => Self::new(StatusCode::NOT_FOUND, "unknown_study"),
+            Refusal::NotFound => Self::new(StatusCode::NOT_FOUND, "not_found"),
+            Refusal::InvalidInput { name } => {
+                Self::invalid_request().with(json!({ "input": name }))
+            }
             Refusal::UnknownSection => bad("unknown_section"),
             Refusal::InvalidCurrency => bad("invalid_currency"),
             Refusal::StudyLocked { by, since } => Self::new(StatusCode::CONFLICT, "study_locked")

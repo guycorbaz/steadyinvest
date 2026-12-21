@@ -54,6 +54,11 @@ impl Got {
 
 impl Here {
     pub async fn new() -> Self {
+        Self::with_eodhd("http://127.0.0.1:9").await
+    }
+
+    /// With the data provider at this address: a stand-in, or a closed port.
+    pub async fn with_eodhd(eodhd: &str) -> Self {
         let db = TestDatabase::create().await;
         let start = "2027-03-14T08:00:00Z".parse().unwrap();
         let clock = Arc::new(SetClock(Mutex::new(start)));
@@ -61,7 +66,7 @@ impl Here {
             db.shared_store().await,
             clock.clone(),
             db.private_folder.clone(),
-            "http://127.0.0.1:9",
+            eodhd,
         )
         .unwrap()
         .with_backups(db.backups());
@@ -124,6 +129,36 @@ impl Here {
             body: serde_json::from_slice(&bytes)
                 .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned())),
         }
+    }
+
+    /// A new member signed in, with the session as a cookie and the key of an agent.
+    pub async fn member(&self, name: &str, level: AccessLevel) -> (Caller, String, String) {
+        let password = "correct horse battery".to_string();
+        let new = self
+            .services
+            .create_member(&self.anna, name, level)
+            .await
+            .unwrap();
+        let first = self
+            .services
+            .sign_in(name, new.temporary_password)
+            .await
+            .unwrap()
+            .token;
+        let himself = self.services.session(&first).await.unwrap().unwrap();
+        self.services
+            .change_password(&himself, &first, None, password.clone())
+            .await
+            .unwrap();
+        let token = self.services.sign_in(name, password).await.unwrap().token;
+        let caller = self.services.session(&token).await.unwrap().unwrap();
+        let key = self
+            .services
+            .create_agent_key(&self.anna, &format!("Key of {name}"), new.member.id)
+            .await
+            .unwrap()
+            .value;
+        (caller, format!("steadyinvest_session={token}"), key)
     }
 
     pub fn bearer(&self) -> String {

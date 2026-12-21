@@ -16,8 +16,8 @@
 	let refusal = $state<server.Refusal | null>(null);
 	/** What the last command did. */
 	let done = $state('');
-	/** The new key, until the member says that it is copied, or makes another one: the server keeps
-	 * no copy of its value. */
+	/** The new key, until the member says that it is copied, or gives it up for another one: the
+	 * server keeps no copy of its value. */
 	let fresh = $state<{ name: string; value: string } | null>(null);
 	/** The name of a key that may exist without anybody having read its value. */
 	let unread = $state('');
@@ -45,6 +45,8 @@
 	}
 
 	async function create() {
+		// The new key takes the place of the one still shown, whose value is then lost: ask first.
+		if (!mayLeave()) return;
 		done = '';
 		refusal = null;
 		unread = '';

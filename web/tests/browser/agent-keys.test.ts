@@ -7,7 +7,8 @@ import {
 	test,
 	type APIRequestContext,
 	type Browser,
-	type Page
+	type Page,
+	type Request
 } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import {
@@ -50,6 +51,13 @@ async function create(browser: Browser, name: string): Promise<Page> {
 	await choosePassword(page, PASSWORD);
 	await expect(page.getByRole('heading')).toHaveText(`Welcome, ${name}`);
 	return page;
+}
+
+/** Answer the next question of the page, and give its text. */
+async function answerNext(yes: boolean): Promise<string> {
+	const dialog = await anna.waitForEvent('dialog');
+	await (yes ? dialog.accept() : dialog.dismiss());
+	return dialog.message();
 }
 
 /** The page holds in the window: it never scrolls sideways. */
@@ -114,14 +122,34 @@ test('E07-REQ-01, 02, 04, 05 — a key is created, shown once, and listed', asyn
 	await expect(line).toContainText(new RegExp(`${MOMENT}, by Anna`));
 	await expect(line).toContainText('never');
 
-	// The same name, whatever its case.
-	await anna.getByLabel('Name of the key').fill('claude LAPTOP');
-	await anna.getByLabel('Member', { exact: true }).selectOption({ label: 'Hugo (studies)' });
+	// Another key would take the place of the value: the page asks first. Declined, nothing is sent,
+	// and what was typed stays.
+	const name = anna.getByLabel('Name of the key');
+	const member = anna.getByLabel('Member', { exact: true });
+	let sent = 0;
+	const count = (r: Request) => {
+		if (r.method() === 'POST' && r.url().endsWith('/app/agent-keys')) sent += 1;
+	};
+	anna.on('request', count);
+	await name.fill('claude LAPTOP');
+	await member.selectOption({ label: 'Hugo (studies)' });
+	const question = answerNext(false);
 	await button.click();
-	await expect(anna.getByText('A key already has this name, active or revoked.')).toBeVisible();
-
-	// The value is still there: a refusal takes nothing away.
+	expect(await question).toBe(
+		'The key Claude laptop is still shown and cannot be shown again. Leave without it?'
+	);
+	await expect(name).toHaveValue('claude LAPTOP');
+	await expect(member.locator('option:checked')).toHaveText('Hugo (studies)');
 	await expect(shown).toHaveText(value);
+	expect(sent).toBe(0);
+	// Accepted: the same name, whatever its case, is refused, and a refusal takes nothing away.
+	const accepted = answerNext(true);
+	await button.click();
+	await accepted;
+	await expect(anna.getByText('A key already has this name, active or revoked.')).toBeVisible();
+	await expect(shown).toHaveText(value);
+	expect(sent).toBe(1);
+	anna.off('request', count);
 
 	// Leaving asks first, by a link, by signing out and by a reload.
 	const stay = async (leave: () => Promise<unknown>, type: string) => {
@@ -153,7 +181,7 @@ test('E07-REQ-06, 07, 17, 18 — the agent is served, then refused, and each req
 		key: 'Claude laptop',
 		member: 'Hugo',
 		access_level: 'studies',
-		functions: ['who_am_i']
+		functions: ['who_am_i', 'list_studies', 'read_study', 'read_notes', 'read_method_rules']
 	});
 	expect((await ask()).body.code).toBe('not_signed_in');
 	// A session is no key, and a key no session.
@@ -232,11 +260,14 @@ test('a double click makes one key, and a lost answer leaves a key to revoke', a
 	anna.on('request', (r) => {
 		if (r.method() === 'POST' && r.url().endsWith('/app/agent-keys')) sent += 1;
 	});
-	// The key of the test before is still shown: the next one takes its place.
+	// The key of the test before is still shown: once agreed, the next one takes its place. The
+	// question holds the first click back, so the page is asked by the first click alone.
 	const shown = anna.locator('[data-key-value]');
 	const before = await shown.innerText();
 	await make('Double');
+	const replaced = answerNext(true);
 	await button.dblclick();
+	expect(await replaced).toContain('The key Script du soir is still shown');
 	await expect(anna.getByRole('heading', { name: 'New key: Double' })).toBeVisible();
 	await expect(shown).toHaveCount(1);
 	await expect(shown).not.toHaveText(before);
@@ -249,7 +280,9 @@ test('a double click makes one key, and a lost answer leaves a key to revoke', a
 		await route.abort();
 	});
 	await make('Lost  answer');
+	const agreed = answerNext(true);
 	await button.click();
+	await agreed;
 	await expect(anna.getByText('The server does not answer.')).toBeVisible();
 	await expect(anna.getByText('The key Lost answer is in the list, but')).toBeVisible();
 	await expect(key('Lost answer').locator('[data-state]')).toHaveText('active');

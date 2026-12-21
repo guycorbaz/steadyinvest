@@ -822,7 +822,10 @@ impl Services {
     /// A study for reading, with the figures the server calculates (E03-REQ-21 to 28).
     pub async fn study(&self, caller: &Caller, id: Uuid) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::ReadStudies)?;
-        let (stored, typed_currency) = self.stored_study(id).await?;
+        let (stored, typed_currency) = match caller {
+            Caller::Member(_) => self.stored_study(id).await?,
+            Caller::Agent(_) => self.study_untouched(id).await?,
+        };
         let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
         self.view(member, stored, judgment, typed_currency).await
@@ -1072,6 +1075,18 @@ impl Services {
         // The lock that a read shows has had input within the idle time (E03-REQ-57).
         self.store.release_idle(id, self.lock_time()).await?;
         let mut stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
+        let typed = currencies(&mut stored);
+        Ok((stored, typed))
+    }
+
+    /// The study as stored, for a reader that writes nothing (E07, INV-13): a lock past its idle
+    /// time has ended, and the next reading by a member records it.
+    async fn study_untouched(&self, id: Uuid) -> Result<(StoredStudy, Option<String>), Refusal> {
+        let now = self.clock.now();
+        let mut stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
+        stored.editor = stored
+            .editor
+            .filter(|e| e.last_input + crate::entry::IDLE > now);
         let typed = currencies(&mut stored);
         Ok((stored, typed))
     }

@@ -22,7 +22,7 @@ use steadyinvest_report::frozen::{Difference, differences, same_figure};
 use steadyinvest_store::Fact;
 
 /// A figure rounded for display, with all its decimals (`12.30`).
-fn shown(value: Decimal, field: DisplayField) -> String {
+pub(crate) fn shown(value: Decimal, field: DisplayField) -> String {
     let rounded = round_for_display(value, field);
     format!("{:.*}", field.scale() as usize, rounded)
 }
@@ -68,7 +68,7 @@ fn field_of(kind: &str) -> DisplayField {
 
 /// `provider` for a fetched fact, `typed` for one a member typed (E03-REQ-23), `rescaled` for the
 /// exact rescale of an accepted value that a confirmed split made (review of #335).
-fn source(fact: &Fact) -> &'static str {
+pub(crate) fn source(fact: &Fact) -> &'static str {
     match fact.provider.as_str() {
         "member" => "typed",
         steadyinvest_store::SPLIT_RESCALE => "rescaled",
@@ -103,23 +103,24 @@ fn reason_json(flag: &Flag) -> Value {
     }
 }
 
-/// The EODHD value that a typed figure replaces: the latest earlier revision from the provider,
-/// `null` when there is none (E03-REQ-138).
-fn replaced(cell: &CellView) -> Value {
+/// The EODHD value that a typed figure replaces: the latest earlier revision from the provider, if
+/// any (E03-REQ-138).
+pub(crate) fn replaced(cell: &CellView) -> Option<&Fact> {
     if cell.fact.provider != steadyinvest_store::TYPED {
-        return Value::Null;
+        return None;
     }
-    cell.earlier
-        .iter()
-        .rev()
-        .find(|f| f.provider != steadyinvest_store::TYPED)
-        .map_or(Value::Null, |f| {
-            json!({
-                "value": shown(f.value, field_of(&f.kind)),
-                "provider": f.provider,
-                "at": f.first_seen_at.to_string(),
-            })
+    let mut earlier = cell.earlier.iter().rev();
+    earlier.find(|f| f.provider != steadyinvest_store::TYPED)
+}
+
+fn replaced_json(cell: &CellView) -> Value {
+    replaced(cell).map_or(Value::Null, |f| {
+        json!({
+            "value": shown(f.value, field_of(&f.kind)),
+            "provider": f.provider,
+            "at": f.first_seen_at.to_string(),
         })
+    })
 }
 
 /// A cell: its shown value, its source, and its details (E03-REQ-23, E03-REQ-24), why a check
@@ -128,7 +129,7 @@ fn cell_json(kind: &str, cell: &CellView, flag: Option<&Flag>) -> Value {
     let fact = &cell.fact;
     json!({
         "suspicious": flag.map_or(Value::Null, reason_json),
-        "replaces": replaced(cell),
+        "replaces": replaced_json(cell),
         "value": shown(fact.value, field_of(kind)),
         "exact": fact.value.to_string(),
         "currency": fact.currency,
@@ -245,15 +246,22 @@ pub(crate) fn proposed_growth(line: &TrendLine) -> Decimal {
     round_for_display(line.growth_pct, DisplayField::Percent)
 }
 
+/// The proposal beside a growth judgment, rounded as the page shows it.
+pub(crate) struct Proposal {
+    pub growth: Decimal,
+    pub spread: Decimal,
+    pub warnings: Vec<&'static str>,
+}
+
 /// The proposal beside a growth judgment (E03-REQ-68 to 71), while that judgment is empty: the
 /// growth of the line and its warnings, never blocking. `irregular` is said of earnings only.
-fn proposal(
+pub(crate) fn proposed(
     line: &Result<TrendLine, NoTrendLine>,
-    judged: Option<steadyinvest_contract::Money>,
+    judged: Option<Money>,
     earnings: bool,
-) -> Value {
+) -> Option<Proposal> {
     let (Ok(line), None) = (line, judged) else {
-        return Value::Null;
+        return None;
     };
     // The thresholds of the engine (`TrendLine::warnings`), applied to the values as shown: "20.0 %"
     // never stands beside "Above 20 % a year".
@@ -266,14 +274,24 @@ fn proposal(
     if earnings && spread > spread_warning_pct() {
         warnings.push("irregular");
     }
-    json!({
-        "growth": shown(growth, DisplayField::Percent),
-        "spread": shown(spread, DisplayField::Percent),
-        "warnings": warnings,
+    Some(Proposal {
+        growth,
+        spread,
+        warnings,
     })
 }
 
-fn option_letter(option: ForecastLowOption) -> &'static str {
+fn proposal(line: &Result<TrendLine, NoTrendLine>, judged: Option<Money>, earnings: bool) -> Value {
+    proposed(line, judged, earnings).map_or(Value::Null, |p| {
+        json!({
+            "growth": shown(p.growth, DisplayField::Percent),
+            "spread": shown(p.spread, DisplayField::Percent),
+            "warnings": p.warnings,
+        })
+    })
+}
+
+pub(crate) fn option_letter(option: ForecastLowOption) -> &'static str {
     match option {
         ForecastLowOption::AvgLowPeTimesEps => "a",
         ForecastLowOption::AvgLowPriceLast5y => "b",
@@ -340,7 +358,7 @@ fn verdict_json(view: &StudyView) -> Value {
 
 /// A criterion as a code: met, unmet, unknown (inputs insufficient), or withheld (the price is
 /// outside the forecast range).
-fn criterion(c: FrozenCriterion) -> &'static str {
+pub(crate) fn criterion(c: FrozenCriterion) -> &'static str {
     match c {
         FrozenCriterion::Met => "met",
         FrozenCriterion::Unmet => "unmet",
@@ -555,22 +573,28 @@ fn compared(
     }
 }
 
+/// What differs from the validated verdict, as the band says it. It names the data that wait beside
+/// the study too (E04-REQ-82).
+pub(crate) fn changes_since(validated: &FrozenVerdict, view: &StudyView) -> Vec<&'static str> {
+    let (mut differences, _) = compared(validated, view.record.as_ref());
+    if view.new_data.waiting() {
+        differences.push("new_data");
+    }
+    differences
+}
+
 /// The latest validation (E03-REQ-98, 101, 104, 105): who and when, what makes the band, and
 /// the comparison. `null` for a draft.
 fn validation_json(view: &StudyView) -> Value {
     let Some(v) = &view.validation else {
         return Value::Null;
     };
-    let (mut differences, rows) = compared(&v.verdict, view.record.as_ref());
-    // E04-REQ-82 — the band names the data that wait beside the study.
-    if view.new_data.waiting() {
-        differences.push("new_data");
-    }
+    let (_, rows) = compared(&v.verdict, view.record.as_ref());
     json!({
         "by": v.by,
         "at": v.at.to_string(),
         "revision": v.number,
-        "differences": differences,
+        "differences": changes_since(&v.verdict, view),
         "rows": rows,
         // E03-REQ-183 — the validation at today's price, as the list shows it.
         "at_price": view.validated_at_price.as_ref().map(at_price_json),
@@ -727,43 +751,74 @@ fn latest(view: &StudyView) -> Value {
     })
 }
 
+/// The projection of a growth, exact: where it starts, where it ends, and at which growth.
+pub(crate) struct Projection {
+    pub start: i32,
+    pub from: Decimal,
+    pub horizon: i32,
+    pub to: Decimal,
+    pub growth: Decimal,
+    /// Nobody judged the growth: the line itself, extended (AD-6).
+    pub proposed: bool,
+}
+
 /// The projection of a growth on the semi-log chart (E03-REQ-83, 84): from the line's value in
 /// its latest kept year to the horizon, at the judged growth, or along the line itself while the
 /// growth is not judged, then only proposed (AD-6). As the engine projects the high EPS
 /// (`ssg::growth::projected_eps`): same start, same number of years.
+pub(crate) fn projected(
+    line: &Result<TrendLine, NoTrendLine>,
+    judged: Option<Money>,
+    horizon: Option<i32>,
+) -> Option<Projection> {
+    let (Ok(line), Some(horizon)) = (line, horizon) else {
+        return None;
+    };
+    let start = line.last_year();
+    let from = line.value_in(start)?;
+    let (growth, to) = match judged {
+        Some(growth) => {
+            let years = u32::try_from(horizon.checked_sub(start)?).ok()?;
+            (
+                growth.as_decimal(),
+                project(from, growth.as_decimal(), years)?,
+            )
+        }
+        None => (proposed_growth(line), line.value_in(horizon)?),
+    };
+    Some(Projection {
+        start,
+        from,
+        horizon,
+        to,
+        growth,
+        proposed: judged.is_none(),
+    })
+}
+
 fn projection(
     line: &Result<TrendLine, NoTrendLine>,
-    judged: Option<steadyinvest_contract::Money>,
+    judged: Option<Money>,
     horizon: Option<i32>,
     field: Shown,
 ) -> Value {
-    let (Ok(line), Some(horizon)) = (line, horizon) else {
-        return Value::Null;
-    };
-    let start = line.last_year();
-    let ends = || {
-        let from = line.value_in(start)?;
-        let (growth, to) = match judged {
-            Some(growth) => {
-                let years = u32::try_from(horizon.checked_sub(start)?).ok()?;
-                (
-                    growth.as_decimal(),
-                    project(from, growth.as_decimal(), years)?,
-                )
-            }
-            None => (proposed_growth(line), line.value_in(horizon)?),
-        };
-        Some((from, growth, to))
-    };
-    let Some((from, growth, to)) = ends() else {
-        return Value::Null;
-    };
-    json!({
-        "from": { "year": start, "value": field.of(from) },
-        "to": { "year": horizon, "value": field.of(to) },
-        "growth": shown(growth, DisplayField::Percent),
-        "proposed": judged.is_none(),
+    projected(line, judged, horizon).map_or(Value::Null, |p| {
+        json!({
+            "from": { "year": p.start, "value": field.of(p.from) },
+            "to": { "year": p.horizon, "value": field.of(p.to) },
+            "growth": shown(p.growth, DisplayField::Percent),
+            "proposed": p.proposed,
+        })
     })
+}
+
+/// The horizon of the projections: five years after the latest usable year.
+pub(crate) fn horizon(view: &StudyView) -> Option<i32> {
+    view.series
+        .iter()
+        .rev()
+        .find(|y| matches!(y.usability, YearUsability::Usable))
+        .and_then(|y| y.year.checked_add(FORECAST_HORIZON_YEARS as i32))
 }
 
 /// The semi-log chart of section 1 (E03-REQ-83, 84, 89): the yearly series of the frame of the
@@ -791,12 +846,7 @@ fn chart(view: &StudyView) -> Value {
             })
         })
         .collect();
-    let horizon = view
-        .series
-        .iter()
-        .rev()
-        .find(|y| matches!(y.usability, YearUsability::Usable))
-        .and_then(|y| y.year.checked_add(FORECAST_HORIZON_YEARS as i32));
+    let horizon = horizon(view);
     let j = &view.judgment;
     let g = &out.growth;
     json!({
@@ -902,11 +952,15 @@ fn typed_kinds(view: &StudyView, year: i32) -> Vec<&'static str> {
         .collect()
 }
 
-fn suspicious_json(view: &StudyView) -> Value {
-    let pending: Vec<Value> = view
-        .flags
+/// The figures that a check flags and that no member checked or set to review (E03-REQ-131).
+pub(crate) fn pending_flags(view: &StudyView) -> impl Iterator<Item = &Flag> {
+    view.flags
         .iter()
         .filter(|f| cell_of(view, f.year, f.figure).is_none_or(|c| c.tag.is_none()))
+}
+
+fn suspicious_json(view: &StudyView) -> Value {
+    let pending: Vec<Value> = pending_flags(view)
         .map(|f| {
             let mut value = reason_json(f);
             value["figure"] = json!(f.figure);

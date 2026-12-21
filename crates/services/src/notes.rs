@@ -129,6 +129,13 @@ impl Services {
         Ok(note_views(member, self.store.notes(id).await?))
     }
 
+    /// The notes of a study, oldest first, as the study page shows them (E07-REQ-26).
+    pub async fn notes(&self, caller: &Caller, id: Uuid) -> Result<Vec<NoteView>, Refusal> {
+        let member = caller.allowed(Permission::ReadStudies)?;
+        self.known_study(id).await?;
+        self.notes_of(member, id).await
+    }
+
     /// Add a note, without the lock (E03-REQ-106); with `corrects`, a correction of one's own note
     /// that names it (E03-REQ-108). Correcting an open concern withdraws it. Gives the notes.
     pub async fn add_note(
