@@ -3,7 +3,7 @@ title: 'The study page reads clearly and is worked on in one place'
 type: feature
 ticket: '11'
 created: '2026-12-21'
-status: in-progress
+status: built
 baseline_revision: 'c2f3969'
 route: full
 route_source: auto
@@ -92,6 +92,8 @@ context:
 - 2026-12-21: label gap 12 units → derived from the font size (17 for ticks, 14 for the rates), after the browser test measured touching rate labels. The study column widens at `lg` (not in the plan): with the panel beside them the chart and the table were too narrow. Notes and History follow the sections in the left column.
 
 ## Review Triage Log
+
+- Review pinned `none` by the lead's mandate: the lead runs the independent review of PR #338. No lens ran.
 
 ## Design Notes
 
