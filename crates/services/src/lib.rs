@@ -42,6 +42,7 @@ pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
 pub use schedule::{SUGGESTED_TIME, ScheduleView};
 pub use splits::{PriceAlerts, open_splits_json};
+pub use steadyinvest_ingestion::adapters::eodhd::EODHD_ADDRESS;
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
@@ -278,11 +279,13 @@ const SIGN_IN_QUEUE: usize = 20;
 
 impl Services {
     /// The private folder belongs to the server alone. It holds the SMTP password and the key of
-    /// the data provider.
+    /// the data provider. `eodhd_address` is the base address of EODHD: the server's setting, a
+    /// stand-in, or a closed port in a test; there is no default.
     pub fn new(
         store: Store,
         clock: Arc<dyn Clock>,
         private_folder: PathBuf,
+        eodhd_address: &str,
     ) -> Result<Self, Refusal> {
         // Before any HTTPS request to the provider.
         steadyinvest_ingestion::install_crypto_provider();
@@ -295,7 +298,7 @@ impl Services {
             smtp_secret: SmtpSecret::new(private_folder.clone()),
             provider_key: ProviderKey::new(private_folder),
             one_secret_change: Arc::new(Semaphore::new(1)),
-            eodhd: EodhdProvider::new(),
+            eodhd: EodhdProvider::with_base_url(eodhd_address),
             stopped_day: Arc::default(),
             one_run: Arc::new(Semaphore::new(1)),
             run_place: Arc::default(),
@@ -312,14 +315,6 @@ impl Services {
     pub fn with_backups(self, backups: Backups) -> Self {
         Self {
             backups: Some(backups),
-            ..self
-        }
-    }
-
-    /// EODHD at another address, such as a stand-in for the tests of the image. The key goes there.
-    pub fn with_eodhd_address(self, address: &str) -> Self {
-        Self {
-            eodhd: EodhdProvider::with_base_url(address),
             ..self
         }
     }

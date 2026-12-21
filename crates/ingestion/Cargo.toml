@@ -24,7 +24,12 @@ thiserror = { workspace = true }
 # refused, never applied to today's bars.
 jiff = { workspace = true }
 
+[features]
+# Refuses any request to a real provider, so that no test ever reaches one. Tests only.
+testing = []
+
 [dev-dependencies]
+steadyinvest-ingestion = { path = ".", features = ["testing"] }   # the tests of this crate use it too
 tokio = { workspace = true, features = ["macros", "rt"] }
 steadyinvest-core = { workspace = true }       # name the raw/canonical types in integration tests
 rust_decimal = { workspace = true }

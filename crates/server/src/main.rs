@@ -8,7 +8,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use steadyinvest_server::settings::Settings;
-use steadyinvest_services::{Backups, Kind, Refusal, Services, Store, StoreError, SystemClock};
+use steadyinvest_services::{
+    Backups, EODHD_ADDRESS, Kind, Refusal, Services, Store, StoreError, SystemClock,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::signal::unix::{SignalKind, signal};
@@ -123,12 +125,12 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
         }
         opened => opened?,
     };
-    let mut services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?
-        .with_backups(backups.clone());
-    if let Some(address) = &settings.eodhd_address {
+    if settings.eodhd_address.is_some() {
         tracing::warn!("EODHD is asked at another address, set by STEADYINVEST_EODHD_ADDRESS");
-        services = services.with_eodhd_address(address);
     }
+    let eodhd = settings.eodhd_address.as_deref().unwrap_or(EODHD_ADDRESS);
+    let services = Services::new(store, Arc::new(SystemClock), settings.private_folder, eodhd)?
+        .with_backups(backups.clone());
     if let Some(file) = before_update {
         tracing::info!(file = file.name, "backup written before the update");
         services.record_backup_before_update(&file).await?;
@@ -293,7 +295,8 @@ async fn reset_password(settings: Result<Settings, Vec<String>>, name: &str) -> 
     };
     let reset = async {
         let store = Store::beside(&settings.database).await?;
-        let services = Services::new(store, Arc::new(SystemClock), settings.private_folder)?;
+        let eodhd = settings.eodhd_address.as_deref().unwrap_or(EODHD_ADDRESS);
+        let services = Services::new(store, Arc::new(SystemClock), settings.private_folder, eodhd)?;
         match services.reset_administrator(name).await {
             Err(Refusal::UnknownMember | Refusal::InvalidName { .. }) => {
                 let known = services.administrators().await?;

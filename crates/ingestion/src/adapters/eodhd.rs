@@ -33,7 +33,8 @@ use crate::provider::{
 };
 use std::sync::Arc;
 
-const DEFAULT_BASE_URL: &str = "https://eodhd.com/api";
+/// The address of the live EODHD API: the server's default, never a test's.
+pub const EODHD_ADDRESS: &str = "https://eodhd.com/api";
 
 /// The EODHD HTTP adapter. `base_url` is injectable so tests / a mock can point elsewhere.
 /// Every request waits for its turn at the [`Pacer`] (E03-REQ-08) and is counted there by the
@@ -47,11 +48,6 @@ pub struct EodhdProvider {
 }
 
 impl EodhdProvider {
-    /// A provider against the live EODHD API.
-    pub fn new() -> Self {
-        Self::with_base_url(DEFAULT_BASE_URL)
-    }
-
     /// A provider against an arbitrary base URL (a mock server in an integration test).
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
         EodhdProvider {
@@ -285,12 +281,6 @@ impl RawCompany {
             fetch_day,
             ticker,
         )
-    }
-}
-
-impl Default for EodhdProvider {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

@@ -206,7 +206,13 @@ async fn the_command_on_the_machine_helps_administrators_only() {
     member(&services, &anna, "Ben", AccessLevel::Studies).await;
 
     let beside = Store::beside(&db.access).await.unwrap();
-    let command = Services::new(beside, Arc::new(SystemClock), db.private_folder.clone()).unwrap();
+    let command = Services::new(
+        beside,
+        Arc::new(SystemClock),
+        db.private_folder.clone(),
+        common::NOWHERE,
+    )
+    .unwrap();
     for wrong in ["Ben", "nobody"] {
         assert!(matches!(
             command.reset_administrator(wrong).await,

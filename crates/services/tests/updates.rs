@@ -280,6 +280,7 @@ async fn a_saved_run_pause_is_used_by_the_next_run_and_kept() {
         here.db.shared_store().await,
         here.clock.clone(),
         here.db.private_folder.clone(),
+        &here.eodhd.address,
     )
     .unwrap();
     let state = again.update_state(&here.anna).await.unwrap();
@@ -652,6 +653,7 @@ async fn a_reached_limit_stops_every_request_until_the_next_day() {
             here.db.store().await,
             here.clock.clone(),
             here.db.private_folder.clone(),
+            &here.eodhd.address,
         )
         .unwrap()
         .with_eodhd_at(&here.eodhd.address, here.pace.clone());

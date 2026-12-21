@@ -28,6 +28,11 @@ impl Clock for SetClock {
     }
 }
 
+/// A port where nothing answers: the EODHD of a test that names no stand-in. A request fails on
+/// the network, and never reaches EODHD.
+#[allow(dead_code)]
+pub const NOWHERE: &str = "http://127.0.0.1:9";
+
 pub async fn installation() -> (TestDatabase, Services, Arc<SetClock>) {
     let db = TestDatabase::create().await;
     let clock = Arc::new(SetClock(Mutex::new(
@@ -37,6 +42,7 @@ pub async fn installation() -> (TestDatabase, Services, Arc<SetClock>) {
         db.shared_store().await,
         clock.clone(),
         db.private_folder.clone(),
+        NOWHERE,
     )
     .unwrap();
     (db, services, clock)

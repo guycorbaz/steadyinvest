@@ -100,6 +100,7 @@ async fn a_fetched_company_is_described_followed_and_kept() {
         restarted.clone(),
         here.clock.clone(),
         here.db.private_folder.clone(),
+        &here.eodhd.address,
     )
     .unwrap();
     let anna = caller(

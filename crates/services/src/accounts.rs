@@ -420,6 +420,7 @@ mod tests {
             db.store().await,
             Arc::new(crate::SystemClock),
             db.private_folder.clone(),
+            "http://127.0.0.1:9",
         )
         .unwrap();
         let place = services.sign_in_queue.clone().try_acquire_owned().unwrap();

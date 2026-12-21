@@ -44,6 +44,7 @@ impl Installation {
             db.store().await,
             Arc::new(SystemClock),
             db.private_folder.clone(),
+            "http://127.0.0.1:9",
         )
         .unwrap()
         .with_backups(db.backups());

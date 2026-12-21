@@ -1300,6 +1300,9 @@ impl Services {
 
 #[cfg(test)]
 mod tests {
+    /// A port where nothing answers: no test reaches EODHD.
+    const NOWHERE: &str = "http://127.0.0.1:9";
+
     use super::*;
     use crate::{Clock, SystemClock};
     use steadyinvest_store::testing::TestDatabase;
@@ -1376,14 +1379,13 @@ mod tests {
     async fn a_waiting_split_holds_the_statements_of_its_security_alone() {
         let db = TestDatabase::create().await;
         let store = db.store().await;
-        // Never EODHD: a port where nothing answers, so that the request fails on the network.
         let services = Services::new(
             store.clone(),
             Arc::new(SystemClock),
             db.private_folder.clone(),
+            NOWHERE,
         )
-        .unwrap()
-        .with_eodhd_address("http://127.0.0.1:9");
+        .unwrap();
         let now = SystemClock.now();
         let profile = Profile {
             name: None,
@@ -1470,7 +1472,8 @@ mod tests {
         let db = TestDatabase::create().await;
         let store = db.store().await;
         let clock = Arc::new(SystemClock);
-        let services = Services::new(store.clone(), clock, db.private_folder.clone()).unwrap();
+        let services =
+            Services::new(store.clone(), clock, db.private_folder.clone(), NOWHERE).unwrap();
         let start = async || {
             let now = SystemClock.now();
             let started = store.job().start_run("manual", None, now).await.unwrap();
@@ -1542,7 +1545,8 @@ mod tests {
         let db = TestDatabase::create().await;
         let store = db.store().await;
         let clock = Arc::new(SystemClock);
-        let services = Services::new(store.clone(), clock, db.private_folder.clone()).unwrap();
+        let services =
+            Services::new(store.clone(), clock, db.private_folder.clone(), NOWHERE).unwrap();
         let job = format!("{}_job", db.access.database);
         db.run_as_owner(&format!("REVOKE INSERT ON run_ends FROM {job}"))
             .await;

@@ -470,6 +470,7 @@ async fn the_facts_of_an_existing_installation_survive_the_update() {
         db.shared_store().await,
         clock.clone(),
         db.private_folder.clone(),
+        &eodhd.address,
     );
     let services = services.unwrap().with_eodhd_at(&eodhd.address, pace);
     let anna = caller(&services, &set_up(&services).await).await;

@@ -681,6 +681,7 @@ async fn random_entries_are_read_again_by_new_services_and_rebuild_the_study() {
         restarted.clone(),
         here.clock.clone(),
         here.db.private_folder.clone(),
+        &here.eodhd.address,
     )
     .unwrap();
     let bob = caller(
