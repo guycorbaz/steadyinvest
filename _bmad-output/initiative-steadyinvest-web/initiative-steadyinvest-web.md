@@ -39,7 +39,7 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 | CAP-4 | Prices and company data arrive automatically and never change a judgment | Automatic data | 1.0 |
 | CAP-5 | Members keep one portfolio with cash, market value and a full audit trail | Shared portfolio | 1.0 |
 | CAP-6 | A warning leads to a quick review and a recorded decision; the quarterly review stays | Warnings and reviews | 1.0 |
-| CAP-7 | A local AI agent connects through an MCP server or a documented API, searches and proposes; members accept or reject | Local AI agents | 1.1 |
+| CAP-7 | A local AI agent connects through an MCP server or a documented API, reads studies and proposes candidates and judgments; members accept or reject | Local AI agents | 1.0 |
 
 ## Invariants
 
@@ -68,7 +68,8 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - A trade, a deposit, a dividend and a split give the expected cash, quantity, cost and market value in CHF, and a correction keeps the first entry.
 - The golden cases pass with 25/50/25 zones and the corrected forecast-low rules.
 - Every GitHub release comes from the full CI chain, with its Docker image and the manuals as PDFs.
-- One month of real use precedes 1.0; the initiative closes with 1.1, when one agent through MCP and one through the API each submit a proposal that a member accepts or rejects.
+- One agent through MCP and one script through the API each submit a proposal that a member accepts or rejects, before 1.0.
+- One month of real use precedes 1.0.
 
 ## Boundaries
 
@@ -76,7 +77,7 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Non-goal: more than one group per installation.
 - Non-goal: broker orders, tax returns and intraday prices.
 - Non-goal: volatility statistics such as beta, Sharpe ratio or Value at Risk.
-- Not in 1.0: company comparison, batch screening, the diversification review, members' shares, unit value, returns and benchmark, the full PERT report and the Portfolio Management Guide.
+- Not in 1.0: portfolio access by an agent key (INV-14, after epic 5), company comparison, batch screening, the diversification review, members' shares, unit value, returns and benchmark, the full PERT report and the Portfolio Management Guide.
 - Data for later: the ledger, deposits by contributor, raw prices, splits, exchange rates and published interim results are stored from day one.
 - Calculation, provider and PDF code moves from the desktop application into this initiative, which owns it from epic 1. The desktop application is deleted at the start of epic 1, after a tag; later epics read the tag as a source.
 - Touch point: Kesh — reference for the stack and release chain; its code is not shared.
@@ -126,3 +127,5 @@ One person, a couple or the 2-3 members of a club study stocks, follow one share
 - Assumption: The API for agents is versioned and documented; the MCP server and the API share the same functions.
 - Assumption: Cloud connectors that need a server on the internet are out of scope; local agents are the target.
 - Decision: 2026-12-16, Story 9.1 of initiative-steadyinvest is dropped (owner): an agent connects directly to the MCP server.
+- Decision: 2026-12-21, owner: the MCP server and the documented API enter 1.0 and are built after epic 4 and before epics 5 and 6 (replaces "1.0 without AI access"). In 1.0 an agent reads studies, notes and the method rules and proposes candidates and judgment values; portfolio access by key (INV-14) waits for epic 5. Build order: 1, 2, 3, 4, 7, 5, 6. Details in owner-decisions.md, section 2026-12-21.
+- Decision: 2026-12-21, owner: steadyinvest makes no EODHD request on an agent's behalf; a candidate carries a symbol, a name, the agent's text and its sources, never a figure.

@@ -66,7 +66,7 @@ flowchart TD
 | **Judgments** | projections, P/E choices, exclusions, acceptance of facts, validation | a signed-in member's command |
 | **Group records** | trades, deposits, notes, review decisions | a signed-in member's command |
 | **Results** | zones, ratios, defaults, valuations, alerts | calculated by `core` or `services`; reproducible |
-| **Proposals** | candidates and judgments suggested by an agent | an agent key (1.1) |
+| **Proposals** | candidates and judgments suggested by an agent | an agent key (1.0, owner 2026-12-21) |
 
 ## AI and probabilistic boundaries
 
@@ -74,7 +74,8 @@ flowchart TD
 - **Proposals only:** an agent writes to the proposals area and nowhere else. Accepting one is a member's command in the web application.
 - **Filter before reading:** `services` applies the key's rights when it queries. A key without portfolio access never receives portfolio data that must then be hidden.
 - **Untrusted text:** the web application shows agent text as plain text, labelled with the key and the date.
-- **Limits:** 60 requests a minute and 50 open proposals for each key `[ASSUMPTION]`. Agent-triggered EODHD calls count in the daily cap of AD-12.
+- **Limits:** 60 requests a minute and 50 open proposals for each key `[ASSUMPTION]`. ~~Agent-triggered EODHD calls count in the daily cap of AD-12.~~ Replaced (owner, 2026-12-21): steadyinvest makes no EODHD request on an agent's behalf; a candidate carries no figure.
+- **1.0 scope (owner, 2026-12-21):** the agent surface enters 1.0 without portfolio access; the portfolio level of AD-15 and INV-14 wait for the shared portfolio epic. Keys are tied to a member and carry that member's level, capped to reading and proposing. MCP uses the streamable HTTP transport of `rmcp`, nested in the axum router beside `/api/v1` (epic-local-ai-agents).
 - **Evaluation:** no model ships with the product, so no model evaluation gate applies. Tests prove that the agent surface holds no accepting or recording function.
 
 ## Invariants and decisions

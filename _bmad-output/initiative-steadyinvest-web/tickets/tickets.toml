@@ -1,4 +1,4 @@
-# Epics of the web version, in build order. Each ends with a pre-release that the owner can try.
+# Epics of the web version, in build order (epic 7 moved before 5 and 6 by the owner, 2026-12-21). Each ends with a pre-release that the owner can try.
 
 [[epic]]
 id = 1
@@ -32,6 +32,14 @@ covers = ["CAP-4"]
 after = [{ epic = 3, needs = "stored studies with the facts each judgment was based on" }]
 
 [[epic]]
+id = 7
+slug = "epic-local-ai-agents"
+title = "The AI proposes, members decide"
+description = "In 1.0, a local AI agent connects with its own key through the MCP server or the documented API, reads the studies and proposes candidates and judgment values; a member accepts or rejects each one."
+covers = ["CAP-7"]
+after = [{ epic = 3, needs = "studies, locks, notes, the watchlist and recorded authors" }, { epic = 4, needs = "runs that fetch the prices of a security added to the watchlist and report an unknown symbol" }]
+
+[[epic]]
 id = 5
 slug = "epic-shared-portfolio"
 title = "One shared portfolio"
@@ -46,11 +54,3 @@ title = "A warning leads to a prompt decision"
 description = "Each warning, including a security at 20 % of the portfolio, reaches the members by a configurable daily digest, opens a quick review of the security and closes with a recorded decision; a follow-up view keeps quarterly reviews scheduled."
 covers = ["CAP-6"]
 after = [{ epic = 4, needs = "fresh facts and the result of each update" }, { epic = 5, needs = "holdings, stops and market weights" }]
-
-[[epic]]
-id = 7
-slug = "epic-local-ai-agents"
-title = "The AI proposes, members decide"
-description = "After 1.0, a local AI agent connects through the MCP server or the documented API, suggests candidates and judgments, and a member accepts or rejects each one."
-covers = ["CAP-7"]
-after = [{ epic = 3, needs = "studies, locks and recorded authors" }, { epic = 4, needs = "company data for candidates" }, { epic = 5, needs = "the portfolio that a key may open" }]

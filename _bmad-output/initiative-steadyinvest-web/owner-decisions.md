@@ -44,11 +44,32 @@ Authority for this initiative. Where a study report differs, this file wins.
 - Alerts: buy or sell zone entry, trailing stop reached, new results, stale study, fetch failure. Daily digest by default, configurable.
 - A buy-zone alert on a study older than the latest results is sent with a clear mention.
 - The Docker image is public, under the same account as Kesh.
-- Version 1.0 leaves out the AI access, company comparison, batch screening, diversification review, returns, benchmark, members' shares and the full PERT report. AI access follows in 1.1; it may search for candidates and propose judgments that a user accepts or rejects.
+- Version 1.0 leaves out the AI access, company comparison, batch screening, diversification review, returns, benchmark, members' shares and the full PERT report. AI access follows in 1.1; it may search for candidates and propose judgments that a user accepts or rejects. *(Replaced on 2026-12-21: the MCP server enters 1.0; see below.)*
 
 ## AI agents
-- steadyinvest offers an MCP server and an API, so that an AI agent running locally (Claude, ZeroClaw or another) can connect to it, in version 1.1.
+- steadyinvest offers an MCP server and an API, so that an AI agent running locally (Claude, ZeroClaw or another) can connect to it, in version 1.1. *(Replaced on 2026-12-21: version 1.0, without portfolio access; see below.)*
 - An agent reads the studies by default. Access to the portfolio is optional and tied to the agent's key, with three levels: none (default), weights only, full. It lets an AI suggest improvements.
 
 ## The six accepted recommendations
-1. Zones 25/50/25. 2. Price below the forecast low is a forecast to review. 3. Signal above the forecast high, and highest yield for the dividend-supported low. 4. Deposits name their contributor. 5. Concentration e-mail at 20 %. 6. Version 1.0 without AI access, comparison or batch screening.
+1. Zones 25/50/25. 2. Price below the forecast low is a forecast to review. 3. Signal above the forecast high, and highest yield for the dividend-supported low. 4. Deposits name their contributor. 5. Concentration e-mail at 20 %. 6. Version 1.0 without AI access, comparison or batch screening. *(AI access: replaced on 2026-12-21, see below.)*
+
+# Owner decisions, 2026-12-21: the MCP server enters 1.0
+
+Given by the owner through the lead session. They replace the earlier decision "version 1.0 without AI access" (remote MCP after 1.0). Where an earlier line of this file differs, these win.
+
+1. **MCP in 1.0.** The MCP server and the API enter version 1.0. They are built before the shared portfolio (epic 5) and the warnings (epic 6).
+2. **Scope for 1.0.**
+   - Read: the list of studies; one study in full (figures, judgments, zone, sections 1 to 5, validation); its notes; the NAIC rules applied (the method version and the Handbook-based rules as documented).
+   - Proposals: the agent proposes candidate securities and judgment values; a member accepts or rejects each one; the agent can never change a judgment itself (INV-1, INV-13).
+   - Portfolio access by key is not in 1.0: it depends on epic 5. INV-14 stays for later.
+3. **Candidate securities.**
+   - The agent researches on the internet with its own tools. steadyinvest makes no EODHD request on its behalf.
+   - A candidate carries only a symbol, the company name, the agent's argument text and source links. No figure from the internet ever enters a study.
+   - The agent's text is shown labelled "Agent's text", with its sources; the application's own wording stays neutral (INV-8).
+   - Accepting a candidate adds it to the watchlist. The next update fetches its data, and an unknown symbol is reported as today. Creating a study stays a member's act.
+4. **Shared proposals.** A "Proposals" page shows them to all members. Any member may accept or reject. Each decision is recorded with its author.
+5. **Accepting a judgment.** Accepting a judgment proposal copies the value into the study as the member's own act, shown in the history as "proposed by agent X". It needs the study's edit hand (the 15-minute lock), like any edit.
+6. **Keys.** An administrator creates one key per agent, tied to a member, with that member's rights and no more. The administrator can revoke it; a revoked key fails at its next request. The key is stored hashed and never displayed again after creation. Every request is logged.
+7. **Transport.** The agent runs on the owner's private network and connects over plain HTTP to the server (a Synology NAS behind a Traefik HTTP reverse proxy). The administrator manual states that the key travels in clear over HTTP, which is acceptable only on a private network. The default installation is never exposed to the internet (INV-11).
+8. **Documented API.** A documented HTTP API is delivered with the MCP server, on the same checks: an OpenAPI description or an equivalent, plus a manual chapter.
+9. **MCP transport.** The current MCP "streamable HTTP" transport. The crate is chosen by the lead (rmcp, the official Rust SDK, used in the former desktop application); Claude Desktop and Claude Code must be able to connect over HTTP with a bearer key, and the way to do it is recorded.
