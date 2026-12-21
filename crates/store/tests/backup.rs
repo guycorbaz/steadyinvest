@@ -356,8 +356,8 @@ async fn an_update_that_changes_nothing_leaves_no_backup() {
     let db = TestDatabase::create().await;
     let before = latest_structure() - 1;
     db.migrate_up_to(before).await;
-    // A table named as the first table or index of the last migration, in its way: tables and
-    // indexes share one namespace.
+    // What the last migration creates, made first so that it is in its way: a table named as its
+    // first table or index (tables and indexes share one namespace), or else the column it adds.
     let last =
         std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
             .unwrap()
@@ -368,12 +368,22 @@ async fn an_update_that_changes_nothing_leaves_no_backup() {
     let at = ["CREATE TABLE ", "CREATE INDEX "]
         .iter()
         .filter_map(|c| text.find(c).map(|i| i + c.len()))
-        .min()
-        .unwrap();
-    let rest = &text[at..];
-    let table = rest.split_whitespace().next().unwrap();
-    db.run_as_owner(&format!("CREATE TABLE {table} (a int)"))
-        .await;
+        .min();
+    let in_the_way = match at {
+        Some(at) => {
+            let table = text[at..].split_whitespace().next().unwrap();
+            format!("CREATE TABLE {table} (a int)")
+        }
+        None => {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let added = words
+                .windows(6)
+                .find(|w| w[0] == "ALTER" && w[1] == "TABLE" && w[3] == "ADD" && w[4] == "COLUMN")
+                .expect("the last migration creates a table or an index, or adds a column");
+            format!("ALTER TABLE {} ADD COLUMN {} int", added[2], added[5])
+        }
+    };
+    db.run_as_owner(&in_the_way).await;
     let backups = db.backups();
     for _ in 0..2 {
         let refused = Store::open(&db.access, &backups, Timestamp::now()).await;
