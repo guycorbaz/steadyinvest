@@ -429,6 +429,21 @@ pub async fn fetch_closes(
         .collect())
 }
 
+/// The daily closing rates to CHF of `currency` from `from` on, that session included, with ONE
+/// request (E04-REQ-52, 57): EODHD serves a pair on `/eod` under `<CUR>CHF.FOREX`, in the shape of
+/// a security's closes, oldest first. A rate is never quoted in hundredths: the caller asks for the
+/// main currency.
+pub async fn fetch_rate_closes(
+    provider: &Provider,
+    currency: &str,
+    api_key: Option<&str>,
+    from: jiff::civil::Date,
+) -> Result<Vec<SessionClose>, IngestionError> {
+    let eodhd = eodhd(provider, "the closes of an exchange rate")?;
+    let symbol = crate::adapters::eodhd::fx_pair_symbol(currency, "CHF");
+    Ok(eodhd.fetch_closes(&symbol, api_key, from).await?)
+}
+
 /// PURE: [`fetch_price`]'s conversion — a close quoted in a known hundredths code becomes the
 /// major unit (÷ 100, exact); one that cannot be stated so is absent, never the raw hundredths.
 fn price_in_major_unit(

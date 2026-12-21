@@ -662,7 +662,25 @@ async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Va
                 "stop": run.stop,
                 "updated": run.updated,
                 "failed": failed,
+                "rates_failed": run.rates_failed.iter()
+                    .map(|f| json!({ "currency": f.currency, "cause": f.cause }))
+                    .collect::<Vec<_>>(),
                 "calls": run.calls,
+                "sessions": run.sessions.map(|(first, last)| {
+                    json!({ "first": first.to_string(), "last": last.to_string() })
+                }),
+            })
+        })
+        .collect();
+    // Exact decimals carried as strings (INV-5); a currency without a rate has none (E04-REQ-54).
+    let rates: Vec<Value> = state
+        .rates
+        .iter()
+        .map(|line| {
+            json!({
+                "currency": line.currency,
+                "rate": line.latest.as_ref().map(|r| r.rate.to_string()),
+                "session": line.latest.as_ref().map(|r| r.session.to_string()),
             })
         })
         .collect();
@@ -670,6 +688,7 @@ async fn runs(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Va
         "budget": state.budget,
         "run_pause": state.run_pause,
         "securities": state.securities,
+        "rates": rates,
         "calls_today": state.calls_today,
         "limit_reached": state.limit_reached,
         "running": state.running,

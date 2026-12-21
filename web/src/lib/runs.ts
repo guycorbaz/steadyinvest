@@ -19,8 +19,27 @@ export function failures(run: Run): Failures[] {
 	return gathered;
 }
 
-/** E04-REQ-101 — the length of a run: two requests a security (its split feed, its prices), each
- * after the pause of a run; the answers themselves are left out. In seconds. */
-export function runLength(securities: number, pause: number): number {
-	return securities * 2 * pause;
+/** A rate as the page shows it: exact as stored up to 6 significant decimals, rounded half up, its
+ * trailing zeros trimmed. Below 1, the decimals count from the first one that is not zero, so that
+ * 0.0057341234 reads 0.00573412. `0.881500` reads `0.8815`. */
+export function rateText(value: string): string {
+	const [whole = '0', fraction = ''] = value.split('.');
+	const leading = /^0*$/.test(whole) ? (fraction.match(/^0*/)?.[0].length ?? 0) : 0;
+	const kept = leading + 6;
+	if (fraction.length <= kept) return trim(whole, fraction);
+	const digits = BigInt(whole + fraction.slice(0, kept)) + ((fraction[kept] ?? '0') >= '5' ? 1n : 0n);
+	const text = digits.toString().padStart(kept + 1, '0');
+	return trim(text.slice(0, text.length - kept), text.slice(text.length - kept));
+}
+
+function trim(whole: string, fraction: string): string {
+	const shown = fraction.replace(/0+$/, '');
+	return shown === '' ? whole : `${whole}.${shown}`;
+}
+
+/** E04-REQ-101 — the length of a run: two requests a security (its split feed, its prices) and
+ * one a currency in use (its rate to CHF), each after the pause of a run; the answers themselves are
+ * left out. In seconds. */
+export function runLength(securities: number, pause: number, currencies = 0): number {
+	return (securities * 2 + currencies) * pause;
 }

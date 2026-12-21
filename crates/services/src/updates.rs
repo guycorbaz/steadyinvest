@@ -6,13 +6,19 @@ use crate::provider::without_key;
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan};
+use rust_decimal::Decimal;
+use std::collections::BTreeSet;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
-use steadyinvest_ingestion::{IngestionError, Provider, ProviderError, fetch_closes, fetch_splits};
+use steadyinvest_ingestion::{
+    IngestionError, Provider, ProviderError, SessionClose, fetch_closes, fetch_rate_closes,
+    fetch_splits, subunit_major,
+};
 use steadyinvest_store::{
-    JobStore, NewFact, OpenSplit, RunLine, RunOutcome, RunSecurity, StartedRun, StoreError,
+    JobStore, NewFact, OpenSplit, RATE_QUOTE, RunLine, RunOutcome, RunSecurity, StartedRun,
+    StoreError, StoredRate,
 };
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -135,6 +141,9 @@ pub enum Cause {
     /// Three split feeds in a row refused with an answer 403: the subscription covers no split
     /// feed, whatever the key (lead, 2026-12-20). An answer 401 stays `KeyRefused`.
     SplitsNotInPlan,
+    /// Three rates in a row refused with an answer 403: the subscription covers no exchange rate.
+    /// It ends the rates phase only; the key still serves prices and statements.
+    RatesNotInPlan,
     UnknownTicker,
     LimitReached,
     BudgetReached,
@@ -152,11 +161,12 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::NoKey,
         Self::KeyRefused,
         Self::NotInPlan,
         Self::SplitsNotInPlan,
+        Self::RatesNotInPlan,
         Self::UnknownTicker,
         Self::LimitReached,
         Self::BudgetReached,
@@ -175,6 +185,7 @@ impl Cause {
             Self::KeyRefused => "key_refused",
             Self::NotInPlan => "not_in_plan",
             Self::SplitsNotInPlan => "splits_not_in_plan",
+            Self::RatesNotInPlan => "rates_not_in_plan",
             Self::UnknownTicker => "unknown_ticker",
             Self::LimitReached => "limit_reached",
             Self::BudgetReached => "budget_reached",
@@ -199,6 +210,7 @@ impl Cause {
             | Self::Server
             | Self::ServerStopped => true,
             Self::NotInPlan
+            | Self::RatesNotInPlan
             | Self::UnknownTicker
             | Self::Network
             | Self::ProviderError
@@ -221,6 +233,7 @@ impl Cause {
             Self::NoKey
             | Self::KeyRefused
             | Self::SplitsNotInPlan
+            | Self::RatesNotInPlan
             | Self::LimitReached
             | Self::BudgetReached
             | Self::Network
@@ -322,6 +335,43 @@ pub(crate) fn last_update(runs: &[RunOutcome]) -> LastUpdate {
     }
 }
 
+/// The first and the last session that one answer brought: those after the latest session stored
+/// before it, all of them when none was (E04-REQ-60).
+type Brought = Option<(Date, Date)>;
+
+/// PURE: the sessions of an answer, oldest first, that come after `stored` (E04-REQ-57, 60).
+fn brought(closes: &[SessionClose], stored: Option<Date>) -> Brought {
+    let mut new = closes
+        .iter()
+        .map(|c| c.session)
+        .filter(|s| stored.is_none_or(|stored| *s > stored));
+    let first = new.next()?;
+    Some((first, new.next_back().unwrap_or(first)))
+}
+
+/// PURE: the currencies whose rate to CHF a run asks for, from the quote and statement currencies
+/// of its securities (E04-REQ-53). A code in hundredths gives its main currency (GBX, GBp: GBP;
+/// ZAc: ZAR; ILA: ILS), CHF is left out, and a code that is not three capital letters is no
+/// currency that EODHD could quote.
+pub(crate) fn currencies_in_use<'a>(codes: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let currencies: BTreeSet<String> = codes
+        .into_iter()
+        .map(|code| subunit_major(code).unwrap_or(code.trim()))
+        .filter(|code| code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase()))
+        .filter(|code| *code != RATE_QUOTE)
+        .map(str::to_string)
+        .collect();
+    currencies.into_iter().collect()
+}
+
+/// A currency in use and its latest stored rate to CHF, if any (E04-REQ-54).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RateLine {
+    pub currency: String,
+    /// None while no run stored a rate of it: absent, never zero.
+    pub latest: Option<StoredRate>,
+}
+
 /// What the "Data provider" page shows of the updates (E04-REQ-20).
 #[derive(Debug, Clone)]
 pub struct UpdateState {
@@ -330,6 +380,8 @@ pub struct UpdateState {
     pub run_pause: i32,
     /// The securities of the next run: with the pause, the length of a run (E04-REQ-101).
     pub securities: usize,
+    /// The currencies in use, each with its latest rate (E04-REQ-54); one request each in a run.
+    pub rates: Vec<RateLine>,
     /// The calls of this provider day, of runs and members together.
     pub calls_today: i64,
     /// The provider said today that the limit of the account is reached.
@@ -372,7 +424,7 @@ fn own_failure(run: Uuid) -> impl Fn(StoreError) -> Cause {
 /// The run of this server, and the ends that its database refused.
 #[derive(Default)]
 pub(crate) struct RunPlace {
-    going: Option<Uuid>,
+    pub(crate) going: Option<Uuid>,
     /// The kind of the run going and its securities (`None`: every followed or studied one), for
     /// the refusal of another run.
     going_what: Option<(RunKind, Option<HashSet<Uuid>>)>,
@@ -409,19 +461,20 @@ impl Phases for Work {
                 done
             }
             Phase::Prices => self.each_security(phase).await,
-            // The places of the next stories: rates (5), statements (6).
-            Phase::Rates | Phase::Statements => Ok(()),
+            Phase::Rates => self.each_rate().await,
+            // The place of the next story: statements (6).
+            Phase::Statements => Ok(()),
         }
     }
 }
 
 impl Work {
-    /// What a phase does for one security.
-    async fn update(&self, phase: Phase, security: &RunSecurity) -> Result<(), Cause> {
+    /// What a phase does for one security, and the sessions it brought.
+    async fn update(&self, phase: Phase, security: &RunSecurity) -> Result<Brought, Cause> {
         match phase {
-            Phase::Splits => self.store_splits(security).await,
+            Phase::Splits => self.store_splits(security).await.map(|()| None),
             Phase::Prices => self.store_closes(security).await,
-            Phase::Rates | Phase::Statements => Ok(()),
+            Phase::Rates | Phase::Statements => Ok(None),
         }
     }
 
@@ -487,16 +540,20 @@ impl Work {
         for security in &securities {
             let result = match done {
                 Ok(()) => self.update(phase, security).await,
-                stopped => stopped,
+                Err(cause) => Err(cause),
             };
-            let cause = result.err();
+            let (brought, cause) = match result {
+                Ok(brought) => (brought, None),
+                Err(cause) => (None, Some(cause)),
+            };
             let now = self.services.clock.now();
             self.job
-                .record_result(
+                .record_result_with(
                     self.run,
                     phase.code(),
                     security.id,
                     cause.map(Cause::code),
+                    brought,
                     now,
                 )
                 .await
@@ -552,8 +609,8 @@ impl Work {
     }
 
     /// Fetch the closes of one security with one request, never sent again in this run
-    /// (E04-REQ-09), and store them as traded (E04-REQ-04 to 06).
-    async fn store_closes(&self, security: &RunSecurity) -> Result<(), Cause> {
+    /// (E04-REQ-09), and store them as traded, oldest first (E04-REQ-04 to 06, 57, 58).
+    async fn store_closes(&self, security: &RunSecurity) -> Result<Brought, Cause> {
         let key = self.key.as_ref().map_err(|cause| *cause)?;
         let symbol = &security.symbol;
         let subunit = security.listing_subunit.as_deref();
@@ -570,6 +627,10 @@ impl Work {
         if closes.is_empty() {
             return Err(Cause::NoClose);
         }
+        // The sessions that a member's fetch stored before this run are not brought by it.
+        let latest = security.latest.as_deref();
+        let latest = latest.and_then(|s| Date::strptime("%Y-%m-%d", s).ok());
+        let brought = brought(&closes, latest);
         let facts: Vec<NewFact> = closes
             .into_iter()
             .map(|c| NewFact {
@@ -584,7 +645,102 @@ impl Work {
             .record_facts(self.run, symbol, &facts, self.provider.tag(), now)
             .await
             .map_err(own_failure(self.run))?;
-        Ok(())
+        Ok(brought)
+    }
+
+    /// The currencies of this run: those of every followed or studied security, or of its
+    /// selection (E04-REQ-53). A security marked "not found" is still followed: its currencies
+    /// count.
+    async fn currencies(&self) -> Result<Vec<String>, StoreError> {
+        let codes = self.job.currencies_of_securities().await?;
+        let only = self.only.as_ref();
+        let codes = codes
+            .iter()
+            .filter(|(id, _)| only.is_none_or(|only| only.contains(id)))
+            .map(|(_, code)| code.as_str());
+        Ok(currencies_in_use(codes))
+    }
+
+    /// The rates phase (E04-REQ-52, 55): one request for each currency in use, from its latest
+    /// stored session, under every rule of the run. A failed rate keeps the last one stored and
+    /// records its cause; a cause that stops the run gives its cause to the currencies left. Three
+    /// rates refused in a row as outside the subscription end this phase alone: the currencies
+    /// left bear `rates_not_in_plan`, and the run goes on to the statements.
+    async fn each_rate(&self) -> Result<(), Cause> {
+        let failure = own_failure(self.run);
+        let currencies = self.currencies().await.map_err(&failure)?;
+        let stored: HashMap<String, Date> = self
+            .job
+            .latest_rates()
+            .await
+            .map_err(&failure)?
+            .into_iter()
+            .map(|r| (r.currency, r.session))
+            .collect();
+        let mut refused = 0;
+        let mut done = self.key.as_ref().map(|_| ()).map_err(|cause| *cause);
+        let mut phase_ended = None;
+        for currency in &currencies {
+            let result = match (done, phase_ended) {
+                (Err(cause), _) | (Ok(()), Some(cause)) => Err(cause),
+                (Ok(()), None) => {
+                    self.store_rates(currency, stored.get(currency).copied())
+                        .await
+                }
+            };
+            let (brought, cause) = match result {
+                Ok(brought) => (brought, None),
+                Err(cause) => (None, Some(cause)),
+            };
+            let now = self.services.clock.now();
+            self.job
+                .record_rate_result(self.run, currency, cause.map(Cause::code), brought, now)
+                .await
+                .map_err(&failure)?;
+            refused = match cause {
+                Some(Cause::NotInPlan) => refused + 1,
+                Some(Cause::Network) => refused,
+                _ => 0,
+            };
+            if let Some(cause) = cause.filter(|c| c.stops_the_run()) {
+                done = Err(cause);
+            } else if refused == REFUSED_IN_A_ROW {
+                phase_ended = Some(Cause::RatesNotInPlan);
+            }
+        }
+        done
+    }
+
+    /// Fetch the closing rates to CHF of one currency with one request, from its latest stored
+    /// session or 10 years back, and store them oldest first (E04-REQ-52, 57, 58).
+    async fn store_rates(&self, currency: &str, stored: Option<Date>) -> Result<Brought, Cause> {
+        let key = self.key.as_ref().map_err(|cause| *cause)?;
+        let today = provider_day(self.services.clock.now());
+        let from = stored.unwrap_or_else(|| today.saturating_sub(FIRST_YEARS.years()));
+        let closes = fetch_rate_closes(&self.provider, currency, Some(key), from)
+            .await
+            .map_err(|e| {
+                let cause = Cause::of(&e);
+                tracing::warn!(
+                    run = %self.run,
+                    currency,
+                    cause = cause.code(),
+                    error = without_key(&e.to_string(), key),
+                    "a rate to CHF is not updated"
+                );
+                cause
+            })?;
+        if closes.is_empty() {
+            return Err(Cause::NoClose);
+        }
+        let brought = brought(&closes, stored);
+        let rates: Vec<(Date, Decimal)> = closes.iter().map(|c| (c.session, c.close)).collect();
+        let now = self.services.clock.now();
+        self.job
+            .record_rates(self.run, currency, &rates, self.provider.tag(), now)
+            .await
+            .map_err(own_failure(self.run))?;
+        Ok(brought)
     }
 }
 
@@ -644,7 +800,25 @@ impl Services {
             open_splits: self.store.open_splits(None, self.clock.now()).await?,
             run_pause: self.run_pause().await?,
             securities: self.securities_of_all().await?,
+            rates: self.rates_in_use().await?,
         })
+    }
+
+    /// Each currency in use with its latest stored rate (E04-REQ-53, 54).
+    async fn rates_in_use(&self) -> Result<Vec<RateLine>, Refusal> {
+        let codes = self.store.job().currencies_of_securities().await?;
+        let mut stored = self.store.latest_rates().await?;
+        let currencies = currencies_in_use(codes.iter().map(|(_, code)| code.as_str()));
+        Ok(currencies
+            .into_iter()
+            .map(|currency| {
+                let found = stored.iter().position(|r| r.currency == currency);
+                RateLine {
+                    latest: found.map(|i| stored.swap_remove(i)),
+                    currency,
+                }
+            })
+            .collect())
     }
 
     /// How many securities a run of all serves: the followed or studied ones, but those marked
@@ -823,16 +997,21 @@ impl Services {
         let now = self.clock.now();
         let mut place = self.run_place.lock().await;
         self.write_ends(&mut place).await;
-        let started = self
-            .store
-            .job()
-            .start_run_for(kind.code(), member, day, now);
         // A day served already is no run to start either: the scheduler asked before.
         // Another server's run, or the day served: nothing more to say of it.
         let going = Refusal::RunGoing {
             kind: None,
             covers: Covers::No,
         };
+        // An end that the database refused may be the end of the day's run: a scheduled run waits
+        // until it is written, so that it does not serve the day twice.
+        if day.is_some() && !place.unwritten.is_empty() {
+            return Err(going);
+        }
+        let started = self
+            .store
+            .job()
+            .start_run_for(kind.code(), member, day, now);
         let started = started.await?.ok_or(going)?;
         let id = started.id;
         place.going = Some(id);
@@ -1220,6 +1399,37 @@ mod tests {
         db.remove().await;
     }
 
+    /// A scheduled run waits while an end that the database refused is not written: it may be the
+    /// end of the day's run, which would else be served twice.
+    #[tokio::test]
+    async fn a_scheduled_run_waits_for_an_unwritten_end() {
+        let db = TestDatabase::create().await;
+        let store = db.store().await;
+        let clock = Arc::new(SystemClock);
+        let services = Services::new(store.clone(), clock, db.private_folder.clone()).unwrap();
+        let job = format!("{}_job", db.access.database);
+        db.run_as_owner(&format!("REVOKE INSERT ON run_ends FROM {job}"))
+            .await;
+        let now = SystemClock.now();
+        let started = store.job().start_run("manual", None, now).await.unwrap();
+        services.run(started.unwrap(), Nothing).await;
+        let day = provider_day(now);
+        let refused = services
+            .start_run(RunKind::Scheduled, None, Some(day), None)
+            .await;
+        assert!(matches!(refused, Err(Refusal::RunGoing { .. })), "it waits");
+        db.run_as_owner(&format!("GRANT INSERT ON run_ends TO {job}"))
+            .await;
+        let (_, task) = services
+            .start_run(RunKind::Scheduled, None, Some(day), None)
+            .await
+            .expect("the end is written first, then the run starts");
+        task.await.unwrap();
+        let runs = store.last_runs(2).await.unwrap();
+        assert!(runs.iter().all(|r| r.ended_at.is_some()));
+        db.remove().await;
+    }
+
     /// A run of a security for [`last_update`]: its phases with their causes.
     fn outcome(hour: i64, results: &[(&str, Option<&str>)]) -> RunOutcome {
         let start: Timestamp = "2027-03-14T00:00:00Z".parse().unwrap();
@@ -1287,6 +1497,52 @@ mod tests {
         // More than seven: still since the first of the row.
         let eight: Vec<_> = (0..8).rev().map(|n| unknown(n * 10)).collect();
         assert_eq!(last_update(&eight).not_found_since, at(0));
+    }
+
+    /// E04-REQ-53 — the main currency of a code in hundredths, CHF left out, each currency once,
+    /// and nothing that EODHD could not quote.
+    #[test]
+    fn the_currencies_in_use_are_main_currencies_other_than_chf() {
+        let codes = [
+            "CHF", "USD", "EUR", "GBX", "GBp", "GBP", "ZAc", "ILA", "USD", " EUR ", "gbx", "",
+            "EU", "EUR/",
+        ];
+        assert_eq!(
+            currencies_in_use(codes),
+            ["EUR", "GBP", "ILS", "USD", "ZAR"]
+        );
+        assert_eq!(currencies_in_use(["CHF"]), [""; 0]);
+    }
+
+    /// E04-REQ-57, 60 — the sessions an answer brought: those after the latest stored one, all of
+    /// them for a first request, none when it repeats the stored one alone.
+    #[test]
+    fn the_sessions_brought_come_after_the_latest_stored_one() {
+        let day = |text: &str| text.parse::<Date>().unwrap();
+        let close = |text: &str| SessionClose {
+            session: day(text),
+            close: Decimal::ONE,
+        };
+        let answer = [
+            close("2027-01-14"),
+            close("2027-01-15"),
+            close("2027-01-18"),
+        ];
+        let stored = Some(day("2027-01-14"));
+        assert_eq!(
+            brought(&answer, stored),
+            Some((day("2027-01-15"), day("2027-01-18")))
+        );
+        assert_eq!(
+            brought(&answer, None),
+            Some((day("2027-01-14"), day("2027-01-18")))
+        );
+        assert_eq!(brought(&answer[..1], stored), None);
+        assert_eq!(
+            brought(&answer[..2], stored),
+            Some((day("2027-01-15"), day("2027-01-15")))
+        );
+        assert_eq!(brought(&[], None), None);
     }
 
     #[test]
