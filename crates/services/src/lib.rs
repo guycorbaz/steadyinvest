@@ -134,6 +134,10 @@ pub enum Refusal {
     /// The request would pass the daily budget: it was not sent (E04-REQ-12).
     #[error("the daily call budget is reached")]
     BudgetReached,
+    /// A run asked for by hand while the calls of the provider day reach the budget: none is
+    /// created (E04-REQ-115). The calls used and the budget.
+    #[error("the daily call budget is reached: {used} calls of {budget}")]
+    DailyBudgetReached { used: i64, budget: i32 },
     #[error("not a daily call budget")]
     InvalidBudget { max: i32 },
     #[error("not a pause of a run")]

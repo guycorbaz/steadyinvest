@@ -12,6 +12,12 @@ test('an administrator makes a backup and downloads it', async ({ browser }) => 
 	await page.getByRole('button', { name: 'Sauvegarder maintenant' }).click();
 	// The page follows the backup until it ends: a loaded machine may take a while.
 	await expect(page.getByText('La sauvegarde est faite.')).toBeVisible({ timeout: 60_000 });
+	// E04-REQ-119 — the message holds the link of that backup, the one listed as requested.
+	const made = page.getByRole('status').getByRole('link', { name: 'La télécharger' });
+	const fromMessage = page.waitForEvent('download');
+	await made.click();
+	const madeName = (await fromMessage).suggestedFilename();
+	expect(madeName).toMatch(/^steadyinvest-\d{8}-\d{6}-requested\.backup$/);
 	await expect(page.getByText(/^Dernière sauvegarde.*réussie\.$/)).toBeVisible();
 	const requested = page.getByRole('listitem').filter({ hasText: 'à la demande' });
 	await expect(requested).toHaveCount(1);
@@ -26,6 +32,7 @@ test('an administrator makes a backup and downloads it', async ({ browser }) => 
 		const download = await coming;
 		const name = download.suggestedFilename();
 		expect(name).toMatch(new RegExp(`^steadyinvest-\\d{8}-\\d{6}-${kind}\\.backup$`));
+		if (kind === 'requested') expect(name).toBe(madeName);
 		await download.saveAs(`${process.env.DOWNLOADS}/${name}`);
 	}
 	await page.context().close();

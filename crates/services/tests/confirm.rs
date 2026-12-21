@@ -815,3 +815,98 @@ async fn only_an_accepted_value_or_its_exact_rescale_enters_the_study() {
     assert_eq!(year.unwrap()["cells"]["eps"]["source"], "rescaled");
     here.db.remove().await;
 }
+
+/// `company` with the four quarters of 2026, whose trailing EPS is the profit of 2026 over the
+/// latest share count: 1139.6 / `shares`, from 01.01.2026 to 31.12.2026.
+fn company_with_quarters(shares: &str) -> Value {
+    let mut answer = company(shares, true);
+    let mut income = serde_json::Map::new();
+    let mut balance = serde_json::Map::new();
+    for end in ["2026-03-31", "2026-06-30", "2026-09-30", "2026-12-31"] {
+        income.insert(
+            end.to_string(),
+            json!({ "date": end, "currency_symbol": "CHF", "totalRevenue": "2500",
+                "netIncome": "284.9" }),
+        );
+        balance.insert(
+            end.to_string(),
+            json!({ "date": end, "commonStockSharesOutstanding": shares }),
+        );
+    }
+    answer["Financials"]["Income_Statement"]["quarterly"] = Value::Object(income);
+    answer["Financials"]["Balance_Sheet"]["quarterly"] = Value::Object(balance);
+    answer
+}
+
+/// Review of #335 — a run brought the restated trailing EPS after the split day, before the
+/// confirmation; the confirmation fetches the same value. It reads on the new shares from the
+/// confirmation on, not only after the next quarter.
+#[tokio::test]
+async fn a_restated_trailing_eps_stored_before_the_confirmation_reads_after_it() {
+    let here = here().await.with_key().await;
+    let id = study(&here, &here.anna, "TTM.SW").await;
+    let open = split_arrives(&here, "TTM.SW", &[("2027-03-13", "2.000000/1.000000")]).await;
+    let seen = here.clock.now() - SignedDuration::from_mins(1);
+    here.db
+        .run_as_owner(&format!(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at) SELECT gen_random_uuid(), id, 'trailing_eps', \
+             '2026-01-01/2026-12-31', 1, 5.698, 'CHF', 'eodhd', '{seen}' FROM securities \
+             WHERE symbol = 'TTM.SW'"
+        ))
+        .await;
+    // Seen after the split day: once the split is confirmed, only a value seen at or after the
+    // confirmation reads on the new shares.
+    here.eodhd
+        .serve("TTM.SW", company_with_quarters("200"), bars());
+    here.services
+        .confirm_split(&here.anna, open.id)
+        .await
+        .unwrap();
+    let after = here.services.study(&here.anna, id).await.unwrap();
+    let trailing = after.trailing_eps.expect("on the new shares");
+    assert_eq!(
+        (trailing.value, trailing.period.as_str()),
+        (d("5.698"), "2026-01-01/2026-12-31")
+    );
+    here.db.remove().await;
+}
+
+/// Review of #336 — a trailing EPS seen on or before the split day is on the old shares. The
+/// confirmation fetches the same value, not restated yet: it is not recorded again, and it reads
+/// divided by the split.
+#[tokio::test]
+async fn an_unrestated_trailing_eps_seen_before_the_split_day_stays_divided() {
+    let here = here().await.with_key().await;
+    let id = study(&here, &here.anna, "OLD.SW").await;
+    let open = split_arrives(&here, "OLD.SW", &[("2027-03-13", "2.000000/1.000000")]).await;
+    here.db
+        .run_as_owner(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at) SELECT gen_random_uuid(), id, 'trailing_eps', \
+             '2026-01-01/2026-12-31', 1, 11.396, 'CHF', 'eodhd', '2027-03-10T12:00:00Z' \
+             FROM securities WHERE symbol = 'OLD.SW'",
+        )
+        .await;
+    // The yearly figures are restated; the quarters still count the old shares: 1139.6 / 100.
+    let mut answer = company_with_quarters("200");
+    for quarter in answer["Financials"]["Balance_Sheet"]["quarterly"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        quarter["commonStockSharesOutstanding"] = json!("100");
+    }
+    here.eodhd.serve("OLD.SW", answer, bars());
+    here.services
+        .confirm_split(&here.anna, open.id)
+        .await
+        .unwrap();
+    let after = here.services.study(&here.anna, id).await.unwrap();
+    let trailing = after.trailing_eps.expect("divided by the split");
+    assert_eq!(
+        (trailing.value, trailing.period.as_str()),
+        (d("5.698"), "2026-01-01/2026-12-31")
+    );
+    here.db.remove().await;
+}

@@ -22,6 +22,7 @@
 	} from '#lib/commands.ts';
 	import Choice from '#lib/Choice.svelte';
 	import Field from '#lib/Field.svelte';
+	import { causeOfStop, followRuns, runOutcome } from '#lib/follow.ts';
 	import Form from '#lib/Form.svelte';
 	import { failedCount, failures, rateText, runLength, statementsFailedCount } from '#lib/runs.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -56,12 +57,8 @@
 	/** The run that this page started, until a read that left after its start has answered. */
 	let expected: string | null = null;
 
-	const FOLLOW_MS = 1000;
 	/** A page left open shows a scheduled run that started, and the next one, within a minute. */
 	const REFRESH_MS = 60_000;
-	/** Failed reads in a row before the page says why and asks less often. */
-	const TRIES = 3;
-	const SLOW_MS = 5000;
 	const count = (n: number) => amount(String(n));
 
 	async function take() {
@@ -84,17 +81,9 @@
 		if (underWay() && !following) following = follow().finally(() => (following = null));
 	}
 
-	/** The page asks until the run ends, also over a restart of the server. */
-	async function follow() {
-		let failures = 0;
-		while (open && underWay()) {
-			await new Promise((done) => setTimeout(done, failures < TRIES ? FOLLOW_MS : SLOW_MS));
-			if (!open) return;
-			const failed = await session.attempt(take);
-			failures = failed ? failures + 1 : 0;
-			if (failures >= TRIES) refusal = failed;
-		}
-	}
+	/** The page asks until the run ends, also over a restart of the server (`follow.ts`). */
+	const follow = () =>
+		followRuns({ open: () => open, underWay, take, refused: (failed) => (refusal = failed) });
 
 	async function save() {
 		await saveProviderKey(key);
@@ -227,22 +216,10 @@
 		// The discriminator rule: the result is this run's only if it bears its identifier.
 		const run = found?.runs.find((r) => r.id === started);
 		if (!run) return;
-		// Securities, rates and statements are counted apart (E04-REQ-55, 61).
-		const rates = run.rates_failed.length;
-		const statements = statementsFailedCount(run);
-		const ended = run.stop
-			? t('runs-stopped', { cause: cause(run.stop) })
-			: t('runs-done', { updated: run.updated, failed: failedCount(run) });
-		made = [
-			ended,
-			rates === 0 ? '' : t('runs-done-rates', { count: rates }),
-			statements === 0 ? '' : t('runs-done-statements', { count: statements })
-		]
-			.filter((part) => part !== '')
-			.join(' ');
+		made = runOutcome(run);
 	}
 
-	const cause = (code: string) => t(`cause-${code.replaceAll('_', '-')}`);
+	const cause = causeOfStop;
 
 	onMount(() => {
 		void (async () => {
@@ -402,10 +379,8 @@
 					<Form action={t('schedule-turn-off')} send={turnOff} />
 				{/if}
 			{:else}
-				<button
-					type="button"
-					class="rounded border border-field bg-white px-3 py-1 hover:bg-surface"
-					onclick={turnOn}>{t('schedule-turn-on')}</button
+				<button type="button" class="button px-3 py-1" onclick={turnOn}
+					>{t('schedule-turn-on')}</button
 				>
 			{/if}
 		</section>
@@ -466,7 +441,16 @@
 		<p class="mt-2 max-w-2xl">{t('runs-explanation')}</p>
 		<!-- Always there: a screen reader announces a change in a place that it knows already. -->
 		<p class={{ 'mt-2': found.running }} role="status">{found.running ? t('runs-going') : ''}</p>
-		<div class="mt-4"><Form action={t('runs-start')} done={made} send={update} /></div>
+		<!-- A run under way, whoever started it: the button says so beside it (E04-REQ-111). -->
+		<div class="mt-4">
+			<Form
+				action={t('runs-start')}
+				working={t('button-updating')}
+				reason={found.running ? t('button-reason-updating') : null}
+				done={made}
+				send={update}
+			/>
+		</div>
 		<!-- E04-REQ-44 — the last update stopped before its end: its cause, above the log. The
 		     region stays in the page, so that a stop is announced when it comes. -->
 		<div role="status">

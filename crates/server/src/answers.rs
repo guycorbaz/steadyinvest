@@ -74,6 +74,10 @@ impl From<Refusal> for Answer {
                 bad("provider_refused").with(json!({ "reason": reason.code() }))
             }
             Refusal::BudgetReached => Self::new(StatusCode::CONFLICT, "budget_reached"),
+            Refusal::DailyBudgetReached { used, budget } => {
+                Self::new(StatusCode::CONFLICT, "daily_budget_reached")
+                    .with(json!({ "used": used, "budget": budget }))
+            }
             Refusal::InvalidBudget { max } => bad("invalid_budget").with(json!({ "max": max })),
             Refusal::InvalidRunPause { min, max } => {
                 bad("invalid_run_pause").with(json!({ "min": min, "max": max }))

@@ -1,5 +1,5 @@
 // Calls to the server. A refusal carries a code and its values, never a sentence.
-import { causeText, hasText, t, type Language, type NumberFormat } from './text.svelte';
+import { amount, causeText, hasText, t, type Language, type NumberFormat } from './text.svelte';
 
 export type AccessLevel = 'read_only' | 'studies' | 'administrator';
 export const ACCESS_LEVELS: AccessLevel[] = ['read_only', 'studies', 'administrator'];
@@ -16,6 +16,9 @@ export type Installation = {
 	member: Member | null;
 };
 
+/** The values of a refusal that are counts to show in the member's format (E04-REQ-115). */
+const COUNTS = new Set(['used', 'budget']);
+
 export class Refusal extends Error {
 	constructor(
 		readonly code: string,
@@ -24,10 +27,17 @@ export class Refusal extends Error {
 		super(code);
 	}
 
-	/** The sentence, in the language of the moment. */
+	/** The sentence, in the language of the moment. A count of calls is written in the member's
+	 * number format, as the "Data provider" page writes it. */
 	text(): string {
 		const id = `error-${this.code.replaceAll('_', '-')}`;
-		return hasText(id) ? t(id, this.params) : t('error-internal');
+		const params = Object.fromEntries(
+			Object.entries(this.params).map(([name, value]) => [
+				name,
+				COUNTS.has(name) && typeof value === 'number' ? amount(String(value)) : value
+			])
+		);
+		return hasText(id) ? t(id, params) : t('error-internal');
 	}
 }
 

@@ -42,7 +42,7 @@
 		<!-- A phone reads and adds notes; a study is created on a wider screen (UX review, item 4). -->
 		<a
 			href="/studies/new"
-			class="rounded bg-primary px-4 py-2 font-medium text-white hover:bg-primary-dark max-sm:hidden"
+			class="button-filled px-4 py-2 font-medium max-sm:hidden"
 		>
 			{t('studies-new')}
 		</a>

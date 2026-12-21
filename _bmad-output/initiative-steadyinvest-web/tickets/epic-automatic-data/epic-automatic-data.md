@@ -175,6 +175,21 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - **E04-REQ-98 — Rescaled band:** The server shall give the last validated forecast band rescaled by the splits confirmed since that validation.
 - **E04-REQ-99 — Split in the history:** The history shall list the confirmed split with its ratio, its date and the confirming member.
 
+### Buttons and outcomes (owner's trial of 0.1.0-rc.2)
+
+- **E04-REQ-110 — One button style:** Every button of the application shall take one of two shared styles, filled or outlined, with the pointer cursor, a clearly darker shade on hover and a visible pressed state.
+- **E04-REQ-111 — Inactive button:** WHILE a button cannot act, the page shall show it with a grey background, grey text and the not-allowed cursor, mark it `aria-disabled="true"` so that it keeps the focus, and write the reason beside it, in English and in French.
+- **E04-REQ-112 — No action when inactive:** IF a member chooses an inactive button, THEN the page shall do nothing.
+- **E04-REQ-113 — Working:** WHILE the action of a button is under way, the button shall read "… in progress" and a second choice shall do nothing.
+- **E04-REQ-114 — Focus and contrast:** Every button shall keep the focus-visible outline, and its text shall reach WCAG AA contrast (4.5:1) in each state, in light mode.
+- **E04-REQ-115 — Budget reached:** IF a member or an administrator asks for a run of one security, of a selection or of all ("Refresh price" included) while the calls of the provider day reach the daily budget, THEN the server shall refuse it with the code `daily_budget_reached`, the calls used and the budget, before any run is created, and the page shall show "Daily budget reached: N calls of M" under the button.
+- **E04-REQ-116 — Scheduled run unchanged:** A scheduled run shall keep starting when the budget is reached, and end as `budget_reached` in the log.
+- **E04-REQ-117 — Watchlist outcome:** WHEN the watchlist starts a run of a selection or of all securities, it shall follow that run until it ends, show its outcome ("3 securities updated", or "Stopped: daily budget reached"), then read its lines again.
+- **E04-REQ-118 — Update all from the watchlist:** The watchlist shall offer administrators "Update all securities" beside "Update the selection", which starts the same run as "Update now"; other members shall not see it, and the server shall refuse it to them.
+- **E04-REQ-119 — Backup link:** WHEN the backup that the page asked for is made, the message "The backup is made" shall hold the download link of that backup.
+- **E04-REQ-120 — Trailing EPS at confirmation:** WHEN a member confirms a split and the trailing EPS that the confirmation fetched equals the latest stored one, the server shall record it as seen at the confirmation, so that it reads on the new shares.
+- **E04-REQ-121 — Latest decision of a split:** The server shall date the decision of a split in use by the latest member decision of the same date and ratio, as the judgment of the splits does.
+
 ## Story Coverage Matrix
 
 | Story | Slice | Requirements | Invariants |
@@ -188,6 +203,7 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 | **S6** | New results wait beside the confirmed study | E04-REQ-61 to 71 | INV-1, INV-2, INV-4, INV-5, INV-8 |
 | **S7** | A member reviews the new data line by line | E04-REQ-72 to 83 | INV-1, INV-2, INV-3, INV-4, INV-8 |
 | **S8** | A member confirms a split and the study moves to the new share basis | E04-REQ-84 to 99 | INV-1, INV-3, INV-4, INV-5, INV-6, INV-10 |
+| **S10** | Buttons say whether they act, and the pages say what an update did (owner's trial of 0.1.0-rc.2, built after S8) | E04-REQ-110 to 121 | INV-1, INV-8 |
 
 ## Done when
 
@@ -272,3 +288,4 @@ Members open steadyinvest each day on current data, with every judgment exactly 
 - Decision: 2026-12-21, lead after the review of PR #329 (amends E04-REQ-06 and the story 1 note on where a security starts): while no run has stored a close for a security, any run starts 10 years back, still in one request. The one close of a member's fetch does not count, so that "Update" right after adding a security brings its closes of the last 10 years (the owner's case).
 - Decision: 2026-12-21, lead after the review of PR #329: a run refused while another goes names the kind of the run going (all, selection, one, scheduled) and, for a security asked for, whether that run covers it. A run pause above about 20 s makes the 25 s wait of a run of one end with "goes on"; the manuals and the page say so.
 - Follow-up, not built (lead, 2026-12-21): a member lane for a run of one beside a long run, so that "Update" and "Refresh price" need not wait for the end of a run of all. To be built when runs regularly exceed about 10 minutes.
+- Decision: 2026-12-21, owner's trial of 0.1.0-rc.2, through the lead: one button style for the whole application (inactive in grey with its reason beside it, `aria-disabled`, a working label, hover and press shown); a run asked by hand while the day's budget is reached is refused before it is created (`daily_budget_reached`), the scheduled run keeping its behaviour; the watchlist follows the run it started and offers "Update all securities" to administrators; the backup message holds its link. Story 10 (E04-REQ-110 to 121), with the two leftovers of the review of story 8.

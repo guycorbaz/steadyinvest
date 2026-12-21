@@ -84,6 +84,7 @@ backups-last-failed = Dernière sauvegarde : { $date }, échouée. Raison : { 
 backups-folder-failed = Le dossier de sauvegarde est illisible. Raison : { $reason }
 backups-make = Sauvegarder maintenant
 backups-made = La sauvegarde est faite.
+backups-made-download = La télécharger
 backups-running = Une sauvegarde est en cours. Cette page en montre le résultat à la fin.
 backups-stopped = interrompue par l'arrêt du serveur
 backups-result-unknown = Le résultat de cette sauvegarde n'est pas connu. La ligne ci-dessus montre la dernière sauvegarde.
@@ -313,11 +314,19 @@ watchlist-update-of = Mettre à jour { $symbol }
 watchlist-select-of = Sélectionner { $symbol }
 watchlist-select = Sélectionner
 watchlist-update-selection = Mettre à jour la sélection
+watchlist-update-all = Mettre à jour tous les titres
+watchlist-run-done = { $updated ->
+        [one] 1 titre mis à jour.
+       *[other] { $updated } titres mis à jour.
+    }
+watchlist-run-ended = La mise à jour est terminée.
+watchlist-run-ended-link = La page Fournisseur de données dit comment.
+watchlist-run-stopped = Arrêtée : { $cause }.
+watchlist-run-failed = { $failed ->
+        [one] 1 non mis à jour : sa ligne dit pourquoi.
+       *[other] { $failed } non mis à jour : leurs lignes disent pourquoi.
+    }
 watchlist-update-hint = « Mettre à jour » lit la liste des splits et les nouveaux cours de clôture d'un titre, avec la pause d'une mise à jour entre deux requêtes. Cochez des titres pour les mettre à jour ensemble.
-watchlist-selection-started = { $count ->
-        [one] La mise à jour du titre sélectionné a commencé.
-       *[other] La mise à jour des { $count } titres sélectionnés a commencé.
-    } La page Fournisseur de données en montre le résultat.
 one-updating = Mise à jour de { $symbol }…
 one-done = { $symbol } est mis à jour.
 one-going = La mise à jour de { $symbol } se poursuit. Relisez cette page dans un moment pour en voir le résultat.
@@ -536,6 +545,7 @@ error-provider-refused = { $reason ->
        *[limit] Le compte EODHD a atteint sa limite d'utilisation. Le serveur n'envoie aucune demande avant 00:00 UTC.
     }
 error-budget-reached = Le budget d'appels du jour est atteint. Le serveur n'envoie aucune demande à EODHD avant 00:00 UTC. Un administrateur peut changer le budget sur la page Fournisseur de données.
+error-daily-budget-reached = Budget du jour atteint : { $used } appels sur { $budget }. Aucune mise à jour à la main avant 00:00 UTC, sauf si un administrateur augmente le budget sur la page Fournisseur de données.
 error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
 error-run-going = { $kind ->
         [manual] Une mise à jour de tous les titres est en cours
@@ -843,3 +853,17 @@ error-unknown-note = Cette note n'existe pas.
 error-note-corrected = Cette note a déjà une correction : corrigez la plus récente.
 error-no-open-concern = Cette réserve est déjà retirée.
 error-unknown-revision = Cette révision n'existe pas.
+
+# Les boutons (essai de 0.1.0-rc.2 par le propriétaire) : ce que lit un bouton à l'œuvre, et
+# pourquoi un bouton inactif n'agit pas, écrit à côté de lui.
+button-working = En cours…
+button-updating = Mise à jour en cours…
+button-backing-up = Sauvegarde en cours…
+button-downloading = Téléchargement en cours…
+button-reason-tick = Cochez au moins un titre
+button-reason-updating = Une mise à jour est en cours
+button-reason-backup-running = Une sauvegarde est en cours
+button-reason-wait = En attente de la réponse du serveur
+button-reason-split-changed = Les splits ont changé : fermez et redemandez
+button-reason-held = { $name } modifie cette étude
+button-reason-blockers = Réglez d'abord les points de la liste à côté

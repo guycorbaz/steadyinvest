@@ -10,6 +10,14 @@
 	--color-surface: #f8fafc;
 	--color-error: #b91c1c;
 	--color-error-soft: #fef2f2;
+	/* The buttons (owner's trial of 0.1.0-rc.2, E04-REQ-110 to 114): outlined ones darken on hover
+	   and darker still while pressed; an inactive one is a real grey, its text at 7:1. */
+	--color-button-hover: #dbeafe;
+	--color-button-pressed: #bfdbfe;
+	--color-button-filled-pressed: #172554;
+	--color-inactive: #cbd5e1;
+	--color-inactive-ink: #334155;
+	--color-inactive-edge: #94a3b8;
 	/* A figure not checked yet: a grey-blue tint, never a zone hue (UX review 2026-12-18). */
 	--color-unchecked: #e2e8f0;
 	/* The three zones, and only them, in saturated colour (Okabe-Ito; screens, section 1). */
@@ -29,6 +37,15 @@
 		@apply outline-2 outline-offset-2 outline-primary;
 	}
 
+	/* Every button that acts shows the hand; an inactive one says no (E04-REQ-110, 111). */
+	button {
+		cursor: pointer;
+	}
+	button:disabled,
+	button[aria-disabled='true'] {
+		cursor: not-allowed;
+	}
+
 	/* A place brought into view clears the sticky verdict bar of the study (UX review, item 11). */
 	main [id] {
 		scroll-margin-top: calc(var(--sticky-height, 0px) + 0.75rem);
@@ -36,6 +53,52 @@
 }
 
 @layer components {
+	/* One button style for the whole application (owner's trial of 0.1.0-rc.2, E04-REQ-110 to
+	   114): `button` outlined, `button-filled` for the one main action of a place. Sizes stay at
+	   each site. Text: primary on white 8.7:1, on hover 7.2:1, pressed 6.1:1; white on primary
+	   8.7:1; inactive ink on its grey 7:1. */
+	.button,
+	.button-filled {
+		border-width: 1px;
+		border-radius: 0.25rem;
+		transition:
+			background-color 100ms,
+			box-shadow 100ms;
+	}
+	.button {
+		border-color: var(--color-primary);
+		background-color: white;
+		color: var(--color-primary);
+	}
+	.button:hover {
+		background-color: var(--color-button-hover);
+	}
+	.button:active {
+		background-color: var(--color-button-pressed);
+		box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.25);
+	}
+	.button-filled {
+		border-color: var(--color-primary);
+		background-color: var(--color-primary);
+		color: white;
+	}
+	.button-filled:hover {
+		border-color: var(--color-primary-dark);
+		background-color: var(--color-primary-dark);
+	}
+	.button-filled:active {
+		background-color: var(--color-button-filled-pressed);
+		box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.45);
+	}
+	/* Inactive: grey, and nothing moves on hover or press; the reason is written beside it. */
+	.button:is(:disabled, [aria-disabled='true']),
+	.button-filled:is(:disabled, [aria-disabled='true']) {
+		border-color: var(--color-inactive-edge);
+		background-color: var(--color-inactive);
+		color: var(--color-inactive-ink);
+		box-shadow: none;
+	}
+
 	/* A figure not checked yet (UX review 2026-12-18, item 9): a tint that keeps ink at 12:1 and a
 	   dotted underline, so that it is not said by colour alone. */
 	.unchecked {
@@ -47,6 +110,6 @@
 
 /* The place of the splits to decide and of the last update of a line: kept in the page while it
    has nothing to say. */
-.splits:not(:has([data-split], [data-update-failed], [data-not-found])) {
+.splits:not(:has([data-split], [data-update-failed], [data-not-found], [data-refusal])) {
 	display: none;
 }

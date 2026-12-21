@@ -85,6 +85,7 @@ backups-last-failed = Last backup: { $date }, failed. Reason: { $reason }
 backups-folder-failed = The backup folder cannot be read. Reason: { $reason }
 backups-make = Back up now
 backups-made = The backup is written.
+backups-made-download = Download it
 backups-running = A backup is under way. This page shows its result when it ends.
 backups-stopped = stopped with the server
 backups-result-unknown = The result of this backup is not known. The line above shows the last backup.
@@ -314,11 +315,19 @@ watchlist-update-of = Update { $symbol }
 watchlist-select-of = Select { $symbol }
 watchlist-select = Select
 watchlist-update-selection = Update the selection
+watchlist-update-all = Update all securities
+watchlist-run-done = { $updated ->
+        [one] 1 security updated.
+       *[other] { $updated } securities updated.
+    }
+watchlist-run-ended = The update has ended.
+watchlist-run-ended-link = The Data provider page says how.
+watchlist-run-stopped = Stopped: { $cause }.
+watchlist-run-failed = { $failed ->
+        [one] 1 not updated: its line says why.
+       *[other] { $failed } not updated: their lines say why.
+    }
 watchlist-update-hint = "Update" reads the split feed and the new closing prices of one security, with the pause of an update between two requests. Tick securities to update them together.
-watchlist-selection-started = { $count ->
-        [one] The update of the selected security has started.
-       *[other] The update of the { $count } selected securities has started.
-    } The Data provider page shows its result.
 one-updating = Updating { $symbol }…
 one-done = { $symbol } is updated.
 one-going = The update of { $symbol } goes on. Read this page again in a moment for its result.
@@ -537,6 +546,7 @@ error-provider-refused = { $reason ->
        *[limit] The EODHD account has reached its usage limit. The server sends no request before 00:00 UTC.
     }
 error-budget-reached = The daily call budget is reached. The server sends no request to EODHD before 00:00 UTC. An administrator can change the budget on the Data provider page.
+error-daily-budget-reached = Daily budget reached: { $used } calls of { $budget }. No update by hand before 00:00 UTC, unless an administrator raises the budget on the Data provider page.
 error-invalid-budget = Type a whole number of calls between 1 and { $max }.
 error-run-going = { $kind ->
         [manual] An update of all securities is going
@@ -844,3 +854,17 @@ error-unknown-note = This note does not exist.
 error-note-corrected = This note has a correction already: correct the latest one.
 error-no-open-concern = This concern is withdrawn already.
 error-unknown-revision = This revision does not exist.
+
+# The buttons (owner's trial of 0.1.0-rc.2): what a working button reads, and why an inactive one
+# does not act, written beside it.
+button-working = In progress…
+button-updating = Update in progress…
+button-backing-up = Backup in progress…
+button-downloading = Download in progress…
+button-reason-tick = Tick at least one security
+button-reason-updating = An update is in progress
+button-reason-backup-running = A backup is in progress
+button-reason-wait = Waiting for the answer of the server
+button-reason-split-changed = The splits changed: close and ask again
+button-reason-held = { $name } is editing this study
+button-reason-blockers = Settle the items listed beside first

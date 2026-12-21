@@ -17,7 +17,7 @@
 	let level = $state<server.AccessLevel>('read_only');
 
 	const code = (l: server.AccessLevel) => l.replaceAll('_', '-');
-	const button = 'rounded border border-field px-3 py-1 text-sm hover:bg-surface';
+	const button = 'button px-3 py-1 text-sm';
 	// The control that was used may be gone, or far below: go on from the result.
 	const focus = (box: HTMLElement) => box.focus();
 

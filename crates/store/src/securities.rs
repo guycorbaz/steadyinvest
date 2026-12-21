@@ -255,6 +255,68 @@ pub(crate) async fn add_facts(
     Ok(())
 }
 
+/// Record again, as seen `now`, a trailing EPS that this fetch brings with the value and currency of
+/// its latest revision, which `add_facts` drops as unchanged. A confirmed split reads a trailing
+/// EPS first seen after the split day on the new shares only from a revision seen at or after the
+/// confirmation: a run that brought the restated value before it would otherwise leave it out
+/// until the next quarter (review of #335). Only a latest revision seen after `split_day` is
+/// recorded again: one seen on or before it is on the old shares (review of #336). Called after `add_facts`, in the same transaction.
+pub(crate) async fn see_trailing_again(
+    db: &mut PgConnection,
+    security: Uuid,
+    facts: &[NewFact],
+    provider: &str,
+    origin: Origin,
+    now: Timestamp,
+    split_day: jiff::civil::Date,
+) -> Result<(), sqlx::Error> {
+    let (member, run) = match origin {
+        Origin::Member(member) => (member, None),
+        Origin::Run(run) => (None, Some(run)),
+    };
+    for fact in facts.iter().filter(|f| f.kind == "trailing_eps") {
+        let latest: Option<(i32, Decimal, String, jiff_sqlx::Timestamp)> = sqlx::query_as(
+            "SELECT revision, value, currency, first_seen_at FROM facts \
+             WHERE security_id = $1 AND kind = $2 AND period = $3 \
+             ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(security)
+        .bind(&fact.kind)
+        .bind(&fact.period)
+        .fetch_optional(&mut *db)
+        .await?;
+        let Some((revision, value, currency, seen)) = latest else {
+            continue;
+        };
+        let seen = seen.to_jiff();
+        // Seen on or before the day of the split, the value is on the old shares: an equal fetch
+        // only says that the provider has not restated it yet, and it stays divided.
+        let after_split = jiff::tz::TimeZone::UTC.to_datetime(seen).date() > split_day;
+        if seen >= now || !after_split || value != fact.value || currency != fact.currency {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at, member_id, run_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(security)
+        .bind(&fact.kind)
+        .bind(&fact.period)
+        .bind(revision + 1)
+        .bind(fact.value)
+        .bind(&fact.currency)
+        .bind(provider)
+        .bind(now.to_sqlx())
+        .bind(member)
+        .bind(run)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Add a figure that a member typed, as the next revision of its kind and period, whatever the
 /// value before it: the member is its source (E03-REQ-44). Its identifier.
 pub(crate) async fn add_typed_fact(

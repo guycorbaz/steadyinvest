@@ -229,7 +229,7 @@
 			{#if item.type === 'revision'}
 				<button
 					type="button"
-					class="rounded border border-field min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+					class="button min-h-6 px-2 max-sm:min-h-8"
 					onclick={() => openRevision(item.number)}
 				>
 					{t('history-open-revision', { number: item.number })}
@@ -307,7 +307,7 @@
 									<td class="px-2 py-1">
 										<button
 											type="button"
-											class="flex min-h-6 items-center gap-1 rounded border border-field px-2 hover:bg-surface max-sm:min-h-8"
+											class="button flex min-h-6 items-center gap-1 px-2 max-sm:min-h-8"
 											aria-expanded={shown}
 											aria-controls="history-group-{row.key}"
 											aria-label={t('history-checked-show', {
@@ -348,7 +348,7 @@
 					</h3>
 					<button
 						type="button"
-						class="rounded border border-field bg-white min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+						class="button min-h-6 px-2 max-sm:min-h-8"
 						onclick={() => (revision = null)}
 					>
 						{t('study-details-close')}
@@ -371,7 +371,7 @@
 							{#if editing && value != null}
 								<button
 									type="button"
-									class="rounded border border-field bg-white min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+									class="button min-h-6 px-2 max-sm:min-h-8"
 									aria-label={t('history-copy-of', { judgment: judgmentName(field) })}
 									onclick={() => copy(field, editable(value, decimal))}
 								>
@@ -394,7 +394,7 @@
 						{#if editing && old.judgment.rationale != null}
 							<button
 								type="button"
-								class="rounded border border-field bg-white min-h-6 px-2 max-sm:min-h-8 hover:bg-surface"
+								class="button min-h-6 px-2 max-sm:min-h-8"
 								aria-label={t('history-copy-of', { judgment: judgmentName('rationale') })}
 								onclick={() => copy('rationale', old.judgment.rationale ?? '')}
 							>

@@ -746,3 +746,37 @@ async fn only_an_entry_near_a_confirmed_split_is_replaced() {
     );
     here.db.remove().await;
 }
+
+/// Review of #335 — a split in use is dated by the latest member decision of its ratio on its date,
+/// as `judge` reads it, also when the revision in use is a later one than the revision decided: 2:1
+/// confirmed, corrected to 20:1 and rejected, then listed again as 2:1 in a new revision.
+#[tokio::test]
+async fn a_split_in_use_takes_the_latest_decision_of_its_ratio() {
+    let here = Here::new().await;
+    here.fetch(&[], DAY_14).await;
+    here.fetch(&[("2027-03-15", "2", "1")], DAY_16).await;
+    let first = here.only(DAY_16).await.id;
+    let confirmed = "2027-03-16T09:00:00Z";
+    here.confirm(first, true, confirmed).await;
+    here.fetch(&[("2027-03-15", "20", "1")], DAY_17).await;
+    here.reject_the_waiting(DAY_17).await;
+    let used = here.fetch(&[("2027-03-15", "2", "1")], DAY_18).await;
+    assert_eq!(used, ["2027-03-15 2:1"]);
+    let in_use: Vec<i32> = here
+        .store
+        .splits(NESN, at(DAY_18))
+        .await
+        .unwrap()
+        .iter()
+        .filter(|s| s.in_use)
+        .map(|s| s.revision)
+        .collect();
+    assert_eq!(in_use, [3], "the new revision is the one in use");
+    let decided = here.store.decided_splits(NESN, at(DAY_18)).await.unwrap();
+    let decided: Vec<_> = decided.iter().map(|(s, at)| (shown(s), *at)).collect();
+    assert_eq!(
+        decided,
+        [("2027-03-15 2:1".to_string(), Some(at(confirmed)))]
+    );
+    here.db.remove().await;
+}
