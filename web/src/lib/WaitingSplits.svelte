@@ -1,13 +1,14 @@
-<!-- E04-REQ-29, 32 — the splits of a security that a member has to decide, each with what it
-     suspends, and those announced. The studies level rejects one here, after a question: nothing
-     takes it back. The page keeps this component while its security is shown, so that an answer is
-     always said, also when the last split has gone. -->
+<!-- E04-REQ-29, 32, 84, 85 — the splits of a security that a member has to decide, each with what
+     it suspends, and those announced. The studies level confirms one here (or keeps one no longer
+     listed), after a question that shows each per-share value before and after, or rejects one,
+     after a question: nothing takes either back. The page keeps this component while its security
+     is shown, so that an answer is always said, also when the last split has gone. -->
 <script lang="ts">
 	import { tick } from 'svelte';
 	import * as server from './commands.ts';
 	import { session } from './session.svelte.ts';
-	import { t } from './text.svelte.ts';
-	import { splitNames, splitText } from './verdict.ts';
+	import { amount, t } from './text.svelte.ts';
+	import { perShareName, splitNames, splitRefusalText, splitText } from './verdict.ts';
 
 	type Props = {
 		splits: server.OpenSplit[];
@@ -21,7 +22,11 @@
 	let { splits, read, attempt = (work) => session.attempt(work), owner = '' }: Props = $props();
 
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
-	let asking = $state<server.OpenSplit | null>(null);
+	/** The question asked: a rejection, or a confirmation with what it does. */
+	type Asking =
+		| { kind: 'reject'; split: server.OpenSplit }
+		| { kind: 'confirm'; split: server.OpenSplit; question: server.SplitQuestion };
+	let asking = $state<Asking | null>(null);
 	let dialog = $state<HTMLDialogElement | null>(null);
 	let sending = $state(false);
 	let refusal = $state<server.Refusal | null>(null);
@@ -51,11 +56,34 @@
 	function ask(split: server.OpenSplit) {
 		refusal = null;
 		said = null;
-		asking = split;
+		asking = { kind: 'reject', split };
 	}
 
-	/** Refusals that mean the split shown is no longer the one asked about: read again, no Reject. */
-	const changed = (code: string | undefined) => code === 'no_waiting_split' || code === 'split_in_use';
+	/** E04-REQ-85 — the question of a confirmation reads first what it does. A refusal here (the
+	 * split no longer waits, it is announced) is said in place of the question. */
+	async function askConfirm(split: server.OpenSplit) {
+		refusal = null;
+		said = null;
+		let question: server.SplitQuestion | null = null;
+		const refused = await attempt(async () => {
+			question = await server.readSplitQuestion(split.id);
+		});
+		if (refused) {
+			if (changed(refused.code)) await attempt(read);
+			await say(splitRefusalText(refused));
+			return;
+		}
+		if (question) asking = { kind: 'confirm', split, question };
+	}
+
+	/** Refusals that mean the split shown is no longer the one asked about: read again, no
+	 * second try. */
+	const changed = (code: string | undefined) =>
+		code === 'no_waiting_split' ||
+		code === 'split_in_use' ||
+		code === 'split_changed' ||
+		code === 'split_beside_another' ||
+		code === 'announced_split';
 
 	/** The button that had the focus may be gone: the focus goes to what happened. */
 	async function say(text: string) {
@@ -87,31 +115,46 @@
 		if (sending) return void dialog?.showModal();
 		const gone = changed(refusal?.code) ? refusal : null;
 		asking = null;
-		if (gone) void say(gone.text());
+		if (gone) void say(splitRefusalText(gone));
 	}
 
-	async function reject() {
-		const split = asking;
-		if (!split || sending) return;
+	async function decide() {
+		const question = asking;
+		if (!question || sending) return;
+		const split = question.split;
 		sending = true;
 		refusal = null;
-		// A session that ended is no refusal, and rejected nothing: only the answer says it is done.
-		let rejected = false;
+		// A session that ended is no refusal, and decided nothing: only the answer says it is done.
+		let done = false;
 		const refused = await attempt(async () => {
-			await server.rejectSplit(split.id);
-			rejected = true;
+			if (question.kind === 'reject') await server.rejectSplit(split.id);
+			else await server.confirmSplit(split.id);
+			done = true;
 		});
 		refusal = refused;
 		sending = false;
 		if (refused) {
-			// Another member decided meanwhile, or the feed changed (the split is now in use): the
-			// page shows what is.
+			// Another member decided meanwhile, or the feed changed: the page shows what is.
 			if (changed(refused.code)) await attempt(read);
 			return;
 		}
 		dialog?.close();
-		if (!rejected) return;
-		await sayAndRead(t('split-rejected', splitNames(split)));
+		if (!done) return;
+		const names = splitNames(split);
+		const text =
+			question.kind === 'reject'
+				? t('split-rejected', names)
+				: t(split.state === 'unlisted' ? 'split-kept' : 'split-confirmed', names);
+		await sayAndRead(text);
+	}
+
+	/** What the confirmation does, in plain words. */
+	function consequences(question: server.SplitQuestion): string[] {
+		if (!question.listed) return [t('split-keep-explanation')];
+		if (!question.rescales) return [t('split-confirm-replaces')];
+		const lines = [t('split-confirm-fetch'), t('split-confirm-explanation')];
+		if (question.study === null) lines.push(t('split-confirm-no-study'));
+		return lines;
 	}
 
 	const button =
@@ -126,17 +169,30 @@
 		>
 		{#if split.in_use}
 			<!-- No longer listed, and the stored figures rest on it: rejecting it would bring back
-			     highs and lows on the old shares beside restated earnings. It waits until a member
-			     can keep it (story 8; lead, 2026-12-20). The server refuses a rejection too. -->
+			     highs and lows on the old shares beside restated earnings. It is kept, or waits
+			     (lead, 2026-12-20). The server refuses a rejection too. -->
 			<span>{t('split-in-use')}</span>
-		{:else if changes && split.state !== 'announced'}
+		{/if}
+		{#if changes && split.state !== 'announced'}
 			<!-- A phone reads: it decides nothing (E03-REQ-116). -->
 			<button
 				type="button"
 				class="{button} max-sm:hidden"
-				aria-label={t('split-reject-of', splitNames(split))}
-				onclick={() => ask(split)}>{t('split-reject')}</button
+				aria-label={t(
+					split.state === 'unlisted' ? 'split-keep-of' : 'split-confirm-of',
+					splitNames(split)
+				)}
+				onclick={() => askConfirm(split)}
+				>{t(split.state === 'unlisted' ? 'split-keep' : 'split-confirm')}</button
 			>
+			{#if !split.in_use}
+				<button
+					type="button"
+					class="{button} max-sm:hidden"
+					aria-label={t('split-reject-of', splitNames(split))}
+					onclick={() => ask(split)}>{t('split-reject')}</button
+				>
+			{/if}
 		{/if}
 	</p>
 {/each}
@@ -144,6 +200,7 @@
 	<p bind:this={message} tabindex="-1" class="text-sm" data-split="said">{said}</p>
 {/if}
 {#if asking}
+	{@const names = splitNames(asking.split)}
 	<dialog
 		bind:this={dialog}
 		oncancel={(e) => sending && e.preventDefault()}
@@ -153,14 +210,52 @@
 		data-split="question"
 		class="m-auto max-w-md rounded-lg border border-line bg-white p-4 text-left text-sm whitespace-normal backdrop:bg-black/30"
 	>
-		<p id="{id}-title" class="font-semibold">{t('split-reject-title', splitNames(asking))}</p>
-		<div id="{id}-text" class="mt-2 space-y-2">
-			<p>{t('split-reject-explanation')}</p>
-			<p>{t('split-reject-final')}</p>
-		</div>
+		{#if asking.kind === 'reject'}
+			<p id="{id}-title" class="font-semibold">{t('split-reject-title', names)}</p>
+			<div id="{id}-text" class="mt-2 space-y-2">
+				<p>{t('split-reject-explanation')}</p>
+				<p>{t('split-reject-final')}</p>
+			</div>
+		{:else}
+			{@const question = asking.question}
+			<p id="{id}-title" class="font-semibold">
+				{t(question.listed ? 'split-confirm-title' : 'split-keep-title', names)}
+			</p>
+			<div id="{id}-text" class="mt-2 space-y-2">
+				{#each consequences(question) as line (line)}<p>{line}</p>{/each}
+				<p>{t('split-confirm-final')}</p>
+			</div>
+			{#if question.values.length > 0}
+				<!-- E04-REQ-85 — each per-share value before and after, in the member's format. -->
+				<table class="mt-3 w-full text-left" data-split="values">
+					<caption class="sr-only">{t('split-values', names)}</caption>
+					<thead class="border-b border-line">
+						<tr>
+							<th scope="col" class="py-1 pr-2">{t('split-value')}</th>
+							<th scope="col" class="py-1 pr-2 text-right">{t('split-before')}</th>
+							<th scope="col" class="py-1 text-right">{t('split-after')}</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line">
+						{#each question.values as value (`${value.name} ${value.year}`)}
+							<tr>
+								<th scope="row" class="py-1 pr-2 font-normal">{perShareName(value)}</th>
+								<td class="py-1 pr-2 text-right tabular-nums">{amount(value.before)}</td>
+								<td class="py-1 text-right tabular-nums">{amount(value.after)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
+		{/if}
+		<p class="mt-3" aria-live="polite">
+			{#if sending && asking.kind === 'confirm' && asking.question.rescales}{t(
+					'split-confirm-fetching'
+				)}{/if}
+		</p>
 		<div role="alert">
 			{#if refusal}
-				<p class="mt-3 rounded bg-error-soft px-3 py-2 text-error">{refusal.text()}</p>
+				<p class="mt-3 rounded bg-error-soft px-3 py-2 text-error">{splitRefusalText(refusal)}</p>
 			{/if}
 		</div>
 		<div class="mt-4 flex justify-end gap-2">
@@ -171,7 +266,10 @@
 				type="button"
 				class={button}
 				disabled={sending || changed(refusal?.code)}
-				onclick={reject}>{t('split-reject')}</button
+				onclick={decide}
+				>{asking.kind === 'reject'
+					? t('split-reject')
+					: t(asking.question.listed ? 'split-confirm' : 'split-keep')}</button
 			>
 		</div>
 	</dialog>

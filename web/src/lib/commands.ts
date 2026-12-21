@@ -204,6 +204,26 @@ export type OpenSplit = {
 /** E04-REQ-32 */
 export const rejectSplit = (id: string) =>
 	ask<void>('POST', `splits/${encodeURIComponent(id)}/rejection`);
+/** E04-REQ-85 — what confirming a split does: each per-share judgment (by its field) and typed
+ * figure (by its kind and year) of the study, before and after, as exact decimals in text. */
+export type SplitQuestion = {
+	id: string;
+	symbol: string;
+	study: string | null;
+	date: string;
+	new_shares: string;
+	old_shares: string;
+	/** `false`: "keep" of an entry no longer listed. */
+	listed: boolean;
+	/** `false`: the figures are on the new shares already, nothing is fetched nor divided. */
+	rescales: boolean;
+	values: { name: string; year: number | null; before: string; after: string }[];
+};
+export const readSplitQuestion = (id: string) =>
+	ask<SplitQuestion>('GET', `splits/${encodeURIComponent(id)}/confirmation`);
+/** E04-REQ-84 — confirm a waiting split, or keep one no longer listed. */
+export const confirmSplit = (id: string) =>
+	ask<void>('POST', `splits/${encodeURIComponent(id)}/confirmation`);
 export const readRuns = () => ask<RunState>('GET', 'provider/runs');
 /** Starts a run and answers at once with its identifier. */
 export const startRun = () => ask<{ id: string }>('POST', 'provider/runs');
@@ -811,7 +831,7 @@ export type HistoryItem =
 	| {
 			type: 'revision';
 			number: number;
-			kind: 'created' | 'entry' | 'undo' | 'validation';
+			kind: 'created' | 'entry' | 'undo' | 'validation' | 'split';
 			/** `judgment:judged_avg_high_pe`, `fact:sales:2024`, `tag:sales:2024`, `price`… */
 			target: string | null;
 			undoes: number | null;

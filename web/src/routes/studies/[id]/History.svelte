@@ -9,6 +9,7 @@
 	import { asRefusal } from '#lib/session.svelte.ts';
 	import { amount, shortMoment, t } from '#lib/text.svelte.ts';
 	import VerdictBar from './VerdictBar.svelte';
+	import { splitNames } from '#lib/verdict.ts';
 
 	type Props = {
 		study: string;
@@ -103,6 +104,11 @@
 				return t('history-validation');
 			case 'undo':
 				return t('history-undo', { number: item.undoes ?? 0 });
+			case 'split': {
+				// E04-REQ-99 — `split:<date>:<new>:<old>:<factor new>:<factor old>`.
+				const [, date = '', n = '', o = ''] = (item.target ?? '').split(':');
+				return t('history-split', splitNames({ date, new_shares: n, old_shares: o }));
+			}
 		}
 		const [kind = '', a = '', b = ''] = (item.target ?? '').split(':');
 		switch (kind) {
