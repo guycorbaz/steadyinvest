@@ -25,6 +25,16 @@ test('the zone of a validated study with a stale price is provisional, in words'
 		'Cours du 29.11.2026, périmé : zone provisoire'
 	);
 	await expect(row.locator('[data-stale-tip]')).toBeVisible();
+	// Nothing of the next rows covers it, and their company cells are sticky too.
+	const covered = await row.locator('[data-stale-tip]').evaluate((tip) => {
+		const box = tip.getBoundingClientRect();
+		return [0.1, 0.5, 0.9].some((x) =>
+			[0.1, 0.5, 0.9].some(
+				(y) => document.elementFromPoint(box.left + box.width * x, box.top + box.height * y) !== tip
+			)
+		);
+	});
+	expect(covered).toBe(false);
 	await expectSoundPage(page);
 	// The study page says it too.
 	await row.getByRole('link', { name: 'Example Jump SA' }).click();

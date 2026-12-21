@@ -227,7 +227,10 @@
 				<tbody class="divide-y divide-line">
 					{#each lines as line (line.id)}
 						<tr>
-							<th scope="row" class="sticky left-0 z-10 min-w-36 bg-white px-2 py-2 font-normal"
+							<!-- The open tooltip of the clock goes over the sticky cells of the next rows. -->
+							<th
+								scope="row"
+								class="sticky left-0 z-10 min-w-36 bg-white px-2 py-2 font-normal has-[[data-stale-tip]:not([hidden])]:z-20"
 								>{@render company(line)}</th
 							>
 							<td class="px-2 py-2">{@render zone(line)}</td>

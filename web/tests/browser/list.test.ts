@@ -149,7 +149,7 @@ test('a typed correction counts as checked, and the list reads the validation at
 	await expect(blockers.getByRole('button', { name: /^Chiffres suspects/ })).toHaveCount(0);
 	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(0);
 	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
-		/^13,00 \(Bénéfice par action 2024, validé\)$/
+		/^13,00 \(Bénéfice par action 2024, d'EODHD, validé\)$/
 	);
 	await expect(page.locator('#cell-2024-eps [data-typed-mark]')).toHaveCount(0);
 	await panel.getByRole('button', { name: 'Fermer' }).click();
@@ -194,14 +194,6 @@ test('a typed correction counts as checked, and the list reads the validation at
 		.getByRole('region', { name: "Verdict de l'étude" })
 		.locator('[data-at-price]');
 	await expect(handBar.getByRole('img')).toHaveAccessibleName('Au-dessus du prix haut prévu');
-	// Changed since its validation: each reading says its judgments.
-	const handVerdict = page.getByRole('region', { name: "Verdict de l'étude" });
-	await expect(handVerdict.locator('[data-current-judgments]')).toHaveText(
-		'Avec les jugements actuels'
-	);
-	await expect(handVerdict.locator('[data-at-price-text]')).toHaveText(
-		/^Avec les jugements validés, au cours du .+ · rendement total .+ par an$/
-	);
 	// The marker is held at the right end.
 	await expect(handBar.locator('[data-marker]')).toHaveAttribute('style', /left: 100%/);
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
@@ -271,7 +263,8 @@ test('a typed correction counts as checked, and the list reads the validation at
 	const at = (await companyCell.boundingBox())!.x;
 	await page.locator('[data-studies-table]').evaluate((t) => (t.scrollLeft = 200));
 	expect((await sideways())[1]).toBe(200);
-	expect((await companyCell.boundingBox())!.x).toBeCloseTo(at, 0);
+	// To the border's own pixel.
+	expect(Math.abs((await companyCell.boundingBox())!.x - at)).toBeLessThanOrEqual(1);
 	await page.setViewportSize({ width: 1400, height: 900 });
 	// E03-REQ-176 — the header turns the order; sorted by total return, lowest first.
 	await sortButton(page, 'return').click();

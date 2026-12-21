@@ -42,8 +42,8 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	// A draft: the list says so, with no zone; the bar says it in text; nothing to compare.
 	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
 	const row = page.getByRole('row', { name: /Example Hand AG/ });
-	await expect(row.getByRole('cell').nth(1)).toHaveText('Brouillon');
-	await expect(row.getByRole('cell').nth(2)).toHaveText('—');
+	await expect(row.getByRole('cell').nth(7)).toHaveText('Brouillon');
+	await expect(row.getByRole('cell').nth(0)).toHaveText('—');
 	await open(page, 'Example Hand AG');
 	const bar = page.getByRole('region', { name: "Verdict de l'étude" });
 	await expect(page.getByText('Brouillon', { exact: true })).toBeVisible();
@@ -170,6 +170,11 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await expect(box).toHaveClass(/hatched/);
 	await expect(bar).toContainText(/Provisoire · données du \d\d\.\d\d\.\d{4}/);
 	await expect(bar).not.toContainText('modifiée depuis la validation');
+	// Each reading says its judgments: the draft's, and those of the validation.
+	await expect(bar.locator('[data-current-judgments]')).toHaveText('Avec les jugements actuels');
+	await expect(bar.locator('[data-at-price-text]')).toHaveText(
+		/^Avec les jugements validés, au cours du .+ · rendement total .+ par an$/
+	);
 	await expect(page.locator('[data-band]')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 
@@ -204,8 +209,9 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await expectSoundPage(page);
 	// E03-REQ-13 — the watchlist: the zone of the validation.
 	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
-	const watched = page.getByRole('row', { name: /Example Hand AG/ });
-	await expect(watched.getByRole('cell').nth(2)).toHaveText(zone);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Liste de suivi');
+	const watched = page.getByRole('row', { name: /HAND\.SW/ });
+	await expect(watched.getByRole('cell').nth(3)).toHaveText(zone);
 	// On a phone: a card with the price and the zone, nothing to fetch, nothing wider than the screen
 	// (UX review 2026-12-18, items 3, 4, 14).
 	await page.setViewportSize({ width: 390, height: 844 });
