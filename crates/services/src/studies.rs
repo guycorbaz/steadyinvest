@@ -1084,7 +1084,7 @@ impl Services {
         section: i16,
         folded: bool,
     ) -> Result<(), Refusal> {
-        let member = caller.allowed(Permission::ReadStudies)?.id;
+        let member = caller.allowed(Permission::FoldSections)?.id;
         if !SECTIONS.contains(&section) {
             return Err(Refusal::UnknownSection);
         }

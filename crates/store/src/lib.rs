@@ -4,6 +4,7 @@
 //! rights; the **application** role does everything else and cannot change or delete history.
 
 mod accounts;
+mod agents;
 mod backup;
 mod calls;
 mod mail;
@@ -20,6 +21,7 @@ pub mod testing;
 mod updates;
 
 pub use accounts::{Member, NewMember};
+pub use agents::{AgentRequest, FoundKey, KeyChange, KeyLine, NewAgentKey};
 pub use backup::{BackupError, BackupFile, Backups, Content, Kind};
 pub use calls::{Admission, Call, DayOfCalls};
 pub use mail::MailSettings;

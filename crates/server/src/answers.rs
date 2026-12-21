@@ -1,10 +1,15 @@
 //! Refusals as the web application reads them: a code and its values, never a sentence.
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use steadyinvest_services::{Fault, Refusal};
+
+/// Carried beside the response of a refusal, for the log of the agents.
+#[derive(Clone, Copy)]
+pub(crate) struct RefusalCode(pub(crate) &'static str);
 
 pub(crate) struct Answer {
     status: StatusCode,
@@ -27,6 +32,10 @@ impl Answer {
 
     pub(crate) fn not_signed_in() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "not_signed_in")
+    }
+
+    pub(crate) fn other_address(own: &str) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "other_address").with(json!({ "address": own }))
     }
 
     pub(crate) fn invalid_request() -> Self {
@@ -165,6 +174,14 @@ impl From<Refusal> for Answer {
                 .with(json!({ "reason": e.reason }))
             }
             Refusal::NotAllowed => Self::new(StatusCode::FORBIDDEN, "not_allowed"),
+            Refusal::KeyRevoked => Self::new(StatusCode::UNAUTHORIZED, "key_revoked"),
+            Refusal::MemberClosed => Self::new(StatusCode::FORBIDDEN, "member_closed"),
+            Refusal::TooManyRequests { seconds } => {
+                Self::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests")
+                    .with(json!({ "seconds": seconds }))
+            }
+            Refusal::KeyNameTaken => Self::new(StatusCode::CONFLICT, "key_name_taken"),
+            Refusal::UnknownKey => Self::new(StatusCode::NOT_FOUND, "unknown_key"),
             // The detail is for the log. The browser learns only that the server failed.
             Refusal::Store(e) if e.is_unreachable() => {
                 tracing::error!(error = %e, "the database does not answer");
@@ -185,6 +202,14 @@ impl From<Refusal> for Answer {
 impl IntoResponse for Answer {
     fn into_response(self) -> Response {
         let body = json!({ "code": self.code, "params": self.params });
-        (self.status, Json(body)).into_response()
+        let mut response = (self.status, Json(body)).into_response();
+        response.extensions_mut().insert(RefusalCode(self.code));
+        // `too_many_requests` says when to come back in the way that HTTP clients read too.
+        if let Some(seconds) = self.params["seconds"].as_i64() {
+            response
+                .headers_mut()
+                .insert(RETRY_AFTER, HeaderValue::from(seconds));
+        }
+        response
     }
 }

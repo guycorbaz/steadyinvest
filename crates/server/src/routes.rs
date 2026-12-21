@@ -1,6 +1,7 @@
-//! The addresses of the server: `/health`, the web application's commands under `/app`, and its
-//! files everywhere else.
+//! The addresses of the server: `/health`, the web application's commands under `/app`, those of
+//! the agents (`agents.rs`), and the files of the web application everywhere else.
 
+use crate::agents;
 use crate::answers::Answer;
 use crate::settings::PublicAddress;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -20,8 +21,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, Caller, ChartAxes, DEFAULT_ZONE, Entry, Language, MailSettings, Member,
-    NumberFormat, OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session,
+    AccessLevel, AgentRequest, Caller, ChartAxes, DEFAULT_ZONE, Entry, Language, MailSettings,
+    Member, NumberFormat, OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session,
     StudyRequest, at_price_json, open_splits_json,
 };
 use tower_http::services::{ServeDir, ServeFile};
@@ -35,12 +36,12 @@ const SESSION_COOKIE: &str = "steadyinvest_session";
 const COOKIE_SECONDS: u32 = 400 * 24 * 60 * 60;
 
 #[derive(Clone)]
-struct Shared {
-    services: Services,
-    address: Arc<PublicAddress>,
+pub(crate) struct Shared {
+    pub(crate) services: Services,
+    pub(crate) address: Arc<PublicAddress>,
 }
 
-type Reply<T> = Result<T, Answer>;
+pub(crate) type Reply<T> = Result<T, Answer>;
 
 /// Longer than any command takes: only a stalled request meets it.
 const REQUEST_WAIT: Duration = Duration::from_secs(30);
@@ -64,6 +65,8 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/members/{id}/access-level", put(set_access_level))
         .route("/members/{id}/password", post(reset_password))
         .route("/members/{id}/close", post(close_member))
+        .route("/agent-keys", get(agent_keys).post(create_agent_key))
+        .route("/agent-keys/{id}/revocation", post(revoke_agent_key))
         .route("/mail", get(mail).put(save_mail))
         .route("/mail/test", post(send_test_mail))
         .route("/backups", get(backups).post(request_backup))
@@ -125,6 +128,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
     Router::new()
         .route("/health", get(health))
         .nest("/app", commands)
+        .merge(agents::surfaces(&shared))
         .merge(files)
         .layer(header(X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(header(X_FRAME_OPTIONS, "DENY"))
@@ -139,7 +143,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .with_state(shared)
 }
 
-fn header(
+pub(crate) fn header(
     name: axum::http::HeaderName,
     value: &'static str,
 ) -> SetResponseHeaderLayer<HeaderValue> {
@@ -150,7 +154,8 @@ fn header(
 async fn log_request(request: Request, next: Next) -> Response {
     let id = Uuid::now_v7();
     let method = request.method().clone();
-    let path: String = request.uri().path().chars().take(LOGGED_PATH).collect();
+    let path = agents::without_key(request.uri().path());
+    let path: String = path.chars().take(LOGGED_PATH).collect();
     let span = tracing::info_span!("request", %id);
     async move {
         let start = Instant::now();
@@ -158,7 +163,8 @@ async fn log_request(request: Request, next: Next) -> Response {
         let status = response.status().as_u16();
         let ms = start.elapsed().as_millis();
         // Files and health checks would hide the commands.
-        if !path.starts_with("/app/") && status < 500 {
+        let command = ["/app/", agents::API, agents::MCP];
+        if !command.iter().any(|c| path.starts_with(c)) && status < 500 {
             tracing::debug!(%method, path, status, ms, "answered");
         } else {
             tracing::info!(%method, path, status, ms, "answered");
@@ -198,9 +204,7 @@ async fn same_site(State(shared): State<Shared>, request: Request, next: Next) -
     if origin == Some(shared.address.origin().as_bytes()) {
         return next.run(request).await;
     }
-    Answer::new(StatusCode::FORBIDDEN, "other_address")
-        .with(json!({ "address": shared.address.origin() }))
-        .into_response()
+    Answer::other_address(shared.address.origin()).into_response()
 }
 
 /// Whether the database answers, and which version this is.
@@ -288,7 +292,7 @@ async fn state(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<V
         Some(token) => shared.services.session(token).await?,
         None => None,
     }
-    .map(|Caller::Member(m)| member_json(&m));
+    .map(|caller| member_json(caller.member()));
     let needs_setup = member.is_none() && shared.services.needs_setup().await?;
     Ok(Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
@@ -395,7 +399,7 @@ fn access_level(code: &str) -> Reply<AccessLevel> {
 
 async fn members(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
-    let Caller::Member(me) = &caller;
+    let me = caller.member();
     let members: Vec<Value> = shared
         .services
         .members(&caller)
@@ -475,6 +479,82 @@ async fn close_member(
 ) -> Reply<StatusCode> {
     let caller = caller(&shared, &headers).await?;
     shared.services.close_member(&caller, id(member)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn requests_json(requests: &[AgentRequest]) -> Vec<Value> {
+    requests
+        .iter()
+        .map(|r| {
+            json!({
+                "at": r.at.to_string(),
+                "function": r.function,
+                "status": r.status,
+                "refusal": r.refusal,
+            })
+        })
+        .collect()
+}
+
+/// E07-REQ-05, 18 — every key without its value, and the latest requests.
+async fn agent_keys(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let found = shared.services.agent_keys(&caller).await?;
+    let keys: Vec<Value> = found
+        .keys
+        .iter()
+        .map(|key| {
+            json!({
+                "id": key.id,
+                "name": key.name,
+                "member": key.member.name,
+                "access_level": key.member.access_level.code(),
+                "member_closed": key.member_closed,
+                "password_temporary": key.member.must_change_password,
+                "created_by": key.created_by,
+                "created_at": key.created_at.to_string(),
+                "last_used_at": key.requests.first().map(|r| r.at.to_string()),
+                "revoked": key.revoked.as_ref()
+                    .map(|(by, at)| json!({ "by": by, "at": at.to_string() })),
+                "requests": requests_json(&key.requests),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "keys": keys,
+        "unknown_requests": requests_json(&found.unknown),
+    })))
+}
+
+#[derive(Deserialize)]
+struct CreateAgentKey {
+    name: String,
+    member: Uuid,
+}
+
+/// E07-REQ-01, 02 — the only answer that ever holds the value of the key.
+async fn create_agent_key(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<CreateAgentKey>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let new = shared
+        .services
+        .create_agent_key(&caller, &sent.name, sent.member)
+        .await?;
+    Ok(Json(json!({ "name": new.name, "value": new.value })))
+}
+
+/// E07-REQ-06
+async fn revoke_agent_key(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    key: Id,
+) -> Reply<StatusCode> {
+    let caller = caller(&shared, &headers).await?;
+    shared.services.revoke_agent_key(&caller, id(key)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

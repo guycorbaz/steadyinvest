@@ -63,6 +63,11 @@ async fn the_application_cannot_change_or_delete_history() {
         "DELETE FROM statement_frequencies",
         "UPDATE interim_periods SET months = 3",
         "DELETE FROM interim_periods",
+        "UPDATE agent_keys SET member_id = author_id",
+        "DELETE FROM agent_keys",
+        "UPDATE agent_key_revocations SET revoked_at = now()",
+        "DELETE FROM agent_key_revocations",
+        "UPDATE agent_requests SET status = 200",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
@@ -82,7 +87,7 @@ async fn the_application_cannot_change_or_delete_history() {
     );
     assert_eq!(
         store.tables_with_right("DELETE").await,
-        ["sessions", "sign_in_failures"]
+        ["agent_requests", "sessions", "sign_in_failures"]
     );
     assert_eq!(store.ways_around().await, [""; 0]);
     db.remove().await;
@@ -165,6 +170,10 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "DELETE FROM interim_periods",
         "SELECT password_hash FROM members",
         "SELECT token_hash FROM sessions",
+        "SELECT key_hash FROM agent_keys",
+        "SELECT FROM agent_key_revocations",
+        "SELECT FROM agent_requests",
+        "INSERT INTO agent_requests VALUES (gen_random_uuid(), NULL, NULL, now(), 200, NULL)",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
     ] {

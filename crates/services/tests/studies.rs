@@ -459,7 +459,7 @@ async fn every_golden_case_loaded_as_a_study_gives_the_engine_figures() {
         .collect();
     files.sort();
     assert!(files.len() >= 11, "{files:?}");
-    let Caller::Member(anna) = &here.anna;
+    let anna = here.anna.member();
     let anna_id = anna.id;
     for (n, file) in files.iter().enumerate() {
         let text = std::fs::read_to_string(file).unwrap();

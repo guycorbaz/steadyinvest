@@ -435,7 +435,7 @@ impl Services {
 }
 
 /// 256 random bits, in hexadecimal.
-fn new_token() -> Result<String, Refusal> {
+pub(crate) fn new_token() -> Result<String, Refusal> {
     Ok(random::<32>()?.iter().map(|b| format!("{b:02x}")).collect())
 }
 

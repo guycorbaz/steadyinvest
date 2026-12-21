@@ -2,6 +2,7 @@
 
 mod access;
 mod accounts;
+mod agents;
 mod backups;
 mod calls;
 mod clock;
@@ -26,8 +27,12 @@ mod texts;
 mod updates;
 mod validation;
 
-pub use access::{AccessLevel, Caller, Permission};
+pub use access::{AccessLevel, Agent, Caller, Permission};
 pub use accounts::{ChartAxes, Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
+pub use agents::{
+    AgentAnswer, AgentArrival, AgentFunction, AgentKeys, KEY_MARK, ListedKey, NewKey,
+    REQUESTS_A_MINUTE, REQUESTS_KEPT, REQUESTS_SHOWN, WhoAmI,
+};
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};
@@ -55,9 +60,9 @@ pub use steadyinvest_ingestion::adapters::eodhd::EODHD_ADDRESS;
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
-    Access, BackupError, BackupFile, BackupRun, Backups, Fact, FailedRate, FailedSecurity, Kind,
-    Price, Profile, RunLine, SplitState, Store, StoreError, StoredRate, StoredSplit, StoredStudy,
-    StudyLine, WatchLine,
+    Access, AgentRequest, BackupError, BackupFile, BackupRun, Backups, Fact, FailedRate,
+    FailedSecurity, Kind, Price, Profile, RunLine, SplitState, Store, StoreError, StoredRate,
+    StoredSplit, StoredStudy, StudyLine, WatchLine,
 };
 pub use studies::{
     AtPrice, CellView, Figures, Integrity, LatestPrice, ListedStudy, Opened, PRICE_STALE_DAYS,
@@ -72,6 +77,7 @@ pub use validation::{Blocker, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use steadyinvest_ingestion::Pacer;
 use steadyinvest_ingestion::adapters::eodhd::EodhdProvider;
@@ -270,6 +276,19 @@ pub enum Refusal {
     UnknownRevision,
     #[error("something blocks the validation")]
     ValidationBlocked(Vec<Blocker>),
+    /// The request carries a key that an administrator revoked (E07-REQ-07).
+    #[error("the key is revoked")]
+    KeyRevoked,
+    /// The account of the key's member is closed (E07-REQ-10).
+    #[error("the account of the key's member is closed")]
+    MemberClosed,
+    /// More requests with one key than one minute allows (E07-REQ-16). When the next one is served.
+    #[error("too many requests with this key")]
+    TooManyRequests { seconds: i64 },
+    #[error("a key has this name")]
+    KeyNameTaken,
+    #[error("no active key")]
+    UnknownKey,
     #[error("the private folder of the server cannot be used: {0}")]
     PrivateFolder(String),
     #[error("a backup is running")]
@@ -313,6 +332,10 @@ pub struct Services {
     stopping: Arc<watch::Sender<bool>>,
     /// The saved zone last found unknown to this server, said once in the log.
     unknown_zone: Arc<Mutex<Option<String>>>,
+    /// The requests of the last minute, by key.
+    pace: Arc<Mutex<agents::Pace>>,
+    /// Requests of agents recorded since the start: the log is purged now and then.
+    recorded: Arc<AtomicU64>,
     backups: Option<Backups>,
     one_backup: Arc<Semaphore>,
     last_run: Arc<Mutex<Option<BackupRun>>>,
@@ -351,6 +374,8 @@ impl Services {
             one_wait: updates::ONE_WAIT,
             stopping: Arc::new(watch::Sender::new(false)),
             unknown_zone: Arc::default(),
+            pace: Arc::default(),
+            recorded: Arc::default(),
             backups: None,
             one_backup: Arc::new(Semaphore::new(1)),
             last_run: Arc::default(),

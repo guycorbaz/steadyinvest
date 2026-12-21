@@ -1,6 +1,7 @@
 //! Who calls, and what each access level allows. Every command checks a named permission here.
 
 use crate::{Member, Refusal};
+use uuid::Uuid;
 
 /// In increasing order: each level allows what the levels before it allow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,39 +54,98 @@ pub enum Permission {
     WriteNotes,
     /// Withdrawing the concern of a closed account (E03-REQ-111).
     WithdrawConcernsOfClosedAccounts,
+    /// Keeping a section of a study folded: a preference of the reader, stored with their account.
+    FoldSections,
+    /// Creating and revoking the keys of the agents, and reading their requests (E07-REQ-21).
+    ManageAgentKeys,
+    /// An agent asks who it is (E07-REQ-20).
+    KnowOneself,
+    /// Adding a proposal, and reading one's own (E07-REQ-11, 12): the stories of the proposals use
+    /// it.
+    Propose,
 }
 
 impl Permission {
     /// The lowest level that holds this permission.
     fn needs(self) -> AccessLevel {
         match self {
-            Self::OwnSettings | Self::ReadStudies => AccessLevel::ReadOnly,
+            Self::OwnSettings | Self::ReadStudies | Self::FoldSections | Self::KnowOneself => {
+                AccessLevel::ReadOnly
+            }
             Self::RecordTrades
             | Self::FollowSecurities
             | Self::EditStudies
             | Self::UpdateSecurities
-            | Self::WriteNotes => AccessLevel::Studies,
+            | Self::WriteNotes
+            | Self::Propose => AccessLevel::Studies,
             Self::ManageMembers
             | Self::ManageMail
             | Self::ManageBackups
             | Self::ManageProvider
             | Self::EndLocks
+            | Self::ManageAgentKeys
             | Self::WithdrawConcernsOfClosedAccounts => AccessLevel::Administrator,
         }
     }
+
+    /// E07-REQ-11, INV-13 — what a key may do at most, whatever its member's level: read and
+    /// propose. Each permission is named here, so that a new one is decided on purpose.
+    fn open_to_agents(self) -> bool {
+        match self {
+            Self::ReadStudies | Self::KnowOneself | Self::Propose => true,
+            Self::OwnSettings
+            | Self::FoldSections
+            | Self::FollowSecurities
+            | Self::EditStudies
+            | Self::UpdateSecurities
+            | Self::RecordTrades
+            | Self::ManageMembers
+            | Self::ManageMail
+            | Self::ManageBackups
+            | Self::ManageProvider
+            | Self::ManageAgentKeys
+            | Self::EndLocks
+            | Self::WriteNotes
+            | Self::WithdrawConcernsOfClosedAccounts => false,
+        }
+    }
+}
+
+/// An agent that proved its key. The value of the key is not here.
+#[derive(Debug, Clone)]
+pub struct Agent {
+    pub key: Uuid,
+    pub name: String,
+    /// As they are at the moment of the request (E07-REQ-09).
+    pub member: Member,
 }
 
 /// Who asks for a command.
 #[derive(Debug, Clone)]
 pub enum Caller {
+    /// Signed in on the web application.
     Member(Member),
+    /// Connected with a key that is tied to a member.
+    Agent(Agent),
 }
 
 impl Caller {
+    /// The member signed in, or the one that the agent's key is tied to.
+    pub fn member(&self) -> &Member {
+        match self {
+            Self::Member(member) => member,
+            Self::Agent(agent) => &agent.member,
+        }
+    }
+
     /// The member behind this call, if their level holds the permission. A temporary password opens
-    /// only their own settings, where they replace it.
+    /// only their own settings, where they replace it. A key holds what its member holds, among
+    /// what is open to agents.
     pub(crate) fn allowed(&self, permission: Permission) -> Result<&Member, Refusal> {
-        let Self::Member(member) = self;
+        if matches!(self, Self::Agent(_)) && !permission.open_to_agents() {
+            return Err(Refusal::NotAllowed);
+        }
+        let member = self.member();
         if member.must_change_password && permission != Permission::OwnSettings {
             Err(Refusal::PasswordChangeNeeded)
         } else if member.access_level >= permission.needs() {
@@ -109,16 +169,20 @@ mod tests {
     use super::*;
     use crate::Language;
 
-    fn may(access_level: AccessLevel, must_change_password: bool, p: Permission) -> bool {
-        let member = Member {
-            id: uuid::Uuid::nil(),
+    fn anna(access_level: AccessLevel, must_change_password: bool) -> Member {
+        Member {
+            id: Uuid::nil(),
             name: "Anna".to_string(),
             access_level,
             language: Language::English,
             must_change_password,
             number_format: Default::default(),
             chart_axes: Default::default(),
-        };
+        }
+    }
+
+    fn may(access_level: AccessLevel, must_change_password: bool, p: Permission) -> bool {
+        let member = anna(access_level, must_change_password);
         let offered = member.may(p);
         let allowed = Caller::Member(member).allowed(p).is_ok();
         assert_eq!(offered, allowed, "{p:?}");
@@ -141,6 +205,10 @@ mod tests {
             (Permission::ManageBackups, &[Administrator]),
             (Permission::ManageProvider, &[Administrator]),
             (Permission::EndLocks, &[Administrator]),
+            (Permission::ManageAgentKeys, &[Administrator]),
+            (Permission::FoldSections, &AccessLevel::ALL[..]),
+            (Permission::KnowOneself, &AccessLevel::ALL[..]),
+            (Permission::Propose, &[Studies, Administrator]),
             (Permission::WriteNotes, &[Studies, Administrator]),
             (
                 Permission::WithdrawConcernsOfClosedAccounts,
@@ -151,6 +219,73 @@ mod tests {
                 assert_eq!(may(level, false, permission), levels.contains(&level));
                 let own = permission == Permission::OwnSettings;
                 assert_eq!(may(level, true, permission), own, "temporary password");
+            }
+        }
+    }
+
+    /// Every permission, read from the source: a new one cannot be missing here.
+    fn every_permission() -> Vec<Permission> {
+        use Permission::*;
+        let all = vec![
+            OwnSettings,
+            ReadStudies,
+            FollowSecurities,
+            EditStudies,
+            UpdateSecurities,
+            RecordTrades,
+            ManageMembers,
+            ManageMail,
+            ManageBackups,
+            ManageProvider,
+            EndLocks,
+            WriteNotes,
+            WithdrawConcernsOfClosedAccounts,
+            FoldSections,
+            ManageAgentKeys,
+            KnowOneself,
+            Propose,
+        ];
+        let (_, body) = include_str!("access.rs")
+            .split_once("pub enum Permission {")
+            .unwrap();
+        let (body, _) = body.split_once("\n}").unwrap();
+        let named: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .collect();
+        let listed: Vec<String> = all.iter().map(|p| format!("{p:?},")).collect();
+        assert_eq!(listed, named);
+        all
+    }
+
+    /// E07-REQ-11, 12, INV-13 — over every permission: a key reads, proposes and knows itself,
+    /// whatever its member's level, and never more than its member may.
+    #[test]
+    fn a_key_only_reads_and_proposes() {
+        use AccessLevel::{Administrator, ReadOnly, Studies};
+        for (level, open) in [
+            (ReadOnly, &["ReadStudies", "KnowOneself"][..]),
+            (Studies, &["ReadStudies", "KnowOneself", "Propose"]),
+            (Administrator, &["ReadStudies", "KnowOneself", "Propose"]),
+        ] {
+            for permission in every_permission() {
+                for temporary in [false, true] {
+                    let agent = Caller::Agent(Agent {
+                        key: Uuid::nil(),
+                        name: "Claude laptop".to_string(),
+                        member: anna(level, temporary),
+                    });
+                    let allowed = agent.allowed(permission);
+                    let expected = !temporary && open.contains(&&*format!("{permission:?}"));
+                    assert_eq!(allowed.is_ok(), expected, "{level:?} {permission:?}");
+                    if !temporary && !expected {
+                        assert!(
+                            matches!(allowed, Err(Refusal::NotAllowed)),
+                            "{permission:?}"
+                        );
+                    }
+                }
             }
         }
     }

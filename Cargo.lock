@@ -2306,6 +2306,7 @@ dependencies = [
  "steadyinvest-mail",
  "steadyinvest-report",
  "steadyinvest-store",
+ "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

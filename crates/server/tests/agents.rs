@@ -1,0 +1,220 @@
+//! What agents reach over HTTP (epic 7, story 1): the key, the origin, the pace and the log.
+
+mod common;
+
+use axum::http::StatusCode;
+use common::{HOME, Here, WHO};
+use jiff::SignedDuration;
+use serde_json::json;
+use steadyinvest_services::AccessLevel;
+
+/// E07-REQ-07, 17, 18 and 20 — the owner's check: the key says who it is, is revoked, and fails.
+#[tokio::test]
+async fn a_key_says_who_it_is_until_it_is_revoked() {
+    let here = Here::new().await;
+    let me = here.who().await;
+    assert_eq!(me.status, StatusCode::OK);
+    assert_eq!(
+        me.body,
+        json!({ "key": "Claude laptop", "member": "Ben", "access_level": "studies",
+            "functions": ["who_am_i"] })
+    );
+    assert_eq!(me.headers["cache-control"], "no-store");
+    here.services
+        .set_access_level(&here.anna, here.ben, AccessLevel::ReadOnly)
+        .await
+        .unwrap();
+    assert_eq!(here.who().await.body["access_level"], "read_only");
+
+    let revoke = format!("/app/agent-keys/{}/revocation", here.key_id);
+    let signed = [("cookie", here.session.as_str()), ("origin", HOME)];
+    let done = here.ask("POST", &revoke, &signed).await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    assert_eq!(here.who().await.refusal(), (401, "key_revoked"));
+    let unknown = format!("Bearer {}0", &here.key[..here.key.len() - 1]);
+    let unknown = if unknown == here.bearer() {
+        format!("Bearer {}1", &here.key[..here.key.len() - 1])
+    } else {
+        unknown
+    };
+    let got = here.ask("GET", WHO, &[("authorization", &unknown)]).await;
+    assert_eq!(got.refusal(), (401, "not_signed_in"));
+
+    let (known, others) = here.log().await;
+    assert_eq!(
+        known,
+        [
+            "who_am_i 401 key_revoked",
+            "who_am_i 200 -",
+            "who_am_i 200 -"
+        ]
+    );
+    assert_eq!(others, ["who_am_i 401 not_signed_in"]);
+    // The page: the same lines, the last use, and no value.
+    let page = here.ask("GET", "/app/agent-keys", &signed).await.body;
+    let key = &page["keys"][0];
+    assert_eq!(key["last_used_at"], "2027-03-14T08:00:00Z");
+    assert_eq!(key["revoked"]["by"], "Anna");
+    assert_eq!(key["requests"][0]["refusal"], "key_revoked");
+    assert_eq!(page["unknown_requests"][0]["status"], 401);
+    assert!(!page.to_string().contains(&here.key[46..]));
+    here.db.remove().await;
+}
+
+/// E07-REQ-08, 14 — no address of an agent answers without a key, a session or not, unknown ones
+/// included; none of them gives the page of the web application.
+#[tokio::test]
+async fn nothing_answers_an_agent_without_its_key() {
+    let here = Here::new().await;
+    let addresses = [
+        ("GET", WHO),
+        ("DELETE", WHO),
+        ("GET", "/api/v1"),
+        ("GET", "/api/v1/"),
+        ("GET", "/api/v1/studies"),
+        ("POST", "/api/v1/members/1/close"),
+        ("GET", "/mcp"),
+        ("POST", "/mcp"),
+        ("POST", "/mcp/"),
+        ("DELETE", "/mcp/session"),
+        ("OPTIONS", "/mcp"),
+    ];
+    let bare = here.key.clone();
+    let basic = format!("Basic {}", here.key);
+    let token = here.session.split_once('=').unwrap().1;
+    let as_key = format!("Bearer {token}");
+    let as_cookie = format!("steadyinvest_session={}", here.key);
+    for (method, path) in addresses {
+        for headers in [
+            &[][..],
+            &[("cookie", here.session.as_str())],
+            &[("authorization", bare.as_str())],
+            &[("authorization", basic.as_str())],
+            &[("authorization", as_key.as_str())],
+            &[("cookie", as_cookie.as_str())],
+        ] {
+            let got = here.ask(method, path, headers).await;
+            assert_eq!(got.refusal(), (401, "not_signed_in"), "{method} {path}");
+        }
+    }
+    let (known, others) = here.log().await;
+    assert!(known.is_empty());
+    assert_eq!(others.len(), 50, "each one was recorded, the page shows 50");
+
+    // With a key, an unknown address is one, and its line names no function.
+    let bearer = here.bearer();
+    for (method, path) in &addresses[1..] {
+        let got = here.ask(method, path, &[("authorization", &bearer)]).await;
+        let status = if *path == WHO { 405 } else { 404 };
+        assert_eq!(got.refusal(), (status, "not_found"), "{method} {path}");
+    }
+    let (known, _) = here.log().await;
+    assert_eq!(known.len(), addresses.len() - 1);
+    assert_eq!(known.last().unwrap(), "who_am_i 405 not_found");
+    assert!(known.iter().rev().skip(1).all(|l| l == "- 404 not_found"));
+    here.db.remove().await;
+}
+
+/// E07-REQ-15 — the public address is compared, not the one that a proxy gives.
+#[tokio::test]
+async fn a_page_of_another_site_reaches_no_agent_address() {
+    let here = Here::new().await;
+    let bearer = here.bearer();
+    for origin in [
+        "http://evil.example",
+        "null",
+        "",
+        "https://invest.home.arpa",
+        "http://invest.home.arpa:8080",
+    ] {
+        for (method, path) in [("GET", WHO), ("POST", "/mcp")] {
+            let headers = [
+                ("authorization", &*bearer),
+                ("origin", origin),
+                ("host", "evil.example"),
+                ("x-forwarded-host", "evil.example"),
+            ];
+            let got = here.ask(method, path, &headers).await;
+            assert_eq!(got.refusal(), (403, "other_address"), "{origin} {path}");
+            assert_eq!(got.body["params"]["address"], HOME);
+            assert!(!got.headers.contains_key("access-control-allow-origin"));
+        }
+    }
+    assert_eq!(here.log().await.0.len(), 10, "with the key, as it is known");
+    // From the application's own address, behind a proxy that forwards to another host.
+    let own = [
+        ("authorization", &*bearer),
+        ("origin", HOME),
+        ("host", "server:8080"),
+    ];
+    assert_eq!(here.ask("GET", WHO, &own).await.status, StatusCode::OK);
+    let twice = [
+        ("authorization", &*bearer),
+        ("origin", HOME),
+        ("origin", "http://evil.example"),
+    ];
+    let got = here.ask("GET", WHO, &twice).await;
+    assert_eq!(got.refusal(), (403, "other_address"));
+    here.db.remove().await;
+}
+
+/// E07-REQ-16 — by key, whatever the network address: behind a proxy they all share one.
+#[tokio::test]
+async fn the_pace_holds_by_key_behind_a_proxy() {
+    let here = Here::new().await;
+    let bearer = here.bearer();
+    for i in 0..60 {
+        let from = format!("10.0.0.{i}");
+        let headers = [("authorization", &*bearer), ("x-forwarded-for", &*from)];
+        assert_eq!(here.ask("GET", WHO, &headers).await.status, StatusCode::OK);
+    }
+    let got = here.who().await;
+    assert_eq!(got.refusal(), (429, "too_many_requests"));
+    assert_eq!(got.body["params"]["seconds"], 60);
+    assert_eq!(got.headers["retry-after"], "60");
+    let other = here
+        .services
+        .create_agent_key(&here.anna, "Script", here.ben)
+        .await
+        .unwrap();
+    let headers = [("authorization", &*format!("Bearer {}", other.value))];
+    assert_eq!(here.ask("GET", WHO, &headers).await.status, StatusCode::OK);
+    *here.clock.0.lock().unwrap() += SignedDuration::from_mins(1);
+    assert_eq!(here.who().await.status, StatusCode::OK);
+    let (known, _) = here.log().await;
+    assert_eq!(
+        known[..2],
+        ["who_am_i 200 -", "who_am_i 429 too_many_requests"]
+    );
+    here.db.remove().await;
+}
+
+/// E07-REQ-17 — an agent that hangs up leaves its line, and a request that cannot be recorded gets
+/// no answer.
+#[tokio::test]
+async fn no_request_escapes_the_log() {
+    let here = Here::new().await;
+    let mut held = here.db.hold_table("agent_requests").await;
+    {
+        let mut asking = Box::pin(here.who());
+        loop {
+            tokio::select! {
+                _ = &mut asking => panic!("the log is held"),
+                waiting = held.waited_for() => if waiting { break },
+            }
+        }
+        // Dropped here, as when the agent hangs up.
+    }
+    held.release().await;
+    while here.log().await.0.is_empty() {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(here.log().await.0, ["who_am_i 200 -"]);
+
+    let role = format!("{}_app", here.db.access.database);
+    here.db
+        .run_as_owner(&format!("REVOKE INSERT ON agent_requests FROM {role}"))
+        .await;
+    assert_eq!(here.who().await.refusal(), (500, "internal"));
+    here.db.remove().await;
+}
