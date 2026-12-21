@@ -713,3 +713,36 @@ async fn the_factor_of_a_decision_follows_what_comes_into_use() {
     assert!(keep.factor.is_one() && !keep.listed && keep.in_use);
     here.db.remove().await;
 }
+
+/// Review of #335, second pass — beside a confirmed split, only an entry dated near it is
+/// replaced, never one linked to it through another entry: a stray entry 24 days after the
+/// confirmed one is replaced, a genuine split 26 days after the stray one (50 after the confirmed)
+/// still waits, the known limit of story 2. An announced entry is not replaced in silence.
+#[tokio::test]
+async fn only_an_entry_near_a_confirmed_split_is_replaced() {
+    let here = Here::new().await;
+    here.fetch(&[], DAY_14).await;
+    let three = [
+        ("2027-01-01", "2", "1"),
+        ("2027-01-25", "2", "1"),
+        ("2027-02-20", "2", "1"),
+        ("2027-03-20", "2", "1"),
+    ];
+    here.fetch(&three, DAY_14).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_14))
+        .await
+        .unwrap();
+    let done = here
+        .store
+        .confirm_split(open[0].id, here.anna, at(DAY_14))
+        .await;
+    assert_eq!(done.unwrap(), Confirmation::Done);
+    let states: Vec<_> = here.states(DAY_14).await.into_iter().map(|s| s.2).collect();
+    assert_eq!(
+        states,
+        [Confirmed, Replaced, Waiting, SplitState::Announced]
+    );
+    here.db.remove().await;
+}

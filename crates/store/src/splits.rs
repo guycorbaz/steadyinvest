@@ -362,11 +362,17 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
                 continue;
             }
             // Another in-use candidate; an entry no longer listed that nothing uses, beside a split
-            // a member decided: it is the same split, moved; or, beside a settled split, any entry
-            // of the group that nothing uses and that would still wait: it suspends nothing
-            // (story 2 rule; review of #335).
-            use SplitState::{Announced, Unlisted, Waiting};
-            let open = matches!(judged[i].0, Waiting | Unlisted | Announced) && !judged[i].1;
+            // a member decided: it is the same split, moved; or, beside a settled split, an entry
+            // dated near it that nothing uses and that would still wait: it suspends nothing
+            // (story 2 rule; review of #335). Only near the winner itself, never through the chain:
+            // a second genuine split linked to it by a stray entry still waits (the known limit of
+            // story 2); and an announced entry is never replaced in silence.
+            use SplitState::{Unlisted, Waiting};
+            let beside = winner.is_some_and(|w| {
+                let (one, other) = (&entries[w].split, &entries[i].split);
+                one.date == other.date || near(one.date, other.date)
+            });
+            let open = matches!(judged[i].0, Waiting | Unlisted) && !judged[i].1 && beside;
             let lone = judged[i] == (SplitState::Unlisted, false) && decided_winner;
             if judged[i].1 || lone || (open && settled) {
                 judged[i] = (SplitState::Replaced, false);
@@ -591,6 +597,30 @@ pub(crate) async fn accepted_splits(
     Ok(used
         .filter(|(_, (_, in_use))| *in_use)
         .map(|(e, _)| e.split)
+        .collect())
+}
+
+/// The splits in use of a security, each with the moment a member decided it (confirmed or kept),
+/// `None` for a history entry nobody decided (review of #335: the basis of a trailing EPS).
+pub(crate) async fn decided_splits(
+    db: &mut PgConnection,
+    security: Uuid,
+    now: Timestamp,
+) -> Result<Vec<(FeedSplit, Option<Timestamp>)>, sqlx::Error> {
+    let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
+        return Ok(Vec::new());
+    };
+    let used = feed.entries.into_iter().zip(feed.judged);
+    Ok(used
+        .filter(|(_, (_, in_use))| *in_use)
+        .map(|(e, _)| {
+            (
+                e.split,
+                e.decision
+                    .filter(|d| d.kind == Kind::Confirmed)
+                    .map(|d| d.at),
+            )
+        })
         .collect())
 }
 
