@@ -111,6 +111,9 @@ flowchart TD
 - **Rule:** Zones, verdicts and zone alerts use the confirmed result with the latest price. Zone alerts use the last validated forecast band (INV-10).
 - **Built (epic 4, story 7, 2026-12-21):** applying, declining and confirming are entries of the lock holder (`apply`, `decline`, `confirm`), each one revision; `study_fact_decisions` names the fact revision applied or declined and the one it replaced. `services::review::walk` reads the review from the revisions that are not undone: unfinished from the first line until each judgment that the verdict uses is confirmed or changed. Meanwhile the confirmed result swaps each fact applied in it back to the one it replaced. A declined revision no longer waits; a later one does. A split that waits holds the lines.
 
+- **Rule (owner, 2026-12-21, story 3.10):** `services` gives the engine the last 10 fiscal years of a study, ending with the latest one that has sales or EPS and never before the first one: the trend lines, the averages, the count of complete years and the verdict's year inputs use those years only. The pins keep every fact revision; nothing older is deleted (INV-4).
+- **Rule (owner, 2026-12-21, story 3.10):** a provider or typed figure without a tag counts as checked for the verdict, unless `services::plausibility` flags it as suspicious (change above `SUSPICIOUS_CHANGE_PCT`, sign change of EPS, interim periods that do not add up, a value missing inside the series, a high below the low). Only a suspicious figure without a tag, a figure « to review » or a missing one keeps its gate open. EPS is not checked against net profit over shares: the yearly EPS is computed from them (AD-4).
+
 ### AD-6 — A default is a result until accepted
 - **Binds:** method rules, shared studies, local AI agents
 - **Prevents:** a calculated projection taken for a member's judgment.

@@ -125,3 +125,16 @@ hitl = false
 risk = "medium"
 references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-16)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 1, 5 and 6"]
 refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "A study trusts EODHD figures and asks only about suspicious ones, over the last ten years"
+description = "The study page and the PDF show the last 10 fiscal years, never a year before the first one with sales or EPS, and the engine calculates on those years. EODHD figures are trusted: only figures that automatic plausibility checks flag need a member's check and block validation, through a check panel that shows one figure at a time with its reason. A figure typed by hand is marked in the table, on the chart and in the PDF, with its author, and listed at the top of the study. With the two leftovers of the review of story 4.10."
+verify = "The owner opens the study of NESN.SW and reads 10 years, none before 1998; reads \"Suspicious figures: N\" under \"Before validating\", opens the panel, reads \"Sales 2009: −45 % from 2008\" with \"2 of 3\", chooses \"Exact\" and reaches the next one; types a figure and finds it marked with his name in the table, on the chart, in the PDF and in the line at the top."
+covers = ["E03-REQ-123", "E03-REQ-124", "E03-REQ-125", "E03-REQ-126", "E03-REQ-127", "E03-REQ-128", "E03-REQ-129", "E03-REQ-130", "E03-REQ-131", "E03-REQ-132", "E03-REQ-133", "E03-REQ-134", "E03-REQ-135", "E03-REQ-136", "E03-REQ-137", "E03-REQ-138", "E03-REQ-139", "E03-REQ-140", "E03-REQ-141", "E03-REQ-142", "E03-REQ-143"]
+after = [9]
+hitl = false
+risk = "high"
+references = ["source — owner's trial of 0.1.0-rc.2 on NESN.SW, 2026-12-21; owner decisions", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 4 (Facts and judgments, Validation)", "architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-4, AD-5, AD-6)"]
+refine = false

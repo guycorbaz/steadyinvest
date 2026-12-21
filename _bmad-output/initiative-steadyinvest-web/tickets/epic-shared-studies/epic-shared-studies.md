@@ -83,9 +83,9 @@ A person alone or a small group completes validated studies in the browser.
 - **E03-REQ-36 — Escape:** WHEN the lock holder presses Escape in a field, the web application shall give back the previous value.
 - **E03-REQ-37 — Save status:** The web application shall show "Saving…", "Saved at HH:MM" or "Not saved — Retry", and keep an unsaved value in its field.
 - **E03-REQ-38 — Decimal input:** The web application shall accept a point or a comma as the decimal separator.
-- **E03-REQ-39 — Untagged start:** The server shall store each fetched or typed cell without a tag.
-- **E03-REQ-40 — Next unchecked:** WHEN the lock holder chooses "Next unchecked" or presses N, the web application shall move to the next untagged or "to review" cell.
-- **E03-REQ-41 — Check a cell:** WHEN the lock holder presses Space on a cell, the server shall tag that cell "validated".
+- **E03-REQ-39 — Untagged start:** The server shall store each fetched or typed cell without a tag. (amended by story 10: a figure without a tag is trusted unless suspicious, E03-REQ-128)
+- **E03-REQ-40 — Next unchecked:** WHEN the lock holder chooses "Next unchecked" or presses N, the web application shall move to the next untagged or "to review" cell. (amended by story 10: the next suspicious or "to review" figure, E03-REQ-137)
+- **E03-REQ-41 — Check a cell:** WHEN the lock holder presses Space on a cell, the server shall tag that cell "validated". (amended by story 10: a check is asked only for suspicious figures, E03-REQ-131; any figure may still be checked, E03-REQ-142)
 - **E03-REQ-42 — No bulk check:** The web application shall offer no action that tags more than one cell "validated".
 - **E03-REQ-43 — Protected cell:** IF the lock holder clears "validated" on a cell, THEN the server shall tag that cell "to review".
 - **E03-REQ-44 — Typed price:** WHEN the lock holder types a price, the server shall store it as a fact with that member as its source and the date.
@@ -149,7 +149,7 @@ A person alone or a small group completes validated studies in the browser.
 
 - **E03-REQ-91 — Blockers:** WHILE the lock holder edits, the web application shall list what blocks validation, each item leading to its place.
 - **E03-REQ-92 — Validate disabled:** WHILE the list of blockers is not empty, the web application shall keep "Validate" disabled.
-- **E03-REQ-93 — Unchecked cell:** IF a cell that the verdict uses is untagged, "to review" or missing, THEN the server shall refuse validation with the reason.
+- **E03-REQ-93 — Unchecked cell:** IF a cell that the verdict uses is untagged, "to review" or missing, THEN the server shall refuse validation with the reason. (amended by story 10: "untagged" reads "suspicious without a tag", E03-REQ-131)
 - **E03-REQ-94 — Proposed value:** IF the study holds a proposed value, THEN the server shall refuse validation with the reason.
 - **E03-REQ-95 — Empty judgment:** IF a judgment that the verdict uses or the rationale is empty, THEN the server shall refuse validation with the reason.
 - **E03-REQ-96 — Stale price:** IF the price is stale, THEN the server shall refuse validation and offer "Refresh price" or a typed price.
@@ -186,6 +186,44 @@ A person alone or a small group completes validated studies in the browser.
 - **E03-REQ-121 — PDF validation:** The PDF shall name the validator and the date, or show "Provisional" for a draft or changed study.
 - **E03-REQ-122 — PDF concerns:** The PDF shall list the open concerns with their authors.
 
+### Trusted figures over ten years (owner's trial of 0.1.0-rc.2)
+
+#### Ten years
+
+- **E03-REQ-123 — Ten fiscal years:** The study page (table, chart, verdict inputs) and the PDF shall show the last 10 fiscal years, ending with the latest fiscal year that has sales or EPS, and shall offer no choice of the whole history.
+- **E03-REQ-124 — No year before the statements:** The study page and the PDF shall show no year before the first fiscal year that has sales or EPS.
+- **E03-REQ-125 — Gap year:** IF a year inside the window has no value, THEN the table shall show it as a row of missing figures and the chart shall leave a gap at that year.
+- **E03-REQ-126 — Older data kept:** The server shall keep the facts older than the window stored and pinned to the study, and the comparison with a validation shall count them as before.
+- **E03-REQ-127 — Calculations on the window:** The server shall calculate the trend lines, the averages of sections 2 and 3, the count of complete years and the verdict's year inputs from the years of the window only; an excluded year outside the window shall have no effect.
+
+#### Trusted figures
+
+- **E03-REQ-128 — Trusted by default:** A figure without a tag that no check flags shall count as checked for the verdict and for validation, and the page shall not mark it as unchecked.
+- **E03-REQ-129 — Suspicious figure:** The server shall flag a figure of the window as suspicious WHEN sales or EPS change by more than the threshold from the previous year that has the figure; WHEN EPS changes sign from that year; WHEN an interim period ending in that year does not add up to the year (sales and EPS); WHEN sales or EPS are missing between two years that have them; WHEN the yearly high is below the yearly low (the high is flagged).
+- **E03-REQ-130 — Threshold:** The change threshold shall be one named constant, 50 %, the owner's starting value, stated in both manuals.
+- **E03-REQ-131 — What blocks:** IF a suspicious figure has no tag, THEN the server shall refuse validation, and "Before validating" shall list "Suspicious figures: N"; a figure tagged "to review" or missing shall block as before; no "Unchecked figures" item shall exist.
+- **E03-REQ-132 — Provisional verdict:** The verdict shall be provisional for a figure only WHILE that figure is suspicious without a tag, "to review" or missing.
+
+#### Check panel
+
+- **E03-REQ-133 — Panel:** WHEN the lock holder chooses "Suspicious figures: N", the page shall open a check panel that shows one figure at a time: its name and year, its value in the member's number format with its source and date, the reason in words (for example "Sales 2009: −45 % from 2008"), its position ("2 of 3") and a sentence that says what to do.
+- **E03-REQ-134 — Exact:** WHEN the lock holder chooses "Exact", the server shall tag the figure "validated", and the panel shall show the next suspicious figure, or say that none is left.
+- **E03-REQ-135 — Correct:** WHEN the lock holder chooses "Correct", the panel shall open the typing of that figure; the value confirmed shall be stored as typed by that member.
+- **E03-REQ-136 — Missing figure:** WHEN the lock holder chooses "Exact" on a missing figure, the server shall record the exclusion of that year as the member's judgment, and the panel shall say so before the choice.
+- **E03-REQ-137 — Keyboard and reading:** The panel shall use the shared Button and its rules (story 4.10), take the focus on its heading when it opens, announce each new figure once, close with Escape and give the focus back to its item, and fit a phone width (390 px) without horizontal scrolling, in English and in French; in the table, N shall move to the next suspicious or "to review" figure, and Space shall still check any figure.
+
+#### Figures typed by hand
+
+- **E03-REQ-138 — Mark in the table:** The table shall mark a figure typed by hand with a word or an icon, never by colour alone; WHEN a member hovers, focuses or touches it, the page shall show who typed it, when, and the EODHD value it replaces.
+- **E03-REQ-139 — Mark on the chart:** The chart shall draw a point typed by hand with a different shape, explained in the legend.
+- **E03-REQ-140 — Mark in the PDF:** The PDF shall mark a figure typed by hand in the same way and name its author.
+- **E03-REQ-141 — Summary line:** WHILE the window holds figures typed by hand, the study shall say at its top "N figures typed by hand: Sales 2019 (Anna), EPS 2020 (Guy)", each name a link to its figure.
+
+#### Tags and rights
+
+- **E03-REQ-142 — Tags kept:** A figure tagged "validated" or "to review" shall keep that meaning, and the lock holder may still check any figure on purpose.
+- **E03-REQ-143 — Rights:** IF a member without the lock or without the studies level asks to check or correct a figure, THEN the server shall refuse it and change nothing; the marks and the summary line shall show at every level.
+
 ## Story Coverage Matrix
 
 | Story | Slice | Requirements | Invariants |
@@ -199,6 +237,7 @@ A person alone or a small group completes validated studies in the browser.
 | **S7** | A member validates a study and compares with the validation | E03-REQ-91 to 105 | INV-1, INV-3, INV-4, INV-5, INV-8 |
 | **S8** | Members add notes and concerns and read the history | E03-REQ-106 to 116 | INV-1, INV-4, INV-8 |
 | **S9** | A member exports the study as a PDF in their language | E03-REQ-117 to 122 | INV-8 |
+| **S10** | A study trusts EODHD figures and asks only about suspicious ones, over the last ten years (owner's trial of 0.1.0-rc.2, built after S9) | E03-REQ-123 to 143 | INV-1, INV-4, INV-8 |
 
 ## Done when
 
@@ -251,3 +290,4 @@ A person alone or a small group completes validated studies in the browser.
 - Assumption: until epic-shared-portfolio, the watchlist shows every followed security and every studied one.
 - Assumption: a value typed by a member is a fact with that member as its source, kept with its revisions like a fetched one.
 - Step for a person: the owner types the EODHD key on the "Data provider" page and fetches one real company, with few requests.
+- Decision: 2026-12-21, owner's trial of 0.1.0-rc.2 on NESN.SW, through the lead (changes E03-REQ-39 to 41 and 93): EODHD figures are trusted by default; only figures that automatic plausibility checks flag (a change above 50 % of sales or EPS, a sign change of EPS, interim periods that do not add up, a value missing inside the series, a high below the low) need a member's check and block validation, through a check panel. The study and the PDF show the last 10 fiscal years, never a year before the first one with sales or EPS; older facts stay stored. A figure typed by hand is marked everywhere with its author. Story 10 (E03-REQ-123 to 143).
