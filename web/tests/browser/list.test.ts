@@ -193,8 +193,9 @@ test('a typed correction counts as checked, and the list reads the validation at
 		'Au-dessus du prix haut prévu'
 	);
 	await expect(handRow.getByRole('cell').nth(CELL.zone)).toHaveText('Au-dessus du prix haut prévu');
-	await page.goto(hand);
-	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+	await page.getByRole('link', { name: 'Example Hand AG' }).click();
+	await expect(page).toHaveURL(hand);
+	await page.getByRole('button', { name: 'Modifier' }).click();
 	await page.getByLabel('Saisir le cours').fill('1');
 	await saving(page, () => page.keyboard.press('Enter'));
 	await expect(handBar.getByRole('img')).toHaveAccessibleName('Sous le prix bas prévu');
@@ -213,8 +214,9 @@ test('a typed correction counts as checked, and the list reads the validation at
 	await expect(rows(page).first()).toContainText('Example Hand AG');
 	expectOrdered((await columnTexts(page, CELL.range)).map(figure), 'ascending');
 	// Its price given back, for the tests that follow.
-	await page.goto(hand);
-	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+	await page.getByRole('link', { name: 'Example Hand AG' }).click();
+	await expect(page).toHaveURL(hand);
+	await page.getByRole('button', { name: 'Modifier' }).click();
 	await page.getByLabel('Saisir le cours').fill('100');
 	await saving(page, () => page.keyboard.press('Enter'));
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
