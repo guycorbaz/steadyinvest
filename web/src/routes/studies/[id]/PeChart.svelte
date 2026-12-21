@@ -5,6 +5,7 @@
 <script lang="ts">
 	import type { Figures, LineJudgment } from '#lib/commands.ts';
 	import { linearDomain, linearTicks, scale, snap, STEP } from '#lib/chart.ts';
+	import Terms from '#lib/Terms.svelte';
 	import { amount, t } from '#lib/text.svelte.ts';
 	import LineHandle from './LineHandle.svelte';
 
@@ -155,8 +156,8 @@
 			</g>
 		</svg>
 		<p class="text-sm text-muted" aria-hidden="true">
-			<span class="mr-3">▲ {t('chart-high-pe')}</span>
-			<span class="mr-3">▼ {t('chart-low-pe')}</span>
+			<span class="mr-3">▲ <Terms text={t('chart-high-pe')} /></span>
+			<span class="mr-3">▼ <Terms text={t('chart-low-pe')} /></span>
 			<span class="mr-3">┄ {t('chart-average')}</span>
 		</p>
 	{/if}
@@ -167,8 +168,8 @@
 			<thead>
 				<tr>
 					<th scope="col">{t('chart-year')}</th>
-					<th scope="col">{t('chart-high-pe')}</th>
-					<th scope="col">{t('chart-low-pe')}</th>
+					<th scope="col"><Terms text={t('chart-high-pe')} /></th>
+					<th scope="col"><Terms text={t('chart-low-pe')} /></th>
 				</tr>
 			</thead>
 			<tbody>

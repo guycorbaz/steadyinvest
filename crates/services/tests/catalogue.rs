@@ -45,8 +45,9 @@ const ORDERS_FR: [&str; 8] = [
     "signal d'achat",
     "signal de vente",
 ];
-/// Words that start like one of them and advise nothing.
-const NEUTRAL: [&str; 8] = [
+/// Words that start like one of them and advise nothing. "investors" stands in the English name of
+/// the NAIC, which the French glossary keeps (story 3.12).
+const NEUTRAL: [&str; 9] = [
     "advisor",
     "advisors",
     "conseiller",
@@ -55,6 +56,7 @@ const NEUTRAL: [&str; 8] = [
     "considerable",
     "acquis",
     "investissement",
+    "investors",
 ];
 
 /// The names of the three zones (screens, section 5): names of the bands of the forecast range,

@@ -23,6 +23,7 @@
 	import { editable, typedNumber } from '#lib/decimal.ts';
 	import Entry from '#lib/Entry.svelte';
 	import Help from '#lib/Help.svelte';
+	import Terms from '#lib/Terms.svelte';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
 	import {
@@ -737,10 +738,10 @@
 		return refused ? refused.text() : null;
 	}
 
-	/** E03-REQ-156 — the help of a judgment, from the catalogue. */
-	const judgmentHelp = (field: server.JudgmentField) => t(`help-j-${field.replaceAll('_', '-')}`);
-	/** The help of a yearly figure. */
-	const figureHelp = (kind: Kind) => t(`help-figure-${kind.replaceAll('_', '-')}`);
+	/** E03-REQ-156, 162 — the key of the help of a judgment in the catalogue. */
+	const judgmentHelp = (field: server.JudgmentField) => `help-j-${field.replaceAll('_', '-')}`;
+	/** The key of the help of a yearly figure. */
+	const figureHelp = (kind: Kind) => `help-figure-${kind.replaceAll('_', '-')}`;
 
 	/** E03-REQ-153 — the values the NAIC form uses for a judgment, shown beside it; every one
 	 * from the server, the moved line's preview included. */
@@ -1120,6 +1121,8 @@
 				<h1 class="text-2xl font-semibold">{study.company_name ?? study.symbol}</h1>
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
+				<!-- E03-REQ-165 — the glossary explains every term of the study. -->
+				<a href="/glossary" class="text-sm underline underline-offset-4" data-glossary>{t('glossary-link')}</a>
 				<!-- E03-REQ-117 — any reader downloads the study, in their own language; a refusal is
 				     said on the page. A phone reads it too (UX review 2026-12-18, item 18). -->
 				<button
@@ -1672,7 +1675,7 @@
 						<label for="j-{field}">{judgmentName(field)}</label>
 					{:else}
 						{judgmentName(field)}
-					{/if}<Help label={judgmentName(field)} text={judgmentHelp(field)} />
+					{/if}<Help label={judgmentName(field)} key={judgmentHelp(field)} />
 				</dt>
 				<dd>
 					{#if fieldsShown}
@@ -1735,7 +1738,7 @@
 			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
 				{judgmentName('forecast_low_option')}<Help
 					label={judgmentName('forecast_low_option')}
-					text={judgmentHelp('forecast_low_option')}
+					key={judgmentHelp('forecast_low_option')}
 				/>
 			</dt>
 			<dd>
@@ -1777,7 +1780,7 @@
 			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
 				{judgmentName('excluded_years')}<Help
 					label={judgmentName('excluded_years')}
-					text={judgmentHelp('excluded_years')}
+					key={judgmentHelp('excluded_years')}
 				/>
 			</dt>
 			<dd>
@@ -1822,7 +1825,7 @@
 					<label for="j-rationale">{judgmentName('rationale')}</label>
 				{:else}
 					{judgmentName('rationale')}
-				{/if}<Help label={judgmentName('rationale')} text={judgmentHelp('rationale')} />
+				{/if}<Help label={judgmentName('rationale')} key={judgmentHelp('rationale')} />
 			</dt>
 			<dd>
 				{#if fieldsShown}
@@ -1931,7 +1934,7 @@
 			<!-- The element that the title controls stays, folded or not. -->
 			<div id="s{section.number}-body">
 			{#if isFolded}
-				<p class="px-4 pb-3 text-sm text-muted">{summary(section.number)}</p>
+				<p class="px-4 pb-3 text-sm text-muted"><Terms text={summary(section.number)} /></p>
 			{:else}
 				<div class="overflow-x-auto px-4 pb-4 text-sm">
 					{#if section.number === 1}
@@ -1974,8 +1977,15 @@
 						{/if}
 						{#if editing}
 							<div class="mt-2 flex items-end gap-2">
-								<label class="flex flex-col">
-									<span>{t('study-add-year-label')}</span>
+								<!-- E03-REQ-161 — the "?" stands beside the label, outside it: a button inside a
+								     label would take its name. -->
+								<div class="flex flex-col">
+									<span
+										><label for="add-year">{t('study-add-year-label')}</label><Help
+											label={t('study-add-year-label')}
+											key="help-add-year"
+										/></span
+									>
 									<input
 										id="add-year"
 										type="text"
@@ -1983,7 +1993,7 @@
 										bind:value={newYear}
 										class="w-24 rounded border border-field px-2 py-1"
 									/>
-								</label>
+								</div>
 								<Button
 									class="px-3 py-1"
 									label={t('study-add-year')}
@@ -2010,7 +2020,7 @@
 											<th scope="col" class={th} aria-labelledby="column-{kind}"
 												><span id="column-{kind}">{kindName(kind)}</span><Help
 													label={kindName(kind)}
-													text={figureHelp(kind)}
+													key={figureHelp(kind)}
 												/></th
 											>
 										{/each}
@@ -2241,20 +2251,20 @@
 								</tr>
 							</tbody>
 						</table>
-						<p class="mt-2 text-muted">{t('study-s2-legend')}</p>
+						<p class="mt-2 text-muted"><Terms text={t('study-s2-legend')} /></p>
 					{:else if section.number === 3}
 						<table class="w-full border-collapse">
 							<thead class="border-b border-line">
 								<tr>
 									<th scope="col" class="px-2 py-1 text-left font-medium">{t('study-year')}</th>
-									<th scope="col" class={th}>{t('study-s3-a')}</th>
-									<th scope="col" class={th}>{t('study-s3-b')}</th>
-									<th scope="col" class={th}>{t('study-s3-c')}</th>
-									<th scope="col" class={th}>{t('study-s3-d')}</th>
-									<th scope="col" class={th}>{t('study-s3-e')}</th>
-									<th scope="col" class={th}>{t('study-s3-f')}</th>
-									<th scope="col" class={th}>{t('study-s3-g')}</th>
-									<th scope="col" class={th}>{t('study-s3-h')}</th>
+									<th scope="col" class={th}><Terms text={t('study-s3-a')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-b')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-c')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-d')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-e')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-f')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-g')} /></th>
+									<th scope="col" class={th}><Terms text={t('study-s3-h')} /></th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-line">
@@ -2310,9 +2320,9 @@
 							{@render lineFields(['judged_avg_high_pe', 'judged_avg_low_pe'])}
 						{/if}
 						<dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-							<dt>{t('study-s3-average-pe')}</dt>
+							<dt><Terms text={t('study-s3-average-pe')} /></dt>
 							<dd>{n(f.s3.avg_pe)}</dd>
-							<dt>{t('study-s3-current-pe')}</dt>
+							<dt><Terms text={t('study-s3-current-pe')} /></dt>
 							<dd>{n(f.s3.current_pe)}</dd>
 							<dt>{t('study-s3-relative-value')}</dt>
 							<dd>{pct(f.s3.relative_value)}</dd>
@@ -2321,19 +2331,21 @@
 						<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
 							<dt>{t('study-s4-a')}</dt>
 							<dd>
-								{t('study-s4-a-value', {
-									pe: n(f.s4.high_pe),
-									eps: n(f.s4.high_eps),
-									high: n(f.s4.forecast_high)
-								})}
+								<Terms
+									text={t('study-s4-a-value', {
+										pe: n(f.s4.high_pe),
+										eps: n(f.s4.high_eps),
+										high: n(f.s4.forecast_high)
+									})}
+								/>
 							</dd>
 							<dt>{t('study-s4-b')}</dt>
 							<dd>
 								<ul>
-									<li>{t('study-s4-b-a', { pe: n(f.s4.low_pe), eps: n(f.s4.low_eps), value: n(f.s4.candidates.a) })}{f.s4.option === 'a' ? ` · ${t('study-s4-chosen')}` : ''}</li>
-									<li>{t('study-s4-b-b', { value: n(f.s4.candidates.b) })}{f.s4.option === 'b' ? ` · ${t('study-s4-chosen')}` : ''}</li>
-									<li>{t('study-s4-b-c', { value: n(f.s4.candidates.c) })}{f.s4.option === 'c' ? ` · ${t('study-s4-chosen')}` : ''}</li>
-									<li>{t('study-s4-b-d', { value: n(f.s4.candidates.d) })}{f.s4.option === 'd' ? ` · ${t('study-s4-chosen')}` : ''}</li>
+									<li><Terms text={t('study-s4-b-a', { pe: n(f.s4.low_pe), eps: n(f.s4.low_eps), value: n(f.s4.candidates.a) })} />{f.s4.option === 'a' ? ` · ${t('study-s4-chosen')}` : ''}</li>
+									<li><Terms text={t('study-s4-b-b', { value: n(f.s4.candidates.b) })} />{f.s4.option === 'b' ? ` · ${t('study-s4-chosen')}` : ''}</li>
+									<li><Terms text={t('study-s4-b-c', { value: n(f.s4.candidates.c) })} />{f.s4.option === 'c' ? ` · ${t('study-s4-chosen')}` : ''}</li>
+									<li><Terms text={t('study-s4-b-d', { value: n(f.s4.candidates.d) })} />{f.s4.option === 'd' ? ` · ${t('study-s4-chosen')}` : ''}</li>
 								</ul>
 							</dd>
 							<dt>{t('study-s4-low')}</dt>
