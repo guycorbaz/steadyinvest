@@ -3,7 +3,7 @@ title: 'An administrator gives an agent its own key, and revokes it'
 type: feature
 ticket: '1'
 created: '2026-12-21'
-status: in-progress
+status: built
 baseline_revision: '056841cb1a2212773608a69f178470908518980d'
 route: full
 route_source: pinned
@@ -67,11 +67,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `store` -- tables, rights, reads -- keys and revocations are history; the log is purged.
-- [ ] `services` -- permissions, keys, pace, "who am I" -- with unit and database tests.
-- [ ] `server` -- gate, routes, answers, redacted paths -- with HTTP tests.
-- [ ] `web` -- page, menu, texts in both languages -- with a browser test.
-- [ ] `docs` -- administrator manual, screens document, architecture spine.
+- [x] `store` -- tables, rights, reads -- keys and revocations are history; the log is purged.
+- [x] `services` -- permissions, keys, pace, "who am I" -- with unit and database tests.
+- [x] `server` -- gate, routes, answers, redacted paths -- with HTTP tests.
+- [x] `web` -- page, menu, texts in both languages -- with a browser test.
+- [x] `docs` -- administrator manual, screens document, architecture spine.
 
 **Acceptance Criteria:**
 - E07-REQ-05: WHEN an administrator opens "Agent keys", the page shall show each key with its name, member, creator, creation date, last use and state.
