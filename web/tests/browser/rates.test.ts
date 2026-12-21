@@ -38,15 +38,18 @@ test('the rates of the currencies in use arrive with an update', async ({ page }
 	await page.getByRole('button', { name: 'Mettre à jour FXCO.AS' }).click();
 
 	await openAdministration(page, 'Fournisseur de données');
-	const rates = page.getByRole('region', { name: 'Cours de change en CHF' });
+	// The section in either language.
+	const rates = page.locator('section[aria-labelledby="rates"]');
+	await expect(page.getByRole('region', { name: 'Cours de change en CHF' })).toBeVisible();
 	const [, last] = sessions('refresh/eod/EURCHF.FOREX');
 	const eur = page.locator('[data-rate="EUR"]');
 	const usd = page.locator('[data-rate="USD"]');
 	// The page follows the run under way and reads the rates again when it ends.
 	// Its text in full when it fails.
 	await expect(rates).toContainText('0,9421', { timeout: 60_000 });
-	await expect(eur).toHaveText(`EUR0,9421${last}`);
-	await expect(usd).toHaveText(`USD0,8815${last}`);
+	await expect(eur.getByRole('rowheader')).toHaveText('EUR');
+	await expect(eur.getByRole('cell')).toHaveText(['0,9421', last]);
+	await expect(usd.getByRole('cell')).toHaveText(['0,8815', last]);
 	await expect(rates.getByRole('columnheader', { name: 'CHF pour une unité' })).toBeVisible();
 	// The run of one brought the sessions of the closes and the rates (E04-REQ-60).
 	const [first] = sessions('refresh/eod/FXCO.AS');
