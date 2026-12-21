@@ -63,9 +63,11 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 		for (const [i, year] of YEARS.entries()) await typeCell(page, kind, year, FIGURES[kind][i]!);
 	}
 
-	// E03-REQ-128, 131 — the typed figures are trusted: one item only, the suspicious one.
+	// E03-REQ-128, 131 — the typed figures are trusted: of the figures, only the suspicious one
+	// blocks; no "to review" item.
 	const blockers = page.getByRole('list', { name: /^Avant de valider \(\d+\) :$/ });
-	await expect(blockers.getByRole('listitem').first()).toHaveText('Chiffres suspects : 1');
+	await expect(blockers.getByRole('button', { name: 'Chiffres suspects : 1' })).toBeVisible();
+	await expect(blockers.getByRole('button', { name: /^Chiffres à revoir/ })).toHaveCount(0);
 	await expect(page.locator('[data-suspicious-mark]')).toHaveCount(1);
 	await expect(page.locator('#cell-2024-eps [data-suspicious-mark]')).toHaveText('!');
 	await expect(page.locator('#cell-2024-eps')).toHaveAccessibleName(
