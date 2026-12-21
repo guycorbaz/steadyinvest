@@ -27,12 +27,12 @@ The administrator manual explains keys, the request log, the API and the connect
 - **E07-REQ-81 — Connection guide:** The administrator manual shall give the steps to connect Claude Code over HTTP with a bearer key, and Claude Desktop through a local bridge, marking what is unverified.
 - **E07-REQ-82 — Script example:** The administrator manual shall give a `curl` example that reads the studies and proposes a candidate.
 - **E07-REQ-83 — Proposals in the user manual:** The user manual shall explain the "Proposals" page, the label "Agent's text", accepting, rejecting, and the edit hand that accepting a judgment needs.
-- **E07-REQ-84 — Owner's trial:** WHEN the owner connects one agent through MCP and one script through the API, each shall submit a proposal that a member accepts or rejects.
+- **E07-REQ-84 — Owner's trial:** WHEN the owner follows the connection guide with one agent through MCP and one script through the API, the server shall record a proposal from each.
 
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-8` (Neutral wording), `INV-11` (Private network)
-- Must not change: the web application's commands under `/app`, the lock, the runs and their budget (epics 3 and 4).
+- Must not change: the existing commands under `/app` keep their behaviour; the lock, the runs and their budget stay as epics 3 and 4 built them.
 - Not here: portfolio access by key (INV-14), after epic-shared-portfolio.
 
 ## Verification

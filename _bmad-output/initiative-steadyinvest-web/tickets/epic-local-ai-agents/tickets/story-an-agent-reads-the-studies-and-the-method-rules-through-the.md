@@ -39,7 +39,7 @@ With its key, an agent or a script reads the list of studies, one study in full,
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-1` (Judgments are human), `INV-5` (Exact amounts), `INV-13` (Same rights for agents)
-- Must not change: the web application's commands under `/app`, the lock, the runs and their budget (epics 3 and 4).
+- Must not change: the existing commands under `/app` keep their behaviour; the lock, the runs and their budget stay as epics 3 and 4 built them.
 - Not here: portfolio access by key (INV-14), after epic-shared-portfolio.
 
 ## Verification
@@ -50,7 +50,7 @@ With its key, an agent or a script reads the list of studies, one study in full,
 | E07-REQ-23, 24 | A validated study with new data waiting | Same figures, judgments, zone and validation as `/app/studies/{id}`; waiting data marked waiting, verdict on the confirmed result | Automated test comparing both answers |
 | E07-REQ-25 | A study with a proposed default projection | The value comes marked proposed, not as a judgment | Automated test |
 | E07-REQ-26 | Study with a note and an open concern | Author, date, text, concern flag | Automated test |
-| E07-REQ-27, 28, 29 | Method rules; rules text with an older version | Version `ssg-1.5.0` and the text; build fails on a mismatch | Automated test |
+| E07-REQ-27, 28, 29 | Method rules; rules text with an older version; rules text without its zones section | Version `ssg-1.5.0` and the text; build fails on a mismatch; a test finds each required topic and its Handbook page | Automated test |
 | E07-REQ-30 | Any decimal in the answers | A string, with currency code | Automated test |
 | E07-REQ-31, 32 | Unknown study id; malformed id | `{ "code": "not_found" }`; `invalid_request`; no sentence | Negative test |
 | E07-REQ-33, 34 | `/api/v1/openapi.json`; a route added without description | Valid OpenAPI listing every route; build fails | Automated test |

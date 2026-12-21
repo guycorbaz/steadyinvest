@@ -183,6 +183,7 @@ Built (story 3.8, 2026-12-18): the panel is folded at the end of the study and r
 ## 7. What this document leaves to later
 
 - **1.1:** AI keys (administrators create and revoke a key and set its portfolio access: none, weights only, full) and Proposals (candidates and proposed judgments, each with « Accept » or « Reject »). Owner decision: AI access comes in 1.1.
+  Owner, 2026-12-21: replaced. « Agent keys » and « Proposals » enter 1.0 without portfolio access (epic-local-ai-agents); the portfolio levels of a key wait for epic 5.
 - **Not in 1.0** (owner decision): comparison, batch screening, diversification review, returns and the full PERT report.
 - **Never planned:** meeting minutes, votes, live co-editing.
 

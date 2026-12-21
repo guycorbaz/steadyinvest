@@ -36,7 +36,7 @@ An agent proposes a value for one of a study's numeric judgments, with its argum
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-1` (Judgments are human), `INV-3` (One editor), `INV-4` (Nothing erased), `INV-8` (Neutral wording), `INV-13` (Same rights for agents)
-- Must not change: the web application's commands under `/app`, the lock, the runs and their budget (epics 3 and 4).
+- Must not change: the existing commands under `/app` keep their behaviour; the lock, the runs and their budget stay as epics 3 and 4 built them.
 - Not here: portfolio access by key (INV-14), after epic-shared-portfolio.
 
 ## Verification
@@ -44,6 +44,7 @@ An agent proposes a value for one of a study's numeric judgments, with its argum
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
 | E07-REQ-65, 68 | Key proposes 12 for the estimated high P/E | Open proposal with the study version; study revisions, lock and validation unchanged | Automated test |
+| E07-REQ-65, 12 | Key of a read-only member proposes a judgment | Refused `not_allowed`; nothing stored | Negative test |
 | E07-REQ-66, 67 | Field `current_price`; field `rationale`; value `abc`; a negative P/E | Refused, nothing stored | Negative test |
 | E07-REQ-69, 70 | Open proposal on "Proposals" and in the study | Study, judgment, value in use, proposed value, "Agent's text" | Browser test |
 | E07-REQ-71 | Member without the lock accepts; lock held by another member | Refused with the lock refusal; nothing changes | Negative test |
@@ -69,4 +70,5 @@ Verify: The owner's agent proposes 12 for the estimated high P/E of a study; the
 
 - Decision: 2026-12-21, lead on the owner's behalf (owner to confirm): an agent proposes only the eight numeric judgments that "Copy this value" covers; the rationale, the forecast-low option, excluded years and facts are not proposed in 1.0.
 - Decision: 2026-12-21, lead: acceptance happens in the study, under "Edit"; "Proposals" links to the study and offers "Reject", which needs no lock because it changes no study. A proposal stays acceptable after the study changed; the screens show the value in use beside it.
+- Open question (builder): whether an accepted value must clear the legacy `ai_placed` mark of `Judgment`; an accepted value is the member's entry and carries no AI mark.
 - Check beyond the criteria (high risk): a property test over random proposals proves that no study revision is ever written without a member's accepting command under the lock.

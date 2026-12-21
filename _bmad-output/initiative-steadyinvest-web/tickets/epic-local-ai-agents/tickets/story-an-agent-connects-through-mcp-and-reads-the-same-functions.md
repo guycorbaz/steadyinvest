@@ -31,7 +31,7 @@ The server answers MCP on `/mcp` over the streamable HTTP transport, with the sa
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-11` (Private network), `INV-13` (Same rights for agents)
-- Must not change: the web application's commands under `/app`, the lock, the runs and their budget (epics 3 and 4).
+- Must not change: the existing commands under `/app` keep their behaviour; the lock, the runs and their budget stay as epics 3 and 4 built them.
 - Not here: portfolio access by key (INV-14), after epic-shared-portfolio.
 
 ## Verification
@@ -62,6 +62,7 @@ Verify: The owner adds the server to Claude Code with `claude mcp add --transpor
 
 - Decision: 2026-12-21, lead: crate `rmcp` 3.16.0 (crates.io, `cargo search` and `cargo info`, 2026-12-21), the official Rust SDK, features `server`, `macros` and `transport-streamable-http-server`; its streamable HTTP service is a tower service nested in the axum router. The former desktop application used 3.9 with `transport-io` (stdio).
 - Assumption: rmcp 3.16 builds against the workspace's axum and `http` versions; the builder checks it first and records the result here before any other work, falling back to the latest rmcp that does.
+- Decision: 2026-12-21, lead: every HTTP request to `/mcp` counts in the 60 a minute and is logged; the function logged is the JSON-RPC method, with the tool name for `tools/call`.
 - Assumption: the server runs the transport without long-lived sessions where rmcp allows it, so that a restart costs an agent only a new `initialize`.
 - Step for a person: the owner connects Claude Code from his own machine; builders test with an MCP client in the test suite, never with the owner's key.
 - Check beyond the criteria (high risk): a test sends each tool name of the list with a key of each level and proves that no tool reaches a writing `services` command other than the proposals.

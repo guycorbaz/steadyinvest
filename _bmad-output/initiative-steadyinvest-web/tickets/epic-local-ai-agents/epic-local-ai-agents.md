@@ -47,16 +47,16 @@ Members get argued proposals from the agent of their choice, see where each argu
 - **E07-REQ-05 — Key list:** The "Agent keys" page shall list each key with its name, member, creator, creation date, last use and state, active or revoked.
 - **E07-REQ-06 — Revoke:** WHEN an administrator revokes a key, the server shall record the revocation with that administrator and the moment.
 - **E07-REQ-07 — Revoked key:** IF a request carries a revoked key, THEN the server shall refuse it with `key_revoked`.
-- **E07-REQ-08 — No key:** IF a request to `/api/v1` or `/mcp` carries no key or an unknown key, THEN the server shall refuse it with `not_signed_in`.
+- **E07-REQ-08 — No key:** IF a request to `/api/v1` or `/mcp`, other than its OpenAPI description, carries no key or an unknown key, THEN the server shall refuse it with `not_signed_in`.
 - **E07-REQ-09 — Member's level:** The server shall give each request of a key the access level that its member holds at the moment of the request.
 - **E07-REQ-10 — Closed member:** IF a key's member is closed or holds a temporary password, THEN the server shall refuse the key's requests.
-- **E07-REQ-11 — Read and propose only:** The server shall allow a key only to read studies, notes and the method rules, and to propose, whatever its member's level.
+- **E07-REQ-11 — Read and propose only:** The server shall allow a key only "who am I", reading studies, notes, the method rules and its own proposals, and proposing, whatever its member's level.
 - **E07-REQ-12 — Read-only proposes nothing:** IF the member of a key holds the read-only level, THEN the server shall refuse the key's proposals with `not_allowed`.
 - **E07-REQ-13 — Web refuses keys:** IF a request to `/app` carries a key and no session, THEN the server shall answer it as not signed in.
 - **E07-REQ-14 — Agents refuse sessions:** IF a request to `/api/v1` or `/mcp` carries a session cookie and no key, THEN the server shall refuse it with `not_signed_in`.
-- **E07-REQ-15 — Other origin:** IF a request to `/api/v1` or `/mcp` carries an `Origin` header other than the public address, THEN the server shall refuse it.
+- **E07-REQ-15 — Other origin:** IF a request to `/api/v1` or `/mcp` carries an `Origin` header other than the public address, THEN the server shall refuse it with `other_address`.
 - **E07-REQ-16 — Pace:** IF a key sends more than 60 requests within one minute, THEN the server shall refuse each further request of that minute with `too_many_requests`.
-- **E07-REQ-17 — Request log:** The server shall record each request that carries a known key with the key, the function, the moment and the answer code.
+- **E07-REQ-17 — Request log:** The server shall record each request to `/api/v1` or `/mcp` with the function, the moment, the answer code and the key when it is known.
 - **E07-REQ-18 — Log shown:** The "Agent keys" page shall show the last 50 requests of each key.
 - **E07-REQ-19 — Nothing secret logged:** The server shall keep key values out of the database, the request log and the server's output, except the hash of E07-REQ-03.
 - **E07-REQ-20 — Who am I:** WHEN a key calls "who am I", the server shall answer with the key's name, its member's name and level, and the functions it may call.
@@ -94,7 +94,7 @@ Members get argued proposals from the agent of their choice, see where each argu
 
 - **E07-REQ-44 — Propose a candidate:** WHEN a key proposes a candidate with a symbol, a company name, an argument text and source links, the server shall store an open proposal with the key and the moment.
 - **E07-REQ-45 — No figure:** A candidate proposal shall hold no field other than the symbol, the company name, the argument text and the source links.
-- **E07-REQ-46 — Checked input:** IF the symbol is no provider symbol, the name is empty or above 200 characters, or the text is empty or above 4,000 characters, THEN the server shall refuse the proposal.
+- **E07-REQ-46 — Checked input:** IF the symbol is not in the provider's symbol format, the name is empty or above 200 characters, or the text is empty or above 4,000 characters, THEN the server shall refuse the proposal.
 - **E07-REQ-47 — Checked links:** IF a candidate carries more than 10 links, or a link that is not an `http` or `https` address, THEN the server shall refuse the proposal.
 - **E07-REQ-48 — No provider request:** The server shall send no EODHD request for a candidate proposal or for its acceptance.
 - **E07-REQ-49 — Open limit:** IF a key already holds 50 open proposals, THEN the server shall refuse its next proposal with `too_many_open_proposals`.
@@ -106,13 +106,14 @@ Members get argued proposals from the agent of their choice, see where each argu
 - **E07-REQ-55 — Neutral words:** The application's own words on the "Proposals" page shall state facts without buy or sell advice, in English and in French.
 - **E07-REQ-56 — Accept a candidate:** WHEN a studies member accepts a candidate, the server shall add its symbol to the watchlist with that member's name and the moment.
 - **E07-REQ-57 — Symbol alone:** IF an accepted symbol names no stored security, THEN the server shall store the security by its symbol alone, without the agent's company name.
-- **E07-REQ-58 — Next update:** WHEN a run reaches an accepted symbol, the server shall update and report it as any followed security, an unknown ticker included (E04-REQ-41, E04-REQ-47).
+- **E07-REQ-58 — Next update:** WHEN a run reaches a followed security that no fetch described, the server shall first request its description and statements, as "Fetch the company" does, under every rule of the runs.
 - **E07-REQ-59 — No study:** Accepting a candidate shall create no study.
 - **E07-REQ-60 — Reject:** WHEN a studies member rejects a proposal, the server shall record the rejection with that member and the moment.
 - **E07-REQ-61 — Decision shown:** The "Proposals" page shall show each decided proposal with its decision, its author and the date.
 - **E07-REQ-62 — Decided once:** IF a proposal is already decided, THEN the server shall refuse another decision with `already_decided`, naming its author.
 - **E07-REQ-63 — Levels:** IF a read-only member accepts or rejects a proposal, THEN the server shall refuse it with `not_allowed`.
 - **E07-REQ-64 — Agent reads outcomes:** WHEN a key asks for its proposals, the server shall answer with each one's state, the author of its decision and the date.
+- **E07-REQ-85 — Unknown symbol reported:** IF EODHD does not know an accepted symbol, THEN the run shall record it with the cause "unknown ticker" (E04-REQ-41, E04-REQ-47).
 
 ### Judgment proposals
 
@@ -138,7 +139,7 @@ Members get argued proposals from the agent of their choice, see where each argu
 - **E07-REQ-81 — Connection guide:** The administrator manual shall give the steps to connect Claude Code over HTTP with a bearer key, and Claude Desktop through a local bridge, marking what is unverified.
 - **E07-REQ-82 — Script example:** The administrator manual shall give a `curl` example that reads the studies and proposes a candidate.
 - **E07-REQ-83 — Proposals in the user manual:** The user manual shall explain the "Proposals" page, the label "Agent's text", accepting, rejecting, and the edit hand that accepting a judgment needs.
-- **E07-REQ-84 — Owner's trial:** WHEN the owner connects one agent through MCP and one script through the API, each shall submit a proposal that a member accepts or rejects.
+- **E07-REQ-84 — Owner's trial:** WHEN the owner follows the connection guide with one agent through MCP and one script through the API, the server shall record a proposal from each.
 
 ## Story Coverage Matrix
 
@@ -147,7 +148,7 @@ Members get argued proposals from the agent of their choice, see where each argu
 | **S1** | An administrator gives an agent its own key, and revokes it | E07-REQ-01 to 21 | INV-9, INV-11, INV-13 |
 | **S2** | An agent reads the studies and the method rules through the API | E07-REQ-22 to 36 | INV-1, INV-5, INV-13 |
 | **S3** | An agent connects through MCP and reads the same functions | E07-REQ-37 to 43 | INV-11, INV-13 |
-| **S4** | An agent proposes candidates, and members accept or reject them on the Proposals page | E07-REQ-44 to 64 | INV-1, INV-4, INV-8, INV-13 |
+| **S4** | An agent proposes candidates, and members accept or reject them on the Proposals page | E07-REQ-44 to 64, 85 | INV-1, INV-4, INV-8, INV-13 |
 | **S5** | An agent proposes a judgment value, and the editor accepts it under the lock | E07-REQ-65 to 76 | INV-1, INV-3, INV-4, INV-8, INV-13 |
 | **S6** | The manuals explain keys, the API and how to connect an agent | E07-REQ-77 to 84 | INV-8, INV-11 |
 
@@ -192,9 +193,11 @@ Members get argued proposals from the agent of their choice, see where each argu
 - Decision: 2026-12-21, lead (Sofia, without a human, on the owner's mandate): six thin stories in build order, each mergeable with main releasable: keys first (every later story needs the caller and the log), then the API reads, then MCP over the same functions (the transport risk isolated in one story), then candidates, then judgments (the INV-1 path last, on a proven surface), then the manuals and the owner's trial. The skill's default of one to three chunky stories was declined at the lead's request for thin stories.
 - Decision: 2026-12-21, lead: a key's rights are its member's level, capped to reading and proposing (E07-REQ-11); a key tied to an administrator administers nothing. This reads "that member's rights and no more" together with "no key can reach admin routes".
 - Decision: 2026-12-21, lead, owner to confirm: accepting or rejecting needs the studies level, because accepting a candidate follows a security (E03-REQ-11); read-only members see "Proposals" without buttons. The owner said "any member".
-- Decision: 2026-12-21, lead, owner to confirm: an accepted symbol never fetched is stored by its symbol alone; the next run brings its prices or reports it as an unknown ticker; its description and statements come from a member's "Fetch the company", as for any security. Today a security must exist before it is followed (`follow` refuses an unknown one).
+- Source conflict: owner decision 3 says that the next update fetches an accepted candidate's data and reports an unknown symbol; the runs of epic 4 take only securities with a quote currency, which only a fetch or a study gives (`securities_to_update` in the store), and `follow` refuses a security never stored. Found by the independent check of the slicing, 2026-12-21.
+- Decision: 2026-12-21, lead, owner to confirm, resolving the conflict by the owner's words: an accepted symbol never fetched is stored by its symbol alone and followed; a run first describes a followed security that no fetch described, with the request of "Fetch the company" (12 calls, in the budget and the paced line), then reads its split feed and prices; an unknown symbol gets the run cause "unknown ticker", then "not found" after seven runs (E07-REQ-58, E07-REQ-85). The job's role gains insertion into the profile table (AD-7, amended in story 4). Declined: a fetch at acceptance (a request at the agent's proposal) and a watchlist line asking a member to fetch (not "the next update").
 - Decision: 2026-12-21, lead, owner to confirm: an agent proposes only the eight numeric judgments; acceptance happens in the study under "Edit"; rejection needs no lock.
-- Decision: 2026-12-21, lead: limits of the architecture adopted as they stand: 60 requests a minute and 50 open proposals for each key.
+- Decision: 2026-12-21, lead: limits of the architecture adopted as they stand: 60 requests a minute and 50 open proposals for each key. Every request to `/api/v1` and `/mcp` is logged, with the key when it is known; the OpenAPI description alone needs no key (E07-REQ-08).
+- Decision: 2026-12-21, lead: E07-REQ-85 was added after the independent check; numbers are never reused, so it follows E07-REQ-84 and belongs to story 4.
 - Decision: 2026-12-21, lead: the method rules that an agent reads are the method version and an English rules text kept in the repository, checked against the engine's version at every build.
 - Decision: 2026-12-21, lead: MCP crate `rmcp` 3.16.0 (crates.io on 2026-12-21, read with `cargo search` and `cargo info`), features `server`, `macros`, `transport-streamable-http-server`; its streamable HTTP service is a tower service nested in the axum router beside `/api/v1`. API description: `utoipa` (architecture, Stack). Unverified until story 3 builds it: compatibility with the workspace's axum and `http` versions.
 - Decision: 2026-12-21, lead, client connection: Claude Code adds an HTTP server with `--transport http` and `--header "Authorization: Bearer ..."`, and expands `${VAR}` in a remote server's headers (documented). Whether it accepts a plain `http://` LAN address is not documented: unverified until the owner's trial. Claude Desktop's custom connectors are reached from Anthropic's cloud on port 443 and cannot reach a private network (documented); the route proposed is the local stdio bridge `mcp-remote` with `--header` and `--allow-http`, unverified.

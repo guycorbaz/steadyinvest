@@ -27,16 +27,16 @@ An administrator creates a key for an agent on a new "Agent keys" page, tied to 
 - **E07-REQ-05 — Key list:** The "Agent keys" page shall list each key with its name, member, creator, creation date, last use and state, active or revoked.
 - **E07-REQ-06 — Revoke:** WHEN an administrator revokes a key, the server shall record the revocation with that administrator and the moment.
 - **E07-REQ-07 — Revoked key:** IF a request carries a revoked key, THEN the server shall refuse it with `key_revoked`.
-- **E07-REQ-08 — No key:** IF a request to `/api/v1` or `/mcp` carries no key or an unknown key, THEN the server shall refuse it with `not_signed_in`.
+- **E07-REQ-08 — No key:** IF a request to `/api/v1` or `/mcp`, other than its OpenAPI description, carries no key or an unknown key, THEN the server shall refuse it with `not_signed_in`.
 - **E07-REQ-09 — Member's level:** The server shall give each request of a key the access level that its member holds at the moment of the request.
 - **E07-REQ-10 — Closed member:** IF a key's member is closed or holds a temporary password, THEN the server shall refuse the key's requests.
-- **E07-REQ-11 — Read and propose only:** The server shall allow a key only to read studies, notes and the method rules, and to propose, whatever its member's level.
+- **E07-REQ-11 — Read and propose only:** The server shall allow a key only "who am I", reading studies, notes, the method rules and its own proposals, and proposing, whatever its member's level.
 - **E07-REQ-12 — Read-only proposes nothing:** IF the member of a key holds the read-only level, THEN the server shall refuse the key's proposals with `not_allowed`.
 - **E07-REQ-13 — Web refuses keys:** IF a request to `/app` carries a key and no session, THEN the server shall answer it as not signed in.
 - **E07-REQ-14 — Agents refuse sessions:** IF a request to `/api/v1` or `/mcp` carries a session cookie and no key, THEN the server shall refuse it with `not_signed_in`.
-- **E07-REQ-15 — Other origin:** IF a request to `/api/v1` or `/mcp` carries an `Origin` header other than the public address, THEN the server shall refuse it.
+- **E07-REQ-15 — Other origin:** IF a request to `/api/v1` or `/mcp` carries an `Origin` header other than the public address, THEN the server shall refuse it with `other_address`.
 - **E07-REQ-16 — Pace:** IF a key sends more than 60 requests within one minute, THEN the server shall refuse each further request of that minute with `too_many_requests`.
-- **E07-REQ-17 — Request log:** The server shall record each request that carries a known key with the key, the function, the moment and the answer code.
+- **E07-REQ-17 — Request log:** The server shall record each request to `/api/v1` or `/mcp` with the function, the moment, the answer code and the key when it is known.
 - **E07-REQ-18 — Log shown:** The "Agent keys" page shall show the last 50 requests of each key.
 - **E07-REQ-19 — Nothing secret logged:** The server shall keep key values out of the database, the request log and the server's output, except the hash of E07-REQ-03.
 - **E07-REQ-20 — Who am I:** WHEN a key calls "who am I", the server shall answer with the key's name, its member's name and level, and the functions it may call.
@@ -45,7 +45,7 @@ An administrator creates a key for an agent on a new "Agent keys" page, tied to 
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-9` (Secrets), `INV-11` (Private network), `INV-13` (Same rights for agents)
-- Must not change: the web application's commands under `/app`, the lock, the runs and their budget (epics 3 and 4).
+- Must not change: the existing commands under `/app` keep their behaviour; the lock, the runs and their budget stay as epics 3 and 4 built them.
 - Not here: portfolio access by key (INV-14), after epic-shared-portfolio.
 
 ## Verification
@@ -59,11 +59,11 @@ An administrator creates a key for an agent on a new "Agent keys" page, tied to 
 | E07-REQ-08 | No `Authorization` header; a wrong key | Refused `not_signed_in` | Negative test |
 | E07-REQ-09, 10 | Member moved from studies to read-only; member closed; temporary password | Next request has the new level; closed or temporary: refused | Automated test |
 | E07-REQ-11 | Key of an administrator calls each administrator command through `/api/v1` | No such route; every administrator command unreachable by a key | Negative test |
-| E07-REQ-12 | Key of a read-only member proposes (stub route until story 4) | Refused `not_allowed`; nothing stored | Negative test |
+| E07-REQ-12 | Permission test: a read-only member's key against the proposing permissions; no route yet | Not allowed (end to end in stories 4 and 5) | Automated test at the permission level |
 | E07-REQ-13, 14 | Key sent to `/app/studies`; session cookie sent to `/api/v1` | Not signed in on both | Negative test |
 | E07-REQ-15 | Request with `Origin: http://evil.example` | Refused | Negative test |
 | E07-REQ-16 | 61 requests in one minute, set clock | 61st refused `too_many_requests`; next minute served | Automated test, set clock |
-| E07-REQ-17, 18 | Three requests, one refused | Three log lines with function, moment, code; page shows them | Automated test; browser test |
+| E07-REQ-17, 18 | Three requests, one refused; one request with an unknown key | Four log lines with function, moment, code, the known key on three; page shows them | Automated test; browser test |
 | E07-REQ-19 | Grep of logs, database dump and request log after a key's use | No key value anywhere | Automated test |
 | E07-REQ-20 | "who am I" with a studies member's key | Key name, member, level, functions listed | Automated test |
 | E07-REQ-21 | Studies member opens "Agent keys" and its commands | Refused `not_allowed`; no link in the bar | Negative test; browser test |

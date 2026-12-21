@@ -3,7 +3,7 @@ id: 4
 type: story
 title: "An agent proposes candidates, and members accept or reject them on the Proposals page"
 parent: epic-local-ai-agents
-covers: [E07-REQ-44, E07-REQ-45, E07-REQ-46, E07-REQ-47, E07-REQ-48, E07-REQ-49, E07-REQ-50, E07-REQ-51, E07-REQ-52, E07-REQ-53, E07-REQ-54, E07-REQ-55, E07-REQ-56, E07-REQ-57, E07-REQ-58, E07-REQ-59, E07-REQ-60, E07-REQ-61, E07-REQ-62, E07-REQ-63, E07-REQ-64]
+covers: [E07-REQ-44, E07-REQ-45, E07-REQ-46, E07-REQ-47, E07-REQ-48, E07-REQ-49, E07-REQ-50, E07-REQ-51, E07-REQ-52, E07-REQ-53, E07-REQ-54, E07-REQ-55, E07-REQ-56, E07-REQ-57, E07-REQ-58, E07-REQ-59, E07-REQ-60, E07-REQ-61, E07-REQ-62, E07-REQ-63, E07-REQ-64, E07-REQ-85]
 invariants: [INV-1, INV-4, INV-8, INV-13]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md, _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md]
 after: [3]
@@ -22,7 +22,7 @@ An agent proposes a candidate security with a symbol, the company name, its argu
 
 - **E07-REQ-44 — Propose a candidate:** WHEN a key proposes a candidate with a symbol, a company name, an argument text and source links, the server shall store an open proposal with the key and the moment.
 - **E07-REQ-45 — No figure:** A candidate proposal shall hold no field other than the symbol, the company name, the argument text and the source links.
-- **E07-REQ-46 — Checked input:** IF the symbol is no provider symbol, the name is empty or above 200 characters, or the text is empty or above 4,000 characters, THEN the server shall refuse the proposal.
+- **E07-REQ-46 — Checked input:** IF the symbol is not in the provider's symbol format, the name is empty or above 200 characters, or the text is empty or above 4,000 characters, THEN the server shall refuse the proposal.
 - **E07-REQ-47 — Checked links:** IF a candidate carries more than 10 links, or a link that is not an `http` or `https` address, THEN the server shall refuse the proposal.
 - **E07-REQ-48 — No provider request:** The server shall send no EODHD request for a candidate proposal or for its acceptance.
 - **E07-REQ-49 — Open limit:** IF a key already holds 50 open proposals, THEN the server shall refuse its next proposal with `too_many_open_proposals`.
@@ -34,18 +34,19 @@ An agent proposes a candidate security with a symbol, the company name, its argu
 - **E07-REQ-55 — Neutral words:** The application's own words on the "Proposals" page shall state facts without buy or sell advice, in English and in French.
 - **E07-REQ-56 — Accept a candidate:** WHEN a studies member accepts a candidate, the server shall add its symbol to the watchlist with that member's name and the moment.
 - **E07-REQ-57 — Symbol alone:** IF an accepted symbol names no stored security, THEN the server shall store the security by its symbol alone, without the agent's company name.
-- **E07-REQ-58 — Next update:** WHEN a run reaches an accepted symbol, the server shall update and report it as any followed security, an unknown ticker included (E04-REQ-41, E04-REQ-47).
+- **E07-REQ-58 — Next update:** WHEN a run reaches a followed security that no fetch described, the server shall first request its description and statements, as "Fetch the company" does, under every rule of the runs.
 - **E07-REQ-59 — No study:** Accepting a candidate shall create no study.
 - **E07-REQ-60 — Reject:** WHEN a studies member rejects a proposal, the server shall record the rejection with that member and the moment.
 - **E07-REQ-61 — Decision shown:** The "Proposals" page shall show each decided proposal with its decision, its author and the date.
 - **E07-REQ-62 — Decided once:** IF a proposal is already decided, THEN the server shall refuse another decision with `already_decided`, naming its author.
 - **E07-REQ-63 — Levels:** IF a read-only member accepts or rejects a proposal, THEN the server shall refuse it with `not_allowed`.
 - **E07-REQ-64 — Agent reads outcomes:** WHEN a key asks for its proposals, the server shall answer with each one's state, the author of its decision and the date.
+- **E07-REQ-85 — Unknown symbol reported:** IF EODHD does not know an accepted symbol, THEN the run shall record it with the cause "unknown ticker" (E04-REQ-41, E04-REQ-47).
 
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-1` (Judgments are human), `INV-4` (Nothing erased), `INV-8` (Neutral wording), `INV-13` (Same rights for agents)
-- Must not change: the web application's commands under `/app`, the lock, the runs and their budget (epics 3 and 4).
+- Must not change: the existing commands under `/app` keep their behaviour; the runs keep every rule of epic 4 and gain only the description of a followed security that no fetch described (E07-REQ-58).
 - Not here: portfolio access by key (INV-14), after epic-shared-portfolio.
 
 ## Verification
@@ -62,7 +63,9 @@ An agent proposes a candidate security with a symbol, the company name, its argu
 | E07-REQ-54 | Click a source link | New tab, `rel` holds `noopener noreferrer` | Browser test |
 | E07-REQ-55 | Page texts, both languages | Catalogue wording test passes; no advice wording | Automated test (catalogue) |
 | E07-REQ-56, 57, 59 | Studies member accepts `NEWCO.US`, never fetched | On the watchlist with member and moment; security stored by symbol; no study | Automated test; browser test |
-| E07-REQ-58 | Run after accepting a symbol unknown to the stand-in | The run reports it with the cause "unknown ticker" | Automated test, stand-in |
+| E07-REQ-58 | Run after accepting `NEWCO.US`, known to the stand-in | Description and statements requested once (12 calls counted), then split feed and prices; the security is described | Automated test, stand-in |
+| E07-REQ-85 | Run after accepting a symbol unknown to the stand-in; seven runs | "unknown ticker" in the run log; "not found" after seven runs | Automated test, stand-in |
+| E07-REQ-44, 12 | Key of a read-only member proposes a candidate | Refused `not_allowed`; nothing stored | Negative test |
 | E07-REQ-60, 61 | Reject a proposal | Rejection recorded; page shows decision, author, date | Automated test; browser test |
 | E07-REQ-62 | Two members decide the same proposal | Second refused `already_decided` with the first author | Negative test |
 | E07-REQ-63 | Read-only member calls accept and reject | Refused `not_allowed` | Negative test |
@@ -84,7 +87,9 @@ Verify: The owner's script proposes `ROG.SW` with a text and a link; the owner a
 ## Notes
 
 - Decision: 2026-12-21, lead on the owner's behalf (owner to confirm): "any member may accept or reject" is read as any member whose level allows the change: accepting a candidate follows a security, which needs the studies level (E03-REQ-11), so read-only members see the page without buttons, as on every screen.
-- Decision: 2026-12-21, lead on the owner's behalf (owner to confirm): an accepted symbol never fetched is stored by its symbol alone, as a security whose figures are typed by hand; the next run brings its split feed and prices or reports it unknown. Its description and statements come, as for any security, from a member's "Fetch the company". The agent's company name stays in the proposal.
+- Source conflict: owner decision 3 (2026-12-21) says that the next update fetches the data of an accepted candidate and reports an unknown symbol; the runs of epic 4 take only securities with a quote currency, which only a fetch or a study gives (`securities_to_update`), so a symbol stored alone would never be updated.
+- Decision: 2026-12-21, lead on the owner's behalf (owner to confirm), resolving the conflict by the owner's own words: a run describes a followed security that no fetch described, with the same request as "Fetch the company" (12 calls, counted in the budget, paced in the line), before its split feed and prices; an unknown symbol gets the run cause "unknown ticker" and, after seven runs, "not found" (E04-REQ-47). It is a run started by the schedule or a member, never a request on the agent's behalf. The job's role then also inserts into the profile table (AD-7 amended by this story). Declined: a fetch at acceptance (an EODHD request at the agent's proposal, against decision 3), and a watchlist line asking for "Fetch the company" (not "the next update").
+- Decision: 2026-12-21, lead: the agent's company name stays in the proposal; the security takes the name of its description.
 - Decision: 2026-12-21, lead: a candidate for a symbol already followed or studied is stored and accepted like another; accepting it changes nothing on the watchlist and the page says it is already there.
 - Decision: 2026-12-21, lead: no UX pass with Sally before this story; the page follows the patterns of the built lists (rows, cards below 640 px, buttons of story 4.10) and the owner reviews it in story 6.
 - Check beyond the criteria (high risk): a fuzz test of the proposal body proves that no numeric field and no markup ever reaches the watchlist or a study.
