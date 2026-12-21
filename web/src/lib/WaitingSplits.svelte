@@ -144,15 +144,24 @@
 		const text =
 			question.kind === 'reject'
 				? t('split-rejected', names)
-				: t(split.state === 'unlisted' ? 'split-kept' : 'split-confirmed', names);
+				: t(keeps(question.question) ? 'split-kept' : 'split-confirmed', names);
 		await sayAndRead(text);
 	}
 
-	/** What the confirmation does, in plain words. */
+	/** "Keep": an entry no longer listed whose figures rest on it already, so that nothing moves.
+	 * What rescales is a confirmation, listed or not (review of #335). */
+	const keeps = (question: server.SplitQuestion) => !question.rescales && !question.listed;
+
+	/** A split no longer listed that the stored figures rest on: "Keep", which moves nothing.
+	 * Before the question is read, its state says it. */
+	const keepable = (split: server.OpenSplit) => split.state === 'unlisted' && split.in_use;
+
+	/** What the confirmation does, in plain words; what rescales is read first. */
 	function consequences(question: server.SplitQuestion): string[] {
-		if (!question.listed) return [t('split-keep-explanation')];
+		if (keeps(question)) return [t('split-keep-explanation')];
 		if (!question.rescales) return [t('split-confirm-replaces')];
-		const lines = [t('split-confirm-fetch'), t('split-confirm-explanation')];
+		const lines = question.listed ? [] : [t('split-confirm-unlisted')];
+		lines.push(t('split-confirm-fetch'), t('split-confirm-explanation'));
 		if (question.study === null) lines.push(t('split-confirm-no-study'));
 		return lines;
 	}
@@ -178,12 +187,9 @@
 			<button
 				type="button"
 				class="{button} max-sm:hidden"
-				aria-label={t(
-					split.state === 'unlisted' ? 'split-keep-of' : 'split-confirm-of',
-					splitNames(split)
-				)}
+				aria-label={t(keepable(split) ? 'split-keep-of' : 'split-confirm-of', splitNames(split))}
 				onclick={() => askConfirm(split)}
-				>{t(split.state === 'unlisted' ? 'split-keep' : 'split-confirm')}</button
+				>{t(keepable(split) ? 'split-keep' : 'split-confirm')}</button
 			>
 			{#if !split.in_use}
 				<button
@@ -219,11 +225,11 @@
 		{:else}
 			{@const question = asking.question}
 			<p id="{id}-title" class="font-semibold">
-				{t(question.listed ? 'split-confirm-title' : 'split-keep-title', names)}
+				{t(keeps(question) ? 'split-keep-title' : 'split-confirm-title', names)}
 			</p>
 			<div id="{id}-text" class="mt-2 space-y-2">
 				{#each consequences(question) as line (line)}<p>{line}</p>{/each}
-				<p>{t('split-confirm-final')}</p>
+				<p>{t(keeps(question) ? 'split-keep-final' : 'split-confirm-final')}</p>
 			</div>
 			{#if question.values.length > 0}
 				<!-- E04-REQ-85 — each per-share value before and after, in the member's format. -->
@@ -269,7 +275,7 @@
 				onclick={decide}
 				>{asking.kind === 'reject'
 					? t('split-reject')
-					: t(asking.question.listed ? 'split-confirm' : 'split-keep')}</button
+					: t(keeps(asking.question) ? 'split-keep' : 'split-confirm')}</button
 			>
 		</div>
 	</dialog>

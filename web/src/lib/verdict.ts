@@ -339,6 +339,11 @@ export function splitRefusalText(refusal: Refusal): string {
 		const figure = perShareName({ name: String(refusal.params.figure ?? ''), year: null });
 		return t('error-split-figure-missing', { figure, year: String(refusal.params.year ?? '') });
 	}
+	// In the question of a split, what to do next (review of #335).
+	if (refusal.code === 'study_locked') {
+		return t('split-error-study-locked', { name: String(refusal.params.name ?? '') });
+	}
+	if (refusal.code === 'stale_version') return t('split-error-stale-version');
 	return refusal.text();
 }
 
