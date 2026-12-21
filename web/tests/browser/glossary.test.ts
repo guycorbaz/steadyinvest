@@ -52,8 +52,8 @@ test('a member goes from a help bubble to its term in the glossary', async ({ pa
 	await expectSoundPage(page);
 	// Tab out of the link: the bubble closes.
 	await page.keyboard.press('Tab');
-	await expect(link).not.toBeFocused();
 	await expect(bubble).toBeHidden();
+	expect(await page.evaluate(() => document.activeElement?.closest('[data-help-bubble]') ?? null)).toBeNull();
 	await help.focus();
 	await page.keyboard.press('Tab');
 	await expect(link).toBeFocused();
