@@ -11,6 +11,7 @@ import type {
 	Position,
 	Proposal,
 	Ratio,
+	Refusal,
 	Study,
 	UpdateFailure,
 	Verdict
@@ -305,6 +306,46 @@ export const splitNames = (split: {
 	date: shortDay(split.date),
 	symbol: split.symbol ?? ''
 });
+
+/** E04-REQ-85 — the name of a per-share value that a split moves: a judgment, or a typed figure
+ * with its year. */
+export function perShareName(value: { name: string; year: number | null }): string {
+	const names: Record<string, string> = {
+		estimated_high_eps: 'study-j-estimated-high-eps',
+		estimated_low_eps: 'study-j-estimated-low-eps',
+		recent_severe_low: 'study-j-recent-severe-low',
+		present_full_year_dividend: 'study-j-present-full-year-dividend',
+		eps: 'study-kind-eps',
+		high_price: 'study-kind-high-price',
+		low_price: 'study-kind-low-price',
+		dividend_per_share: 'study-kind-dividend',
+		book_value_per_share: 'study-kind-book-value'
+	};
+	const name = names[value.name] ? t(names[value.name]!) : value.name;
+	return value.year === null ? name : `${name} ${value.year}`;
+}
+
+/** A refusal about a split, its date in the member's format and its figure named. */
+export function splitRefusalText(refusal: Refusal): string {
+	if (refusal.code === 'split_beside_another') {
+		const date = String(refusal.params.date ?? '');
+		const [n = '', o = ''] = String(refusal.params.ratio ?? '').split(':');
+		return t('error-split-beside-another', {
+			date: shortDay(date),
+			ratio: `${amount(n)}:${amount(o)}`
+		});
+	}
+	if (refusal.code === 'split_figure_missing') {
+		const figure = perShareName({ name: String(refusal.params.figure ?? ''), year: null });
+		return t('error-split-figure-missing', { figure, year: String(refusal.params.year ?? '') });
+	}
+	// In the question of a split, what to do next (review of #335).
+	if (refusal.code === 'study_locked') {
+		return t('split-error-study-locked', { name: String(refusal.params.name ?? '') });
+	}
+	if (refusal.code === 'stale_version') return t('split-error-stale-version');
+	return refusal.text();
+}
 
 /** E04-REQ-29 — what a split to decide suspends, or that it is only announced. */
 export function splitText(split: OpenSplit): string {

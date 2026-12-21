@@ -479,6 +479,19 @@ impl Services {
         version: i32,
         entry: &Entry,
     ) -> Result<StudyView, Refusal> {
+        // A large future: on the heap, so that a debug build keeps room on the stack of the thread
+        // that awaits it (a test overflowed its 2 MB in CI, review of #335).
+        Box::pin(self.enter_unboxed(caller, id, token, version, entry)).await
+    }
+
+    async fn enter_unboxed(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+        token: Uuid,
+        version: i32,
+        entry: &Entry,
+    ) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?;
         let (stored, _) = self.stored_study(id).await?;
         self.holds(&stored, member.id, token, version)?;
@@ -574,7 +587,8 @@ impl Services {
     }
 
     /// Restore the state before the caller's latest entry of this editing session that is not
-    /// undone, as a new revision (E03-REQ-67). A typed price is a fact and stays.
+    /// undone, as a new revision (E03-REQ-67). A typed price is a fact and stays. A split
+    /// confirmed in the session ends what can be undone.
     pub async fn undo(
         &self,
         caller: &Caller,
@@ -597,6 +611,14 @@ impl Services {
                     && !undone.contains(&r.number)
             })
             .ok_or(Refusal::NothingToUndo)?;
+        // A confirmed split is not taken back, nor anything before it: the state before it is on
+        // the old shares, and the split stays confirmed for its security (story 8).
+        if revisions
+            .iter()
+            .any(|r| r.kind == "split" && r.number > last.number)
+        {
+            return Err(Refusal::NothingToUndo);
+        }
         let before = self
             .store
             .revision_state(id, last.number - 1)
@@ -860,9 +882,11 @@ impl Services {
             Entry::Apply { figure, year, fact } | Entry::Decline { figure, year, fact } => {
                 let kind = yearly(figure, *year)?;
                 let reviewing = reviewing.ok_or(Refusal::InvalidEntry)?;
-                // Per-share figures of two share bases never meet: the split is decided first
-                // (story 8).
-                if reviewing.suspended {
+                // Per-share figures of two share bases never meet: the split is decided before a
+                // value is applied (story 8). A decline brings nothing in: it is open, so that a
+                // value on the old shares can leave the way before the split is confirmed (review
+                // of #335, `split_review_first`).
+                if reviewing.suspended && matches!(entry, Entry::Apply { .. }) {
                     return Err(Refusal::SplitWaiting);
                 }
                 let line = reviewing

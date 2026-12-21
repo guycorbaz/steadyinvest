@@ -8,11 +8,14 @@
 // "under review", and validation lists the review until each judgment is confirmed; the focus
 // never falls to the page, and the history names each step, in both languages (E04-REQ-72 to 79,
 // 81, 83).
+// Before that, a run from another tab makes a line wait no more (`not_waiting`), and a split
+// listed after the first feed disables Apply, with the reason, until Anna rejects it; Decline stays open.
 // The study of RVW.SW stays, as every study does: no later test reads it. The statements go back
-// to once a week, RVW.SW leaves the watchlist, the stand-in serves its first statements again, the
-// lock ends and Anna reads French after the test, whether it passed or not.
+// to once a week, RVW.SW leaves the watchlist, the stand-in serves its first statements and an
+// empty split feed again, Iris's browser closes, the lock ends and Anna reads French after the
+// test, whether it passed or not.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
 
 test.skip(
@@ -24,17 +27,18 @@ const statementsFile = () => `${process.env.EODHD_ANSWERS}/fundamentals/RVW.SW`;
 /** The statements of RVW.SW as the stand-in serves them before the test. */
 let served = '';
 
-/** The statements of RVW.SW with the year 2026 added, constructed as the earlier years. */
-function publish2026() {
+/** The statements of RVW.SW with the year 2026 added, constructed as the earlier years, and its
+ * sales as given. */
+function publish2026(sales = '11800') {
 	const file = statementsFile();
-	served = readFileSync(file, 'utf8');
+	if (served === '') served = readFileSync(file, 'utf8');
 	const company = JSON.parse(served);
 	const end = '2026-12-31';
 	const financials = company.Financials;
 	financials.Income_Statement.yearly[end] = {
 		date: end,
 		currency_symbol: 'CHF',
-		totalRevenue: '11800',
+		totalRevenue: sales,
 		incomeBeforeTax: '1410',
 		netIncome: '1050'
 	};
@@ -66,10 +70,29 @@ async function saving(page: Page, action: () => Promise<void>) {
 }
 
 let study = '';
+/** The browser of Iris, closed after the test whatever happened. */
+let irisContext: BrowserContext | null = null;
+/** The split feed of RVW.SW that the next request of the server reads. */
+const serveSplits = (entries: { date: string; split: string }[]) =>
+	writeFileSync(`${process.env.EODHD_ANSWERS}/splits/RVW.SW`, JSON.stringify(entries));
+
+/** A run of RVW.SW from another tab of the same member, to its end. */
+async function updateElsewhere(page: Page) {
+	const other = await page.context().newPage();
+	failOnErrors(other);
+	await other.goto('/watchlist');
+	await other.getByRole('button', { name: 'Mettre à jour RVW.SW' }).click();
+	await expect(other.getByText('RVW.SW est mis à jour.')).toBeVisible({ timeout: 60_000 });
+	await other.close();
+}
 
 // Whatever happened, the later tests meet what they met before.
 test.afterEach(async ({ browser }) => {
+	await irisContext?.close();
+	irisContext = null;
 	if (served !== '') writeFileSync(statementsFile(), served);
+	served = '';
+	if (process.env.EODHD_ANSWERS) serveSplits([]);
 	const page = await browser.newPage();
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
@@ -155,7 +178,8 @@ test('a member applies the new data line by line and confirms each judgment', as
 	const before = await ratio.textContent();
 
 	// E04-REQ-72 — a read-only member reads the lines, without a button.
-	const iris = await (await browser.newContext()).newPage();
+	irisContext = await browser.newContext();
+	const iris = await irisContext.newPage();
 	failOnErrors(iris);
 	await iris.goto('/');
 	await signIn(iris, 'Iris', PASSWORD);
@@ -165,7 +189,6 @@ test('a member applies the new data line by line and confirms each judgment', as
 	await irisBand.getByRole('button', { name: /^(Review|Examiner)$/ }).click();
 	await expect(irisBand.locator('[data-line]').first()).toBeVisible();
 	await expect(irisBand.locator('[data-apply]')).toHaveCount(0);
-	await iris.context().close();
 
 	// E04-REQ-72 — on a phone, the lines are for reading, even under the lock.
 	await page.getByRole('button', { name: 'Modifier', exact: true }).click();
@@ -175,6 +198,37 @@ test('a member applies the new data line by line and confirms each judgment', as
 	await expect(band.getByRole('row', { name: /^Ventes 2026/ })).toBeVisible();
 	await expect(band.getByRole('button', { name: /^(Appliquer|Écarter)/ })).toHaveCount(0);
 	await page.setViewportSize({ width: 1280, height: 900 });
+
+	// A value that no longer waits (`not_waiting`): a run from another tab brings other sales for
+	// 2026 while this page shows the earlier ones. The page reads the study again and the focus
+	// goes to the first line, never to the page.
+	publish2026('11900');
+	await updateElsewhere(page);
+	await band.getByRole('button', { name: 'Appliquer Ventes 2026' }).click();
+	await expect(page.getByText(/^Non enregistré — Cette valeur n'attend plus/)).toBeVisible();
+	await expect(band.locator('[data-apply]').first()).toBeFocused();
+
+	// While a split waits, Apply stays in the tab order, disabled, with the reason beside it;
+	// Decline, which brings nothing in, stays open (review of #335); once the split is rejected,
+	// Apply applies again. The split, constructed, is listed after the first feed, so it waits.
+	serveSplits([{ date: '2025-06-02', split: '2.000000/1.000000' }]);
+	await updateElsewhere(page);
+	const suspended = band.locator('[data-suspended]');
+	const reason = /^Un split de ce titre attend une décision\./;
+	await expect(suspended).toHaveText(reason, { timeout: 15_000 });
+	const applying = band.getByRole('button', { name: /^Appliquer / }).first();
+	await expect(applying).toHaveAttribute('aria-disabled', 'true');
+	await expect(applying).toHaveAttribute('aria-describedby', 'new-data-suspended');
+	await expect(applying).toHaveAccessibleDescription(reason);
+	await expect(band.getByRole('button', { name: /^Écarter / }).first()).not.toHaveAttribute(
+		'aria-disabled'
+	);
+	await page
+		.getByRole('button', { name: /^Rejeter le split 2:1 du 02\.06\.2025, RVW\.SW/ })
+		.click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Rejeter' }).click();
+	await expect(suspended).toHaveCount(0);
+	await expect(band.locator('[data-apply]').first()).toHaveAttribute('aria-disabled', 'false');
 
 	const lines = band.locator('[data-line]');
 	const count = await lines.count();

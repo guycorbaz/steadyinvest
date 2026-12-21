@@ -200,10 +200,34 @@ export type OpenSplit = {
 	state: 'announced' | 'waiting' | 'unlisted';
 	/** It rebases the yearly highs and lows until a member decides. */
 	in_use: boolean;
+	/** "Keep": no longer listed and in use, so that nothing moves (the server's rule). */
+	keeps: boolean;
 };
 /** E04-REQ-32 */
 export const rejectSplit = (id: string) =>
 	ask<void>('POST', `splits/${encodeURIComponent(id)}/rejection`);
+/** E04-REQ-85 — what confirming a split does: each per-share judgment (by its field) and typed
+ * figure (by its kind and year) of the study, before and after, as exact decimals in text. */
+export type SplitQuestion = {
+	id: string;
+	symbol: string;
+	study: string | null;
+	date: string;
+	new_shares: string;
+	old_shares: string;
+	/** `false`: "keep" of an entry no longer listed. */
+	listed: boolean;
+	/** `false`: the figures are on the new shares already, nothing is fetched nor divided. */
+	rescales: boolean;
+	/** "Keep", the rule of the line: no longer listed and in use. */
+	keeps: boolean;
+	values: { name: string; year: number | null; before: string; after: string }[];
+};
+export const readSplitQuestion = (id: string) =>
+	ask<SplitQuestion>('GET', `splits/${encodeURIComponent(id)}/confirmation`);
+/** E04-REQ-84 — confirm a waiting split, or keep one no longer listed. */
+export const confirmSplit = (id: string) =>
+	ask<void>('POST', `splits/${encodeURIComponent(id)}/confirmation`);
 export const readRuns = () => ask<RunState>('GET', 'provider/runs');
 /** Starts a run and answers at once with its identifier. */
 export const startRun = () => ask<{ id: string }>('POST', 'provider/runs');
@@ -339,7 +363,8 @@ export type FactRevision = {
 /** A fact cell: `value` rounded for display, `exact` as stored. */
 export type FactCell = FactRevision & {
 	exact: string;
-	source: 'provider' | 'typed';
+	/** `rescaled`: the exact rescale of an accepted value, made by a confirmed split. */
+	source: 'provider' | 'typed' | 'rescaled';
 	provider: string;
 	/** Untagged until a member checks it (E03-REQ-39). */
 	tag: 'to_review' | 'validated' | null;
@@ -811,7 +836,7 @@ export type HistoryItem =
 	| {
 			type: 'revision';
 			number: number;
-			kind: 'created' | 'entry' | 'undo' | 'validation';
+			kind: 'created' | 'entry' | 'undo' | 'validation' | 'split';
 			/** `judgment:judged_avg_high_pe`, `fact:sales:2024`, `tag:sales:2024`, `price`… */
 			target: string | null;
 			undoes: number | null;

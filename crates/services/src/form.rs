@@ -39,12 +39,13 @@ fn field_of(kind: &str) -> DisplayField {
     }
 }
 
-/// `provider` for a fetched fact, `typed` for one a member typed (E03-REQ-23).
+/// `provider` for a fetched fact, `typed` for one a member typed (E03-REQ-23), `rescaled` for the
+/// exact rescale of an accepted value that a confirmed split made (review of #335).
 fn source(fact: &Fact) -> &'static str {
-    if fact.provider == "member" {
-        "typed"
-    } else {
-        "provider"
+    match fact.provider.as_str() {
+        "member" => "typed",
+        steadyinvest_store::SPLIT_RESCALE => "rescaled",
+        _ => "provider",
     }
 }
 

@@ -366,6 +366,18 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             studies,
         ),
         (
+            "GET",
+            app(&format!("splits/{member}/confirmation")),
+            json!({}),
+            studies,
+        ),
+        (
+            "POST",
+            app(&format!("splits/{member}/confirmation")),
+            json!({}),
+            studies,
+        ),
+        (
             "PUT",
             app("number-format"),
             json!({ "number_format": "space" }),

@@ -14,6 +14,7 @@ mod new_data;
 mod notes;
 mod pdf;
 mod provider;
+mod rescale;
 mod review;
 mod schedule;
 mod secret;
@@ -41,9 +42,12 @@ pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
+pub use rescale::{PER_SHARE_JUDGMENTS, PER_SHARE_KINDS, rescale};
 pub use review::{Review, used_judgments};
 pub use schedule::{SUGGESTED_TIME, ScheduleView};
-pub use splits::{PriceAlerts, open_splits_json};
+pub use splits::{
+    PriceAlerts, RescaledValue, SplitQuestion, open_splits_json, split_question_json,
+};
 pub use steadyinvest_ingestion::adapters::eodhd::EODHD_ADDRESS;
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
@@ -165,6 +169,21 @@ pub enum Refusal {
     /// `new:old`.
     #[error("another split of the same ratio is in use")]
     SplitBesideAnother { date: String, ratio: String },
+    /// The latest year that the study uses has the same EPS in the fetched statements: the
+    /// provider has not divided its per-share figures by the split yet (E04-REQ-88).
+    #[error("the provider has not restated the figures yet")]
+    SplitNotRestated,
+    /// A value waits beside a per-share figure that the study uses: it is reviewed first (review
+    /// of #335).
+    #[error("new data of the study waits: review it first")]
+    SplitReviewFirst,
+    /// A per-share figure that the study takes from the provider is not in the fetched statements:
+    /// it would stay on the old shares (story 8).
+    #[error("a figure in use is missing from the statements")]
+    SplitFigureMissing { figure: &'static str, year: i32 },
+    /// The splits of the security changed between the question and the confirmation.
+    #[error("the splits of the security changed")]
+    SplitChanged,
     #[error("the data provider does not answer")]
     ProviderUnreachable,
     /// The fetches of other members came first, and the limit of a request passed in line.

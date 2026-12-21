@@ -3,7 +3,7 @@
 //! An entry is a security, a date and a ratio compared by value (4:2 is 2:1). [`judge`] says what
 //! each one is; the database only keeps what was read and decided.
 
-use crate::securities::{Origin, lock, security};
+use crate::securities::{NewFact, Origin, add_facts, lock, security};
 use crate::{JobStore, Store, StoreError};
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -98,6 +98,16 @@ pub enum Rejection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirmation {
     Done,
+    /// Another member holds the lock of the study (E04-REQ-96).
+    Locked {
+        by: String,
+        since: Timestamp,
+    },
+    /// The study is at another version than the one the rescaled revision was made on.
+    Stale,
+    /// The splits in use, or the factor, are no longer those the confirmation was prepared with:
+    /// the feed or another decision came between.
+    Changed,
     /// No such entry, or it does not wait: history, decided, or replaced.
     NotWaiting,
     /// It applies from a later day only.
@@ -106,6 +116,86 @@ pub enum Confirmation {
     /// days) carries a member's decision that stands, confirmed while listed or kept while not,
     /// and is in use: the member undoes nothing by mistake (lead, 2026-12-21).
     BesideAnother(FeedSplit),
+}
+
+/// What a split does to per-share figures: each one becomes `value × old ÷ new` (E04-REQ-89).
+/// `new` for `old` is the product of the entries that come into use over those that leave it: 2 for
+/// 1 when a 2:1 split is confirmed, 1 for 1 when it replaces an entry of the same split already in
+/// use, or keeps one (story 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Factor {
+    pub new: Decimal,
+    pub old: Decimal,
+}
+
+impl Factor {
+    pub const ONE: Factor = Factor {
+        new: Decimal::ONE,
+        old: Decimal::ONE,
+    };
+
+    /// Nothing moves: the figures are on the new shares already.
+    pub fn is_one(&self) -> bool {
+        self.new == self.old
+    }
+}
+
+/// What confirming (or keeping) an entry would do, read before the services fetch anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitPlan {
+    pub id: Uuid,
+    pub split: FeedSplit,
+    pub symbol: String,
+    pub study: Option<Uuid>,
+    /// Waiting while listed; `false` for "keep" of an entry no longer listed.
+    pub listed: bool,
+    /// The entry rebased prices already: keeping it rescales nothing (story 8).
+    pub in_use: bool,
+    /// The splits in use once it is decided, oldest first: they rebase the yearly prices of the
+    /// statements fetched for it.
+    pub accepted_after: Vec<FeedSplit>,
+    pub factor: Factor,
+}
+
+/// The study revision of a confirmation: the services rescaled its judgments and typed values;
+/// the store moves the pins in the same transaction (E04-REQ-90 to 94).
+#[derive(Debug, Clone)]
+pub struct StudyRescale<'a> {
+    pub study: Uuid,
+    /// The version the rescaled revision was made on.
+    pub expected: i32,
+    /// `split:<date>:<new>:<old>:<factor new>:<factor old>`.
+    pub target: &'a str,
+    pub judgment: &'a str,
+    pub rationale: Option<&'a str>,
+    pub basis: &'a str,
+    /// Each typed per-share fact that the study uses, with its value on the new shares: a new
+    /// typed fact by the member takes its place, with its tag; the old one stays (INV-4).
+    pub typed: Vec<(Uuid, Decimal)>,
+    /// Each per-share provider fact that the study uses (review of #335, INV-2), with its tag kept:
+    /// `None` when the provider restated exactly its value divided by the factor, so that the pin
+    /// moves to the latest provider revision of its period, stored by this transaction; or
+    /// `Some(v)`, the exact rescale of the value the member accepted, stored as a new fact that
+    /// names the pinned revision and the split ([`SPLIT_RESCALE`]): the provider's other value
+    /// then comes after it, and waits beside the study as new data.
+    pub provider: Vec<(Uuid, Option<Decimal>)>,
+}
+
+/// The provider of a fact that a confirmed split made: the exact rescale of a fact a member
+/// accepted, named by `rescaled_from` and `split_id` (review of #335).
+pub const SPLIT_RESCALE: &str = "split";
+
+/// Everything a confirmation records, in one transaction.
+#[derive(Debug, Clone)]
+pub struct SplitConfirmation<'a> {
+    pub split: Uuid,
+    pub member: Uuid,
+    pub at: crate::LockTime,
+    /// The factor that the services prepared the revision with; `None` takes the one found.
+    pub factor: Option<Factor>,
+    /// The statements fetched for it, and their provider: stored only with the decision.
+    pub statements: Option<(&'a [NewFact], &'a str)>,
+    pub study: Option<StudyRescale<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,14 +353,28 @@ fn judge(entries: &[Entry], today: Date) -> Vec<(SplitState, bool)> {
             .or_else(|| used.iter().copied().find(|&i| entries[i].history))
             .or_else(|| used.first().copied());
         let decided_winner = winner.is_some_and(|w| decided(w).is_some());
+        // Confirmed while listed, or kept: the group's split is settled. A winner that the
+        // provider no longer lists may have moved: the new date waits, and a member confirms it.
+        let settled =
+            decided_winner && winner.is_some_and(|w| judged[w].0 == SplitState::Confirmed);
         for &i in &members {
             if Some(i) == winner {
                 continue;
             }
-            // Another in-use candidate; or an entry no longer listed that nothing uses, beside a
-            // split a member decided: it is the same split, moved.
+            // Another in-use candidate; an entry no longer listed that nothing uses, beside a split
+            // a member decided: it is the same split, moved; or, beside a settled split, an entry
+            // dated near it that nothing uses and that would still wait: it suspends nothing
+            // (story 2 rule; review of #335). Only near the winner itself, never through the chain:
+            // a second genuine split linked to it by a stray entry still waits (the known limit of
+            // story 2); and an announced entry is never replaced in silence.
+            use SplitState::{Unlisted, Waiting};
+            let beside = winner.is_some_and(|w| {
+                let (one, other) = (&entries[w].split, &entries[i].split);
+                one.date == other.date || near(one.date, other.date)
+            });
+            let open = matches!(judged[i].0, Waiting | Unlisted) && !judged[i].1 && beside;
             let lone = judged[i] == (SplitState::Unlisted, false) && decided_winner;
-            if judged[i].1 || lone {
+            if judged[i].1 || lone || (open && settled) {
                 judged[i] = (SplitState::Replaced, false);
             }
         }
@@ -496,6 +600,124 @@ pub(crate) async fn accepted_splits(
         .collect())
 }
 
+/// The splits in use of a security, each with the moment a member decided it (confirmed or kept),
+/// `None` for a history entry nobody decided (review of #335: the basis of a trailing EPS).
+pub(crate) async fn decided_splits(
+    db: &mut PgConnection,
+    security: Uuid,
+    now: Timestamp,
+) -> Result<Vec<(FeedSplit, Option<Timestamp>)>, sqlx::Error> {
+    let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
+        return Ok(Vec::new());
+    };
+    let used = feed.entries.into_iter().zip(feed.judged);
+    Ok(used
+        .filter(|(_, (_, in_use))| *in_use)
+        .map(|(e, _)| {
+            (
+                e.split,
+                e.decision
+                    .filter(|d| d.kind == Kind::Confirmed)
+                    .map(|d| d.at),
+            )
+        })
+        .collect())
+}
+
+/// The security of a split entry and its symbol.
+async fn security_of_split(
+    db: &mut PgConnection,
+    split: Uuid,
+) -> Result<Option<(Uuid, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT s.id, s.symbol FROM splits e JOIN securities s ON s.id = e.security_id \
+         WHERE e.id = $1",
+    )
+    .bind(split)
+    .fetch_optional(db)
+    .await
+}
+
+/// PURE: the factor between the entries in use before a decision and those after it, `None` when
+/// the product does not fit.
+fn factor_between(
+    entries: &[Entry],
+    before: &[(SplitState, bool)],
+    after: &[(SplitState, bool)],
+) -> Option<Factor> {
+    let mut factor = Factor::ONE;
+    for ((entry, (_, was)), (_, is)) in entries.iter().zip(before).zip(after) {
+        let (new, old) = match (was, is) {
+            (false, true) => (entry.split.new_shares, entry.split.old_shares),
+            (true, false) => (entry.split.old_shares, entry.split.new_shares),
+            _ => continue,
+        };
+        factor = Factor {
+            new: factor.new.checked_mul(new)?,
+            old: factor.old.checked_mul(old)?,
+        };
+    }
+    // An entry that replaces another of the same ratio moves nothing: 2 for 2 is 1 for 1.
+    Some(if factor.is_one() { Factor::ONE } else { factor })
+}
+
+/// PURE: what confirming or keeping the entry `split` of a feed does, judged as if the member's
+/// decision were recorded `now`. The symbol is left empty.
+fn planned(
+    feed: &Feed,
+    split: Uuid,
+    member: Uuid,
+    now: Timestamp,
+) -> Result<SplitPlan, Confirmation> {
+    let judged = feed.entries.iter().zip(&feed.judged);
+    let Some(place) = feed.entries.iter().position(|e| e.id == split) else {
+        return Err(Confirmation::NotWaiting);
+    };
+    let entry = &feed.entries[place];
+    let (state, in_use) = feed.judged[place];
+    let listed = match state {
+        SplitState::Waiting => true,
+        SplitState::Unlisted => false,
+        SplitState::Announced => return Err(Confirmation::Announced),
+        _ => return Err(Confirmation::NotWaiting),
+    };
+    let beside = judged.clone().find(|(other, (state, in_use))| {
+        *state == SplitState::Confirmed
+            && *in_use
+            && other.split.same_ratio(&entry.split)
+            && near(other.split.date, entry.split.date)
+    });
+    if let Some((other, _)) = beside {
+        return Err(Confirmation::BesideAnother(other.split.clone()));
+    }
+    let mut decided = feed.entries.clone();
+    decided[place].decision = Some(Decision {
+        kind: Kind::Confirmed,
+        listed,
+        member,
+        at: now,
+    });
+    let after = judge(&decided, utc_day(now));
+    let factor =
+        factor_between(&feed.entries, &feed.judged, &after).ok_or(Confirmation::Changed)?;
+    let accepted_after = decided
+        .iter()
+        .zip(&after)
+        .filter(|(_, (_, in_use))| *in_use)
+        .map(|(e, _)| e.split.clone())
+        .collect();
+    Ok(SplitPlan {
+        id: split,
+        split: entry.split.clone(),
+        symbol: String::new(),
+        study: feed.study,
+        listed,
+        in_use,
+        accepted_after,
+        factor,
+    })
+}
+
 impl JobStore {
     /// Record the feed that a run read. `false` when the security is unknown.
     pub async fn record_splits(
@@ -661,49 +883,111 @@ impl Store {
         Ok(Rejection::Done)
     }
 
+    /// What confirming or keeping an entry would do: refused as the confirmation itself would be.
+    pub async fn split_plan(
+        &self,
+        split: Uuid,
+        member: Uuid,
+        now: Timestamp,
+    ) -> Result<Result<SplitPlan, Confirmation>, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let Some((security, symbol)) = security_of_split(&mut db, split).await? else {
+            return Ok(Err(Confirmation::NotWaiting));
+        };
+        let feeds = feeds(&mut db, Some(security), now).await?;
+        let Some(feed) = feeds.first() else {
+            return Ok(Err(Confirmation::NotWaiting));
+        };
+        Ok(planned(feed, split, member, now).map(|p| SplitPlan { symbol, ..p }))
+    }
+
     /// Record that a member confirms a split that waits, or keeps one no longer listed (story 8).
     /// Refused beside another entry of the same ratio, near enough to be the same split, that is
-    /// kept or confirmed and in use: both would rescale the same figures.
+    /// kept or confirmed and in use: both would rescale the same figures. Nothing else is stored.
     pub async fn confirm_split(
         &self,
         split: Uuid,
         member: Uuid,
         now: Timestamp,
     ) -> Result<Confirmation, StoreError> {
+        let at = crate::LockTime {
+            now,
+            idle: jiff::SignedDuration::from_mins(15),
+            gap: jiff::SignedDuration::ZERO,
+        };
+        self.confirm_split_with(&SplitConfirmation {
+            split,
+            member,
+            at,
+            factor: None,
+            statements: None,
+            study: None,
+        })
+        .await
+    }
+
+    /// Record a confirmation, the statements fetched for it and the rescaled revision of the study,
+    /// in one transaction under the lock of the security (E04-REQ-84, 90 to 94, 96). The decision,
+    /// the splits in use and the factor are checked again first: nothing is stored when they
+    /// changed, when another member holds the lock of the study, or on another version.
+    pub async fn confirm_split_with(
+        &self,
+        confirmation: &SplitConfirmation<'_>,
+    ) -> Result<Confirmation, StoreError> {
+        let SplitConfirmation {
+            split,
+            member,
+            at,
+            factor,
+            statements,
+            study,
+        } = confirmation;
+        let now = at.now;
         let mut tx = self.pool.begin().await?;
-        let found: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT s.id, s.symbol FROM splits e JOIN securities s ON s.id = e.security_id \
-             WHERE e.id = $1",
-        )
-        .bind(split)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((security, symbol)) = found else {
+        let Some((security, symbol)) = security_of_split(&mut tx, *split).await? else {
             return Ok(Confirmation::NotWaiting);
         };
+        // Neither another decision nor a correction of the feed comes between.
         lock(&mut tx, &symbol).await?;
         let feeds = feeds(&mut tx, Some(security), now).await?;
         let Some(feed) = feeds.first() else {
             return Ok(Confirmation::NotWaiting);
         };
-        let judged = feed.entries.iter().zip(&feed.judged);
-        let Some((entry, (state, _))) = judged.clone().find(|(e, _)| e.id == split) else {
-            return Ok(Confirmation::NotWaiting);
+        let plan = match planned(feed, *split, *member, now) {
+            Ok(plan) => plan,
+            Err(refused) => return Ok(refused),
         };
-        let listed = match state {
-            SplitState::Waiting => true,
-            SplitState::Unlisted => false,
-            SplitState::Announced => return Ok(Confirmation::Announced),
-            _ => return Ok(Confirmation::NotWaiting),
-        };
-        let beside = judged.clone().find(|(other, (state, in_use))| {
-            *state == SplitState::Confirmed
-                && *in_use
-                && other.split.same_ratio(&entry.split)
-                && near(other.split.date, entry.split.date)
-        });
-        if let Some((other, _)) = beside {
-            return Ok(Confirmation::BesideAnother(other.split.clone()));
+        if factor.is_some_and(|f| f != plan.factor) {
+            return Ok(Confirmation::Changed);
+        }
+        // A study made or gone during the fetch: the services prepared another confirmation.
+        if factor.is_some() && plan.study != study.as_ref().map(|r| r.study) {
+            return Ok(Confirmation::Changed);
+        }
+        if let Some(rescale) = study {
+            let written = crate::studies::add_split_revision(
+                &mut tx,
+                security,
+                *split,
+                rescale,
+                *member,
+                *at,
+                *statements,
+            )
+            .await?;
+            if let Err(refused) = written {
+                return Ok(refused);
+            }
+        } else if let Some((facts, provider)) = statements {
+            add_facts(
+                &mut tx,
+                security,
+                facts,
+                provider,
+                Origin::Member(Some(*member)),
+                now,
+            )
+            .await?;
         }
         sqlx::query(
             "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \
@@ -711,7 +995,7 @@ impl Store {
         )
         .bind(Uuid::now_v7())
         .bind(split)
-        .bind(listed)
+        .bind(plan.listed)
         .bind(member)
         .bind(now.to_sqlx())
         .execute(&mut *tx)

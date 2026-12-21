@@ -328,9 +328,10 @@ async fn a_withdrawn_history_entry_waits_and_stays_in_use_until_a_member_decides
 }
 
 /// The provider lists the same ratio on two dates at once, then drops the first: once the second
-/// is confirmed, the most recent decision wins and the first is replaced. Kept by a member once no
-/// longer listed, the first stays, and confirming the second beside it is refused, naming the
-/// first: never both in use (lead, 2026-12-21).
+/// is confirmed, the most recent decision wins and the first is replaced. While the first is
+/// confirmed and listed, or once it is kept, the second is replaced: it neither waits nor suspends
+/// the security, and cannot be confirmed beside it: never both in use (lead, 2026-12-21; review
+/// of #335).
 #[tokio::test]
 async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
     for kept in [false, true] {
@@ -349,13 +350,12 @@ async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
             done.unwrap()
         };
         assert_eq!(confirm(first, DAY_14).await, Confirmation::Done);
-        assert!(
-            matches!(
-                confirm(second, DAY_14).await,
-                Confirmation::BesideAnother(_)
-            ),
-            "both listed, the first confirmed"
+        assert_eq!(
+            confirm(second, DAY_14).await,
+            Confirmation::NotWaiting,
+            "both listed, the first confirmed: the second is replaced"
         );
+        assert!(here.open(DAY_14).await.is_empty());
         let used = here.fetch(&both[1..], DAY_15).await;
         assert_eq!(used, ["2027-03-10 2:1"], "until a member decides");
         if kept {
@@ -365,10 +365,10 @@ async fn a_split_listed_on_two_dates_at_once_never_rebases_twice() {
         let used = here.fetch(&both[1..], DAY_16).await;
         let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
         if kept {
-            let other = feed(&both[..1]).remove(0);
-            assert_eq!(second_confirmed, Confirmation::BesideAnother(other));
+            assert_eq!(second_confirmed, Confirmation::NotWaiting);
             assert_eq!(used, ["2027-03-10 2:1"]);
-            assert_eq!(states, [Confirmed, Waiting]);
+            assert_eq!(states, [Confirmed, Replaced]);
+            assert!(here.open(DAY_16).await.is_empty());
         } else {
             assert_eq!(second_confirmed, Confirmation::Done);
             assert_eq!(used, ["2027-03-12 2:1"]);
@@ -429,7 +429,8 @@ async fn confirming_beside_a_history_entry_replaces_it() {
 }
 
 /// Three entries of one ratio, each within 31 days of the next but the ends 54 days apart: one
-/// split, so one entry in use (lead, 2026-12-21).
+/// split, so one entry in use (lead, 2026-12-21); once a member confirmed one, the others of the
+/// group are replaced, the middle one too: none waits nor suspends the security (review of #335).
 #[tokio::test]
 async fn a_chain_of_near_dates_is_one_split() {
     let here = Here::new().await;
@@ -452,7 +453,14 @@ async fn a_chain_of_near_dates_is_one_split() {
     let used = here.fetch(&later, DAY_16).await;
     assert_eq!(used, ["2027-03-15 2:1"]);
     let states: Vec<_> = here.states(DAY_16).await.into_iter().map(|s| s.2).collect();
-    assert_eq!(states, [Replaced, Waiting, Confirmed]);
+    assert_eq!(states, [Replaced, Replaced, Confirmed]);
+    assert!(
+        here.store
+            .open_splits(Some(NESN), at(DAY_16))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     here.db.remove().await;
 }
 
@@ -596,5 +604,145 @@ async fn a_refused_fetch_leaves_no_entry() {
     assert!(refused.is_err());
     assert!(here.states(DAY_14).await.is_empty());
     assert!(here.store.profile(NESN).await.unwrap().is_none());
+    here.db.remove().await;
+}
+
+/// Story 8 — the factor of a decision comes from what `judge` puts in use: 2 for 1 for a waiting
+/// 2:1 split; 1 for 1 for one that replaces a history entry of the same split, or for "keep" of an
+/// entry no longer listed whose figures rest on it. A confirmation prepared with another factor
+/// is refused as changed, and records nothing.
+#[tokio::test]
+async fn the_factor_of_a_decision_follows_what_comes_into_use() {
+    use steadyinvest_store::{Factor, LockTime, SplitConfirmation};
+    let here = Here::new().await;
+    here.fetch(&[("2027-03-10", "2", "1")], DAY_14).await;
+    let both = [
+        ("2027-03-10", "2", "1"),
+        ("2027-03-12", "2", "1"),
+        ("2027-03-13", "3", "1"),
+    ];
+    here.fetch(&both, DAY_15).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_15))
+        .await
+        .unwrap();
+    let id = |date: &str| {
+        open.iter()
+            .find(|o| o.split.date.to_string() == date)
+            .unwrap()
+            .id
+    };
+    let plan = async |split| {
+        let plan = here.store.split_plan(split, here.anna, at(DAY_15)).await;
+        plan.unwrap().unwrap()
+    };
+    let beside = plan(id("2027-03-12")).await;
+    assert!(beside.factor.is_one(), "it replaces the history entry");
+    assert_eq!(beside.accepted_after, feed(&[("2027-03-12", "2", "1")]));
+    let three = plan(id("2027-03-13")).await;
+    let by = |new: &str, old: &str| Factor {
+        new: new.parse().unwrap(),
+        old: old.parse().unwrap(),
+    };
+    assert_eq!(three.factor, by("3", "1"));
+    assert_eq!(
+        three.accepted_after,
+        feed(&[("2027-03-10", "2", "1"), ("2027-03-13", "3", "1")])
+    );
+
+    let confirmation = |factor| SplitConfirmation {
+        split: id("2027-03-13"),
+        member: here.anna,
+        at: LockTime {
+            now: at(DAY_15),
+            idle: jiff::SignedDuration::from_mins(15),
+            gap: jiff::SignedDuration::ZERO,
+        },
+        factor: Some(factor),
+        statements: None,
+        study: None,
+    };
+    let decisions = here.db.digest("split_decisions").await;
+    let refused = here
+        .store
+        .confirm_split_with(&confirmation(by("2", "1")))
+        .await;
+    assert_eq!(refused.unwrap(), Confirmation::Changed);
+    assert_eq!(here.db.digest("split_decisions").await, decisions);
+    // A study that the services prepared a revision for, and that the security has not (made or
+    // gone during the fetch): changed, nothing recorded (review of #335).
+    use steadyinvest_store::StudyRescale;
+    let ghost = StudyRescale {
+        study: Uuid::now_v7(),
+        expected: 1,
+        target: "split:2027-03-13:3:1:3:1",
+        judgment: "{}",
+        rationale: None,
+        basis: "{}",
+        typed: Vec::new(),
+        provider: Vec::new(),
+    };
+    let with_ghost = SplitConfirmation {
+        study: Some(ghost),
+        ..confirmation(three.factor)
+    };
+    let refused = here.store.confirm_split_with(&with_ghost).await;
+    assert_eq!(refused.unwrap(), Confirmation::Changed);
+    assert_eq!(here.db.digest("split_decisions").await, decisions);
+    let done = here
+        .store
+        .confirm_split_with(&confirmation(three.factor))
+        .await;
+    assert_eq!(done.unwrap(), Confirmation::Done);
+
+    // The history entry no longer listed, in use: keeping it moves nothing.
+    here.fetch(&both[1..], DAY_16).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_16))
+        .await
+        .unwrap();
+    let kept = open
+        .iter()
+        .find(|o| o.split.date.to_string() == "2027-03-10")
+        .unwrap();
+    assert_eq!((kept.state, kept.in_use), (SplitState::Unlisted, true));
+    let keep = here.store.split_plan(kept.id, here.anna, at(DAY_16)).await;
+    let keep = keep.unwrap().unwrap();
+    assert!(keep.factor.is_one() && !keep.listed && keep.in_use);
+    here.db.remove().await;
+}
+
+/// Review of #335, second pass — beside a confirmed split, only an entry dated near it is
+/// replaced, never one linked to it through another entry: a stray entry 24 days after the
+/// confirmed one is replaced, a genuine split 26 days after the stray one (50 after the confirmed)
+/// still waits, the known limit of story 2. An announced entry is not replaced in silence.
+#[tokio::test]
+async fn only_an_entry_near_a_confirmed_split_is_replaced() {
+    let here = Here::new().await;
+    here.fetch(&[], DAY_14).await;
+    let three = [
+        ("2027-01-01", "2", "1"),
+        ("2027-01-25", "2", "1"),
+        ("2027-02-20", "2", "1"),
+        ("2027-03-20", "2", "1"),
+    ];
+    here.fetch(&three, DAY_14).await;
+    let open = here
+        .store
+        .open_splits(Some(NESN), at(DAY_14))
+        .await
+        .unwrap();
+    let done = here
+        .store
+        .confirm_split(open[0].id, here.anna, at(DAY_14))
+        .await;
+    assert_eq!(done.unwrap(), Confirmation::Done);
+    let states: Vec<_> = here.states(DAY_14).await.into_iter().map(|s| s.2).collect();
+    assert_eq!(
+        states,
+        [Confirmed, Replaced, Waiting, SplitState::Announced]
+    );
     here.db.remove().await;
 }

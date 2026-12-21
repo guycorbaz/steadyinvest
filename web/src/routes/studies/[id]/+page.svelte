@@ -723,6 +723,15 @@
 	}
 
 	/** A split starts or stops waiting: the verdict and the blockers change, and are said once. */
+	/** The lines of new data are shown. */
+	let reviewOpen = $state(false);
+	/** A split waits on the new data (`split_review_first`): Review opens, with the focus on it. */
+	async function openReview() {
+		reviewOpen = true;
+		await tick();
+		document.getElementById('new-data-review')?.focus();
+	}
+
 	async function readSplits() {
 		const before = study ? verdictSummary(study) : '';
 		await read();
@@ -761,7 +770,8 @@
 		}
 	}
 
-	function sourceName(cell: { source: 'provider' | 'typed'; provider?: string }): string {
+	function sourceName(cell: { source: server.FactCell['source']; provider?: string }): string {
+		if (cell.source === 'rescaled') return t('study-source-rescaled');
 		return cell.source === 'typed' ? t('study-source-typed') : t('study-source-provider');
 	}
 
@@ -1134,6 +1144,7 @@
 			{editing}
 			suspended={study.open_splits.some((s) => s.state !== 'announced')}
 			decide={decideLine}
+			bind:open={reviewOpen}
 		/>
 	{:else if study.review.unfinished}
 		<!-- E04-REQ-76, 77 — every line handled: each judgment marked below awaits "Confirm" or
@@ -1166,6 +1177,7 @@
 				owner={study.id}
 				read={readSplits}
 				attempt={(work) => edit.attempt(work)}
+				review={openReview}
 			/>
 		</div>
 		{#if concerns.length > 0}
@@ -1721,7 +1733,9 @@
 															{amount(cell.value)}<sup aria-hidden="true" class="ml-0.5 text-[0.6rem] text-muted"
 																>{cell.source === 'typed'
 																	? t('study-mark-typed')
-																	: t('study-mark-provider')}</sup
+																	: cell.source === 'rescaled'
+																		? t('study-mark-rescaled')
+																		: t('study-mark-provider')}</sup
 															>{#if cell.tag}<span
 																	aria-hidden="true"
 																	class="ml-0.5 font-semibold {cell.tag === 'validated'
