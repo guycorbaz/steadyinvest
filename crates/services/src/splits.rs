@@ -167,13 +167,29 @@ fn check_restated(
     }
 }
 
-/// PURE (review of #335): the provider's restated value is the exact rescale of the value a member
-/// accepted, within the precision of either: half a unit of the provider's last place, or of the 6th
-/// place to which the rescale is rounded.
-fn same_on_new_shares(fetched: Decimal, exact: Decimal) -> bool {
-    let provider = Decimal::new(5, fetched.scale().saturating_add(1).min(28));
-    let rounded = Decimal::new(5, 7);
-    (fetched - exact).abs() <= provider.max(rounded)
+/// PURE (review of #335, second pass): the provider's restated value is the exact rescale of the
+/// value a member accepted. Either it equals the exact quotient, or it is at least as precise as the
+/// accepted value and equals the quotient rounded half up to its own places. A coarser value, or
+/// one that rounds otherwise, is not taken for it: a declined 2.6 beside an accepted 5.3 split 2:1
+/// (2.65, rounded 2.7) does not enter the study.
+fn same_on_new_shares(fetched: Decimal, accepted: Decimal, factor: Factor) -> Option<bool> {
+    let quotient = accepted.checked_mul(factor.old)?.checked_div(factor.new)?;
+    if fetched == quotient {
+        return Some(true);
+    }
+    let places = fetched.normalize().scale();
+    if places < accepted.normalize().scale() {
+        return Some(false);
+    }
+    // At most 20 places: beyond, two divisions round differently in their last digit.
+    let compared = places.min(20);
+    let round = |v: Decimal| {
+        v.round_dp_with_strategy(
+            compared,
+            rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+        )
+    };
+    Some(round(quotient) == round(fetched))
 }
 
 /// PURE (INV-2, review of #335): for each per-share provider fact that the study uses, `None` when
@@ -192,10 +208,13 @@ fn provider_rescales(
     let mut out = Vec::new();
     for fact in in_use {
         let exact = rescale(fact.value, factor).ok_or_else(too_large)?;
-        let restated = fetched
+        let restated = match fetched
             .iter()
             .find(|f| f.kind == fact.kind && f.period == fact.period)
-            .is_some_and(|f| same_on_new_shares(f.value, exact));
+        {
+            Some(f) => same_on_new_shares(f.value, fact.value, factor).ok_or_else(too_large)?,
+            None => false,
+        };
         out.push((fact.id, (!restated).then_some(exact)));
     }
     Ok(out)
@@ -265,6 +284,9 @@ pub fn open_splits_json<'a>(splits: impl IntoIterator<Item = &'a OpenSplit>) -> 
                     _ => "waiting",
                 },
                 "in_use": w.in_use,
+                // "Keep": no longer listed and already in use, so that nothing moves; the
+                // question says the same (review of #335).
+                "keeps": w.state == SplitState::Unlisted && w.in_use,
             })
         })
         .collect()
@@ -296,6 +318,7 @@ pub fn split_question_json(question: &SplitQuestion) -> Value {
         "old_shares": old,
         "listed": plan.listed,
         "rescales": !plan.factor.is_one(),
+        "keeps": !plan.listed && plan.in_use,
         "values": values,
     })
 }
@@ -392,7 +415,6 @@ impl Services {
         let values = match plan.study {
             Some(study) if !plan.factor.is_one() => {
                 let (stored, _) = self.stored_study(study).await?;
-                self.check_review_first(&stored).await?;
                 let judgment = judgment_of(&stored)?;
                 rescaled_values(&stored, &judgment, plan.factor)?
             }
@@ -416,6 +438,11 @@ impl Services {
             .split_plan(split, member, self.clock.now())
             .await?
             .map_err(refused)?;
+        // A value waiting beside a per-share figure is reviewed first: refused before any fetch.
+        if let (Some(study), false) = (plan.study, plan.factor.is_one()) {
+            let (stored, _) = self.stored_study(study).await?;
+            self.check_review_first(&stored).await?;
+        }
         let statements = if plan.factor.is_one() {
             None
         } else {
@@ -544,19 +571,37 @@ mod tests {
         text.parse().unwrap()
     }
 
-    /// Review of #335 — the provider's restated value is the exact rescale within the precision of
-    /// either value: its last place, or the 6th place of the rescale.
+    /// Review of #335, second pass — the provider's value is the accepted one's exact rescale only
+    /// when it equals the quotient, or is as precise and rounds to it.
     #[test]
-    fn a_restated_value_matches_its_exact_rescale_within_either_precision() {
-        // 10 ÷ 1.036 = 9.652509652…, rounded 9.652510; the provider's 28 digits match it.
-        assert!(same_on_new_shares(
-            d("9.652509652509652509652509653"),
-            d("9.65251")
-        ));
-        // Given to 2 places: 4.83 is 4.826255 within half a cent.
-        assert!(same_on_new_shares(d("4.83"), d("4.826255")));
-        assert!(!same_on_new_shares(d("4.84"), d("4.826255")));
-        assert!(same_on_new_shares(d("4.662"), d("4.662")));
-        assert!(!same_on_new_shares(d("4.5"), d("4.662")));
+    fn a_restated_value_matches_its_exact_rescale_only_when_it_rounds_to_it() {
+        let two = Factor {
+            new: d("2"),
+            old: d("1"),
+        };
+        let small = Factor {
+            new: d("1.036"),
+            old: d("1"),
+        };
+        let same = |fetched: &str, accepted: &str, f: Factor| {
+            same_on_new_shares(d(fetched), d(accepted), f).unwrap()
+        };
+        // 5.3 accepted, 5.2 declined: the provider's 2.6 is not 2.65 rounded to its place (2.7).
+        assert!(!same("2.6", "5.3", two));
+        assert!(same("2.65", "5.3", two));
+        // As precise, and 2.65 rounds half up to it.
+        assert!(same("2.7", "5.3", two));
+        // A value without decimals is coarser than 5.3: not taken for 2.65.
+        assert!(!same("3", "5.3", two));
+        // Without decimals beside a whole value: equal, or rounded half up to its place.
+        assert!(same("3", "6", two));
+        assert!(same("3", "5", two));
+        assert!(!same("2", "5", two));
+        // 10 ÷ 1.036 given to 28 digits by the provider; to 2 places, as precise as 10.00.
+        assert!(same("9.652509652509652509652509653", "10", small));
+        assert!(same("9.65", "10.00", small));
+        assert!(!same("9.66", "10.00", small));
+        assert!(!same("4.5", "9.324", two));
+        assert!(same("4.662", "9.324", two));
     }
 }

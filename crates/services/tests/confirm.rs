@@ -747,14 +747,18 @@ async fn only_an_accepted_value_or_its_exact_rescale_enters_the_study() {
     let open = split_arrives(&here, "RIDE.SW", &[("2027-03-13", "2.000000/1.000000")]).await;
     here.eodhd.serve("RIDE.SW", restated("200", "900"), bars());
 
-    // A value waits beside a per-share figure in use: reviewed first, in the question too.
+    // A value waits beside a per-share figure in use: reviewed first, before any fetch. The
+    // question is asked, so that it can lead to the review.
     let untouched = rows(&here).await;
-    let refused = here.services.split_question(&here.anna, open.id).await;
+    let fundamentals = here.eodhd.count("fundamentals");
     assert!(
-        matches!(refused, Err(Refusal::SplitReviewFirst)),
-        "{refused:?}"
+        here.services
+            .split_question(&here.anna, open.id)
+            .await
+            .is_ok()
     );
     let refused = here.services.confirm_split(&here.anna, open.id).await;
+    assert_eq!(here.eodhd.count("fundamentals"), fundamentals, "no fetch");
     assert!(
         matches!(refused, Err(Refusal::SplitReviewFirst)),
         "{refused:?}"
