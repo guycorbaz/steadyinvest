@@ -105,3 +105,13 @@ context:
 - `cargo test -p steadyinvest-store --test splits -- --test-threads=4`; `cargo test -p steadyinvest-services --test confirm --test updates -- --test-threads=4`; `cargo test -p steadyinvest-server --test http -- --test-threads=4` -- pass
 - `cd web && npm run check && npm test` -- pass
 - full `cargo test --all -- --test-threads=4`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo fmt --all --check` -- pass
+
+## Review pass 1 (independent reviews of #336 at c4461f9)
+
+- Important, fixed: `see_trailing_again` recorded again an equal trailing EPS whose latest revision was seen on or before the split day, so an unrestated value read as on the new shares, undivided. It now takes the split day and records again only a revision seen after it. Test: `confirm.rs::an_unrestated_trailing_eps_seen_before_the_split_day_stays_divided` (fails without the fix: 11.396 against 5.698).
+- `error-daily-budget-reached`: "No update by hand before 00:00 UTC, unless an administrator raises the budget" (EN/FR); the scheduled run still starts.
+- Watchlist: an update going that the page did not start (schedule, another administrator) makes its update buttons inactive, read from the runs when the page opens and while it follows one, administrators only (the runs are theirs; a studies member's line is refused by the server, with the run named). Browser test: a second Anna page sees the buttons inactive, then active once the run ended.
+- A run no longer in the log: "The update has ended." with a link to the Data provider page.
+- `updates.test.ts`: forced clicks on inactive and working buttons are proven to send no start request (counted with `page.on('request')`); the "covered" refusal is now checked from Gina's page.
+- `failures.test.ts`: near 00:00 UTC the test waits for the new day before reading the calls, so the budget of used + 1 holds whatever the hour.
+- Screens document: the single button style, the watchlist outcome and the reason beside « Edit » (overriding "said once" of 2026-12-18) recorded in §3 and §4.

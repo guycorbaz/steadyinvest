@@ -871,3 +871,42 @@ async fn a_restated_trailing_eps_stored_before_the_confirmation_reads_after_it()
     );
     here.db.remove().await;
 }
+
+/// Review of #336 — a trailing EPS seen on or before the split day is on the old shares. The
+/// confirmation fetches the same value, not restated yet: it is not recorded again, and it reads
+/// divided by the split.
+#[tokio::test]
+async fn an_unrestated_trailing_eps_seen_before_the_split_day_stays_divided() {
+    let here = here().await.with_key().await;
+    let id = study(&here, &here.anna, "OLD.SW").await;
+    let open = split_arrives(&here, "OLD.SW", &[("2027-03-13", "2.000000/1.000000")]).await;
+    here.db
+        .run_as_owner(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at) SELECT gen_random_uuid(), id, 'trailing_eps', \
+             '2026-01-01/2026-12-31', 1, 11.396, 'CHF', 'eodhd', '2027-03-10T12:00:00Z' \
+             FROM securities WHERE symbol = 'OLD.SW'",
+        )
+        .await;
+    // The yearly figures are restated; the quarters still count the old shares: 1139.6 / 100.
+    let mut answer = company_with_quarters("200");
+    for quarter in answer["Financials"]["Balance_Sheet"]["quarterly"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        quarter["commonStockSharesOutstanding"] = json!("100");
+    }
+    here.eodhd.serve("OLD.SW", answer, bars());
+    here.services
+        .confirm_split(&here.anna, open.id)
+        .await
+        .unwrap();
+    let after = here.services.study(&here.anna, id).await.unwrap();
+    let trailing = after.trailing_eps.expect("divided by the split");
+    assert_eq!(
+        (trailing.value, trailing.period.as_str()),
+        (d("5.698"), "2026-01-01/2026-12-31")
+    );
+    here.db.remove().await;
+}

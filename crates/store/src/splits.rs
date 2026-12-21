@@ -1001,9 +1001,14 @@ impl Store {
         }
         // The trailing EPS of this fetch is on the new shares, also when a run stored the same
         // value before the confirmation (review of #335).
-        if let Some((facts, provider)) = statements {
+        let day = feed
+            .entries
+            .iter()
+            .find(|e| e.id == *split)
+            .map(|e| e.split.date);
+        if let (Some((facts, provider)), Some(day)) = (statements, day) {
             let origin = Origin::Member(Some(*member));
-            see_trailing_again(&mut tx, security, facts, provider, origin, now).await?;
+            see_trailing_again(&mut tx, security, facts, provider, origin, now, day).await?;
         }
         sqlx::query(
             "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \

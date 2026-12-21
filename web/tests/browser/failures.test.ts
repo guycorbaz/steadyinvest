@@ -29,7 +29,7 @@ test.afterEach(async ({ browser }, testInfo) => {
 });
 
 test('a failed update keeps the dated price and says why', async ({ page }) => {
-	test.setTimeout(420_000);
+	test.setTimeout(600_000);
 	failOnErrors(page);
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
@@ -115,7 +115,14 @@ test('a failed update keeps the dated price and says why', async ({ page }) => {
 
 	// A budget of one call more than those used today: an update of all securities needs more than
 	// one request (two for each of EXMPL.SW, SPLT.SW and CUT.SW), so "Update now" starts and stops
-	// with the budget, and the page says so above the log, in English then in French.
+	// with the budget, and the page says so above the log, in English then in French. The calls
+	// of the day go back to 0 at 00:00 UTC: near it, the test waits for the new day first, so
+	// that the count it reads holds until the end, whatever the hour of the test.
+	const toMidnight = await page.evaluate(() => {
+		const now = new Date();
+		return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
+	});
+	if (toMidnight < 180_000) await page.waitForTimeout(toMidnight + 5_000);
 	await openAdministration(page, 'Data provider');
 	const calls = page.getByText(/ calls used today\./);
 	const counts = async () => /^(.+) of (.+) calls used today\./.exec((await calls.textContent()) ?? '');

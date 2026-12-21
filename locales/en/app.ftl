@@ -320,6 +320,8 @@ watchlist-run-done = { $updated ->
         [one] 1 security updated.
        *[other] { $updated } securities updated.
     }
+watchlist-run-ended = The update has ended.
+watchlist-run-ended-link = The Data provider page says how.
 watchlist-run-stopped = Stopped: { $cause }.
 watchlist-run-failed = { $failed ->
         [one] 1 not updated: its line says why.
@@ -544,7 +546,7 @@ error-provider-refused = { $reason ->
        *[limit] The EODHD account has reached its usage limit. The server sends no request before 00:00 UTC.
     }
 error-budget-reached = The daily call budget is reached. The server sends no request to EODHD before 00:00 UTC. An administrator can change the budget on the Data provider page.
-error-daily-budget-reached = Daily budget reached: { $used } calls of { $budget }. The server starts no update before 00:00 UTC. An administrator can change the budget on the Data provider page.
+error-daily-budget-reached = Daily budget reached: { $used } calls of { $budget }. No update by hand before 00:00 UTC, unless an administrator raises the budget on the Data provider page.
 error-invalid-budget = Type a whole number of calls between 1 and { $max }.
 error-run-going = { $kind ->
         [manual] An update of all securities is going

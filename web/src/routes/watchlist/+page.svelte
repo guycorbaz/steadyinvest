@@ -38,10 +38,23 @@
 	let updateRefusal = $state<{ at: string; refusal: server.Refusal } | null>(null);
 	/** How the run of a selection or of all that this page started ended (E04-REQ-117). */
 	let outcome = $state('');
+	/** The run that this page started is no longer in the log: the "Data provider" page says how
+	 * it ended. */
+	let ended = $state(false);
+	/**
+	 * A run goes that this page did not start: the schedule's, or another administrator's. Read
+	 * from the runs when the page opens, and while it follows a run, as the "Data provider" page
+	 * does; the administrators alone read the runs (E04-REQ-111).
+	 */
+	let elsewhere = $state(false);
 	let open = true;
 	const button = 'button px-3 py-1 text-sm';
-	const lineReason = (symbol: string) =>
-		updating !== null && updating !== symbol ? t('button-reason-updating') : null;
+	/** Why the button of `what` does not act while an update goes: another one is going. */
+	const goingReason = (what: string) =>
+		(updating !== null && updating !== what) || (updating === null && elsewhere)
+			? t('button-reason-updating')
+			: null;
+	const lineReason = (symbol: string) => goingReason(symbol);
 	const refusedAt = (at: string) => (updateRefusal?.at === at ? updateRefusal.refusal : null);
 
 	async function read() {
@@ -112,10 +125,11 @@
 	 * again (E04-REQ-117, 118).
 	 */
 	async function updateRun(what: 'selection' | 'all') {
-		if (updating || (what === 'selection' && tickedLines().length === 0)) return;
+		if (updating || elsewhere || (what === 'selection' && tickedLines().length === 0)) return;
 		updating = what;
 		done = null;
 		outcome = '';
+		ended = false;
 		updateRefusal = null;
 		const refused = await session.attempt(async () => {
 			const tickers = tickedLines();
@@ -125,6 +139,7 @@
 			const run = await followRun(id);
 			if (!open) return;
 			if (run) outcome = watchlistOutcome(run);
+			else ended = true;
 			await read();
 		});
 		if (refused) updateRefusal = { at: 'run', refusal: refused };
@@ -140,6 +155,7 @@
 			underWay: () => state === null || state.running,
 			take: async () => {
 				state = await server.readRuns();
+				elsewhere = false;
 				if (updateRefusal?.at === 'run') updateRefusal = null;
 			},
 			refused: (refusal) => (updateRefusal = { at: 'run', refusal })
@@ -147,10 +163,28 @@
 		return (state as server.RunState | null)?.runs.find((r) => r.id === started) ?? null;
 	}
 
+	/** A run that this page did not start, followed until it ends: the buttons wait for it. A
+	 * failed read leaves them as they are: the server refuses an update while a run goes. */
+	async function watchElsewhere() {
+		let state: server.RunState | null = null;
+		const take = async () => {
+			state = await server.readRuns();
+			if (updating === null) elsewhere = state.running;
+		};
+		if (await session.attempt(take)) return;
+		await followRuns({
+			open: () => open && updating === null,
+			underWay: () => elsewhere,
+			take,
+			refused: () => {}
+		});
+	}
+
 	onMount(() => {
 		void (async () => {
 			refusal = await session.attempt(read);
 		})();
+		if (selects) void watchElsewhere();
 		return () => (open = false);
 	});
 </script>
@@ -253,11 +287,8 @@
 							label={t('watchlist-update-selection')}
 							working={updating === 'selection'}
 							workingLabel={t('button-updating')}
-							reason={updating !== null && updating !== 'selection'
-								? t('button-reason-updating')
-								: selected.length === 0
-									? t('button-reason-tick')
-									: null}
+							reason={goingReason('selection') ??
+								(selected.length === 0 ? t('button-reason-tick') : null)}
 							onclick={() => updateRun('selection')}
 						/>
 						<Button
@@ -265,7 +296,7 @@
 							label={t('watchlist-update-all')}
 							working={updating === 'all'}
 							workingLabel={t('button-updating')}
-							reason={updating !== null && updating !== 'all' ? t('button-reason-updating') : null}
+							reason={goingReason('all')}
 							onclick={() => updateRun('all')}
 						/>
 					</div>
@@ -277,7 +308,13 @@
 						{/if}
 					</div>
 					<div role="status">
-						{#if outcome}<p class="text-sm" data-outcome>{outcome}</p>{/if}
+						{#if outcome}<p class="text-sm" data-outcome>{outcome}</p>
+						{:else if ended}
+							<p class="text-sm" data-outcome>
+								{t('watchlist-run-ended')}
+								<a href="/provider" class="text-primary underline">{t('watchlist-run-ended-link')}</a>
+							</p>
+						{/if}
 					</div>
 				{/if}
 			</div>

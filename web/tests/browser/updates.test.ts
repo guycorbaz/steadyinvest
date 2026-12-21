@@ -218,6 +218,14 @@ test('a member updates one security, and an administrator a selection', async ({
 		await expect(anna.getByText(/^La pause est enregistrée\./)).toBeVisible();
 	};
 	await savePause('5');
+	// E04-REQ-112, 113 — a choice of an inactive or working button sends nothing: the requests
+	// that start an update are counted.
+	let starts = 0;
+	anna.on('request', (r) => {
+		const path = new URL(r.url()).pathname;
+		const starting = ['/provider/runs', '/watchlist/update', '/securities/update'];
+		if (r.method() === 'POST' && starting.some((s) => path.endsWith(s))) starts++;
+	});
 	await anna.goto('/watchlist');
 	// E04-REQ-111, 112 — nothing ticked: grey, the reason beside it, and a choice does nothing.
 	const updateSelection = anna.getByRole('button', { name: 'Mettre à jour la sélection' });
@@ -229,6 +237,7 @@ test('a member updates one security, and an administrator a selection', async ({
 	await expect(updateSelection).toHaveCSS('cursor', 'not-allowed');
 	await updateSelection.click({ force: true });
 	await expect(anna.locator('[data-outcome], [data-refusal]')).toHaveCount(0);
+	expect(starts).toBe(0);
 	await expect(anna.getByRole('button', { name: 'Mise à jour en cours…' })).toHaveCount(0);
 	await expect(anna.getByRole('button', { name: 'Mettre à jour tous les titres' })).toBeVisible();
 	await anna.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' }).check();
@@ -236,29 +245,47 @@ test('a member updates one security, and an administrator a selection', async ({
 	await expect(updateSelection).not.toHaveAttribute('aria-disabled', 'true');
 	await expect(updateSelection).toHaveCSS('cursor', 'pointer');
 	await updateSelection.click();
+	await expect.poll(() => starts).toBe(1);
 	// E04-REQ-113 — it says that it works, a second choice does nothing, and the others wait.
 	const working = anna.getByRole('button', { name: 'Mise à jour en cours…' });
 	await expect(working).toHaveAttribute('aria-disabled', 'true');
-	await working.click({ force: true });
 	const all = anna.getByRole('button', { name: 'Mettre à jour tous les titres' });
+	await working.click({ force: true });
+	await all.click({ force: true });
 	await expect(all).toHaveAttribute('aria-disabled', 'true');
 	await expect(all).toHaveAccessibleDescription('Une mise à jour est en cours');
 	await expect(anna.getByRole('checkbox', { name: 'Sélectionner EXMPL.SW' })).not.toBeChecked();
-	// While it goes, one security asked from another page waits as a second run, and the page
-	// says which run covers it, under its line.
+	expect(starts).toBe(1);
+	// E04-REQ-111 — a page that did not start the run reads it from the runs: its buttons wait,
+	// with the reason beside them.
 	const other = await open('Anna');
 	await other.goto('/watchlist');
-	const one = other.getByRole('button', { name: 'Mettre à jour EXMPL.SW' });
+	const otherAll = other.getByRole('button', { name: 'Mettre à jour tous les titres' });
+	await expect(otherAll).toHaveAttribute('aria-disabled', 'true');
+	await expect(otherAll).toHaveAccessibleDescription('Une mise à jour est en cours');
+	await expect(other.getByRole('button', { name: 'Mettre à jour EXMPL.SW' })).toHaveAttribute(
+		'aria-disabled',
+		'true'
+	);
+	await expectSoundPage(other);
+	// A member with the studies level does not read the runs: one security asked waits as a
+	// second run, and the page says which run covers it, under its line.
+	const member = await open('Gina');
+	await member.goto('/watchlist');
+	const one = member.getByRole('button', { name: 'Update EXMPL.SW' });
 	await one.click();
 	const covered =
-		"Une mise à jour d'une sélection est en cours et comprend ce titre. Son résultat paraîtra à la fin.";
-	await expect(said(other, 'alert', covered)).toBeVisible();
+		'An update of a selection is going, and it covers this security. Its result appears when it ends.';
+	await expect(said(member, 'alert', covered)).toBeVisible();
 	await expect(one).toBeFocused();
-	await expectSoundPage(other);
-	await other.context().close();
+	await expectSoundPage(member);
+	await member.context().close();
 	// E04-REQ-117 — the page follows its run to the end and says what it did.
 	const outcome = '1 titre mis à jour. 1 non mis à jour : sa ligne dit pourquoi.';
 	await expect(said(anna, 'status', outcome)).toBeVisible({ timeout: 30_000 });
+	// The other page saw the run end: its buttons act again.
+	await expect(otherAll).not.toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 });
+	await other.context().close();
 	await expect(updateSelection).toHaveAttribute('aria-disabled', 'true');
 	await expect(anna.getByRole('button', { name: 'Mise à jour en cours…' })).toHaveCount(0);
 	await expectSoundPage(anna);

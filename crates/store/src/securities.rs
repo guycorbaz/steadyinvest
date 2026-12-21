@@ -259,7 +259,8 @@ pub(crate) async fn add_facts(
 /// its latest revision, which `add_facts` drops as unchanged. A confirmed split reads a trailing
 /// EPS first seen after the split day on the new shares only from a revision seen at or after the
 /// confirmation: a run that brought the restated value before it would otherwise leave it out
-/// until the next quarter (review of #335). Called after `add_facts`, in the same transaction.
+/// until the next quarter (review of #335). Only a latest revision seen after `split_day` is
+/// recorded again: one seen on or before it is on the old shares (review of #336). Called after `add_facts`, in the same transaction.
 pub(crate) async fn see_trailing_again(
     db: &mut PgConnection,
     security: Uuid,
@@ -267,27 +268,31 @@ pub(crate) async fn see_trailing_again(
     provider: &str,
     origin: Origin,
     now: Timestamp,
+    split_day: jiff::civil::Date,
 ) -> Result<(), sqlx::Error> {
     let (member, run) = match origin {
         Origin::Member(member) => (member, None),
         Origin::Run(run) => (None, Some(run)),
     };
     for fact in facts.iter().filter(|f| f.kind == "trailing_eps") {
-        let latest: Option<(i32, Decimal, String, bool)> = sqlx::query_as(
-            "SELECT revision, value, currency, first_seen_at < $4 FROM facts \
+        let latest: Option<(i32, Decimal, String, jiff_sqlx::Timestamp)> = sqlx::query_as(
+            "SELECT revision, value, currency, first_seen_at FROM facts \
              WHERE security_id = $1 AND kind = $2 AND period = $3 \
              ORDER BY revision DESC LIMIT 1",
         )
         .bind(security)
         .bind(&fact.kind)
         .bind(&fact.period)
-        .bind(now.to_sqlx())
         .fetch_optional(&mut *db)
         .await?;
-        let Some((revision, value, currency, older)) = latest else {
+        let Some((revision, value, currency, seen)) = latest else {
             continue;
         };
-        if !older || value != fact.value || currency != fact.currency {
+        let seen = seen.to_jiff();
+        // Seen on or before the day of the split, the value is on the old shares: an equal fetch
+        // only says that the provider has not restated it yet, and it stays divided.
+        let after_split = jiff::tz::TimeZone::UTC.to_datetime(seen).date() > split_day;
+        if seen >= now || !after_split || value != fact.value || currency != fact.currency {
             continue;
         }
         sqlx::query(

@@ -319,6 +319,8 @@ watchlist-run-done = { $updated ->
         [one] 1 titre mis à jour.
        *[other] { $updated } titres mis à jour.
     }
+watchlist-run-ended = La mise à jour est terminée.
+watchlist-run-ended-link = La page Fournisseur de données dit comment.
 watchlist-run-stopped = Arrêtée : { $cause }.
 watchlist-run-failed = { $failed ->
         [one] 1 non mis à jour : sa ligne dit pourquoi.
@@ -543,7 +545,7 @@ error-provider-refused = { $reason ->
        *[limit] Le compte EODHD a atteint sa limite d'utilisation. Le serveur n'envoie aucune demande avant 00:00 UTC.
     }
 error-budget-reached = Le budget d'appels du jour est atteint. Le serveur n'envoie aucune demande à EODHD avant 00:00 UTC. Un administrateur peut changer le budget sur la page Fournisseur de données.
-error-daily-budget-reached = Budget du jour atteint : { $used } appels sur { $budget }. Le serveur ne lance aucune mise à jour avant 00:00 UTC. Un administrateur peut changer le budget sur la page Fournisseur de données.
+error-daily-budget-reached = Budget du jour atteint : { $used } appels sur { $budget }. Aucune mise à jour à la main avant 00:00 UTC, sauf si un administrateur augmente le budget sur la page Fournisseur de données.
 error-invalid-budget = Tapez un nombre entier d'appels entre 1 et { $max }.
 error-run-going = { $kind ->
         [manual] Une mise à jour de tous les titres est en cours
