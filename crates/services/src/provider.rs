@@ -235,7 +235,8 @@ impl Services {
         let company = self.within_wait(&symbol, &key, fetching).await?;
         let feed = to_store(company.splits());
         let now = self.clock.now();
-        let today = jiff::tz::TimeZone::system().to_datetime(now).date();
+        // The day of the installation's zone, not of the machine (E04-REQ-39).
+        let today = self.days().await?.of(now);
         // The new entries of the feed wait: only the splits stored as history or confirmed rebase
         // the yearly highs and lows (E04-REQ-26).
         let figures = |accepted: &[FeedSplit]| {

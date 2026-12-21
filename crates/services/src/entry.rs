@@ -457,7 +457,8 @@ impl Services {
         let member = caller.allowed(Permission::EditStudies)?;
         let (stored, _) = self.stored_study(id).await?;
         self.holds(&stored, member.id, token, version)?;
-        let Some(change) = self.change(&stored, entry)? else {
+        let today = self.today().await?;
+        let Some(change) = self.change(&stored, entry, today)? else {
             return self.study(caller, id).await;
         };
         let mut bases = bases(&stored.revision.basis)?;
@@ -517,7 +518,8 @@ impl Services {
             } if LINES.contains(&field.as_str()) => {}
             _ => return Err(Refusal::InvalidEntry),
         }
-        let judgment = match self.change(&stored, entry)? {
+        let today = self.today().await?;
+        let judgment = match self.change(&stored, entry, today)? {
             Some(change) => change.judgment,
             None => serde_json::from_str(&stored.revision.judgment)
                 .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?,
@@ -656,7 +658,12 @@ impl Services {
     }
 
     /// The study after an entry, or `None` when the entry changes nothing.
-    fn change(&self, stored: &StoredStudy, entry: &Entry) -> Result<Option<Change>, Refusal> {
+    fn change(
+        &self,
+        stored: &StoredStudy,
+        entry: &Entry,
+        today: jiff::civil::Date,
+    ) -> Result<Option<Change>, Refusal> {
         // Unreadable judgments are refused: an entry never writes them back empty.
         let mut judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {}: {e}", stored.id)))?;
@@ -815,13 +822,10 @@ impl Services {
                 if value <= Decimal::ZERO {
                     return Err(Refusal::InvalidNumber);
                 }
-                let today = jiff::tz::TimeZone::UTC
-                    .to_datetime(self.clock.now())
-                    .date()
-                    .to_string();
+                // The day of the installation's zone (E04-REQ-39).
                 typed = Some(NewFact {
                     kind: "price".to_string(),
-                    period: today,
+                    period: today.to_string(),
                     value,
                     currency: stored.quote_currency.clone(),
                 });

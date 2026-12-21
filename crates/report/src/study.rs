@@ -81,6 +81,9 @@ pub struct StudyPdf<'a> {
     /// them beside its number.
     pub revision: u64,
     pub printed_on: Date,
+    /// The saved time zone that the server does not know: its days, the day printed included, are
+    /// counted in Europe/Zurich, and the PDF says so.
+    pub unknown_zone: Option<&'a str>,
 }
 
 /// A day as `dd.mm.yyyy` (E03-REQ-120).
@@ -354,9 +357,14 @@ fn verdict(doc: &mut Doc<'_>, input: &StudyPdf<'_>, frame: &StudyFrame, say: Say
     };
     let price = input.facts.price.as_ref();
     let price_date = price.and_then(|p| p.origin.session_date.as_deref());
+    // A stale price says so beside its date, in text (E04-REQ-51).
     let price_text = match price {
         Some(p) => say.with(
-            "verdict-price",
+            if p.origin.is_stale() {
+                "verdict-price-stale"
+            } else {
+                "verdict-price"
+            },
             &[
                 ("value", &nf.money(Some(p.value.as_decimal()))),
                 ("currency", &plain(&p.currency)),
@@ -421,6 +429,9 @@ fn verdict(doc: &mut Doc<'_>, input: &StudyPdf<'_>, frame: &StudyFrame, say: Say
     );
     if out.low_confidence {
         doc.small_line(&say.t("study-low-confidence"));
+    }
+    if let Some(zone) = input.unknown_zone {
+        doc.small_line(&say.with("days-zone-unknown", &[("zone", &plain(zone))]));
     }
 }
 
@@ -1102,6 +1113,7 @@ mod tests {
             waiting_split: false,
             revision: 12,
             printed_on: jiff::civil::date(2026, 3, 12),
+            unknown_zone: None,
         }
     }
 

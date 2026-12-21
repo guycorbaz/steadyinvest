@@ -823,7 +823,7 @@
 			<dt class="text-muted">{t('study-price')}</dt>
 			<dd>
 				{#if study.price}
-					{t('study-price-of', {
+					{t(study.price.stale ? 'study-price-of-stale' : 'study-price-of', {
 						value: amount(study.price.value),
 						currency: study.price.currency,
 						date: shortDay(study.price.date)
@@ -854,6 +854,10 @@
 					quote: study.quote_currency
 				})}
 			</p>
+		{/if}
+		{#if study.unknown_zone}
+			<!-- The age of the price counts from today in Europe/Zurich (story 3). -->
+			<p class="mt-3 text-sm">{t('days-zone-unknown', { zone: study.unknown_zone })}</p>
 		{/if}
 		{#if study.typed_currency}
 			<p class="mt-3 text-sm max-sm:hidden">

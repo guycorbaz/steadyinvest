@@ -1,0 +1,6 @@
+{
+  "note": "CONSTRUCTED: an answer 200 cut in the middle of its JSON; no such answer was recorded.",
+  "status": 200,
+  "headers": { "content-type": "application/json" },
+  "body": "[{\"date\": \"2027-03-12\", \"close\": "
+}

@@ -1,5 +1,6 @@
 <!-- E03-REQ-05, 07, 11 to 14 — fetch a company, follow it, and the securities followed.
-     E04-REQ-102, 103, 106 — update one security, or the selection of an administrator. -->
+     E04-REQ-102, 103, 106 — update one security, or the selection of an administrator.
+     E04-REQ-42, 49, 51 — a stale price, a failed last update and a ticker not found, in text. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as server from '#lib/commands.ts';
@@ -8,9 +9,12 @@
 	import WaitingSplits from '#lib/WaitingSplits.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import { amount, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
-	import { positionText } from '#lib/verdict.ts';
+	import { positionText, updateFailedText } from '#lib/verdict.ts';
 
 	let securities = $state<server.WatchedSecurity[] | null>(null);
+	/** The saved time zone that the server does not know: the age of a price counts in
+	 * Europe/Zurich, and the page says so. */
+	let unknownZone = $state<string | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
 	let done = $state<string | null>(null);
 	let ticker = $state('');
@@ -29,8 +33,14 @@
 		'rounded border border-field px-3 py-1 text-sm hover:bg-surface aria-disabled:opacity-60';
 
 	async function read() {
-		securities = (await server.readWatchlist()).securities;
+		const read = await server.readWatchlist();
+		securities = read.securities;
+		unknownZone = read.unknown_zone;
 	}
+
+	/** The date of a price, marked in text when it is stale (E04-REQ-51). */
+	const dateText = (line: server.WatchedSecurity, date: string) =>
+		line.stale ? t('watchlist-date-stale', { date: shortDay(date) }) : shortDay(date);
 
 	/** A failure keeps the ticker in its field (E03-REQ-07). */
 	async function lookUp() {
@@ -146,6 +156,21 @@
 	</section>
 {/if}
 
+{#if unknownZone}
+	<p class="mt-4 max-w-prose text-sm">{t('days-zone-unknown', { zone: unknownZone })}</p>
+{/if}
+
+<!-- Why the last update of a line failed, or since when EODHD does not know its ticker. -->
+{#snippet lastUpdate(line: server.WatchedSecurity)}
+	{#if line.not_found_since}
+		<p class="text-sm" data-not-found>
+			{t('update-not-found', { date: shortDay(line.not_found_since) })}
+		</p>
+	{:else if line.last_update}
+		<p class="text-sm" data-update-failed>{updateFailedText(line.last_update)}</p>
+	{/if}
+{/snippet}
+
 {#if securities}
 	{#if securities.length === 0}
 		<p class="mt-8">{t('watchlist-empty')}</p>
@@ -180,7 +205,7 @@
 						<dt class="text-muted">{t('watchlist-price')}</dt>
 						<dd>
 							{line.price
-								? t('study-price-of', {
+								? t(line.stale ? 'study-price-of-stale' : 'study-price-of', {
 										value: amount(line.price.value),
 										currency: line.price.currency,
 										date: shortDay(line.price.date)
@@ -190,6 +215,7 @@
 						<dt class="text-muted">{t('watchlist-zone')}</dt>
 						<dd>{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</dd>
 					</dl>
+					<div class="mt-2">{@render lastUpdate(line)}</div>
 					<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
 					{#if changes}
 						<div class="mt-3 flex flex-wrap items-center gap-3">
@@ -261,7 +287,7 @@
 								{line.price ? `${amount(line.price.value)} ${line.price.currency}` : t('watchlist-unknown')}
 							</td>
 							<td class="px-3 py-2 whitespace-nowrap">
-								{line.price ? shortDay(line.price.date) : t('watchlist-unknown')}
+								{line.price ? dateText(line, line.price.date) : t('watchlist-unknown')}
 							</td>
 							<td class="px-3 py-2">{line.zone ? positionText(line.zone) : t('watchlist-unknown')}</td>
 							<td class="px-3 py-2 text-muted">
@@ -288,6 +314,7 @@
 						<!-- A row of its own: the name of the line stays its symbol and its company. -->
 						<tr class="splits">
 							<td colspan={5 + (changes ? 1 : 0) + (selects ? 1 : 0)} class="px-3 pb-2">
+								{@render lastUpdate(line)}
 								<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
 							</td>
 						</tr>

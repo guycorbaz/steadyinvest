@@ -1,5 +1,6 @@
 <!-- E03-REQ-01, E03-REQ-02 — the key is typed here and never shown again. E04-REQ-01, 02, 11, 19
-     and 20 — "Update now", the daily call budget and the log of the runs. E04-REQ-33 to 38 — the
+     and 20 — "Update now", the daily call budget and the log of the runs; E04-REQ-44 — the cause of
+     a stop above it. E04-REQ-33 to 38 — the
      update time, the installation's time zone and the next scheduled run. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
@@ -375,6 +376,12 @@
 		<!-- Always there: a screen reader announces a change in a place that it knows already. -->
 		<p class={{ 'mt-2': found.running }} role="status">{found.running ? t('runs-going') : ''}</p>
 		<div class="mt-4"><Form action={t('runs-start')} done={made} send={update} /></div>
+		<!-- E04-REQ-44 — the last update stopped before its end: its cause, above the log. -->
+		{#if !found.running && found.runs[0]?.stop}
+			<p class="mt-6 rounded bg-error-soft px-3 py-2 text-sm text-error" data-last-stop>
+				{t('runs-last-stopped', { cause: cause(found.runs[0].stop) })}
+			</p>
+		{/if}
 		{#if found.runs.length === 0}
 			<p class="mt-6">{t('runs-none')}</p>
 		{:else}

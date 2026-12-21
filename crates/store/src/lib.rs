@@ -36,7 +36,7 @@ pub use studies::{
     Pinned, Revision, RevisionState, SessionEnd, SessionRevision, Signal, StoredStudy, StudyLine,
     TYPED, Validation, Written, YEARLY_KINDS,
 };
-pub use updates::{FailedSecurity, JobStore, RunLine, RunSecurity, StartedRun};
+pub use updates::{FailedSecurity, JobStore, RunLine, RunOutcome, RunSecurity, StartedRun};
 
 use jiff::Timestamp;
 use sqlx::migrate::Migrator;

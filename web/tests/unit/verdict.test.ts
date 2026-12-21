@@ -8,8 +8,10 @@ import {
 	integrityText,
 	isFull,
 	positionText,
+	priceText,
 	proposalText,
 	ratioText,
+	updateFailedText,
 	verdictSummary,
 	warningTexts
 } from '../../src/lib/verdict';
@@ -91,4 +93,21 @@ test('the proposal, its warnings and the gap to the line', () => {
 	expect(gapText('0.0')).toBe('Latest earnings per share on the line');
 	expect(gapText('-0.0')).toBe('Latest earnings per share on the line');
 	useNumberFormat('apostrophe');
+});
+
+test('a stale price and a failed last update are said in text, in both languages', () => {
+	useLanguage('en');
+	expect(priceText({ ...price, stale: true })).toBe('Price 101.50 CHF of 15.12.2026, stale');
+	expect(priceText(price)).toBe('Price 101.50 CHF of 15.12.2026');
+	expect(updateFailedText({ cause: 'network', splits: false })).toBe(
+		'Last update failed: EODHD does not answer'
+	);
+	expect(updateFailedText({ cause: 'unknown_ticker', splits: true })).toBe(
+		'Last update failed: split feed, unknown ticker'
+	);
+	useLanguage('fr');
+	expect(priceText({ ...price, stale: true })).toBe('Cours 101.50 CHF du 15.12.2026, périmé');
+	expect(updateFailedText({ cause: 'network', splits: false })).toBe(
+		'Dernière mise à jour échouée : EODHD ne répond pas'
+	);
 });

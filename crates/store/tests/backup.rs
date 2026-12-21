@@ -356,7 +356,8 @@ async fn an_update_that_changes_nothing_leaves_no_backup() {
     let db = TestDatabase::create().await;
     let before = latest_structure() - 1;
     db.migrate_up_to(before).await;
-    // A table of the last migration, in its way.
+    // A table named as the first table or index of the last migration, in its way: tables and
+    // indexes share one namespace.
     let last =
         std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
             .unwrap()
@@ -364,7 +365,12 @@ async fn an_update_that_changes_nothing_leaves_no_backup() {
             .max()
             .unwrap();
     let text = std::fs::read_to_string(last).unwrap();
-    let (_, rest) = text.split_once("CREATE TABLE ").unwrap();
+    let at = ["CREATE TABLE ", "CREATE INDEX "]
+        .iter()
+        .filter_map(|c| text.find(c).map(|i| i + c.len()))
+        .min()
+        .unwrap();
+    let rest = &text[at..];
     let table = rest.split_whitespace().next().unwrap();
     db.run_as_owner(&format!("CREATE TABLE {table} (a int)"))
         .await;

@@ -6,13 +6,13 @@ use crate::provider::without_key;
 use crate::{Caller, Permission, Refusal, Services};
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use steadyinvest_ingestion::{IngestionError, Provider, ProviderError, fetch_closes, fetch_splits};
 use steadyinvest_store::{
-    JobStore, NewFact, OpenSplit, RunLine, RunSecurity, StartedRun, StoreError,
+    JobStore, NewFact, OpenSplit, RunLine, RunOutcome, RunSecurity, StartedRun, StoreError,
 };
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -208,6 +208,28 @@ impl Cause {
         }
     }
 
+    /// Whether the cause is an answer of EODHD about the security itself: a run that stopped
+    /// before it, an EODHD that did not answer or a failure of this side say nothing of the ticker
+    /// (E04-REQ-47).
+    fn answers_for_the_ticker(self) -> bool {
+        match self {
+            Self::UnknownTicker
+            | Self::NotInPlan
+            | Self::ProviderError
+            | Self::UnreadableAnswer
+            | Self::NoClose => true,
+            Self::NoKey
+            | Self::KeyRefused
+            | Self::SplitsNotInPlan
+            | Self::LimitReached
+            | Self::BudgetReached
+            | Self::Network
+            | Self::NoUnit
+            | Self::Server
+            | Self::ServerStopped => false,
+        }
+    }
+
     fn of(error: &IngestionError) -> Self {
         let IngestionError::Provider(error) = error else {
             return Self::UnreadableAnswer;
@@ -225,6 +247,78 @@ impl Cause {
             | ProviderError::Unsupported { .. }
             | ProviderError::SplitHistory { .. } => Self::UnreadableAnswer,
         }
+    }
+}
+
+/// So many runs in a row in which EODHD did not know a ticker mark it "not found" (E04-REQ-47).
+pub const NOT_FOUND_RUNS: usize = 7;
+
+/// Why the last update of a security failed (E04-REQ-41).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateFailure {
+    /// The code of the cause, as in the run log.
+    pub cause: String,
+    /// The split feed failed, so that no price was asked.
+    pub splits: bool,
+}
+
+/// How the last updates of a security went, as the watchlist and the study say it (E04-REQ-42,
+/// 43, 49). Computed from the run log, never written on the security.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LastUpdate {
+    /// The last run that reached it failed for it; none when it went through, or when no run
+    /// reached it since its latest fetch by a member.
+    pub failed: Option<UpdateFailure>,
+    /// Marked "not found" since the start of the first of the runs in a row that did not know it.
+    pub not_found_since: Option<Timestamp>,
+}
+
+/// PURE (E04-REQ-41, 47): the last update of a security from its recent runs, newest first.
+///
+/// A run counts when it recorded a cause for it or read its prices: one cut with its server, after
+/// the split feed and before the prices, says nothing. The first cause in the order of the phases
+/// is the cause of the run: the split feed comes first, and without it no price is asked.
+///
+/// "Not found" counts the runs whose cause is an answer of EODHD about this ticker: "unknown
+/// ticker" adds one, any other answer, or an update, ends the row. A run that stopped before the
+/// security (no key, key refused, limits, budget), or that EODHD did not answer (network), or that
+/// failed on this side, neither adds nor ends it.
+pub(crate) fn last_update(runs: &[RunOutcome]) -> LastUpdate {
+    let counted: Vec<(Timestamp, Option<UpdateFailure>)> = runs
+        .iter()
+        .filter_map(|run| {
+            let found = [Phase::Splits, Phase::Prices].iter().find_map(|phase| {
+                let (_, cause) = run.results.iter().find(|r| r.0 == phase.code())?;
+                let cause = cause.clone()?;
+                let splits = *phase == Phase::Splits;
+                Some(UpdateFailure { cause, splits })
+            });
+            match found {
+                Some(failure) => Some((run.started_at, Some(failure))),
+                None => run
+                    .results
+                    .iter()
+                    .any(|r| r.0 == Phase::Prices.code())
+                    .then_some((run.started_at, None)),
+            }
+        })
+        .collect();
+    let failed = counted.first().and_then(|(_, failure)| failure.clone());
+    let (mut row, mut since) = (0, None);
+    for (at, failure) in &counted {
+        let Some(failure) = failure else { break };
+        match Cause::ALL.iter().find(|c| c.code() == failure.cause) {
+            Some(Cause::UnknownTicker) => {
+                row += 1;
+                since = Some(*at);
+            }
+            Some(cause) if !cause.answers_for_the_ticker() => {}
+            _ => break,
+        }
+    }
+    LastUpdate {
+        failed,
+        not_found_since: since.filter(|_| row >= NOT_FOUND_RUNS),
     }
 }
 
@@ -258,6 +352,13 @@ async fn in_order(phases: &impl Phases) -> Result<(), Cause> {
         phases.work(phase).await?;
     }
     Ok(())
+}
+
+/// Whether the ticker of `symbol` is marked "not found" (E04-REQ-47).
+fn not_found(outcomes: &HashMap<String, Vec<RunOutcome>>, symbol: &str) -> bool {
+    outcomes
+        .get(symbol)
+        .is_some_and(|runs| last_update(runs).not_found_since.is_some())
 }
 
 /// A failure of this server: the log has the detail, the run log the code.
@@ -330,8 +431,15 @@ impl Work {
     /// (E04-REQ-27).
     async fn securities_of(&self, phase: Phase) -> Result<Vec<RunSecurity>, StoreError> {
         let mut securities = self.job.securities_to_update().await?;
-        if let Some(only) = &self.only {
-            securities.retain(|s| only.contains(&s.id));
+        match &self.only {
+            Some(only) => securities.retain(|s| only.contains(&s.id)),
+            // A ticker that EODHD did not know on the last runs is asked no more by the runs of
+            // all, until a member fetches it; one that a member updates or selects is asked
+            // (E04-REQ-46 to 48).
+            None => {
+                let outcomes = self.job.recent_outcomes().await?;
+                securities.retain(|s| !not_found(&outcomes, &s.symbol));
+            }
         }
         if matches!(phase, Phase::Prices | Phase::Statements) {
             let read = Phase::Splits.code();
@@ -535,11 +643,44 @@ impl Services {
             runs,
             open_splits: self.store.open_splits(None, self.clock.now()).await?,
             run_pause: self.run_pause().await?,
-            securities: self.store.job().securities_to_update().await?.len(),
+            securities: self.securities_of_all().await?,
         })
     }
 
-    /// The budget applies from the next request on (E04-REQ-11).
+    /// How many securities a run of all serves: the followed or studied ones, but those marked
+    /// "not found" (E04-REQ-47, 101).
+    async fn securities_of_all(&self) -> Result<usize, Refusal> {
+        let job = self.store.job();
+        let outcomes = job.recent_outcomes().await?;
+        let securities = job.securities_to_update().await?;
+        Ok(securities
+            .iter()
+            .filter(|s| !not_found(&outcomes, &s.symbol))
+            .count())
+    }
+
+    /// The last update of each security, by symbol (E04-REQ-42, 49).
+    pub async fn last_updates(
+        &self,
+        caller: &Caller,
+    ) -> Result<HashMap<String, LastUpdate>, Refusal> {
+        caller.allowed(Permission::ReadStudies)?;
+        let outcomes = self.store.recent_outcomes(None).await?;
+        Ok(outcomes
+            .into_iter()
+            .map(|(symbol, runs)| (symbol, last_update(&runs)))
+            .collect())
+    }
+
+    /// The last update of one security.
+    pub(crate) async fn last_update_of(&self, symbol: &str) -> Result<LastUpdate, Refusal> {
+        let outcomes = self.store.recent_outcomes(Some(symbol)).await?;
+        Ok(outcomes
+            .get(symbol)
+            .map(|runs| last_update(runs))
+            .unwrap_or_default())
+    }
+
     /// The pause of a run, in seconds: the saved one, else the default.
     async fn run_pause(&self) -> Result<i32, Refusal> {
         Ok(self.store.run_pause().await?.unwrap_or(DEFAULT_RUN_PAUSE))
@@ -558,6 +699,7 @@ impl Services {
         Ok(self.store.save_run_pause(seconds, member, now).await?)
     }
 
+    /// The budget applies from the next request on (E04-REQ-11).
     pub async fn save_daily_budget(&self, caller: &Caller, calls: i64) -> Result<(), Refusal> {
         let member = caller.allowed(Permission::ManageProvider)?.id;
         let max = DAILY_BUDGET_MAX;
@@ -1058,6 +1200,75 @@ mod tests {
         assert_eq!(stops, [Some("server"), None], "the last one first");
         assert!(runs.iter().all(|r| r.ended_at.is_some()));
         db.remove().await;
+    }
+
+    /// A run of a security for [`last_update`]: its phases with their causes.
+    fn outcome(hour: i64, results: &[(&str, Option<&str>)]) -> RunOutcome {
+        let start: Timestamp = "2027-03-14T00:00:00Z".parse().unwrap();
+        RunOutcome {
+            run: Uuid::now_v7(),
+            started_at: start + jiff::SignedDuration::from_hours(hour),
+            results: results
+                .iter()
+                .map(|(p, c)| (p.to_string(), c.map(str::to_string)))
+                .collect(),
+        }
+    }
+
+    fn unknown(hour: i64) -> RunOutcome {
+        outcome(hour, &[("splits", Some("unknown_ticker"))])
+    }
+
+    /// E04-REQ-41, 47 — the cause of the last run that reached the security, and the runs in a
+    /// row that did not know it, newest first.
+    #[test]
+    fn the_last_update_and_the_runs_in_a_row() {
+        let at = |hour| Some(outcome(hour, &[]).started_at);
+        // Updated: nothing to say.
+        let done = outcome(9, &[("splits", None), ("prices", None)]);
+        assert_eq!(last_update(&[done]), LastUpdate::default());
+        // The split feed comes first; a price failure says the prices.
+        let shown = last_update(&[outcome(9, &[("splits", None), ("prices", Some("network"))])]);
+        let network = UpdateFailure {
+            cause: "network".to_string(),
+            splits: false,
+        };
+        assert_eq!(shown.failed, Some(network.clone()));
+        // A run cut after the split feed says nothing: the one before it speaks.
+        let cut = outcome(10, &[("splits", None)]);
+        let earlier = outcome(9, &[("splits", None), ("prices", Some("network"))]);
+        assert_eq!(last_update(&[cut, earlier]).failed, Some(network));
+
+        // Seven runs that did not know it, ten hours apart: marked since the first of them.
+        let seven: Vec<_> = (0..7).rev().map(|n| unknown(n * 10)).collect();
+        assert_eq!(last_update(&seven).not_found_since, at(0));
+        assert_eq!(last_update(&seven[..6]).not_found_since, None);
+        // Runs between them that did not reach it, or that EODHD did not answer, are passed
+        // over.
+        let mut passed = seven.clone();
+        for (hour, cause) in [
+            (15, "budget_reached"),
+            (35, "network"),
+            (45, "limit_reached"),
+        ] {
+            passed.push(outcome(hour, &[("splits", Some(cause))]));
+        }
+        passed.sort_by_key(|r| std::cmp::Reverse(r.started_at));
+        assert_eq!(last_update(&passed).not_found_since, at(0));
+        assert_eq!(last_update(&passed[1..]).not_found_since, None, "six");
+        // Another answer of EODHD, or an update, ends the row.
+        for other in [
+            outcome(35, &[("splits", Some("provider_error"))]),
+            outcome(35, &[("splits", None), ("prices", None)]),
+            outcome(35, &[("splits", None), ("prices", Some("no_close"))]),
+        ] {
+            let mut row = seven.clone();
+            row.insert(3, other);
+            assert_eq!(last_update(&row).not_found_since, None);
+        }
+        // More than seven: still since the first of the row.
+        let eight: Vec<_> = (0..8).rev().map(|n| unknown(n * 10)).collect();
+        assert_eq!(last_update(&eight).not_found_since, at(0));
     }
 
     #[test]

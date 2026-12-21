@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, Caller, DEFAULT_ZONE, Entry, Language, MailSettings, Member, NumberFormat,
     OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session, StudyRequest,
-    open_splits_json, verdict_position, verdict_ratio,
+    open_splits_json, session_is_stale, verdict_position, verdict_ratio,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -799,12 +799,26 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
     let caller = caller(&shared, &headers).await?;
     let positions = shared.services.validated_positions(&caller).await?;
     let open = shared.services.open_splits(&caller).await?;
+    // E04-REQ-42, 49 to 51 — the last update of each line and the age of its price, counted in
+    // the installation's zone.
+    let updates = shared.services.last_updates(&caller).await?;
+    let days = shared.services.days().await?;
+    let today = shared.services.today().await?;
     let lines: Vec<Value> = shared
         .services
         .watchlist(&caller)
         .await?
         .into_iter()
         .map(|line| {
+            let update = updates.get(&line.symbol).cloned().unwrap_or_default();
+            let failed = update
+                .failed
+                .map(|f| json!({ "cause": f.cause, "splits": f.splits }));
+            let not_found = update.not_found_since.map(|at| days.of(at).to_string());
+            let stale = line
+                .price
+                .as_ref()
+                .is_some_and(|p| session_is_stale(&p.session_date, today));
             // E03-REQ-13 — the zone of the latest validation, or where the price stood outside
             // the forecast range then.
             let zone = line
@@ -818,6 +832,9 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                 "symbol": line.symbol,
                 "company": line.profile.as_ref().map(profile_json),
                 "price": price,
+                "stale": stale,
+                "last_update": failed,
+                "not_found_since": not_found,
                 "zone": zone,
                 "followed_by": line.followed_by,
                 "followed_at": line.followed_at.to_string(),
@@ -827,7 +844,9 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
             })
         })
         .collect();
-    Ok(Json(json!({ "securities": lines })))
+    Ok(Json(
+        json!({ "securities": lines, "unknown_zone": days.unknown }),
+    ))
 }
 
 async fn follow(

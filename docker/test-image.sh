@@ -148,6 +148,9 @@ browse "$http" updates
 echo "A split suspends its security on three pages until a member rejects it"
 browse "$http" splits
 
+echo "A failed update keeps the dated price and says why; a stopped run says so above the log"
+browse "$http" failures
+
 first_log=   # of the containers that this test replaces
 echo "An administrator makes a backup and downloads it"
 for _ in $(seq 70); do

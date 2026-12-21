@@ -11,6 +11,7 @@ use common::{caller, member};
 use jiff::SignedDuration;
 use steadyinvest_services::{
     AccessLevel, Caller, Entry, Language, LockTaken, NumberFormat, Refusal, StudyRequest,
+    session_is_stale,
 };
 use uuid::Uuid;
 
@@ -300,6 +301,94 @@ async fn a_draft_and_a_changed_study_say_their_state() {
     assert!(writes(
         &changed.bytes,
         " · printed on 15.03.2027 · revision "
+    ));
+    here.db.remove().await;
+}
+
+/// E04-REQ-50, 51 — one stale rule, in the installation's zone: a price typed on 14.03 is fresh
+/// to the last second of 21.03 in Zurich and stale from its midnight, while the day is still the
+/// 21st in UTC; alike in the verdict, the validation, the watchlist and the PDF, which marks the
+/// date in text.
+#[tokio::test]
+async fn a_price_is_stale_after_seven_calendar_days_in_the_zone() {
+    let here = here().await;
+    let bob = reader(
+        &here,
+        "Bob",
+        AccessLevel::Studies,
+        Language::French,
+        NumberFormat::Space,
+    )
+    .await;
+    let rita = here.member("Rita", AccessLevel::ReadOnly).await;
+    let id = hand(&here, &bob, "NESN.SW").await;
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    complete(&here, &bob, id, &mut lock).await;
+    let seen = async |who: &Caller| {
+        let view = here.services.study(who, id).await.unwrap();
+        let json = steadyinvest_services::study_json(&view);
+        let today = here.services.today().await.unwrap();
+        let line = here.services.watchlist(who).await.unwrap().remove(0);
+        let watched = session_is_stale(&line.price.unwrap().session_date, today);
+        let pdf = here.services.study_pdf(who, id).await.unwrap().bytes;
+        (json, watched, pdf)
+    };
+    // 22:59:59 UTC on 21.03 is 23:59:59 in Zurich: seven days.
+    here.clock
+        .advance(SignedDuration::from_hours(24 * 7 + 14) + SignedDuration::from_secs(3599));
+    let (json, watched, pdf) = seen(&rita).await;
+    assert_eq!(json["price"]["date"], "2027-03-14");
+    assert_eq!(json["price"]["stale"], false);
+    assert!(!json["blockers"].to_string().contains("stale_price"));
+    assert!(!watched);
+    assert!(writes(&pdf, "of 14.03.2027"));
+    assert!(!writes(&pdf, ", stale"));
+    // One second later, midnight in Zurich: eight days.
+    here.clock.advance(SignedDuration::from_secs(1));
+    let (json, watched, pdf) = seen(&rita).await;
+    assert_eq!(json["price"]["stale"], true);
+    assert_eq!(json["verdict"]["reasons"], serde_json::json!(["stale"]));
+    assert!(json["blockers"].to_string().contains("stale_price"));
+    assert!(watched);
+    assert!(writes(&pdf, "of 14.03.2027, stale"));
+    let (_, _, pdf) = seen(&bob).await;
+    assert!(writes(&pdf, "du 14.03.2027, périmé"));
+    here.db.remove().await;
+}
+
+/// E04-REQ-39 — one day: a price typed at 00:30 in Zurich (23:30 UTC the day before) is dated
+/// that day, and the PDF is printed on it. A saved zone that the server does not know counts in
+/// Europe/Zurich, and the PDF says so.
+#[tokio::test]
+async fn a_typed_price_and_the_pdf_take_the_day_of_the_zone() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let id = hand(&here, &bob, "NESN.SW").await;
+    // 23:30 UTC on 14.03.2027: 00:30 on 15.03 in Zurich.
+    here.clock.advance(SignedDuration::from_mins(15 * 60 + 30));
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    complete(&here, &bob, id, &mut lock).await;
+    let view = here.services.study(&bob, id).await.unwrap();
+    assert_eq!(view.price.unwrap().period, "2027-03-15");
+    let pdf = here.services.study_pdf(&bob, id).await.unwrap().bytes;
+    assert!(writes(&pdf, " · printed on 15.03.2027 · revision "));
+    assert!(!writes(&pdf, "is unknown to this server"));
+    // In New York it is still the 14th.
+    here.services
+        .save_schedule(&here.anna, None, "America/New_York")
+        .await
+        .unwrap();
+    let pdf = here.services.study_pdf(&bob, id).await.unwrap().bytes;
+    assert!(writes(&pdf, " · printed on 14.03.2027 · revision "));
+    // A name that this server no longer knows: Europe/Zurich, said in the PDF.
+    here.db
+        .run_as_owner("UPDATE update_schedules SET time_zone = 'Mars/Olympus'")
+        .await;
+    let pdf = here.services.study_pdf(&bob, id).await.unwrap().bytes;
+    assert!(writes(&pdf, " · printed on 15.03.2027 · revision "));
+    assert!(writes(
+        &pdf,
+        "The saved time zone Mars/Olympus is unknown to this server"
     ));
     here.db.remove().await;
 }

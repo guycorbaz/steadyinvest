@@ -306,6 +306,10 @@ The table shows the last 30 updates: start, end, kind, securities updated and no
     \item \emph{The server was shut down or restarted}: what was stored before the stop is kept. Choose \textbf{Update now} again.
 \end{itemize}
 
+A security that an update did not update keeps its last price with its date, and the next update asks it again. Until an update reads it, the watchlist and the verdict bar of its study say why, for example \emph{Last update failed: EODHD does not answer}, or \emph{Last update failed: split feed, unknown ticker}; the cause goes once an update reads it, or once a member chooses \textbf{Fetch the company} for it. When an update stops before its end, the page says so above the table with its cause, for example \emph{Last update stopped before its end: daily budget reached.}, until the next update.
+
+When EODHD answers \emph{unknown ticker} for a security on 7 updates in a row, the watchlist marks it \emph{Not found by the provider since 14.03.2027}, the day of the first of them. The updates of all securities, by hand or scheduled, then leave it out, and the page counts it no more in their length; \textbf{Update} on its line and a selection still ask it. Updates count, not days: an update that stopped before reaching the security, or whose request EODHD did not answer, neither counts nor ends the row. When a member chooses \textbf{Fetch the company} for it again, the mark goes and the updates ask it again. A ticker that changed, after a merger for example, is a new security: fetch it under its new ticker.
+
 \subsection{A selection, or one security}
 
 On the watchlist, tick securities and choose \textbf{Update the selection}: one update reads those securities only, and this page shows it as \emph{selection}. A member with the studies level, and you, may also choose \textbf{Update} on one line, and \textbf{Refresh price} in a study: one update reads that security alone, listed as \emph{one security}; the member's page waits up to 25 seconds for its end. With a pause above about 20 seconds (below), that wait always ends first, and the page says that the update goes on. These are updates like the others: one at a time, with the split feed before the prices, the pause between requests, the daily budget, the stop at the limit of the EODHD account, and a line in the table. While an update is going, they are refused with a sentence that names its kind. For one security, it also says whether that update covers it: an update of a selection or of one security that holds it does; an update of all securities may, as a security added after it read the split feeds gets no price from it. A security that is neither followed nor studied cannot be selected. With the read-only level, a member has neither button, and the server refuses every kind of update. \textbf{Fetch the company} stays apart: it describes a new security and stores its statements and one price, with its own requests, outside the updates.
@@ -323,11 +327,12 @@ The scheduled update is off until you turn it on: the page then says \emph{Off}.
     \item There is one scheduled update a day at most. On the night the clocks go forward, a time that does not exist, such as 02:30, arrives as 03:30; on the night an hour repeats, the update starts the first time and not the second.
     \item A time that you save counts from the moment you save it. If it has already passed today, the first scheduled update is tomorrow; if today's update has already run, a later time does not start a second one today.
     \item Each day of the time zone has its update. When you move the time zone westward by many hours, for example from Asia/Tokyo to America/Los\_Angeles after today's update, the next day of the new zone may be the day already served: there is then no scheduled update until the day after.
-    \item If the server no longer knows the saved time zone, for example after an update of the server, the page says so and no scheduled update starts until you save a time zone that it knows.
+    \item If the server no longer knows the saved time zone, for example after an update of the server, the page says so and no scheduled update starts until you save a time zone that it knows. Meanwhile the server counts the days in Europe/Zurich, and the watchlist, the studies and their PDF say so.
+    \item The time zone gives the day of everything that steadyinvest dates: a price typed or refreshed, the PDF, the nightly backup, and the age of a price, which is stale after 7 calendar days. The day of EODHD, for the daily budget and the limit of the account, stays in universal time, and so do the dates of announced splits.
     \item If an update is going at the update time, for example one that you started by hand, the scheduled update starts as soon as it ends.
     \item \textbf{Turn off} stops the next scheduled updates. An update under way goes on to its end.
     \item If the server is stopped at the update time, that day's scheduled update does not start when the server starts again. Choose \textbf{Update now} if you need the prices at once.
-    \item The nightly backup keeps its own time, 02:00 universal time, see section~\ref{backups}.
+    \item The nightly backup keeps its own time, 03:00 in the time zone of the installation, see section~\ref{backups}.
 \end{itemize}
 
 \subsection{Splits awaiting a decision}
@@ -355,7 +360,7 @@ When EODHD answers that the limit of the account is reached, the server sends no
 \subsection{What the server does}
 
 \begin{itemize}
-    \item Each night, at 02:00 universal time, it saves the whole database and keeps the last 30 nights. If the machine was off at that time, it does so at the next start.
+    \item Each night, at 03:00 in the time zone of the installation (Europe/Zurich unless you saved another one on the \textbf{Data provider} page), it saves the whole database and keeps the last 30 nights. If the machine was off at that time, it does so at the next start. 03:00 is never skipped nor repeated when the clocks change in Europe; after a change of the time zone, the next backup comes at the next 03:00 of the new zone, or at once if a night of the new zone has passed without one.
     \item Before a new version changes the database, it saves the database first. If that fails, the database stays as it is and the server stops.
     \item \textbf{Backups}, in the \textbf{Administration} menu of the top bar, shows the date and result of the last backup. Look at it from time to time.
     \item \textbf{Back up now} writes one more backup. The server never removes it, nor those made before an update or a restore. The page says that the backup is under way, then whether it was written. A large database may take minutes: the backup goes on if you close the page, and the page shows its result when you open it again. If the server stops during a backup, it waits a few seconds for it; a backup that has not ended by then is shown as stopped with the server.

@@ -27,7 +27,7 @@ pub use accounts::{Language, Member, NumberFormat, SESSION_DAYS, Session, SetupC
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};
-pub use days::{DEFAULT_ZONE, arrival, day_of, last_arrival, next_arrival};
+pub use days::{DEFAULT_ZONE, Days, arrival, day_of, last_arrival, next_arrival};
 pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
     SIGNAL_GAP, lock_json,
@@ -49,11 +49,11 @@ pub use steadyinvest_store::{
 };
 pub use studies::{
     CellView, Integrity, ListedStudy, Opened, PRICE_STALE_DAYS, SECTIONS, StudyRequest, StudyView,
-    YearView, figures,
+    YearView, figures, session_is_stale,
 };
 pub use updates::{
-    Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, OneUpdate, RUN_PAUSE_MAX, RUN_PAUSE_MIN,
-    RUNS_SHOWN, RunKind, RunTask, UpdateState,
+    Cause, Covers, DAILY_BUDGET_MAX, DEFAULT_RUN_PAUSE, LastUpdate, NOT_FOUND_RUNS, OneUpdate,
+    RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RunKind, RunTask, UpdateFailure, UpdateState,
 };
 pub use validation::{Blocker, StudyState, ValidationView, blockers};
 

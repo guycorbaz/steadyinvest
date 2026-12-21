@@ -521,7 +521,10 @@ async fn a_command_above_the_level_is_refused_and_changes_nothing() {
     let provider = here.get("/app/provider", &admin).await;
     assert_eq!(provider.body, json!({ "key_saved": false }));
     let watchlist = here.get("/app/watchlist", &admin).await;
-    assert_eq!(watchlist.body, json!({ "securities": [] }));
+    assert_eq!(
+        watchlist.body,
+        json!({ "securities": [], "unknown_zone": null })
+    );
     let studies = here.get("/app/studies", &admin).await;
     assert_eq!(studies.body, json!({ "studies": [] }));
     here.db.remove().await;
@@ -812,6 +815,21 @@ async fn an_administrator_updates_by_hand_and_reads_the_log() {
     }
     assert_eq!(state["running"], false);
     assert_eq!(kinds, json!(["selection", "one", "one", "manual"]));
+    // E04-REQ-42, 45 — the watchlist line says why its last update failed.
+    let watchlist = here.get("/app/watchlist", &admin).await.body;
+    let line = &watchlist["securities"][0];
+    assert_eq!(line["symbol"], "HAND.SW");
+    let cause = json!({ "cause": "no_key", "splits": true });
+    assert_eq!(
+        (
+            &line["last_update"],
+            &line["stale"],
+            &line["not_found_since"]
+        ),
+        (&cause, &json!(false), &Value::Null)
+    );
+    let shown = here.get(&format!("/app/studies/{study}"), &admin).await;
+    assert_eq!(shown.body["last_update"], cause);
     here.db.remove().await;
 }
 

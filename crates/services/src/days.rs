@@ -1,6 +1,9 @@
 //! One day: the days of the server and its moments due each day, in the installation's time zone
-//! (epic Notes, 2026-12-18, "one day"). Every "today" of the server is to come from here; story 4
-//! moves the typed price, "Refresh price", the PDF and the nightly backup onto it (E04-REQ-39).
+//! (epic Notes, 2026-12-18, "one day"). Every "today" of the server comes from here: the typed
+//! price, the age of a price ("Refresh price", the watchlist, the verdict bar), the PDF, the
+//! nightly backup and the scheduled run (E04-REQ-39). The provider day (`calls::provider_day`) is
+//! the day of EODHD, in UTC, and the day from which an announced split applies stays UTC (epic
+//! Notes, 2026-12-20).
 
 use crate::{Refusal, Services};
 use jiff::civil::{Date, Time};
@@ -52,7 +55,30 @@ pub(crate) fn zone_named(name: &str) -> Option<TimeZone> {
     TimeZone::get(name).ok()
 }
 
+/// The zone in which the server counts the days.
+#[derive(Debug, Clone)]
+pub struct Days {
+    pub zone: TimeZone,
+    /// The saved name that this server does not know: the days are then counted in Europe/Zurich,
+    /// and the pages that show a day computed from today say so.
+    pub unknown: Option<String>,
+}
+
+impl Days {
+    /// PURE: the day of `now` in this zone.
+    pub fn of(&self, now: Timestamp) -> Date {
+        day_of(now, &self.zone)
+    }
+}
+
 impl Services {
+    /// The zone of the days, and the saved name when the server does not know it.
+    pub async fn days(&self) -> Result<Days, Refusal> {
+        let (name, zone) = self.zone().await?;
+        let unknown = zone_named(&name).is_none().then_some(name);
+        Ok(Days { zone, unknown })
+    }
+
     /// The installation's time zone: the one saved with the schedule, else Europe/Zurich. A saved
     /// name that this server does not know (a database changed by an update of the image) counts
     /// as Europe/Zurich for "today", is said once in the log, and the page names it; no scheduled
@@ -84,8 +110,7 @@ impl Services {
 
     /// Today in the installation's time zone.
     pub async fn today(&self) -> Result<Date, Refusal> {
-        let (_, zone) = self.zone().await?;
-        Ok(day_of(self.clock.now(), &zone))
+        Ok(self.days().await?.of(self.clock.now()))
     }
 }
 
