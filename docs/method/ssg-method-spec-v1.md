@@ -171,8 +171,9 @@ Normative details *(absorbed at ssg-1.1.0)*:
   ±0.5 pp, inclusive.
 - **ROE without a year before** *(from ssg-1.6.0)*: the year before absent from the canonical years,
   or without a book value ⇒ the year's ROE is **unknown**, never the year-end figure, and the
-  average runs over the other years. A book value ≤ 0 at either end ⇒ unknown +
-  `negative_or_zero_denominator` on the year whose book value it is (once).
+  average runs over the other years. A book value ≤ 0 at either end ⇒ unknown; the finding
+  `negative_or_zero_denominator` is raised only by the year whose own book value it is (when that
+  year has an EPS), never by the year after.
 - **Averaging window:** the last 5 **usable** years; within the window, a year whose ratio is
   `unknown` is excluded from the mean (mean over the remaining years).
 - **PTP with `sales ≤ 0`:** raises `negative_or_zero_denominator` — the §3 key extends to a
@@ -471,7 +472,7 @@ division-by-zero panic.
 | **A kept year with a value ≤ 0** (from `ssg-1.5.0`; the first and last years only before) | No trend line: the growth is **unknown**, never 0, and the reason names the year. Nothing is projected until a member excludes it. |
 | **Current P/E with TTM EPS ≤ 0** (`Σ last 4 quarterly EPS ≤ 0`) | Current P/E **unknown** → relative value and `relative_value_high` are **unknown** (not computed); verdict's relative-value criterion is unmet-by-insufficiency. |
 | **Per-year P/E with EPS ≤ 0** | that year's P/E is `unknown` (`negative_or_zero_denominator`), excluded from the 5-yr P/E averages. |
-| **ROE with book value ≤ 0** (the year's, or from ssg-1.6.0 the year before's) | ROE `unknown` (`negative_or_zero_denominator` on the year of that book value), excluded from the 5-yr ROE average/trend. Without a year before, the ROE is `unknown` without a finding (ssg-1.6.0). |
+| **ROE with book value ≤ 0** (the year's, or from ssg-1.6.0 the year before's) | ROE `unknown` (`negative_or_zero_denominator` raised by the year of that book value only), excluded from the 5-yr ROE average/trend. Without a year before, the ROE is `unknown` without a finding (ssg-1.6.0). |
 | **PTP gross-up with `tax_rate ≥ 1`** | `pre_tax_profit = net_profit / (1 − tax_rate)` is **unknown** (non-positive denominator); prefer a directly-reported pre-tax profit. |
 | **Forecast-low option (d) with a highest yield ≤ 0** (non-dividend payer) | option (d) is **not selectable** (division by zero); the user must pick (a)/(b)/(c). |
 

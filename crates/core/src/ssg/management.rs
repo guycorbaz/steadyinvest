@@ -66,8 +66,8 @@ fn check_bound(
 /// years are). Unknown without the year's EPS, its book value, or the book value of the year before,
 /// never falling back on the year-end figure. A book value of zero or below at either end makes the
 /// year unknown (so the mean is always above zero): the year's own book value raises
-/// `negative_or_zero_denominator` on that year, as before; the year before's raises it on the year
-/// before, once.
+/// `negative_or_zero_denominator` on that year, as before; the year before's raises nothing more
+/// (that year raises its own when it has an EPS).
 fn roe_pct(
     year: &CanonicalYear,
     year_before: Option<&CanonicalYear>,
@@ -86,14 +86,8 @@ fn roe_pct(
     let before = year_before?;
     let start = before.book_value_per_share?;
     if start <= Decimal::ZERO {
-        let finding = CalcFinding {
-            key: PlausibilityKey::NegativeOrZeroDenominator,
-            year: Some(before.year),
-            context: "book_value_per_share",
-        };
-        if !findings.contains(&finding) {
-            findings.push(finding);
-        }
+        // The year before raises its own finding when it has the EPS for a ratio; this year stays
+        // unknown without a finding of its own, so findings never depend on a neighbour.
         return None;
     }
     let mean = start.checked_add(end)?.checked_div(Decimal::TWO)?;
@@ -265,14 +259,72 @@ mod tests {
         // Mean (−20 + 11) / 2 < 0.
         let deep = year(2024, None, Some(d(-20, 0)));
         assert_eq!(roe_pct(&this, Some(&deep), &mut findings), None);
+        assert!(
+            findings.is_empty(),
+            "the year before raises its own: {findings:?}"
+        );
+    }
+
+    /// A loss gives a negative ROE that enters the average and the trend; a book value of zero in
+    /// a year with an EPS raises one finding, on that year, and leaves the next year unknown too.
+    #[test]
+    fn negative_returns_and_a_zero_book_value_through_compute() {
+        let mut findings = Vec::new();
+        let row = |y: i32, eps: Decimal, bv: Decimal| {
+            let mut c = year(y, Some(eps), Some(bv));
+            c.sales = Some(d(100, 0));
+            c.high_price = Some(d(40, 0));
+            c.low_price = Some(d(20, 0));
+            c.usability = crate::normalize::YearUsability::Usable;
+            c
+        };
+        // ROE 2022..2025: −1 / 10 = −10 %, −0.9 / 10 = −9 %, −1.2 / 10 = −12 %, −0.98 / 10 = −9.8 %.
+        let years = vec![
+            row(2021, d(1, 0), d(10, 0)),
+            row(2022, d(-1, 0), d(10, 0)),
+            row(2023, d(-9, 1), d(10, 0)),
+            row(2024, d(-12, 1), d(10, 0)),
+            row(2025, d(-98, 2), d(10, 0)),
+        ];
+        let out = compute(
+            &CanonicalFinancials {
+                years,
+                findings: Vec::new(),
+                usable_years: 5,
+            },
+            &mut findings,
+        );
+        // Average (−10 − 9 − 12 − 9.8) / 4 = −10.2; latest −9.8 is 0.4 above, band 0.204: up.
+        assert_eq!(out.avg_roe_pct, Some(d(-102, 1)));
+        assert_eq!(out.roe_trend, Some(Trend::Up));
+        assert!(findings.is_empty());
+
+        let years = vec![
+            row(2021, d(1, 0), d(10, 0)),
+            row(2022, d(1, 0), Decimal::ZERO),
+            row(2023, d(1, 0), d(10, 0)),
+        ];
+        let mut findings = Vec::new();
+        let out = compute(
+            &CanonicalFinancials {
+                years,
+                findings: Vec::new(),
+                usable_years: 3,
+            },
+            &mut findings,
+        );
+        assert_eq!(out.per_year[1].roe_pct, None);
+        assert_eq!(
+            out.per_year[2].roe_pct, None,
+            "its year before has a book value of 0"
+        );
         assert_eq!(
             findings,
             vec![CalcFinding {
                 key: PlausibilityKey::NegativeOrZeroDenominator,
-                year: Some(2024),
+                year: Some(2022),
                 context: "book_value_per_share",
-            }],
-            "one finding on the year before, never repeated"
+            }]
         );
     }
 

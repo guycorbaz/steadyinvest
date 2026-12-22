@@ -157,7 +157,7 @@ mod tests {
                     "the mean of the book values per share at the end of the year before and at the end of the year".to_string(),
                     "steadyinvest never falls back on the year-end figure".to_string(),
                     format!(
-                        "Up when the latest year exceeds the average by at least {band} % of the average, down when it falls short of it by at least {band} % of the average, even otherwise",
+                        "Up when the latest year exceeds the average by at least {band} % of the average, down when it falls short of it by at least {band} % of the average (of its absolute value), even otherwise",
                         band = n(trend_band_share() * Decimal::ONE_HUNDRED)
                     ),
                 ],
