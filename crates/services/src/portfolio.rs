@@ -26,7 +26,7 @@ use steadyinvest_core::risk::convert;
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
 use steadyinvest_ingestion::subunit::subunit_major;
 use steadyinvest_store::{
-    BankAccountLine, CashEntry, CashKind, OpenSplit, OpeningHolding, PortfolioCommand,
+    BankAccountLine, CashEntry, CashKind, FeedSplit, OpenSplit, OpeningHolding, PortfolioCommand,
     PortfolioEntry, PortfolioEntryLine, PortfolioOutcome, Recorded, StoredRate, TradeEntry,
     TradeKind, TradeRate, TradeSecurity,
 };
@@ -160,6 +160,9 @@ pub enum Incomplete {
     /// The portfolio's value is zero or below (cash below zero larger than the holdings): no
     /// weight reads.
     NoWeight,
+    /// A deposit, opening cash or withdrawal in a currency without a stored rate on its date or at
+    /// most 7 days before (E05-REQ-35): the contributions of the chart leave it out (story 9).
+    NoContributionRate { currency: String, date: Date },
 }
 
 /// The totals of the Portfolio page in CHF (E05-REQ-49): each a sum of what is known; the causes
@@ -245,6 +248,9 @@ pub struct PortfolioView {
     pub totals: Totals,
     /// Why the totals and the weights are incomplete; empty when they are not (E05-REQ-52).
     pub incomplete: Vec<Incomplete>,
+    /// The chart of the value and the contributions, the time-weighted return and the gain or
+    /// loss now (story 9).
+    pub history: crate::history::History,
 }
 
 /// One movement of the cash of a bank account: signed, in its currency.
@@ -792,6 +798,324 @@ fn weigh(
     totals
 }
 
+/// What the valuation reads besides the entries (E05-REQ-46, 94): the closes of each security,
+/// oldest session first (the provider's only, or the typed prices of a security that has none);
+/// the rates to CHF of each currency, oldest session first; the splits in use of each symbol,
+/// oldest first; and the open splits. Read once from the store; every value is then computed from
+/// it, for today and for each point of the chart (AD-12: reproducible).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Market {
+    pub closes: HashMap<Uuid, Vec<steadyinvest_store::Fact>>,
+    pub rates: HashMap<String, Vec<StoredRate>>,
+    pub in_use: HashMap<String, Vec<FeedSplit>>,
+    pub open: Vec<OpenSplit>,
+}
+
+impl Market {
+    /// The latest close of a security, of `on` or before; the latest of all for the page (`None`).
+    pub(crate) fn close(
+        &self,
+        security: Uuid,
+        on: Option<Date>,
+    ) -> Option<steadyinvest_store::Fact> {
+        let closes = self.closes.get(&security)?;
+        match on {
+            None => closes.last().cloned(),
+            Some(day) => {
+                let day = day.to_string();
+                closes
+                    .iter()
+                    .rev()
+                    .find(|c| c.period.as_str() <= day.as_str())
+                    .cloned()
+            }
+        }
+    }
+
+    /// The latest rate to CHF of a currency, of `on` or before; the latest of all for the page.
+    pub(crate) fn rate(&self, currency: &str, on: Option<Date>) -> Option<StoredRate> {
+        let rates = self.rates.get(currency)?;
+        match on {
+            None => rates.last().cloned(),
+            Some(day) => rates.iter().rev().find(|r| r.session <= day).cloned(),
+        }
+    }
+
+    /// E05-REQ-35 — the rate of a day, or of the latest session at most 7 days before it.
+    pub(crate) fn rate_near(&self, currency: &str, day: Date) -> Option<StoredRate> {
+        let earliest = day.checked_sub(jiff::Span::new().days(7)).unwrap_or(day);
+        self.rate(currency, Some(day))
+            .filter(|r| r.session >= earliest)
+    }
+
+    /// The splits in use of a symbol that rebase the shares of `on`: those dated on or before it;
+    /// all of them for the page.
+    fn in_use(&self, symbol: &str, on: Option<Date>) -> Vec<FeedSplit> {
+        self.in_use
+            .get(symbol)
+            .map(|splits| {
+                splits
+                    .iter()
+                    .filter(|s| on.is_none_or(|day| s.date <= day))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The open splits that concern `on` (E05-REQ-97): those dated on or before it; all of them for
+    /// the page, as story 4 reads them.
+    fn open(&self, on: Option<Date>) -> Vec<OpenSplit> {
+        self.open
+            .iter()
+            .filter(|s| on.is_none_or(|day| s.split.date <= day))
+            .cloned()
+            .collect()
+    }
+}
+
+/// PURE: the entries that stand, oldest first: every entry but a reversal and an entry that a
+/// reversal took back, so that a correction counts from the date of its replacement and a
+/// cancelled entry nowhere (E05-REQ-94: "as they stand now"). The entries dated on or before a
+/// day are then a prefix of them.
+pub(crate) fn standing_entries(entries: &[PortfolioEntryLine]) -> Vec<PortfolioEntryLine> {
+    let reversed: HashSet<Uuid> = entries.iter().filter_map(|e| e.reverses).collect();
+    let mut standing: Vec<PortfolioEntryLine> = entries
+        .iter()
+        .filter(|e| e.reverses.is_none() && !reversed.contains(&e.id) && e.date.is_some())
+        .cloned()
+        .collect();
+    standing.sort_by_key(|e| (e.date, e.number));
+    standing
+}
+
+/// PURE: the prefix of the standing entries dated on or before `day`.
+pub(crate) fn dated_until(standing: &[PortfolioEntryLine], day: Date) -> &[PortfolioEntryLine] {
+    let end = standing.partition_point(|e| e.date.is_some_and(|d| d <= day));
+    &standing[..end]
+}
+
+/// What the valuation found: the holdings with their values, the bank accounts with their cash,
+/// the totals and the causes that make them incomplete.
+#[derive(Debug, Clone)]
+pub(crate) struct Valued {
+    pub holdings: Vec<HoldingView>,
+    pub accounts: Vec<AccountView>,
+    pub total_chf: Decimal,
+    pub left_out: Vec<String>,
+    pub totals: Totals,
+    pub incomplete: Vec<Incomplete>,
+}
+
+/// PURE (E05-REQ-46 to 52, 81, 90, 94, 96, 97): the holdings, the cash and the totals in CHF of the
+/// standing entries `standing`, as of `on`: `None` for the Portfolio page, which reads the latest
+/// close, rate and split of all; a day for a point of the chart, which reads the entries dated on
+/// or before it (`standing` is that prefix) and the closes, rates and splits of that day or
+/// before. `day` is the day the stale rules count from: today for the page, the point's day for a
+/// point. The one computation of the page's totals and of every point (story 9).
+pub(crate) fn valued(
+    standing: &[PortfolioEntryLine],
+    accounts: &[BankAccountLine],
+    market: &Market,
+    day: Date,
+    on: Option<Date>,
+) -> Valued {
+    let mut holdings = holdings_of(standing, accounts, &market.open(on));
+    let mut incomplete = value_holdings(&mut holdings, market, day, on);
+    // The currencies without a rate, or with a stale one, and what they leave out.
+    let mut rate_causes: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for h in &holdings {
+        if h.security.quote_currency != CHF && (h.rate.is_none() || h.rate_stale) {
+            rate_causes
+                .entry(h.security.quote_currency.clone())
+                .or_default()
+                .push(h.security.symbol.clone());
+        }
+    }
+    let moves = movements(standing);
+    let mut total_chf = Decimal::ZERO;
+    let mut left_out = Vec::new();
+    let mut views = Vec::with_capacity(accounts.len());
+    for line in accounts {
+        let mut cash = cash_of(line.id, &moves);
+        cash.rescale(CASH_DECIMALS);
+        let rate = market.rate(&line.currency, on);
+        let factor = if line.currency == CHF {
+            Some(Decimal::ONE)
+        } else {
+            rate.as_ref().map(|r| r.rate)
+        };
+        let cash_chf = factor
+            .and_then(|f| convert(cash, f))
+            .map(|v| v.round_dp_with_strategy(CASH_DECIMALS, DISPLAY_ROUNDING));
+        // A bank account without cash needs no rate: it leaves nothing out (lead decision
+        // 2026-12-22); its line still says « no rate ».
+        match cash_chf {
+            Some(chf) => total_chf += chf,
+            None if cash.is_zero() => {}
+            None => left_out.push(line.name().to_string()),
+        }
+        // E05-REQ-51, 52 — a bank account with cash, without a rate or with a stale one.
+        if line.currency != CHF
+            && !cash.is_zero()
+            && rate
+                .as_ref()
+                .is_none_or(|r| session_is_stale(&r.session.to_string(), day))
+        {
+            rate_causes
+                .entry(line.currency.clone())
+                .or_default()
+                .push(line.name().to_string());
+        }
+        views.push(AccountView {
+            negative: negative_span(line.id, &moves),
+            rate: (line.currency != CHF).then_some(rate).flatten(),
+            line: line.clone(),
+            cash,
+            cash_chf,
+        });
+    }
+    for (currency, of) in rate_causes {
+        incomplete.push(match market.rate(&currency, on) {
+            Some(r) => Incomplete::StaleRate {
+                currency,
+                session: r.session,
+                of,
+            },
+            None => Incomplete::NoRate { currency, of },
+        });
+    }
+    let totals = weigh(&mut holdings, total_chf, !views.is_empty(), &mut incomplete);
+    Valued {
+        holdings,
+        accounts: views,
+        total_chf,
+        left_out,
+        totals,
+        incomplete,
+    }
+}
+
+/// PURE (E05-REQ-46, 47, 50, 81, 96, 97): each holding's close on the shares of `on` (of now for
+/// the page), its rate to CHF, its value and gain, and whether it is provisional. Gives the causes
+/// of the holdings that make the totals incomplete, but those of the rates.
+fn value_holdings(
+    holdings: &mut [HoldingView],
+    market: &Market,
+    day: Date,
+    on: Option<Date>,
+) -> Vec<Incomplete> {
+    let mut causes = Vec::new();
+    for h in holdings.iter_mut() {
+        let symbol = h.security.symbol.clone();
+        let quote = h.security.quote_currency.clone();
+        let in_use = market.in_use(&symbol, on);
+        // A close that does not fit on the shares of now is not calculable: named as such, the
+        // log says why.
+        let fact = match price_on_new_shares(market.close(h.security.id, on), &in_use) {
+            Ok(fact) => fact.ok_or(false),
+            Err(why) => {
+                tracing::error!(%symbol, ?why, "the close of a holding does not read");
+                Err(true)
+            }
+        };
+        match fact {
+            Err(false) => causes.push(Incomplete::NoPrice {
+                symbol: symbol.clone(),
+            }),
+            Err(true) => causes.push(Incomplete::NotCalculated {
+                symbol: symbol.clone(),
+            }),
+            Ok(fact) => match (
+                valuation::close_in(fact.value, &fact.currency, &quote),
+                Date::strptime("%Y-%m-%d", &fact.period),
+            ) {
+                (Some(close), Ok(session)) => {
+                    let stale = session_is_stale(&fact.period, day);
+                    if stale {
+                        causes.push(Incomplete::StalePrice {
+                            symbol: symbol.clone(),
+                            session,
+                        });
+                    }
+                    h.close = Some(HeldClose {
+                        close,
+                        session,
+                        stale,
+                        typed_by: (fact.provider == steadyinvest_store::TYPED)
+                            .then(|| fact.author.clone().unwrap_or_default()),
+                    });
+                }
+                (None, _) => causes.push(Incomplete::PriceCurrency {
+                    symbol: symbol.clone(),
+                    currency: fact.currency.clone(),
+                }),
+                (_, Err(_)) => causes.push(Incomplete::NotCalculated {
+                    symbol: symbol.clone(),
+                }),
+            },
+        }
+        let factor = if quote == CHF {
+            Some(Decimal::ONE)
+        } else {
+            h.rate = market.rate(&quote, on);
+            h.rate_stale = h
+                .rate
+                .as_ref()
+                .is_some_and(|r| session_is_stale(&r.session.to_string(), day));
+            h.rate.as_ref().map(|r| r.rate)
+        };
+        // E05-REQ-81 — a waiting split, or one in use that the holding is not yet read
+        // through (story 7): the quantity and the close may be on two bases of shares, so the
+        // holding has no value, gain or weight until then, and the totals leave it out (lead
+        // decision 2026-12-22); its cost stays in the cost of the holdings.
+        let not_applied = h.since.is_some_and(|since| {
+            crate::rescale::after_day(&in_use, &since.to_string()).is_none_or(|f| !f.is_one())
+        });
+        h.provisional = if h.open_splits.iter().any(OpenSplit::suspends) {
+            Some("split_waiting")
+        } else if not_applied {
+            Some("split_not_applied")
+        } else {
+            None
+        };
+        if let Some(why) = h.provisional {
+            causes.push(Incomplete::Provisional {
+                symbol: symbol.clone(),
+                why,
+            });
+        }
+        // The value and the gain in the quote currency need the close only; in CHF, the rate
+        // too (E05-REQ-46, 47).
+        if let (Some(close), None) = (&h.close, h.provisional) {
+            let quote = valuation::market_value(h.quantity, close.close, Decimal::ONE);
+            let chf = factor.map(|f| valuation::market_value(h.quantity, close.close, f));
+            match (quote, chf) {
+                (Some((value, _)), chf) if !matches!(chf, Some(None)) => {
+                    h.value = Some(value);
+                    h.gain = value.checked_sub(h.cost);
+                    if let Some(Some((_, value_chf))) = chf {
+                        h.gain_chf = value_chf.checked_sub(h.cost_chf);
+                        h.value_chf = h.gain_chf.map(|_| value_chf);
+                    }
+                }
+                _ => {}
+            }
+            // A value out of range is no value: named, never left out in silence.
+            if h.value.is_none() || (factor.is_some() && h.value_chf.is_none()) {
+                tracing::error!(%symbol, "the value of a holding is out of range");
+                causes.push(Incomplete::NotCalculated {
+                    symbol: symbol.clone(),
+                });
+            }
+        }
+    }
+    // Each cause once, in the order found.
+    let mut seen = std::collections::BTreeSet::new();
+    causes.retain(|c| seen.insert(c.clone()));
+    causes
+}
+
 fn outcome(found: PortfolioOutcome) -> Result<Recorded, Refusal> {
     match found {
         PortfolioOutcome::Done(recorded) | PortfolioOutcome::Repeated(recorded) => Ok(recorded),
@@ -1250,84 +1574,29 @@ impl Services {
         let may_record = member.may(Permission::RecordTrades);
         let accounts = self.store.bank_accounts().await?;
         let entries = self.store.portfolio_entries().await?;
-        let rates: HashMap<String, StoredRate> = self
-            .store
-            .latest_rates()
-            .await?
-            .into_iter()
-            .map(|r| (r.currency.clone(), r))
-            .collect();
         let now = self.clock.now();
         let today = self.today().await?;
-        let splits = self.store.open_splits(None, now).await?;
-        let mut holdings = holdings_of(&entries, &accounts, &splits);
-        let mut incomplete = self
-            .value_holdings(&mut holdings, &rates, today, now)
-            .await?;
-        // The currencies without a rate, or with a stale one, and what they leave out.
-        let mut rate_causes: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for h in &holdings {
-            if h.security.quote_currency != CHF && (h.rate.is_none() || h.rate_stale) {
-                rate_causes
-                    .entry(h.security.quote_currency.clone())
-                    .or_default()
-                    .push(h.security.symbol.clone());
-            }
-        }
-        let moves = movements(&entries);
-        let mut total_chf = Decimal::ZERO;
-        let mut left_out = Vec::new();
-        let mut views = Vec::with_capacity(accounts.len());
-        for line in accounts {
-            let mut cash = cash_of(line.id, &moves);
-            cash.rescale(CASH_DECIMALS);
-            let rate = rates.get(&line.currency).cloned();
-            let factor = if line.currency == CHF {
-                Some(Decimal::ONE)
-            } else {
-                rate.as_ref().map(|r| r.rate)
-            };
-            let cash_chf = factor
-                .and_then(|f| convert(cash, f))
-                .map(|v| v.round_dp_with_strategy(CASH_DECIMALS, DISPLAY_ROUNDING));
-            // A bank account without cash needs no rate: it leaves nothing out (lead decision
-            // 2026-12-22); its line still says « no rate ».
-            match cash_chf {
-                Some(chf) => total_chf += chf,
-                None if cash.is_zero() => {}
-                None => left_out.push(line.name().to_string()),
-            }
-            // E05-REQ-51, 52 — a bank account with cash, without a rate or with a stale one.
-            if line.currency != CHF
-                && !cash.is_zero()
-                && rate
-                    .as_ref()
-                    .is_none_or(|r| session_is_stale(&r.session.to_string(), today))
-            {
-                rate_causes
-                    .entry(line.currency.clone())
-                    .or_default()
-                    .push(line.name().to_string());
-            }
-            views.push(AccountView {
-                negative: negative_span(line.id, &moves),
-                rate: (line.currency != CHF).then_some(rate).flatten(),
-                line,
-                cash,
-                cash_chf,
-            });
-        }
-        for (currency, of) in rate_causes {
-            incomplete.push(match rates.get(&currency) {
-                Some(r) => Incomplete::StaleRate {
-                    currency,
-                    session: r.session,
-                    of,
-                },
-                None => Incomplete::NoRate { currency, of },
-            });
-        }
-        let totals = weigh(&mut holdings, total_chf, !views.is_empty(), &mut incomplete);
+        let market = self.market(&entries, now).await?;
+        let standing = standing_entries(&entries);
+        // The page and the last point of its chart are one computation (story 9).
+        let Valued {
+            mut holdings,
+            accounts: views,
+            total_chf,
+            left_out,
+            totals,
+            incomplete,
+        } = valued(&standing, &accounts, &market, today, None);
+        self.zones(&mut holdings, today, now).await?;
+        let history = crate::history::history(
+            &standing,
+            &accounts,
+            &market,
+            today,
+            &totals,
+            &incomplete,
+            &holdings,
+        );
         let members = self.named_members().await?;
         Ok(PortfolioView {
             may_record,
@@ -1348,22 +1617,49 @@ impl Services {
                 .collect(),
             totals,
             incomplete,
+            history,
         })
     }
 
-    /// E05-REQ-46, 47, 50, 53, 81 — each holding's latest close on the shares of now, its rate to
-    /// CHF, its value and gain, whether it is provisional, and the zone of its study's latest
-    /// validation, as the studies list reads it (one computation, story 3.13). Gives the causes of
-    /// the holdings that make the totals incomplete, but those of the rates.
-    async fn value_holdings(
+    /// What the valuation reads besides the entries, read once for the page and every point of its
+    /// chart: the closes of every security that an entry names, every stored rate to CHF, the
+    /// splits in use of those securities and the open splits (E05-REQ-46, 81, 94, 98). Nothing is
+    /// fetched.
+    async fn market(
+        &self,
+        entries: &[PortfolioEntryLine],
+        now: Timestamp,
+    ) -> Result<Market, Refusal> {
+        let mut symbols: BTreeMap<String, Uuid> = BTreeMap::new();
+        for t in entries.iter().filter_map(|e| e.trade.as_ref()) {
+            symbols.insert(t.symbol.clone(), t.security);
+        }
+        let ids: Vec<Uuid> = symbols.values().copied().collect();
+        let closes = self.store.price_history(&ids).await?;
+        let mut rates: HashMap<String, Vec<StoredRate>> = HashMap::new();
+        for r in self.store.rate_history().await? {
+            rates.entry(r.currency.clone()).or_default().push(r);
+        }
+        let mut in_use = HashMap::new();
+        for symbol in symbols.keys() {
+            in_use.insert(symbol.clone(), self.store.splits_in_use(symbol, now).await?);
+        }
+        Ok(Market {
+            closes,
+            rates,
+            in_use,
+            open: self.store.open_splits(None, now).await?,
+        })
+    }
+
+    /// E05-REQ-53 — the zone of each holding's study's latest validation, as the studies list reads
+    /// it (one computation, story 3.13).
+    async fn zones(
         &self,
         holdings: &mut [HoldingView],
-        rates: &HashMap<String, StoredRate>,
         today: Date,
         now: Timestamp,
-    ) -> Result<Vec<Incomplete>, Refusal> {
-        let ids: Vec<Uuid> = holdings.iter().map(|h| h.security.id).collect();
-        let prices = self.store.latest_prices(&ids).await?;
+    ) -> Result<(), Refusal> {
         let held: HashSet<&str> = holdings
             .iter()
             .map(|h| h.security.symbol.as_str())
@@ -1376,112 +1672,9 @@ impl Services {
             .filter(|l| held.contains(l.symbol.as_str()))
             .map(|l| (l.symbol.clone(), l))
             .collect();
-        let mut causes = Vec::new();
         for h in holdings.iter_mut() {
             let symbol = h.security.symbol.clone();
-            let quote = h.security.quote_currency.clone();
-            let in_use = self.store.splits_in_use(&symbol, now).await?;
-            // A close that does not fit on the shares of now is not calculable: named as such, the
-            // log says why.
-            let fact = match price_on_new_shares(prices.get(&h.security.id).cloned(), &in_use) {
-                Ok(fact) => fact.ok_or(false),
-                Err(Refusal::Internal(why)) => {
-                    tracing::error!(%symbol, %why, "the close of a holding does not read");
-                    Err(true)
-                }
-                Err(refusal) => return Err(refusal),
-            };
-            match fact {
-                Err(false) => causes.push(Incomplete::NoPrice {
-                    symbol: symbol.clone(),
-                }),
-                Err(true) => causes.push(Incomplete::NotCalculated {
-                    symbol: symbol.clone(),
-                }),
-                Ok(fact) => match (
-                    valuation::close_in(fact.value, &fact.currency, &quote),
-                    Date::strptime("%Y-%m-%d", &fact.period),
-                ) {
-                    (Some(close), Ok(session)) => {
-                        let stale = session_is_stale(&fact.period, today);
-                        if stale {
-                            causes.push(Incomplete::StalePrice {
-                                symbol: symbol.clone(),
-                                session,
-                            });
-                        }
-                        h.close = Some(HeldClose {
-                            close,
-                            session,
-                            stale,
-                            typed_by: (fact.provider == steadyinvest_store::TYPED)
-                                .then(|| fact.author.clone().unwrap_or_default()),
-                        });
-                    }
-                    (None, _) => causes.push(Incomplete::PriceCurrency {
-                        symbol: symbol.clone(),
-                        currency: fact.currency.clone(),
-                    }),
-                    (_, Err(_)) => causes.push(Incomplete::NotCalculated {
-                        symbol: symbol.clone(),
-                    }),
-                },
-            }
-            let factor = if quote == CHF {
-                Some(Decimal::ONE)
-            } else {
-                h.rate = rates.get(&quote).cloned();
-                h.rate_stale = h
-                    .rate
-                    .as_ref()
-                    .is_some_and(|r| session_is_stale(&r.session.to_string(), today));
-                h.rate.as_ref().map(|r| r.rate)
-            };
-            // E05-REQ-81 — a waiting split, or one in use that the holding is not yet read
-            // through (story 7): the quantity and the close may be on two bases of shares, so the
-            // holding has no value, gain or weight until then, and the totals leave it out (lead
-            // decision 2026-12-22); its cost stays in the cost of the holdings.
-            let not_applied = h.since.is_some_and(|since| {
-                crate::rescale::after_day(&in_use, &since.to_string()).is_none_or(|f| !f.is_one())
-            });
-            h.provisional = if h.open_splits.iter().any(OpenSplit::suspends) {
-                Some("split_waiting")
-            } else if not_applied {
-                Some("split_not_applied")
-            } else {
-                None
-            };
-            if let Some(why) = h.provisional {
-                causes.push(Incomplete::Provisional {
-                    symbol: symbol.clone(),
-                    why,
-                });
-            }
-            // The value and the gain in the quote currency need the close only; in CHF, the rate
-            // too (E05-REQ-46, 47).
-            if let (Some(close), None) = (&h.close, h.provisional) {
-                let quote = valuation::market_value(h.quantity, close.close, Decimal::ONE);
-                let chf = factor.map(|f| valuation::market_value(h.quantity, close.close, f));
-                match (quote, chf) {
-                    (Some((value, _)), chf) if !matches!(chf, Some(None)) => {
-                        h.value = Some(value);
-                        h.gain = value.checked_sub(h.cost);
-                        if let Some(Some((_, value_chf))) = chf {
-                            h.gain_chf = value_chf.checked_sub(h.cost_chf);
-                            h.value_chf = h.gain_chf.map(|_| value_chf);
-                        }
-                    }
-                    _ => {}
-                }
-                // A value out of range is no value: named, never left out in silence.
-                if h.value.is_none() || (factor.is_some() && h.value_chf.is_none()) {
-                    tracing::error!(%symbol, "the value of a holding is out of range");
-                    causes.push(Incomplete::NotCalculated {
-                        symbol: symbol.clone(),
-                    });
-                }
-            }
-            // E05-REQ-53 — one study that does not calculate leaves its zone empty, as on the list.
+            // One study that does not calculate leaves its zone empty, as on the list.
             if let Some(line) = studies.get(&symbol) {
                 h.zone = match self.line_now(line, today, now).await {
                     Ok((_, price, at)) => {
@@ -1503,10 +1696,7 @@ impl Services {
                 };
             }
         }
-        // Each cause once, in the order found.
-        let mut seen = std::collections::BTreeSet::new();
-        causes.retain(|c| seen.insert(c.clone()));
-        Ok(causes)
+        Ok(())
     }
 
     /// E05-REQ-02, 03, 04 — a bank account with its name, its currency and its author.
@@ -1852,11 +2042,12 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
             "incomplete": !view.incomplete.is_empty(),
         }),
         "incomplete": view.incomplete.iter().map(incomplete_json).collect::<Vec<_>>(),
+        "history": crate::history::history_json(&view.history),
     })
 }
 
 /// A cause of an incomplete total, as the page names it (E05-REQ-52).
-fn incomplete_json(cause: &Incomplete) -> Value {
+pub(crate) fn incomplete_json(cause: &Incomplete) -> Value {
     match cause {
         Incomplete::NoPrice { symbol } => json!({ "cause": "no_price", "symbol": symbol }),
         Incomplete::StalePrice { symbol, session } => json!({
@@ -1893,6 +2084,11 @@ fn incomplete_json(cause: &Incomplete) -> Value {
             "symbol": symbol,
         }),
         Incomplete::NoWeight => json!({ "cause": "no_weight" }),
+        Incomplete::NoContributionRate { currency, date } => json!({
+            "cause": "no_contribution_rate",
+            "currency": currency,
+            "date": date.to_string(),
+        }),
     }
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
+	amountDomain,
+	amountTicks,
 	fittedDomain,
 	growthAt,
 	sameDecades,
@@ -75,6 +77,23 @@ describe('the linear scale', () => {
 	test('starts at zero and ends on a multiple of five', () => {
 		expect(linearDomain([12.3, 21.4])).toEqual({ lo: 0, hi: 30, log: false });
 		expect(linearTicks({ lo: 0, hi: 30, log: false })).toEqual([0, 5, 10, 15, 20, 25, 30]);
+	});
+});
+
+describe('an axis of amounts (story 9)', () => {
+	test('starts at zero and ends at the 1-2-5 step above every value', () => {
+		const d = amountDomain([10075, 10084, 9015, 10000, 9000]);
+		expect(d).toEqual({ lo: 0, hi: 12000, log: false, step: 2000 });
+		expect(amountTicks(d!)).toEqual([0, 2000, 4000, 6000, 8000, 10000, 12000]);
+		expect(amountDomain([16500, 15000])).toEqual({ lo: 0, hi: 20000, log: false, step: 5000 });
+	});
+
+	test('goes below zero for a value below it, and has a span without a value', () => {
+		const d = amountDomain([-1200, 4000]);
+		expect(d).toEqual({ lo: -2000, hi: 4000, log: false, step: 1000 });
+		expect(amountTicks(d!)).toEqual([-2000, -1000, 0, 1000, 2000, 3000, 4000]);
+		expect(amountDomain([0, 0])).toEqual({ lo: 0, hi: 1, log: false, step: 1 });
+		expect(amountDomain([])).toBeNull();
 	});
 });
 

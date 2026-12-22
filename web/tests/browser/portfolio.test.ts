@@ -304,7 +304,9 @@ test('E05-REQ-23 — a read-only member reads the portfolio, without an entry bu
 	await expect(rosa.locator('[data-entry]')).toHaveCount(7);
 	await expect(rosa.locator('[data-may-not-record]')).toBeVisible();
 	await expect(rosa.locator('[data-record]')).toHaveCount(0);
-	await expect(rosa.locator('main button:not(.help)')).toHaveCount(0);
+	// No button that changes anything: a help opens, « Show the table » shows the chart's points.
+	await expect(rosa.locator('main button:not(.help):not([data-show-table])')).toHaveCount(0);
+	await expect(rosa.locator('[data-show-table]')).toBeVisible();
 	const refused = await rosa.request.post('/app/portfolio/entries', {
 		headers: origin(),
 		data: {
@@ -526,6 +528,103 @@ test('E05-REQ-46 to 55 — each holding with its close, value, gain, weight and 
 	for (const part of ['[data-card-value]', '[data-card-gain]', '[data-card-weight]', '[data-card-zone]']) {
 		await expect(card.locator(part)).toBeVisible();
 	}
+	await expectNoSidewaysScroll(anna);
+});
+
+test('E05-REQ-93, 99 to 104 — the gain or loss now, the time-weighted return, and the chart of value and contributions', async () => {
+	await english();
+	await anna.setViewportSize({ width: 1280, height: 900 });
+	await anna.goto('/portfolio');
+	// E05-REQ-104 — at the top, before the totals: the gain or loss with its sign and its word, and
+	// the close it rests on; the SEK cash without a rate makes the value, and so the gain, incomplete.
+	const gain = anna.locator('[data-gain-now]');
+	await expect(anna.locator('#gain-now-title')).toHaveText('Portfolio gain or loss (incomplete)');
+	await expect(anna.locator('[data-gain-amount]')).toHaveText(
+		/^\s*[+-]?[\d’' ,.\u202f\u00a0]+[.,]\d\d CHF \((gain|loss|neither gain nor loss)\)\s*$/
+	);
+	await expect(anna.locator('[data-gain-session]')).toHaveText(/^\s*as of the close of \d\d\.\d\d\.\d{4}\s*$/);
+	await expect(anna.locator('[data-gain-incomplete]')).toBeVisible();
+	const tops = await Promise.all(
+		[gain, anna.locator('[data-totals]')].map(async (l) => (await l.boundingBox())!.y)
+	);
+	expect(tops[0]!).toBeLessThan(tops[1]!);
+	// E05-REQ-103 — the return since the first entry, cumulative or a year too, said in words; or,
+	// when every period has a point that leaves an amount out (cash in JPY or SEK without a rate on
+	// its day), no return, each period named as left out.
+	await expect(anna.locator('[data-return-since], [data-return-none]')).toHaveText(
+		/^\s*(Since \d\d\.\d\d\.\d{4}: [+-][\d’' ,.\u202f\u00a0]+[.,]\d\d %, cumulative(, that is [+-][\d’' ,.\u202f\u00a0]+[.,]\d\d % a year)?( \((incomplete|provisional)\))?|No return yet: it rests on two points at least that have a value\.)\s*$/
+	);
+	await expect(anna.locator('[data-return-causes] [data-cause="no_rate"]').first()).toBeVisible();
+	await expect(anna.locator('[data-return-weeks]')).toHaveText(
+		/^\s*Over the last 52 weeks(: not yet, the history is shorter|, since \d\d\.\d\d\.\d{4}: [+-].+ %, cumulative.*)\s*$/
+	);
+
+	// E05-REQ-93, 99 — a point each Friday and today; its name gives the first and the last point.
+	const chart = anna.locator('[data-chart]');
+	await expect(chart).toHaveAttribute(
+		'aria-label',
+		/^Value and contributions over time, from \d\d\.\d\d\.\d{4}: market value .+ CHF, cumulative net contributions .+ CHF to \d\d\.\d\d\.\d{4}: market value .+ CHF, cumulative net contributions .+ CHF$/
+	);
+	const points = chart.locator('[data-point]');
+	const count = await points.count();
+	expect(count).toBeGreaterThan(2);
+	// Told apart without colour: a solid line with round points, a dashed line with square points.
+	const dash = (selector: string) =>
+		chart.locator(selector).first().evaluate((e) => getComputedStyle(e).strokeDasharray);
+	expect(await dash('path.value')).toBe('none');
+	expect(await dash('path.contributions')).not.toBe('none');
+	await expect(points.first().locator('circle, path.mark')).toHaveCount(1);
+	await expect(points.first().locator('rect.contribution')).toHaveCount(1);
+	await expect(anna.locator('[data-chart-legend]')).toContainText('solid line, round points: market value, cash included');
+	await expect(anna.locator('[data-chart-legend]')).toContainText('dashed line, square points: cumulative net contributions');
+	await expect(anna.locator('[data-chart-legend]')).toContainText('hollow point: incomplete');
+	// The SEK cash makes the latest point incomplete: hollow.
+	await expect(points.last()).toHaveAttribute('data-incomplete', 'true');
+	await expect(points.last().locator('circle.hollow')).toHaveCount(1);
+	// One stop for the keyboard, on the latest point; the arrow keys move; the tooltip follows.
+	await expect(chart.locator('[data-point][tabindex="0"]')).toHaveCount(1);
+	await points.last().focus();
+	const tooltip = anna.locator('[data-tooltip]');
+	const last = (await points.last().getAttribute('data-point'))!;
+	await expect(tooltip).toContainText(last.split('-').reverse().join('.'));
+	await expect(tooltip).toContainText('Portfolio gain or loss:');
+	await anna.keyboard.press('ArrowLeft');
+	await expect(points.nth(count - 2)).toBeFocused();
+	const before = (await points.nth(count - 2).getAttribute('data-point'))!;
+	await expect(tooltip).toContainText(before.split('-').reverse().join('.'));
+	await expect(points.nth(count - 2)).toHaveAttribute('aria-label', /market value .+ CHF, cumulative net contributions .+ CHF, portfolio gain or loss/);
+	// Hover reaches a point too.
+	await points.first().hover();
+	const first = (await points.first().getAttribute('data-point'))!;
+	await expect(tooltip).toContainText(first.split('-').reverse().join('.'));
+
+	// E05-REQ-100 — the same points as a table, with their causes.
+	await anna.getByRole('button', { name: 'Show the table', exact: true }).click();
+	const table = anna.locator('[data-chart-table]');
+	await expect(table.locator('tbody tr')).toHaveCount(count);
+	const row = table.locator(`[data-row="${last}"]`);
+	await expect(row.locator('[data-cell="value"]')).toHaveText(/[.,]\d\d CHF$/);
+	await expect(row.locator('[data-cell="contributions"]')).toHaveText(/[.,]\d\d CHF$/);
+	await expect(row.locator('[data-cell="difference"]')).toHaveText(/ CHF \((gain|loss|neither gain nor loss)\)$/);
+	await expect(row.locator('[data-cell="causes"]')).toContainText('No rate of SEK to CHF yet');
+	await expect(anna.getByRole('button', { name: 'Hide the table', exact: true })).toHaveAttribute('aria-expanded', 'true');
+
+	// E05-REQ-102 — the words in French.
+	await anna.locator('header select').selectOption('fr');
+	await expect(anna.locator('#gain-now-title')).toHaveText('Gain ou perte du portefeuille (incomplet)');
+	await expect(anna.locator('[data-value-chart] h2 > span').first()).toHaveText('Valeur et apports au fil du temps');
+	await expect(anna.locator('[data-chart-legend]')).toContainText('trait tireté, points carrés : apports nets cumulés');
+	await expect(anna.getByRole('heading', { name: 'Rendement pondéré dans le temps' })).toBeVisible();
+	await expect(anna.locator('[data-return-weeks]')).toContainText('Sur les 52 dernières semaines');
+	await expect(anna.locator('body')).not.toContainText(/performance/i);
+
+	// E05-REQ-101 — on a phone: the chart at the page's width, the table by its button, no entry.
+	await anna.setViewportSize({ width: 390, height: 900 });
+	await expect(chart).toBeVisible();
+	const box = (await chart.boundingBox())!;
+	expect(box.width).toBeLessThanOrEqual(390);
+	expect(box.width).toBeGreaterThan(300);
+	await expect(anna.getByRole('button', { name: 'Masquer le tableau', exact: true })).toBeVisible();
 	await expectNoSidewaysScroll(anna);
 });
 

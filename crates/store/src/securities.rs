@@ -598,29 +598,39 @@ impl Store {
         Ok(latest_profile(&mut db, id).await?)
     }
 
-    /// The latest close of each of these securities, by security: the latest revision of its
-    /// latest session that the provider brought (E05-REQ-46, 50; lead decision 2026-12-22: the
-    /// portfolio values provider closes only). A price that a member typed in a study stands in
-    /// only for a security that has no close at all; it carries its provider `member` and its
-    /// author. A security never priced is absent.
-    pub async fn latest_prices(
+    /// The closes of each of these securities, by security, oldest session first: the latest
+    /// revision of each session that the provider brought (E05-REQ-46, 94; lead decision
+    /// 2026-12-22: the portfolio values provider closes only). The prices that a member typed in a
+    /// study stand in only for a security that has no close at all; they carry their provider
+    /// `member` and their author. A security never priced is absent. The latest of them is the
+    /// close of the Portfolio page, those of a day or before the close of a point of its chart.
+    pub async fn price_history(
         &self,
         securities: &[Uuid],
-    ) -> Result<HashMap<Uuid, Fact>, StoreError> {
+    ) -> Result<HashMap<Uuid, Vec<Fact>>, StoreError> {
         let rows = sqlx::query(
-            "SELECT DISTINCT ON (f.security_id) f.*, m.name AS author FROM facts f \
+            "SELECT DISTINCT ON (f.security_id, (f.provider = $2), f.period) f.*, \
+             m.name AS author FROM facts f \
              LEFT JOIN members m ON m.id = f.member_id \
              WHERE f.security_id = ANY($1) AND f.kind = 'price' \
-             ORDER BY f.security_id, (f.provider = $2), f.period DESC, f.revision DESC",
+             ORDER BY f.security_id, (f.provider = $2), f.period, f.revision DESC",
         )
         .bind(securities)
         .bind(TYPED)
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
-            .map(|r| Ok((r.try_get("security_id")?, fact(r)?)))
-            .collect::<Result<_, sqlx::Error>>()
-            .map_err(Into::into)
+        let mut found: HashMap<Uuid, Vec<Fact>> = HashMap::new();
+        for r in &rows {
+            let security: Uuid = r.try_get("security_id")?;
+            let fact = fact(r)?;
+            let closes = found.entry(security).or_default();
+            // The provider's closes come first: a typed price joins only a security without any.
+            if fact.provider == TYPED && closes.iter().any(|c| c.provider != TYPED) {
+                continue;
+            }
+            closes.push(fact);
+        }
+        Ok(found)
     }
 
     /// Every revision of every fact of a security, in order.
