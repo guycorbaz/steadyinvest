@@ -36,6 +36,9 @@ pub(crate) struct Trade {
     pub same_currency: bool,
     /// The rate to CHF of the bank account's currency kept with the trade; `ONE` in CHF.
     pub rate_chf: Decimal,
+    /// An opening holding (E05-REQ-42): its total cost in the quote currency and in CHF, as typed.
+    /// It counts as one buy without fees; its price, fees and settled amount are unused.
+    pub opening: Option<(Decimal, Decimal)>,
 }
 
 /// The holding of one security in one bank account.
@@ -104,10 +107,13 @@ pub(crate) fn proposed_settled(
     Some(settled)
 }
 
-/// PURE (E05-REQ-33, 34): the cost of a buy in the quote currency and in CHF; none when out of
+/// PURE (E05-REQ-33, 34, 42): the cost of a buy in the quote currency and in CHF; none when out of
 /// range or when the settled amount implies no rate. A check refuses such a trade before it is
-/// stored.
+/// stored. An opening holding costs what the member typed.
 pub(crate) fn buy_costs(t: &Trade) -> Option<(Decimal, Decimal)> {
+    if let Some(costs) = t.opening {
+        return Some(costs);
+    }
     let rate = trade_rate(
         true,
         t.quantity,
@@ -195,6 +201,7 @@ mod tests {
             settled: dec(settled),
             same_currency: true,
             rate_chf: Decimal::ONE,
+            opening: None,
         }
     }
 
@@ -280,6 +287,29 @@ mod tests {
         all.push(trade("2027-03-05", 5, true, "1", "50", "0", "50"));
         let h = holdings(&all)[&(Uuid::from_u128(1), Uuid::from_u128(2))];
         assert_eq!((h.quantity, h.average), (dec("1"), dec("50")));
+    }
+
+    /// E05-REQ-42 — an opening holding of 50 at CHF 4,000 then a buy of 50 at 100: it counts as one
+    /// buy without fees, in both currencies; a USD opening keeps the CHF cost typed.
+    #[test]
+    fn an_opening_holding_is_one_buy_at_its_typed_cost() {
+        let mut opening = trade("2027-01-01", 1, true, "50", "0", "0", "0");
+        opening.opening = Some((dec("4000"), dec("4000")));
+        let h = holdings(&[opening])[&(Uuid::from_u128(1), Uuid::from_u128(2))];
+        assert_eq!(
+            (h.quantity, h.average, h.average_chf),
+            (dec("50"), dec("80"), dec("80"))
+        );
+        let buy = trade("2027-01-02", 2, true, "50", "100", "0", "5000");
+        let h = holdings(&[opening, buy])[&(Uuid::from_u128(1), Uuid::from_u128(2))];
+        assert_eq!((h.quantity, h.average), (dec("100"), dec("90")));
+        let mut usd = opening;
+        usd.opening = Some((dec("5000"), dec("4600")));
+        usd.same_currency = false;
+        usd.rate_chf = dec("0.5");
+        let h = holdings(&[usd])[&(Uuid::from_u128(1), Uuid::from_u128(2))];
+        assert_eq!(h.quantity * h.average_chf, dec("4600"));
+        assert_eq!(h.quantity * h.average, dec("5000"));
     }
 
     /// The entries of one day: buys first, whatever the order of their recording or dates typed.

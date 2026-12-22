@@ -1,7 +1,8 @@
-//! The group's one portfolio (epic 5, stories 1 and 2): bank accounts, each in one currency, with
+//! The group's one portfolio (epic 5, stories 1 to 3): bank accounts, each in one currency, with
 //! deposits, withdrawals and transfers; buys and sells of securities, with the holdings and their
-//! cost in the quote currency and in CHF; and the correction or cancellation of an entry by a
-//! reversal that keeps it (INV-4, AD-9).
+//! cost in the quote currency and in CHF; the opening balances of a group that starts with holdings
+//! and cash; and the correction or cancellation of an entry by a reversal that keeps it (INV-4,
+//! AD-9).
 //!
 //! Every value of the page is calculated here, with exact decimals (INV-5, AD-10); the browser
 //! only writes them. Every member reads the portfolio, amounts included; the studies level changes
@@ -23,9 +24,9 @@ use steadyinvest_core::risk::convert;
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
 use steadyinvest_ingestion::subunit::subunit_major;
 use steadyinvest_store::{
-    BankAccountLine, CashEntry, CashKind, OpenSplit, PortfolioCommand, PortfolioEntry,
-    PortfolioEntryLine, PortfolioOutcome, Recorded, StoredRate, TradeEntry, TradeKind, TradeRate,
-    TradeSecurity,
+    BankAccountLine, CashEntry, CashKind, OpenSplit, OpeningHolding, PortfolioCommand,
+    PortfolioEntry, PortfolioEntryLine, PortfolioOutcome, Recorded, StoredRate, TradeEntry,
+    TradeKind, TradeRate, TradeSecurity,
 };
 use uuid::Uuid;
 
@@ -66,6 +67,9 @@ pub struct CashRequest {
     pub rate: Option<String>,
     /// The trade preview of a correction: the entry it replaces, whose rate to CHF it keeps.
     pub corrects: Option<Uuid>,
+    /// An opening holding: its total cost in the quote currency and in CHF (E05-REQ-42).
+    pub cost: Option<String>,
+    pub cost_chf: Option<String>,
 }
 
 /// A security held, summed over the bank accounts (E05-REQ-38).
@@ -168,7 +172,9 @@ pub(crate) fn movements(entries: &[PortfolioEntryLine]) -> Vec<Movement> {
             continue;
         };
         match e.kind.as_str() {
-            "deposit" => found.push(Movement {
+            // Opening cash adds to the cash as a deposit does (E05-REQ-43); an opening holding
+            // moves none (E05-REQ-42).
+            "deposit" | "opening_cash" => found.push(Movement {
                 account,
                 date,
                 amount,
@@ -351,6 +357,14 @@ fn checked_fees(text: Option<&str>) -> Result<Decimal, Refusal> {
     Ok(fees)
 }
 
+/// E05-REQ-45 — a total cost of an opening holding: above zero, in cents, 15 digits at most before
+/// the point (`number`), as an amount of cash.
+fn checked_cost(text: Option<&str>) -> Result<Decimal, Refusal> {
+    checked_amount(text.unwrap_or("")).map_err(|_| Refusal::InvalidCost {
+        decimals: CASH_DECIMALS,
+    })
+}
+
 /// E05-REQ-36 — a typed rate to CHF: above zero, 10 decimals at most.
 fn checked_rate(text: &str) -> Result<Decimal, Refusal> {
     positive(text, 10).ok_or(Refusal::InvalidRate)
@@ -420,6 +434,8 @@ impl Context {
             "deposit" => CashKind::Deposit,
             "withdrawal" => CashKind::Withdrawal,
             "transfer" => CashKind::Transfer,
+            // E05-REQ-43 — the contributor follows the rules of a deposit.
+            "opening_cash" => CashKind::OpeningCash,
             _ => return Err(Refusal::InvalidInput { name: "kind" }),
         };
         let date = checked_date(&request.date, self.today)?;
@@ -490,13 +506,15 @@ fn standing_trades(
                 security: t.security,
                 date: e.date?,
                 number: e.number,
-                buy: e.kind == "buy",
+                // An opening holding adds its shares as a buy does.
+                buy: e.kind != "sell",
                 quantity: t.quantity,
-                price: t.price,
-                fees: t.fees,
-                settled: e.amount?,
+                price: t.price.unwrap_or_default(),
+                fees: t.fees.unwrap_or_default(),
+                settled: e.amount.unwrap_or_default(),
                 same_currency: currency.get(&account).copied() == Some(t.quote_currency.as_str()),
                 rate_chf: t.rate.map_or(Decimal::ONE, |r| r.rate),
+                opening: t.cost.zip(t.cost_chf),
             };
             Some((t.quote_currency.clone(), trade))
         })
@@ -646,6 +664,9 @@ impl Services {
             "buy" | "sell" => Ok(PortfolioEntry::Trade(
                 self.checked_trade(context, request, kept).await?,
             )),
+            "opening_holding" => Ok(PortfolioEntry::Opening(
+                self.checked_opening(context, request, kept).await?,
+            )),
             _ => context.checked(request).map(PortfolioEntry::Cash),
         }
     }
@@ -706,6 +727,7 @@ impl Services {
             settled: amount,
             same_currency: same,
             rate_chf: Decimal::ONE,
+            opening: None,
         };
         let rate_of_trade = holdings::trade_rate(buy, quantity, price, fees, amount, same);
         let plausible = rate_of_trade.is_some_and(holdings::plausible_rate)
@@ -793,6 +815,41 @@ impl Services {
         })
     }
 
+    /// E05-REQ-42, 45 — an opening holding, checked: a known security in the quote currency its
+    /// shares are held in (E05-REQ-28, 33), a date not after today, a quantity as a trade's, and
+    /// its two costs above zero, in cents; in CHF both costs are one amount.
+    async fn checked_opening(
+        &self,
+        context: &Context,
+        request: &CashRequest,
+        kept: Option<Kept>,
+    ) -> Result<OpeningHolding, Refusal> {
+        let date = checked_date(&request.date, context.today)?;
+        let account = context.account_or_only(request.bank_account)?;
+        // It adds shares as a buy does: refused while shares in a former quote currency are held.
+        let (security, held_in) = self
+            .traded_as(request.security.as_deref(), true, kept.as_ref())
+            .await?;
+        if let Some(currency) = held_in {
+            return Err(Refusal::QuoteCurrencyChanged { currency });
+        }
+        let quantity = checked_quantity(request.quantity.as_deref())?;
+        let cost = checked_cost(request.cost.as_deref())?;
+        let cost_chf = checked_cost(request.cost_chf.as_deref())?;
+        if security.quote_currency == CHF && cost != cost_chf {
+            return Err(Refusal::OpeningCostsDiffer);
+        }
+        Ok(OpeningHolding {
+            date,
+            account: account.id,
+            security: security.id,
+            quote_currency: security.quote_currency,
+            quantity,
+            cost,
+            cost_chf,
+        })
+    }
+
     /// The rate to CHF of a trade that a correction replaces, with its day and its bank account.
     async fn kept(&self, entry: Uuid) -> Result<Option<Kept>, Refusal> {
         Ok(self
@@ -828,10 +885,11 @@ impl Services {
                 continue;
             }
             let q = held.entry(t.quote_currency.clone()).or_default();
-            *q = if e.kind == "buy" {
-                q.saturating_add(t.quantity)
-            } else {
+            // A buy or an opening holding adds, a sell takes.
+            *q = if e.kind == "sell" {
                 q.saturating_sub(t.quantity)
+            } else {
+                q.saturating_add(t.quantity)
             };
         }
         Ok(held
@@ -912,8 +970,10 @@ impl Services {
                     .map(|r| r.round_dp_with_strategy(4, DISPLAY_ROUNDING));
             }
         }
+        // An opening holding moves no cash and keeps no rate: its cost in CHF is typed.
         if let (Some(a), Ok(date)) = (account, checked_date(&request.date, context.today))
             && a.currency != CHF
+            && request.kind != "opening_holding"
         {
             // A correction on the same day and bank account keeps the rate of the entry it
             // replaces: a stored one is shown, a typed one may be typed again.
@@ -1214,8 +1274,10 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
                 "security": { "symbol": t.symbol, "company": t.company },
                 "quote_currency": t.quote_currency,
                 "quantity": t.quantity.normalize().to_string(),
-                "price": t.price.normalize().to_string(),
-                "fees": t.fees.to_string(),
+                "price": t.price.map(|p| p.normalize().to_string()),
+                "fees": t.fees.map(|f| f.to_string()),
+                "cost": t.cost.map(|c| c.to_string()),
+                "cost_chf": t.cost_chf.map(|c| c.to_string()),
                 "rate": t.rate.map(|r| json!({
                     "rate": r.rate.normalize().to_string(),
                     "session": r.session.map(|d| d.to_string()),
@@ -1462,6 +1524,18 @@ mod tests {
         assert!(checked_fees(Some("-1")).is_err());
         assert!(checked_fees(Some("1.005")).is_err());
         assert_eq!(checked_rate("0.9123").unwrap(), dec("0.9123"));
+        // E05-REQ-45 — a cost above zero, in cents.
+        assert_eq!(checked_cost(Some("4000")).unwrap().to_string(), "4000.00");
+        for bad in ["0", "-1", "1.005", ""] {
+            assert!(
+                matches!(
+                    checked_cost(Some(bad)),
+                    Err(Refusal::InvalidCost { decimals: 2 })
+                ),
+                "{bad}"
+            );
+        }
+        assert!(checked_cost(None).is_err());
         assert!(checked_rate("0").is_err());
         assert_eq!(average_text(dec("111")), "111.00");
         assert_eq!(average_text(dec("100.555555")), "100.5556");

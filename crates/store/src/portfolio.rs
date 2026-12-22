@@ -1,5 +1,6 @@
-//! The group's portfolio (epic 5, stories 1 and 2): bank accounts, their names, the entries of
-//! their cash, and the buys and sells of securities. Everything is only added: a rename adds a name, a correction or a cancellation adds a
+//! The group's portfolio (epic 5, stories 1 to 3): bank accounts, their names, the entries of
+//! their cash, the buys and sells of securities, and the opening balances of a group that starts
+//! with holdings and cash. Everything is only added: a rename adds a name, a correction or a cancellation adds a
 //! reversal that names the entry it reverses (INV-4, AD-9). Every change is written under one lock
 //! of the portfolio, so that the numbers of the entries follow one another and an entry is reversed
 //! once.
@@ -23,6 +24,8 @@ pub enum CashKind {
     Deposit,
     Withdrawal,
     Transfer,
+    /// Cash that a bank account held when the group started, with its contributor (E05-REQ-43).
+    OpeningCash,
 }
 
 impl CashKind {
@@ -31,6 +34,7 @@ impl CashKind {
             Self::Deposit => "deposit",
             Self::Withdrawal => "withdrawal",
             Self::Transfer => "transfer",
+            Self::OpeningCash => "opening_cash",
         }
     }
 }
@@ -89,11 +93,25 @@ pub struct TradeEntry {
     pub rate: Option<TradeRate>,
 }
 
+/// A holding that a bank account held when the group started, checked (E05-REQ-42): its total
+/// cost in the quote currency and in CHF, as the member typed them; it moves no cash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpeningHolding {
+    pub date: Date,
+    pub account: Uuid,
+    pub security: Uuid,
+    pub quote_currency: String,
+    pub quantity: Decimal,
+    pub cost: Decimal,
+    pub cost_chf: Decimal,
+}
+
 /// A new entry, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortfolioEntry {
     Cash(CashEntry),
     Trade(TradeEntry),
+    Opening(OpeningHolding),
 }
 
 impl PortfolioEntry {
@@ -101,6 +119,32 @@ impl PortfolioEntry {
         match self {
             Self::Cash(c) => c.kind.code(),
             Self::Trade(t) => t.kind.code(),
+            Self::Opening(_) => "opening_holding",
+        }
+    }
+
+    /// What the entry changes of a security's quantity, as the checks of the quantities read it;
+    /// none for an entry of cash.
+    fn held(&self) -> Option<Held> {
+        match self {
+            Self::Cash(_) => None,
+            Self::Trade(t) => Some(Held {
+                account: t.account,
+                security: t.security,
+                currency: t.quote_currency.clone(),
+                date: t.date,
+                quantity: match t.kind {
+                    TradeKind::Buy => t.quantity,
+                    TradeKind::Sell => -t.quantity,
+                },
+            }),
+            Self::Opening(o) => Some(Held {
+                account: o.account,
+                security: o.security,
+                currency: o.quote_currency.clone(),
+                date: o.date,
+                quantity: o.quantity,
+            }),
         }
     }
 }
@@ -215,7 +259,8 @@ impl BankAccountLine {
 pub struct PortfolioEntryLine {
     pub id: Uuid,
     pub number: i32,
-    /// `deposit`, `withdrawal`, `transfer` or `reversal`.
+    /// `deposit`, `withdrawal`, `transfer`, `buy`, `sell`, `opening_holding`, `opening_cash` or
+    /// `reversal`.
     pub kind: String,
     pub date: Option<Date>,
     pub account: Option<Uuid>,
@@ -230,11 +275,12 @@ pub struct PortfolioEntryLine {
     pub reverses: Option<Uuid>,
     /// A replacement: the entry its correction reversed.
     pub replaces: Option<Uuid>,
-    /// A trade: its security and what it says.
+    /// A trade or an opening holding: its security and what it says.
     pub trade: Option<TradeLine>,
 }
 
-/// What a buy or a sell says beyond its date, bank account and settled amount.
+/// What a buy, a sell or an opening holding says beyond its date and bank account: a trade has a
+/// price and fees (its settled amount is the entry's amount), an opening holding its two costs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TradeLine {
     pub security: Uuid,
@@ -243,9 +289,13 @@ pub struct TradeLine {
     pub company: Option<String>,
     pub quote_currency: String,
     pub quantity: Decimal,
-    pub price: Decimal,
-    pub fees: Decimal,
+    /// A buy or a sell.
+    pub price: Option<Decimal>,
+    pub fees: Option<Decimal>,
     pub rate: Option<TradeRate>,
+    /// An opening holding: its total cost in the quote currency and in CHF.
+    pub cost: Option<Decimal>,
+    pub cost_chf: Option<Decimal>,
 }
 
 /// A security that a trade may name: one with a stored quote currency (E05-REQ-28).
@@ -455,7 +505,38 @@ async fn add_entry(
     match entry {
         PortfolioEntry::Cash(cash) => add_cash(db, cash, replaces, author, now).await,
         PortfolioEntry::Trade(trade) => add_trade(db, trade, replaces, author, now).await,
+        PortfolioEntry::Opening(opening) => add_opening(db, opening, replaces, author, now).await,
     }
+}
+
+async fn add_opening(
+    db: &mut PgConnection,
+    opening: &OpeningHolding,
+    replaces: Option<Uuid>,
+    author: Uuid,
+    now: Timestamp,
+) -> Result<i32, sqlx::Error> {
+    let number = next_number(db).await?;
+    sqlx::query(
+        "INSERT INTO portfolio_entries (id, number, kind, entry_date, bank_account_id, \
+         security_id, quote_currency, quantity, cost, cost_chf, replaces, author_id, recorded_at) \
+         VALUES ($1, $2, 'opening_holding', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(number)
+    .bind(opening.date.to_sqlx())
+    .bind(opening.account)
+    .bind(opening.security)
+    .bind(&opening.quote_currency)
+    .bind(opening.quantity)
+    .bind(opening.cost)
+    .bind(opening.cost_chf)
+    .bind(replaces)
+    .bind(author)
+    .bind(now.to_sqlx())
+    .execute(db)
+    .await?;
+    Ok(number)
 }
 
 async fn add_trade(
@@ -587,6 +668,7 @@ async fn accounts_exist(
     let (account, to) = match entry {
         PortfolioEntry::Cash(c) => (c.account, c.to_account),
         PortfolioEntry::Trade(t) => (t.account, None),
+        PortfolioEntry::Opening(o) => (o.account, None),
     };
     if !account_exists(db, account).await? {
         return Ok(false);
@@ -599,16 +681,17 @@ async fn accounts_exist(
 
 /// E05-REQ-32, 33 — whether the quantities stay at zero or more on every day once `reversed` no
 /// longer counts and `added` does, and the shares of each security in one quote currency at the
-/// end of every day; read under the lock of the portfolio, in the transaction that writes.
+/// end of every day; read under the lock of the portfolio, in the transaction that writes. An
+/// opening holding adds its shares as a buy does.
 async fn quantities_hold(
     db: &mut PgConnection,
     reversed: Option<Uuid>,
-    added: Option<&TradeEntry>,
+    added: Option<Held>,
 ) -> Result<Option<PortfolioOutcome>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT e.id, e.kind, e.bank_account_id, e.security_id, e.quote_currency, e.entry_date, \
          e.quantity \
-         FROM portfolio_entries e WHERE e.kind IN ('buy', 'sell') \
+         FROM portfolio_entries e WHERE e.kind IN ('buy', 'sell', 'opening_holding') \
          AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id)",
     )
     .fetch_all(&mut *db)
@@ -626,7 +709,7 @@ async fn quantities_hold(
             security: r.try_get("security_id")?,
             currency: r.try_get("quote_currency")?,
             date: date.to_jiff(),
-            quantity: if kind == "buy" { quantity } else { -quantity },
+            quantity: if kind == "sell" { -quantity } else { quantity },
         };
         if Some(id) == reversed {
             touched.insert((held.account, held.security));
@@ -635,19 +718,10 @@ async fn quantities_hold(
         }
         trades.push(held);
     }
-    if let Some(t) = added {
-        touched.insert((t.account, t.security));
-        securities.insert(t.security);
-        trades.push(Held {
-            account: t.account,
-            security: t.security,
-            currency: t.quote_currency.clone(),
-            date: t.date,
-            quantity: match t.kind {
-                TradeKind::Buy => t.quantity,
-                TradeKind::Sell => -t.quantity,
-            },
-        });
+    if let Some(held) = added {
+        touched.insert((held.account, held.security));
+        securities.insert(held.security);
+        trades.push(held);
     }
     // Only the securities that the change touches: the others are as they were.
     trades.retain(|t| securities.contains(&t.security));
@@ -751,8 +825,8 @@ impl Store {
                 if !accounts_exist(&mut tx, entry).await? {
                     return Ok(PortfolioOutcome::UnknownAccount);
                 }
-                if let PortfolioEntry::Trade(trade) = entry
-                    && let Some(why) = quantities_hold(&mut tx, None, Some(trade)).await?
+                if let Some(held) = entry.held()
+                    && let Some(why) = quantities_hold(&mut tx, None, Some(held)).await?
                 {
                     return Ok(why);
                 }
@@ -777,8 +851,8 @@ impl Store {
                 if !accounts_exist(&mut tx, replacement).await? {
                     return Ok(PortfolioOutcome::UnknownAccount);
                 }
-                if let PortfolioEntry::Trade(trade) = replacement
-                    && let Some(why) = quantities_hold(&mut tx, Some(*entry), Some(trade)).await?
+                if let Some(held) = replacement.held()
+                    && let Some(why) = quantities_hold(&mut tx, Some(*entry), Some(held)).await?
                 {
                     return Ok(why);
                 }
@@ -794,9 +868,10 @@ impl Store {
                     Ok(kind) => kind,
                     Err(why) => return Ok(why),
                 };
-                // Cancelling a buy whose shares were sold later is refused (E05-REQ-32), and so is
-                // cancelling a trade that would leave shares in two quote currencies (E05-REQ-33).
-                if (kind == "buy" || kind == "sell")
+                // Cancelling a buy or an opening holding whose shares were sold later is refused
+                // (E05-REQ-32), and so is cancelling one that would leave shares in two quote
+                // currencies (E05-REQ-33).
+                if matches!(kind.as_str(), "buy" | "sell" | "opening_holding")
                     && let Some(why) = quantities_hold(&mut tx, Some(*entry), None).await?
                 {
                     return Ok(why);
@@ -891,6 +966,8 @@ impl Store {
                             rate,
                             session: session.map(|d| d.to_jiff()),
                         }),
+                        cost: r.try_get("cost")?,
+                        cost_chf: r.try_get("cost_chf")?,
                     })
                 }
                 None => None,

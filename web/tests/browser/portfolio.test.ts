@@ -404,6 +404,58 @@ test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the 
 	await expectNoSidewaysScroll(anna);
 });
 
+test('E05-REQ-42, 43, 44 — opening balances: a holding at its typed cost and cash from two contributors', async () => {
+	await anna.locator('header select').selectOption('en');
+	await anna.setViewportSize({ width: 1280, height: 900 });
+	await anna.goto('/portfolio');
+	const holding = anna.locator('[data-holding="EXMPL.SW"]');
+	const cash = account(anna, 'UBS CHF').locator('[data-cash]');
+	const before = (await cash.textContent())?.trim() ?? '';
+	// E05-REQ-42 — 50 shares at CHF 4,000: the quote currency is CHF, so the cost is asked once.
+	await anna.getByRole('button', { name: 'Opening holding', exact: true }).click();
+	await expect(anna.locator('[data-opening-hint]')).toContainText('An opening balance records');
+	await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'UBS CHF (CHF)' });
+	await anna.getByLabel('Date').fill('2026-01-01');
+	await anna.getByLabel('Security', { exact: true }).fill('EXMPL.SW');
+	await expect(anna.locator('[data-security-of]')).toHaveText(/Example Foods SA, quoted in CHF/);
+	await expect(anna.getByRole('textbox', { name: /^Total cost in/ })).toHaveCount(1);
+	await anna.getByLabel('Quantity', { exact: true }).fill('50');
+	await anna.getByRole('textbox', { name: 'Total cost in CHF', exact: true }).fill('4000');
+	await anna.getByRole('button', { name: 'Record', exact: true }).click();
+	await expect(anna.locator('[data-done]')).toHaveText('Entry 12 is recorded.');
+	// E05-REQ-44 — marked as an opening balance; no cash moved.
+	await expect(entry(anna, 12).locator('[data-kind]')).toContainText('Opening holding');
+	await expect(entry(anna, 12).locator('[data-opening]')).toHaveText('opening balance');
+	await expect(entry(anna, 12).locator('[data-trade]')).toHaveText('50 EXMPL.SW, no cash moved');
+	await expect(holding.locator('[data-quantity]')).toContainText('65');
+	// 915 + 500 + 4,000.
+	await expect(holding.locator('[data-cost-chf]')).toHaveText(shown('5415.00', 'CHF'));
+	await expect(cash).toHaveText(before);
+
+	// E05-REQ-43 — three open members: opening cash names its contributor, one entry each.
+	for (const [sum, name, number] of [
+		['1345.60', 'Anna', 13],
+		['1000.00', 'Paulo', 14]
+	] as const) {
+		await anna.getByRole('button', { name: 'Opening cash', exact: true }).click();
+		await expect(anna.locator('[data-opening-contributor]')).toBeVisible();
+		await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'UBS CHF (CHF)' });
+		await anna.getByLabel('Amount in CHF').fill(sum);
+		await anna.getByLabel('Paid in by', { exact: true }).selectOption({ label: name });
+		await anna.getByRole('button', { name: 'Record', exact: true }).click();
+		await expect(anna.locator('[data-done]')).toHaveText(`Entry ${number} is recorded.`);
+		await expect(entry(anna, number).locator('[data-kind]')).toContainText('Opening cash');
+		await expect(entry(anna, number).locator('[data-opening]')).toHaveText('opening balance');
+		await expect(entry(anna, number).locator('[data-amount]')).toHaveText(shown(sum, 'CHF'));
+		await expect(entry(anna, number)).toContainText(`Paid in by ${name}`);
+	}
+	await expect(cash).not.toHaveText(before);
+	// In French, the mark reads « solde d'ouverture ».
+	await anna.locator('header select').selectOption('fr');
+	await expect(entry(anna, 12).locator('[data-opening]')).toHaveText("solde d'ouverture");
+	await expect(entry(anna, 12).locator('[data-kind]')).toContainText("Position d'ouverture");
+});
+
 test('the page reads in both languages at 1280 px and on a phone', async () => {
 	const shots = process.env.SCREENSHOT_DIR;
 	if (shots) mkdirSync(shots, { recursive: true });

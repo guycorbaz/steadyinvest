@@ -813,6 +813,11 @@ struct SentEntry {
     /// For the trade preview of a correction: the entry it replaces.
     #[serde(default)]
     corrects: Option<Uuid>,
+    /// An opening holding: its total cost in the quote currency and in CHF.
+    #[serde(default)]
+    cost: Option<String>,
+    #[serde(default)]
+    cost_chf: Option<String>,
 }
 
 impl From<SentEntry> for CashRequest {
@@ -831,6 +836,8 @@ impl From<SentEntry> for CashRequest {
             fees: e.fees,
             rate: e.rate,
             corrects: e.corrects,
+            cost: e.cost,
+            cost_chf: e.cost_chf,
         }
     }
 }

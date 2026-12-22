@@ -1398,3 +1398,23 @@ glossary-settled-amount = Montant réglé
 glossary-settled-amount-text = Le montant qu'une banque débite ou crédite pour un achat ou une vente, frais compris, dans la monnaie du compte bancaire.
 glossary-typed-rate = Cours saisi
 glossary-typed-rate-text = Un cours en CHF tapé par un membre pour une opération plus ancienne que les cours enregistrés. Il est enregistré avec l'écriture et marqué comme saisi.
+# Soldes d'ouverture (épique 5, story 3) : les titres et les liquidités qu'un groupe détient déjà
+# quand il commence, saisis une fois, sans inventer de dépôt ni d'achat.
+portfolio-new-opening-holding = Position d'ouverture
+portfolio-new-opening-cash = Liquidités d'ouverture
+portfolio-kind-opening-holding = Position d'ouverture
+portfolio-kind-opening-cash = Liquidités d'ouverture
+portfolio-opening-mark = solde d'ouverture
+portfolio-opening-hint = Un solde d'ouverture enregistre ce que le groupe détenait déjà quand il a commencé à tenir le portefeuille : des titres avec ce qu'ils ont coûté, sans achat, ou les liquidités d'un compte bancaire, une écriture par membre qui les a versées, sans dépôt.
+portfolio-opening-cost = Coût total en { $currency }
+portfolio-opening-cost-chf = Coût total en CHF
+portfolio-opening-cost-hint = Ce que tous ces titres ont coûté, frais compris, d'après les relevés du groupe.
+portfolio-opening-cost-chf-hint = Ce que ces titres ont coûté en francs suisses, aux cours de leurs achats, d'après les relevés du groupe. Il est enregistré tel quel : aucun cours ne le change.
+portfolio-opening-costs = Coût { $cost }, en CHF { $chf }
+portfolio-opening-line = { $quantity } { $symbol }, sans mouvement de liquidités
+portfolio-opening-cash-contributor = Une écriture par membre qui a versé une part de ces liquidités.
+error-invalid-cost = Tapez un coût total au-dessus de zéro, avec au plus { $decimals } décimales.
+error-opening-costs-differ = Le titre est coté en CHF : son coût total en CHF est son coût dans la monnaie de cotation.
+help-portfolio-opening = Ce que le groupe détenait déjà quand il a commencé à tenir le portefeuille : des titres avec leur quantité et leur coût total dans la monnaie de cotation et en CHF, ou les liquidités d'un compte bancaire avec le membre qui les a versées. Ils comptent comme un achat ou un dépôt dès leur date, et se corrigent ou s'annulent comme toute écriture.
+glossary-opening-balance = Solde d'ouverture
+glossary-opening-balance-text = Des titres ou des liquidités que le groupe détenait déjà quand il a commencé à tenir le portefeuille, saisis une fois avec leur date. Des titres gardent le coût total tapé dans la monnaie de cotation et en CHF ; des liquidités nomment le membre qui les a versées, une écriture pour chacun.
