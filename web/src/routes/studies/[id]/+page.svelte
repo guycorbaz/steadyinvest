@@ -1411,14 +1411,14 @@
 						{edit.ended ? t('study-edit-again') : t('study-edit')}
 					</button>
 				{/if}
-				<!-- E03-REQ-187 to 189 — « Archive », with its reason; refused under an edit lock or for
-				     a held security, with the server's words. -->
-				{#if !editing && !archiving}
+				<!-- E03-REQ-187 to 189 — « Archive », with its reason; not while a member holds the
+				     edit hand, whose band says who; refused for a held security, or when someone took
+				     the hand meanwhile, with the server's words. -->
+				{#if !editing && !archiving && !study.editor}
 					<span class="flex items-center">
 						<Button
 							class="px-3 py-1 text-sm"
 							label={t('study-archive')}
-							reason={study.editor ? t('button-reason-held', { name: study.editor.name }) : null}
 							onclick={() => (archiving = true)}
 						/>
 						<Help label={t('study-archive')} key="help-study-archive" />
