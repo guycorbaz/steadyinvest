@@ -18,7 +18,9 @@ fn archive_reason(reason: Option<&str>) -> Result<Option<String>, Refusal> {
     let Some(reason) = reason else {
         return Ok(None);
     };
-    let reason = reason.replace("\r\n", "\n");
+    // Every line break as one `\n`: a lone `\r` (old Mac, some pastes) is a line break, not a
+    // character that would be refused with a text that speaks of something else.
+    let reason = reason.replace("\r\n", "\n").replace('\r', "\n");
     let reason = reason.trim();
     if reason.is_empty() {
         return Ok(None);
@@ -93,6 +95,12 @@ mod tests {
         assert_eq!(
             archive_reason(Some(" Plus suivi\r\n ")).unwrap().as_deref(),
             Some("Plus suivi")
+        );
+        assert_eq!(
+            archive_reason(Some("Trop chère\rPlus suivie"))
+                .unwrap()
+                .as_deref(),
+            Some("Trop chère\nPlus suivie")
         );
         assert!(archive_reason(Some(&"é".repeat(ARCHIVE_REASON_MAX))).is_ok());
         assert!(matches!(

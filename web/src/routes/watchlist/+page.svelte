@@ -368,14 +368,15 @@
 			{#each securities as line (line.symbol)}
 				<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-card>
 					{#if line.study}
+						<!-- One link, its archiving included: two links to one study side by side say less. -->
 						<a
 							href="/studies/{line.study}"
-							class="font-medium text-primary underline-offset-4 hover:underline">{line.symbol}</a
-						>{#if line.study_archived}<a
-								href="/studies/{line.study}"
-								class="ml-2 text-xs text-primary underline underline-offset-4"
-								data-study-archived>{t('watchlist-study-archived')}</a
-							>{/if}
+							class="font-medium text-primary underline-offset-4 hover:underline"
+							>{line.symbol}{#if line.study_archived}<span class="sr-only">, </span><span
+									class="ml-2 text-xs font-normal underline underline-offset-4"
+									data-study-archived>{t('watchlist-study-archived')}</span
+								>{/if}</a
+						>
 					{:else}
 						<span class="font-medium">{line.symbol}</span>
 					{/if}
@@ -397,7 +398,7 @@
 					{#if line.not_found_since || line.last_update}
 						<div class="mt-2">{@render lastUpdate(line)}</div>
 					{/if}
-					<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
+					<WaitingSplits splits={line.open_splits} owner={line.symbol} archived={line.study_archived} {read} />
 					{#if changes}
 						<div class="mt-3 flex flex-wrap items-center gap-3">
 							{#if selects}
@@ -458,14 +459,16 @@
 							{/if}
 							<th scope="row" class="px-3 py-2 font-normal">
 								{#if line.study}
+									<!-- One link, its archiving included: two links to one study side by side
+									     say less. -->
 									<a
 										href="/studies/{line.study}"
-										class="font-medium text-primary underline-offset-4 hover:underline">{line.symbol}</a
-									>{#if line.study_archived}<a
-											href="/studies/{line.study}"
-											class="block text-xs text-primary underline underline-offset-4"
-											data-study-archived>{t('watchlist-study-archived')}</a
-										>{/if}
+										class="font-medium text-primary underline-offset-4 hover:underline"
+										>{line.symbol}{#if line.study_archived}<span class="sr-only">, </span><span
+												class="block text-xs font-normal underline underline-offset-4"
+												data-study-archived>{t('watchlist-study-archived')}</span
+											>{/if}</a
+									>
 								{:else}
 									<span class="font-medium">{line.symbol}</span>
 								{/if}
@@ -523,7 +526,7 @@
 							<td colspan={5 + (changes ? 1 : 0) + (selects ? 1 : 0)} class="px-3 pb-2">
 								{@render lastUpdate(line)}
 								{@render lineRefusal(line.symbol)}
-								<WaitingSplits splits={line.open_splits} owner={line.symbol} {read} />
+								<WaitingSplits splits={line.open_splits} owner={line.symbol} archived={line.study_archived} {read} />
 							</td>
 						</tr>
 					</tbody>

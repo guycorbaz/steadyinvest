@@ -236,6 +236,16 @@
 	let archiving = $state(false);
 	let archiveReason = $state('');
 	let archiveBusy = $state(false);
+	/** Where the focus goes once the study is archived, brought back, or the form opens. */
+	let archivedBanner = $state<HTMLElement | null>(null);
+	let heading = $state<HTMLElement | null>(null);
+	let reasonField = $state<HTMLTextAreaElement | null>(null);
+
+	async function openArchiving() {
+		archiving = true;
+		await tick();
+		reasonField?.focus();
+	}
 
 	async function archive(event: SubmitEvent) {
 		event.preventDefault();
@@ -250,6 +260,11 @@
 			done = t('study-archived-now');
 		});
 		archiveBusy = false;
+		// The button that was pressed has gone: the banner that says what was done takes the focus.
+		if (!refusal) {
+			await tick();
+			archivedBanner?.focus();
+		}
 	}
 
 	/** E03-REQ-190 — « Bring back »: the study is as it was before its archiving. */
@@ -263,6 +278,11 @@
 			done = t('study-brought-back-now');
 		});
 		archiveBusy = false;
+		// « Bring back » and the banner have gone: the name of the study takes the focus.
+		if (!refusal) {
+			await tick();
+			heading?.focus();
+		}
 	}
 
 	async function read() {
@@ -1263,7 +1283,7 @@
 		<div class="flex flex-wrap items-start justify-between gap-4">
 			<div>
 				<p class="text-sm text-muted">{t('study-form-title')}</p>
-				<h1 class="text-2xl font-semibold">{study.company_name ?? study.symbol}</h1>
+				<h1 class="text-2xl font-semibold" tabindex="-1" bind:this={heading}>{study.company_name ?? study.symbol}</h1>
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
 				<!-- E03-REQ-165 — the glossary explains every term of the study. -->
@@ -1287,7 +1307,12 @@
 		</div>
 		{#if study.archived}
 			<!-- E03-REQ-194 — archived, in words, on a phone too; its reason as the member wrote it. -->
-			<div class="mt-3 rounded border-2 border-ink px-3 py-2 text-sm" data-archived-banner>
+			<div
+				class="mt-3 rounded border-2 border-ink px-3 py-2 text-sm"
+				tabindex="-1"
+				bind:this={archivedBanner}
+				data-archived-banner
+			>
 				<p class="font-medium">
 					{t('study-archived-by', { name: study.archived.by, date: momentDay(study.archived.at) })}
 				</p>
@@ -1419,7 +1444,7 @@
 						<Button
 							class="px-3 py-1 text-sm"
 							label={t('study-archive')}
-							onclick={() => (archiving = true)}
+							onclick={openArchiving}
 						/>
 						<Help label={t('study-archive')} key="help-study-archive" />
 					</span>
@@ -1430,6 +1455,7 @@
 					<label class="block" for="archive-reason">{t('study-archive-reason')}</label>
 					<textarea
 						id="archive-reason"
+						bind:this={reasonField}
 						class="h-20 w-full rounded border border-field px-2 py-1"
 						maxlength="500"
 						bind:value={archiveReason}
@@ -1644,6 +1670,7 @@
 			<WaitingSplits
 				splits={study.open_splits}
 				owner={study.id}
+				archived={!!study.archived}
 				read={readSplits}
 				attempt={(work) => edit.attempt(work)}
 				review={openReview}

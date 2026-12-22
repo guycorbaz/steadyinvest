@@ -94,8 +94,12 @@ test('a member creates the study from its watchlist row', async ({ page }) => {
 	expect(archived.ok()).toBe(true);
 	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
 	const rowB = page.locator('tbody').filter({ hasText: 'WLB.SW' });
-	await expect(rowB.getByRole('link', { name: 'WLB.SW' })).toHaveAttribute('href', `/studies/${made}`);
-	await expect(rowB.getByRole('link', { name: 'étude archivée' })).toHaveAttribute('href', `/studies/${made}`);
+	// One link, which says both (a11y: never two links to one study side by side).
+	await expect(rowB.getByRole('link', { name: 'WLB.SW, étude archivée', exact: true })).toHaveAttribute(
+		'href',
+		`/studies/${made}`
+	);
+	await expect(rowB.getByRole('link', { name: 'étude archivée', exact: true })).toHaveCount(0);
 	await expect(rowA.getByRole('link', { name: 'étude archivée' })).toHaveCount(0);
 	const back = await page.request.post(`/app/studies/${made}/bring-back`, {
 		headers: origin(),

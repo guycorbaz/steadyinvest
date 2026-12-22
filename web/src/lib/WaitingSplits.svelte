@@ -22,13 +22,16 @@
 		/** Open the review of the new data of the study shown (`split_review_first`); elsewhere, the
 		 * question leads to the study. */
 		review?: () => Promise<void>;
+		/** The study of the security is archived: read only (E03-REQ-192), so nothing confirms. */
+		archived?: boolean;
 	};
 	let {
 		splits,
 		read,
 		attempt = (work) => session.attempt(work),
 		owner = '',
-		review
+		review,
+		archived = false
 	}: Props = $props();
 
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
@@ -196,14 +199,15 @@
 			<span>{t('split-in-use')}</span>
 		{/if}
 		{#if changes && split.state !== 'announced'}
-			<!-- A phone reads: it decides nothing (E03-REQ-116). -->
-			<button
+			<!-- A phone reads: it decides nothing (E03-REQ-116). An archived study is read only:
+			     the server refuses a confirmation, so none is offered (a rejection changes no study). -->
+			{#if !archived}<button
 				type="button"
 				class="{button} max-sm:hidden"
 				aria-label={t(keepable(split) ? 'split-keep-of' : 'split-confirm-of', splitNames(split))}
 				onclick={() => askConfirm(split)}
 				>{t(keepable(split) ? 'split-keep' : 'split-confirm')}</button
-			>
+			>{/if}
 			{#if !split.in_use}
 				<button
 					type="button"

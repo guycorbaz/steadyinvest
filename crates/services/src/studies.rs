@@ -1137,7 +1137,13 @@ impl Services {
         let (stored, _) = self.stored_study(id).await?;
         let security = self.store.job().securities_to_update().await?;
         let security = security.into_iter().find(|s| s.symbol == stored.symbol);
-        let security = security.ok_or(Refusal::UnknownSecurity)?;
+        // An archived study leaves the updates unless its security is followed or held
+        // (E03-REQ-195): its price is not refreshed, and the refusal says why.
+        let security = match (security, &stored.archived) {
+            (Some(security), _) => security,
+            (None, Some(_)) => return Err(Refusal::StudyArchived),
+            (None, None) => return Err(Refusal::UnknownSecurity),
+        };
         self.update_security(member, [security.id].into()).await
     }
 }
