@@ -109,6 +109,8 @@ test('a member archives a study, reads it, brings it back, and a buy brings it b
 	await page.getByLabel('Quantité', { exact: true }).fill('1');
 	await page.getByLabel('Cours en CHF', { exact: true }).fill('10');
 	await page.getByLabel('Frais en CHF').fill('0');
+	await expect(page.locator('[data-security-of]')).toContainText('Watchlist B Example SA');
+	await expect(page.getByRole('textbox', { name: 'Montant réglé en CHF', exact: true })).toHaveValue(/^10[.,]00$/);
 	const question = "WLB.SW : l'étude de ce titre est archivée. L'achat la ressortira. Confirmer ?";
 	const declined = answer(page, false);
 	await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
