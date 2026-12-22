@@ -45,7 +45,7 @@ test('a member sets, changes and removes a trailing stop, the club’s rule', as
 		await expect(holding(page).locator('[data-stop]')).toContainText('—');
 
 		// E05-REQ-67, 68 — a percentage that is no percentage is refused; 15 % is recorded.
-		await page.getByRole('button', { name: 'Poser un seuil suiveur sur EXMPL.SW', exact: true }).click();
+		await page.getByRole('button', { name: 'Poser un seuil sur EXMPL.SW', exact: true }).click();
 		await expect(page.locator('#form-title')).toHaveText('Seuil suiveur de EXMPL.SW');
 		await expect(page.locator('[data-stop-rule-form]')).toHaveText('Règle du club, hors méthode NAIC');
 		const percentage = page.getByLabel('Pourcentage sous la plus haute clôture', { exact: true });
@@ -76,7 +76,7 @@ test('a member sets, changes and removes a trailing stop, the club’s rule', as
 
 		// E05-REQ-71 — 10 %: the highest close stays, the level rises; the form says that 20 %
 		// would lower it.
-		await page.getByRole('button', { name: 'Modifier le seuil suiveur de EXMPL.SW', exact: true }).click();
+		await page.getByRole('button', { name: 'Modifier le seuil de EXMPL.SW', exact: true }).click();
 		await expect(page.locator('[data-stop-now]')).toContainText('Actuellement : 15 %');
 		await percentage.fill('10');
 		await expect(page.locator('[data-stop-preview]')).toContainText('Avec 10 % : niveau');
@@ -85,7 +85,7 @@ test('a member sets, changes and removes a trailing stop, the club’s rule', as
 		const changed = await recorded(page, /^L'écriture \d+ est enregistrée : le seuil suiveur de EXMPL\.SW est de 10 %\.$/);
 		await expect(line(page, 'stop-distance')).toHaveText(/^Écart depuis la dernière clôture : 10[.,]0 %$/);
 		await expect(entry(page, changed).locator('[data-amount]')).toHaveText('EXMPL.SW : porté à 10 %');
-		await page.getByRole('button', { name: 'Modifier le seuil suiveur de EXMPL.SW', exact: true }).click();
+		await page.getByRole('button', { name: 'Modifier le seuil de EXMPL.SW', exact: true }).click();
 		await percentage.fill('20');
 		await expect(page.locator('[data-stop-lowers]')).toHaveText(
 			/^Un pourcentage plus large abaisse le niveau : de .+ CHF à .+ CHF\. La plus haute clôture reste la même\.$/
@@ -103,7 +103,7 @@ test('a member sets, changes and removes a trailing stop, the club’s rule', as
 		const card = page.locator('[data-holding-card="EXMPL.SW"] [data-card-stop]');
 		await expect(card.locator('[data-stop-line="stop-percentage"]')).toHaveText('10 % sous la plus haute clôture');
 		await expect(card.locator('[data-stop-line="stop-rule"]')).toHaveText('Règle du club, hors méthode NAIC');
-		await expect(page.getByRole('button', { name: /seuil suiveur/ })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: /^(Poser un|Modifier le) seuil (sur|de) / })).toHaveCount(0);
 		await page.setViewportSize({ width: 1280, height: 900 });
 
 		// E05-REQ-23 — a read-only member reads the stop and has no button.
@@ -115,14 +115,14 @@ test('a member sets, changes and removes a trailing stop, the club’s rule', as
 			await speak(rosa, 'fr');
 			await rosa.goto('/portfolio');
 			await expect(line(rosa, 'stop-percentage')).toHaveText('10 % sous la plus haute clôture');
-			await expect(rosa.getByRole('button', { name: /seuil suiveur/ })).toHaveCount(0);
+			await expect(rosa.getByRole('button', { name: /^(Poser un|Modifier le) seuil (sur|de) / })).toHaveCount(0);
 		} finally {
 			await rosa.context().close();
 		}
 
 		// E05-REQ-72, 77 — the removal, listed with its author; no stop shows.
 		page.once('dialog', (d) => void d.accept());
-		await page.getByRole('button', { name: 'Modifier le seuil suiveur de EXMPL.SW', exact: true }).click();
+		await page.getByRole('button', { name: 'Modifier le seuil de EXMPL.SW', exact: true }).click();
 		await page.getByRole('button', { name: 'Retirer le seuil', exact: true }).click();
 		const removed = await recorded(page, /^L'écriture \d+ est enregistrée : le seuil suiveur de EXMPL\.SW est retiré\.$/);
 		await expect(entry(page, removed).locator('[data-kind]')).toHaveText('Seuil suiveur retiré');
@@ -130,7 +130,7 @@ test('a member sets, changes and removes a trailing stop, the club’s rule', as
 		await expect(entry(page, removed).locator('[data-recorded]')).toContainText('Anna');
 		await expect(holding(page).locator('[data-stop-line]')).toHaveCount(0);
 		await expect(
-			page.getByRole('button', { name: 'Poser un seuil suiveur sur EXMPL.SW', exact: true })
+			page.getByRole('button', { name: 'Poser un seuil sur EXMPL.SW', exact: true })
 		).toBeVisible();
 	} finally {
 		await removeStanding(page).catch((e) => expect.soft(String(e)).toBe(''));
