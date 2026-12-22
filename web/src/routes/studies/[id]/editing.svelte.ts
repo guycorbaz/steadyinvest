@@ -31,6 +31,8 @@ export type Host = {
 	readSplits: () => Promise<void>;
 	/** A line is held under the pointer. */
 	dragging: () => boolean;
+	/** The open judgment proposals of agents, as the last poll gave them (epic 7, story 5). */
+	proposals: (ids: string[]) => void;
 };
 
 export class Editing {
@@ -255,6 +257,8 @@ export class Editing {
 		// The values shown stay; a band offers the newer version (E03-REQ-66).
 		this.newer = !this.editing && state.version > study.version ? state.saved_by : null;
 		this.#followSplits(study, state);
+		// An agent proposes, or a member decides elsewhere, without a new version of the study.
+		this.#host.proposals(state.proposals ?? []);
 	}
 
 	/** A split that starts or stops waiting makes no version of the study. On the version shown, the

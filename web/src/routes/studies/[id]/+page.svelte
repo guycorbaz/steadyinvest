@@ -45,6 +45,7 @@
 	import Comparison from './Comparison.svelte';
 	import GrowthChart from './GrowthChart.svelte';
 	import History from './History.svelte';
+	import JudgmentProposals from './JudgmentProposals.svelte';
 	import Notes from './Notes.svelte';
 	import PeChart from './PeChart.svelte';
 	import NewData from './NewData.svelte';
@@ -90,7 +91,8 @@
 		refuse: (refused) => (refusal = refused),
 		dropPreview: () => dropPreview(),
 		readSplits,
-		dragging: () => dragging
+		dragging: () => dragging,
+		proposals: followProposals
 	});
 	const editing = $derived(edit.editing);
 	const fieldsShown = $derived(edit.fieldsShown);
@@ -132,6 +134,80 @@
 	const n = (value: string | null | undefined) => (value == null ? none() : amount(value));
 	const pct = (value: string | null | undefined) => (value == null ? none() : `${amount(value)} %`);
 
+	/** Epic 7, story 5 — the open values that agents propose for the judgments of this study. */
+	let agentProposals = $state<server.JudgmentProposal[]>([]);
+	/** The proposal being decided here, and by which button. */
+	let proposing = $state<{ id: string; accept: boolean } | null>(null);
+	const proposalsOf = (field: server.DecimalJudgment) =>
+		agentProposals.filter((p) => p.field === field);
+	const idsOf = (ids: string[]) => [...ids].sort().join(' ');
+
+	async function readProposals() {
+		const asked = id;
+		const read = await server.readStudyProposals(asked);
+		if (asked === id) agentProposals = read.proposals;
+	}
+
+	/** The poll names the open proposals: a new one, or one decided elsewhere, is read again. */
+	function followProposals(ids: string[]) {
+		if (idsOf(ids) === idsOf(agentProposals.map((p) => p.id))) return;
+		void edit.attempt(readProposals).then((r) => {
+			if (r) refusal = r;
+		});
+	}
+
+	/** A value with its unit: the currency of a per-share value, % for a growth. */
+	function valueText(field: server.DecimalJudgment, value: string | null, currency: string | null) {
+		if (value == null) return none();
+		if (currency) return `${amount(value)} ${currency}`;
+		return field.endsWith('_pct') ? `${amount(value)} %` : amount(value);
+	}
+
+	/** E07-REQ-71 to 73 — the lock holder enters the proposed value as their own entry, after a
+	 * question that names the value it replaces. */
+	async function acceptAgentValue(p: server.JudgmentProposal) {
+		if (!study) return;
+		const judgment = judgmentName(p.field);
+		const value = valueText(p.field, p.value, p.currency);
+		const now = study.judgment.values[p.field];
+		const question =
+			now == null
+				? t('study-proposal-accept-question', { value, judgment, name: p.key.name })
+				: t('study-proposal-replace-question', {
+						now: valueText(p.field, now, p.currency),
+						value,
+						judgment,
+						name: p.key.name
+					});
+		if (!confirm(question)) return;
+		done = null;
+		proposing = { id: p.id, accept: true };
+		const saved = await edit.send(
+			(held, version) => server.acceptJudgmentProposal(id, p.id, held, version),
+			() => void acceptAgentValue(p)
+		);
+		proposing = null;
+		if (saved) done = t('study-proposal-accepted-now', { value, judgment });
+		const failed = await edit.attempt(readProposals);
+		if (failed) refusal = failed;
+	}
+
+	/** E07-REQ-75 — any member who works on studies rejects, without the lock. */
+	async function rejectAgentValue(p: server.JudgmentProposal) {
+		const judgment = judgmentName(p.field);
+		const value = valueText(p.field, p.value, p.currency);
+		if (!confirm(t('study-proposal-reject-question', { value, judgment }))) return;
+		done = null;
+		proposing = { id: p.id, accept: false };
+		refusal = await edit.attempt(async () => {
+			await server.rejectProposal(p.id);
+			done = t('study-proposal-rejected-now', { value, judgment });
+		});
+		proposing = null;
+		const failed = await edit.attempt(readProposals);
+		if (failed) refusal = failed;
+	}
+
 	async function read() {
 		const fresh = await server.readStudy(id);
 		await edit.beforeShowing(fresh);
@@ -141,6 +217,7 @@
 		dropPreview(true);
 		folded = study.folded;
 		edit.afterShowing(fresh);
+		await readProposals();
 	}
 
 	$effect(() => {
@@ -154,6 +231,8 @@
 		announced = '';
 		reviewSaid = '';
 		dropPreview();
+		agentProposals = [];
+		proposing = null;
 		edit.attempt(read).then((r) => (refusal = r));
 	});
 
@@ -1702,6 +1781,18 @@
 				</dd>
 				{@render refs(field)}
 				{@render reviewRow(field, value != null)}
+				<!-- E07-REQ-70 — what agents propose for this judgment, under it. -->
+				<JudgmentProposals
+					name={judgmentName(field)}
+					proposals={proposalsOf(field)}
+					now={study?.judgment.values[field] ?? null}
+					show={(v, c) => valueText(field, v, c)}
+					{editing}
+					mayDecide={changes}
+					working={proposing}
+					onaccept={acceptAgentValue}
+					onreject={rejectAgentValue}
+				/>
 				{#if f && (field === 'projected_sales_growth_pct' || field === 'projected_eps_growth_pct')}
 					<!-- E03-REQ-68 to 76 — while the growth is not judged, the line's growth is proposed
 					     beside it, with its warnings in text, never blocking; without a line, the reason.

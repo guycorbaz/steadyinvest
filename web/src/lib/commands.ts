@@ -150,7 +150,39 @@ export type Candidate = {
 	/** The symbol is on the watchlist now. */
 	listed: boolean;
 };
-export type Candidates = { proposals: Candidate[]; may_decide: boolean };
+/** A value that an agent proposed for a numeric judgment of a study (epic 7, story 5). Its text
+ * and links are the agent's, untrusted; the value is checked by the server as a typed one. */
+export type JudgmentProposal = {
+	id: string;
+	kind: 'judgment';
+	study: string;
+	symbol: string;
+	company_name: string | null;
+	field: DecimalJudgment;
+	/** Exact decimals as text. */
+	value: string;
+	/** For a per-share value; `null` for a P/E or a growth. */
+	currency: string | null;
+	/** The revision that the agent read, and the value of the judgment in it. */
+	study_version: number;
+	value_then: string | null;
+	/** The judgment in the latest revision of the study. */
+	value_now: string | null;
+	version_now: number;
+	text: string;
+	links: string[];
+	key: { name: string; revoked: boolean };
+	proposed_at: string;
+	decision: {
+		kind: 'accepted' | 'rejected';
+		by: string;
+		at: string;
+		/** The revision that holds an accepted value; `null` when it was in use already. */
+		revision: number | null;
+	} | null;
+};
+export type AgentProposal = Candidate | JudgmentProposal;
+export type Candidates = { proposals: AgentProposal[]; may_decide: boolean };
 export const readProposals = () => ask<Candidates>('GET', 'proposals');
 export type Decided = { symbol: string; listed_before: boolean };
 export const acceptProposal = (id: string) => ask<Decided>('POST', `proposals/${id}/acceptance`);
@@ -887,6 +919,8 @@ export type LockState = {
 	} | null;
 	/** The splits to decide now: an open page learns of one that starts or stops waiting. */
 	open_splits: OpenSplit[];
+	/** The open judgment proposals of the study: the page reads them again when they change. */
+	proposals: string[];
 };
 export const readLock = (id: string, session: string | null) =>
 	ask<LockState>(
@@ -932,6 +966,25 @@ export const preview = (
 		version,
 		entry: { kind: 'judgment', field, value }
 	});
+/** E07-REQ-70 — the open judgment proposals of a study. */
+export const readStudyProposals = (id: string) =>
+	ask<{ proposals: JudgmentProposal[] }>(
+		'GET',
+		`studies/${encodeURIComponent(id)}/judgment-proposals`
+	);
+/** E07-REQ-71, 72 — the lock holder accepts a proposal as their own entry; the answer is the
+ * study, calculated again. */
+export const acceptJudgmentProposal = (
+	id: string,
+	proposal: string,
+	token: string,
+	version: number
+) =>
+	ask<Study>(
+		'POST',
+		`studies/${encodeURIComponent(id)}/judgment-proposals/${encodeURIComponent(proposal)}/acceptance`,
+		{ token, version }
+	);
 /** E03-REQ-98 — validate the study; refused with `validation_blocked` while something blocks it. */
 export const validate = (id: string, token: string, version: number) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/validation`, { token, version });
@@ -973,6 +1026,8 @@ export type HistoryItem =
 			undoes: number | null;
 			author: string;
 			at: string;
+			/** The key of the agent whose proposed value the author accepted (epic 7, story 5). */
+			proposed_by: string | null;
 	  }
 	| { type: 'note'; note: string; author: string; at: string; concern: boolean; corrects: boolean }
 	| { type: 'withdrawal'; note: string; by: string; at: string; author: string };

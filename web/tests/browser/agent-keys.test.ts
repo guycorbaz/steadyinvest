@@ -188,6 +188,7 @@ test('E07-REQ-06, 07, 17, 18 — the agent is served, then refused, and each req
 			'read_notes',
 			'read_method_rules',
 			'propose_candidate',
+			'propose_judgment',
 			'list_my_proposals'
 		]
 	});

@@ -90,8 +90,17 @@
 		title?.scrollIntoView({ block: 'start' });
 	}
 
-	/** What a revision changed, from its codes. */
+	/** What a revision changed, and the agent whose proposed value its author accepted (epic 7,
+	 * story 5): the change stays the member's. */
 	function what(item: server.HistoryItem): string {
+		const change = changed(item);
+		return item.type === 'revision' && item.proposed_by
+			? t('history-proposed-by', { what: change, name: item.proposed_by })
+			: change;
+	}
+
+	/** What a revision changed, from its codes. */
+	function changed(item: server.HistoryItem): string {
 		if (item.type === 'note') {
 			if (item.corrects) return t('history-correction');
 			return item.concern ? t('history-concern') : t('history-note');
