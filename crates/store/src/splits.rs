@@ -782,8 +782,8 @@ impl Store {
         record(&self.pool, symbol, feed, provider, origin, now).await
     }
 
-    /// The splits to decide of one security, or of every followed or studied one, by symbol and
-    /// date (E04-REQ-28, 29).
+    /// The splits to decide of one security, or of every followed, studied or held one, by symbol
+    /// and date (E04-REQ-28, 29, E05-REQ-92).
     pub async fn open_splits(
         &self,
         symbol: Option<&str>,
@@ -801,7 +801,8 @@ impl Store {
             "SELECT s.id FROM securities s \
              LEFT JOIN LATERAL (SELECT kind FROM watchlist_events v WHERE v.security_id = s.id \
                ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
-             WHERE w.kind = 'follow' OR EXISTS (SELECT FROM studies t WHERE t.security_id = s.id)",
+             WHERE w.kind = 'follow' OR EXISTS (SELECT FROM studies t WHERE t.security_id = s.id) \
+             OR EXISTS (SELECT FROM held_securities h WHERE h.security_id = s.id)",
         )
         .fetch_all(&mut *db)
         .await?

@@ -1,5 +1,5 @@
 // Calls to the server. A refusal carries a code and its values, never a sentence.
-import { amount, causeText, hasText, t, type Language, type NumberFormat } from './text.svelte';
+import { amount, causeText, hasText, shortDay, t, type Language, type NumberFormat } from './text.svelte';
 
 export type AccessLevel = 'read_only' | 'studies' | 'administrator';
 export const ACCESS_LEVELS: AccessLevel[] = ['read_only', 'studies', 'administrator'];
@@ -41,6 +41,13 @@ export class Refusal extends Error {
 				COUNTS.has(name) && typeof value === 'number' ? amount(String(value)) : value
 			])
 		);
+		// A day and a quantity of a refusal of the portfolio (E05-REQ-32, 36).
+		if (typeof params.on === 'string') params.on = shortDay(params.on);
+		if (this.code === 'rate_needed' && typeof params.date === 'string')
+			params.date = shortDay(params.date);
+		if (typeof params.session === 'string') params.session = shortDay(params.session);
+		if (typeof params.held === 'string') params.held = amount(params.held);
+		if (typeof params.proposed === 'string') params.proposed = amount(params.proposed);
 		return hasText(id) ? t(id, params) : t('error-internal');
 	}
 }
@@ -1054,20 +1061,36 @@ export type BankAccount = AccountRef & {
 	negative: { from: string; until: string | null } | null;
 };
 export type CashKind = 'deposit' | 'withdrawal' | 'transfer';
-/** What an entry moves; a reversal shows those of the entry it reverses. */
+/** Epic 5, story 2 — a buy or a sell of a security. */
+export type TradeKind = 'buy' | 'sell';
+export type EntryKind = CashKind | TradeKind;
+/** What a buy or a sell says beyond its date, bank account and settled amount. */
+export type TradeFacts = {
+	security: { symbol: string; company: string | null };
+	quote_currency: string;
+	quantity: string;
+	price: string;
+	/** In the bank account's currency. */
+	fees: string;
+	/** The rate to CHF kept with the trade: stored (with its session) or typed; none in CHF. */
+	rate: { rate: string; session: string | null; typed: boolean } | null;
+};
+/** What an entry moves; a reversal shows those of the entry it reverses. For a trade, `amount`
+ * is the settled amount. */
 export type Money = {
-	kind: CashKind;
+	kind: EntryKind;
 	date: string;
 	account: AccountRef;
 	amount: string;
 	to_account: AccountRef | null;
 	to_amount: string | null;
 	member: { id: string; name: string } | null;
+	trade: TradeFacts | null;
 };
 export type PortfolioEntry = {
 	id: string;
 	number: number;
-	kind: CashKind | 'reversal';
+	kind: EntryKind | 'reversal';
 	money: Money;
 	author: string;
 	recorded_at: string;
@@ -1090,16 +1113,52 @@ export type Portfolio = {
 	only_member: string | null;
 	/** Newest first. */
 	entries: PortfolioEntry[];
+	/** The securities held, by symbol (E05-REQ-38). */
+	holdings: Holding[];
+	/** The securities that a trade may name (E05-REQ-28). */
+	securities: { symbol: string; company: string | null; quote_currency: string }[];
+};
+/** A security held, summed over the bank accounts, with each account's quantity. */
+export type Holding = {
+	symbol: string;
+	company: string | null;
+	quote_currency: string;
+	quantity: string;
+	/** Per share, in the quote currency, fees included. */
+	average: string;
+	cost_chf: string;
+	accounts: { id: string; name: string; quantity: string }[];
+	/** Its splits to decide (E05-REQ-92). */
+	open_splits: OpenSplit[];
+};
+/** What the trade form shows while the member types: every value from the server (AD-10). */
+export type TradePreview = {
+	quote_currency: string | null;
+	company: string | null;
+	account_currency: string | null;
+	proposed_amount: string | null;
+	implied_rate: string | null;
+	rate: { rate: string; session: string } | null;
+	rate_needed: boolean;
+	/** A buy is refused: shares bought in this former quote currency are still held. */
+	currency_held: string | null;
 };
 /** An entry as the forms send it; a bank account or a member left out is the only one there is. */
 export type SentEntry = {
-	kind: CashKind;
+	kind: EntryKind;
 	date: string;
 	bank_account?: string;
 	amount: string;
 	to_bank_account?: string;
 	to_amount?: string;
 	member?: string;
+	security?: string;
+	quantity?: string;
+	price?: string;
+	fees?: string;
+	rate?: string;
+	/** The trade preview of a correction: the entry it replaces, whose rate to CHF it keeps. */
+	corrects?: string;
 };
 export type Recorded = { entries: number[]; bank_account: string | null };
 
@@ -1118,6 +1177,8 @@ export const createBankAccount = (key: string, name: string, currency: string) =
 	ask<Recorded>('POST', 'portfolio/bank-accounts', { key, name, currency });
 export const renameBankAccount = (key: string, id: string, name: string) =>
 	ask<Recorded>('POST', `portfolio/bank-accounts/${encodeURIComponent(id)}/names`, { key, name });
+export const previewTrade = (entry: SentEntry) =>
+	ask<TradePreview>('POST', 'portfolio/trade-preview', entry);
 export const recordEntry = (key: string, entry: SentEntry) =>
 	ask<Recorded>('POST', 'portfolio/entries', { key, entry });
 export const correctEntry = (key: string, id: string, reason: string, entry: SentEntry) =>

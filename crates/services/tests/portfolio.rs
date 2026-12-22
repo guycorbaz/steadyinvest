@@ -124,6 +124,7 @@ fn transfer(date: &str, from: Uuid, amount: &str, to: Uuid, arriving: &str) -> C
         to_bank_account: Some(to),
         to_amount: Some(arriving.to_string()),
         member: None,
+        ..CashRequest::default()
     }
 }
 

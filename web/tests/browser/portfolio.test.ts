@@ -323,6 +323,87 @@ test('E05-REQ-25 — on a phone the page reads as cards, with no form and no ent
 	await expectNoSidewaysScroll(anna);
 });
 
+test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the holdings with their cost', async () => {
+	await anna.locator('header select').selectOption('en');
+	await anna.setViewportSize({ width: 1280, height: 900 });
+	await anna.goto('/portfolio');
+	await expect(anna.locator('[data-no-holding]')).toHaveText('No holding yet.');
+	// E05-REQ-30 — the form proposes quantity × price plus the fees, which the member may change.
+	await anna.getByRole('button', { name: 'Buy', exact: true }).click();
+	await anna.getByLabel('Security', { exact: true }).fill('EXMPL.SW');
+	await expect(anna.locator('[data-security-of]')).toHaveText(/Example Foods SA, quoted in CHF/);
+	await anna.getByLabel('Quantity', { exact: true }).fill('10');
+	await anna.getByLabel('Price in CHF').fill('90');
+	await anna.getByLabel('Fees in CHF').fill('15');
+	await expect(anna.getByRole('textbox', { name: 'Settled amount in CHF', exact: true })).toHaveValue(/^915[.,]00$/);
+	await expect(anna.locator('[data-proposed]')).toContainText(/915[.,]00 CHF/);
+	await anna.getByRole('button', { name: 'Record', exact: true }).click();
+	await expect(anna.locator('[data-done]')).toHaveText('Entry 8 is recorded.');
+	const holding = anna.locator('[data-holding="EXMPL.SW"]');
+	await expect(holding.locator('[data-quantity]')).toContainText('10');
+	await expect(holding.locator('[data-average]')).toHaveText(shown('91.50', 'CHF'));
+	await expect(holding.locator('[data-cost-chf]')).toHaveText(shown('915.00', 'CHF'));
+	await expect(entry(anna, 8).locator('[data-kind]')).toHaveText('Buy');
+	await expect(entry(anna, 8).locator('[data-trade]')).toContainText('10 EXMPL.SW at 90 CHF');
+
+	// E05-REQ-31, 32 — from the JPY account: the rate that the settled amount implies is shown;
+	// that account holds none of the shares, so the sell is refused with what it held.
+	await anna.getByRole('button', { name: 'Sell', exact: true }).click();
+	await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'Bank JPY (JPY)' });
+	await anna.getByLabel('Security', { exact: true }).fill('EXMPL.SW');
+	await anna.getByLabel('Quantity', { exact: true }).fill('5');
+	await anna.getByLabel('Price in CHF').fill('100');
+	await anna.getByLabel('Fees in JPY').fill('0');
+	await anna.getByRole('textbox', { name: 'Settled amount in JPY', exact: true }).fill('86000');
+	await expect(anna.locator('[data-implied-rate]')).toHaveText(
+		/^\s*Exchange rate implied: 172[.,]0000 JPY for 1 CHF\. Check it against the bank's statement\.\s*$/
+	);
+	await expect(anna.locator('[data-rate-kept]')).toContainText('Rate to CHF kept:');
+	await anna.getByRole('button', { name: 'Record', exact: true }).click();
+	await expect(anna.locator('[data-refusal]')).toHaveText(
+		/^The bank account would have fewer than zero shares on \d\d\.\d\d\.\d{4}: it had 0 that day\.$/
+	);
+	await anna.getByRole('button', { name: 'Close' }).click();
+
+	// E05-REQ-36 — dated before any stored rate of JPY: the rate is asked and kept as typed.
+	await anna.locator('header select').selectOption('fr');
+	await anna.getByRole('button', { name: 'Achat', exact: true }).click();
+	await anna.getByLabel('Compte bancaire', { exact: true }).selectOption({ label: 'Bank JPY (JPY)' });
+	await anna.getByLabel('Date').fill('2026-01-05');
+	await anna.getByLabel('Titre', { exact: true }).fill('EXMPL.SW');
+	await anna.getByLabel('Quantité', { exact: true }).fill('5');
+	await anna.getByLabel('Cours en CHF', { exact: true }).fill('100');
+	await anna.getByRole('textbox', { name: 'Montant réglé en JPY', exact: true }).fill('80000');
+	const typed = anna.getByRole('textbox', { name: 'Cours en CHF de 1 JPY le 05.01.2026', exact: true });
+	await expect(typed).toBeVisible();
+	await typed.fill('0.00625');
+	await anna.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+	await expect(anna.locator('[data-done]')).toHaveText("L'écriture 9 est enregistrée.");
+	await expect(entry(anna, 9).locator('[data-trade]').nth(1)).toHaveText(/Cours en CHF 0[.,]00625, saisi/);
+	// E05-REQ-38 — one line, the sum and each bank account's quantity; 915 + 80,000 × 0.00625.
+	await expect(holding.locator('[data-quantity]')).toContainText('15');
+	await expect(holding.locator('[data-held-in]')).toHaveText([/UBS CHF : 10/, /Bank JPY : 5/]);
+	await expect(holding.locator('[data-cost-chf]')).toHaveText(shown('1415.00', 'CHF'));
+	// E05-REQ-36, 37 — a correction keeps the typed rate: the server asks for it again, prefilled.
+	await anna.getByRole('button', { name: "Corriger l'écriture 9" }).click();
+	const again = anna.getByRole('textbox', { name: 'Cours en CHF de 1 JPY le 05.01.2026', exact: true });
+	await expect(again).toHaveValue(/^0[.,]00625$/);
+	await anna.getByLabel('Cours en CHF', { exact: true }).fill('101');
+	await anna.getByLabel('Raison', { exact: true }).fill('cours');
+	await anna.getByRole('button', { name: 'Enregistrer la correction' }).click();
+	await expect(anna.locator('[data-done]')).toHaveText(
+		"L'écriture 9 est corrigée : contre-passation 10 et remplacement 11."
+	);
+	await expect(entry(anna, 11).locator('[data-trade]').nth(1)).toHaveText(/Cours en CHF 0[.,]00625, saisi/);
+	await expect(holding.locator('[data-cost-chf]')).toHaveText(shown('1415.00', 'CHF'));
+
+	// On a phone, the holdings are cards, without a trade button.
+	await anna.setViewportSize({ width: 390, height: 900 });
+	await expect(anna.locator('[data-holding-card="EXMPL.SW"]')).toBeVisible();
+	await expect(anna.getByRole('button', { name: /^(Achat|Vente)$/ })).toHaveCount(0);
+	await expectNoSidewaysScroll(anna);
+});
+
 test('the page reads in both languages at 1280 px and on a phone', async () => {
 	const shots = process.env.SCREENSHOT_DIR;
 	if (shots) mkdirSync(shots, { recursive: true });

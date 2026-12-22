@@ -64,6 +64,17 @@ const NEUTRAL: [&str; 9] = [
 const ZONES_EN: [&str; 3] = ["buy zone", "hold zone", "sell zone"];
 const ZONES_FR: [&str; 3] = ["zone d'achat", "zone de conservation", "zone de vente"];
 
+/// The names of the kinds of entry that a member records in the portfolio, and of the buttons that
+/// record them (epic 5, story 2): « Achat » / "Buy", « Vente » / "Sell" name a trade of the past, as
+/// the bank's statement does, never advice. Only these labels are set aside; the same words in any
+/// other text still count.
+const ENTRY_KINDS: [&str; 4] = [
+    "portfolio-new-buy",
+    "portfolio-new-sell",
+    "portfolio-kind-buy",
+    "portfolio-kind-sell",
+];
+
 /// The words of a text in lower case, each zone name replaced by a space.
 fn without_zone_names(words: &str, zones: &[&str]) -> String {
     let mut lower = words.to_lowercase();
@@ -171,6 +182,9 @@ fn problems(english: &Texts, french: &Texts) -> Vec<String> {
         ),
     ] {
         for (id, (_, words)) in texts {
+            if ENTRY_KINDS.contains(&id.as_str()) {
+                continue;
+            }
             let lower = without_zone_names(words, zones);
             for verb in banned
                 .iter()

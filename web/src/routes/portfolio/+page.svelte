@@ -4,13 +4,17 @@
      replacement. Every value comes from the server, which calculates them all (AD-10); the page
      only writes them. Every member reads the page; a member who works on studies changes it, on a
      wide screen only (screens, section 3: no entry from a phone). A button that a level never has
-     is hidden. -->
+     is hidden. Story 2 adds buys and sells and the holdings, with their average cost in the quote
+     currency and their cost in CHF at the rate of each purchase; the trade form asks the server
+     for the settled amount it proposes, the rate the settled amount implies and the rate to CHF
+     (AD-10), and a held security's waiting split is decided here as on the watchlist. -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
 	import { typedNumber } from '#lib/decimal.ts';
 	import Help from '#lib/Help.svelte';
+	import WaitingSplits from '#lib/WaitingSplits.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import { amount, numberFormat, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
 
@@ -25,7 +29,7 @@
 	type Open =
 		| { mode: 'account'; key: string }
 		| { mode: 'rename'; key: string; account: server.BankAccount }
-		| { mode: 'entry'; key: string; kind: server.CashKind }
+		| { mode: 'entry'; key: string; kind: server.EntryKind }
 		| { mode: 'correct'; key: string; entry: server.PortfolioEntry }
 		| { mode: 'cancel'; key: string; entry: server.PortfolioEntry };
 	let open = $state<Open | null>(null);
@@ -42,10 +46,22 @@
 	let toSum = $state('');
 	let member = $state('');
 	let reason = $state('');
+	// The fields of a buy or a sell (story 2).
+	let security = $state('');
+	let quantity = $state('');
+	let price = $state('');
+	let fees = $state('');
+	let rateTyped = $state('');
+	/** The member changed the settled amount: the proposal no longer replaces it (E05-REQ-30). */
+	let settledTouched = $state(false);
+	/** What the server says of the trade being typed. */
+	let preview = $state<server.TradePreview | null>(null);
 
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	/** The entries that move one bank account's cash. */
 	const SIMPLE: server.CashKind[] = ['deposit', 'withdrawal'];
+	const TRADES: server.TradeKind[] = ['buy', 'sell'];
+	const isTrade = (k: string | null | undefined): k is server.TradeKind => k === 'buy' || k === 'sell';
 	/** The currencies offered as the currency of a new bank account; the server takes any active
 	 * ISO 4217 code (E05-REQ-04). */
 	const COMMON_CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP', 'JPY', 'CAD', 'AUD', 'SEK', 'NOK', 'DKK', 'HKD', 'SGD'];
@@ -65,8 +81,8 @@
 	const accountOf = (id: string) => found?.accounts.find((a) => a.id === id) ?? null;
 
 	/** The kind of the form: that of a new entry, or of the entry corrected. */
-	const kind = $derived<server.CashKind | null>(
-		open?.mode === 'entry' ? open.kind : open?.mode === 'correct' ? (open.entry.kind as server.CashKind) : null
+	const kind = $derived<server.EntryKind | null>(
+		open?.mode === 'entry' ? open.kind : open?.mode === 'correct' ? (open.entry.kind as server.EntryKind) : null
 	);
 	/** Between two accounts of one currency, what leaves arrives: one amount is enough (E05-REQ-14). */
 	const oneCurrency = $derived(
@@ -85,6 +101,14 @@
 		currency = 'CHF';
 		reason = '';
 		const first = found?.accounts[0]?.id ?? '';
+		preview = null;
+		const trade = next.mode === 'correct' ? next.entry.money.trade : null;
+		security = trade?.security.symbol ?? '';
+		quantity = trade?.quantity ?? '';
+		price = trade?.price ?? '';
+		fees = trade?.fees ?? '';
+		rateTyped = trade?.rate?.typed ? trade.rate.rate : '';
+		settledTouched = next.mode === 'correct';
 		if (next.mode === 'correct') {
 			const m = next.entry.money;
 			date = m.date;
@@ -111,10 +135,20 @@
 	/** The amount as the server reads it; as typed when it is no number, which the server refuses. */
 	const exact = (text: string) => typedNumber(text, numberFormat() === 'comma') ?? text.trim();
 
-	function entryOfForm(k: server.CashKind): server.SentEntry {
+	function entryOfForm(k: server.EntryKind): server.SentEntry {
 		const entry: server.SentEntry = { kind: k, date, amount: exact(sum) };
 		const several = (found?.accounts.length ?? 0) > 1;
-		if (k === 'transfer') {
+		if (isTrade(k)) {
+			if (several || open?.mode === 'correct') entry.bank_account = account;
+			entry.security = security.trim().toUpperCase();
+			entry.quantity = exact(quantity);
+			entry.price = exact(price);
+			entry.fees = exact(fees);
+			// The typed rate goes only where the server said that no stored rate applies; before its
+			// answer, none goes, and a correction keeps the rate of the entry it replaces.
+			const needed = untrack(() => preview?.rate_needed ?? false);
+			if (needed && rateTyped.trim() !== '') entry.rate = exact(rateTyped);
+		} else if (k === 'transfer') {
 			entry.bank_account = account;
 			entry.to_bank_account = toAccount;
 			entry.to_amount = oneCurrency ? exact(sum) : exact(toSum);
@@ -124,6 +158,30 @@
 		}
 		return entry;
 	}
+
+	// While a buy or a sell is typed, the server says what the form shows (E05-REQ-30, 31, 35, 36).
+	// The effect follows the typed fields only, never the answer it writes; only the answer to the
+	// latest question is shown, so a late answer never overwrites a newer one.
+	let asked = 0;
+	$effect(() => {
+		if (!open || !isTrade(kind)) return;
+		const sent = entryOfForm(kind);
+		if (open.mode === 'correct') sent.corrects = open.entry.id;
+		const question = ++asked;
+		const timer = setTimeout(async () => {
+			let seen: server.TradePreview | null = null;
+			try {
+				seen = await server.previewTrade(sent);
+			} catch {
+				seen = null;
+			}
+			if (question !== asked) return;
+			preview = seen;
+			if (seen?.proposed_amount && !untrack(() => settledTouched))
+				sum = amount(seen.proposed_amount);
+		}, 250);
+		return () => clearTimeout(timer);
+	});
 
 	/** The sentence of what a change recorded. */
 	function recordedText(o: Open, recorded: server.Recorded): string {
@@ -177,7 +235,7 @@
 						o.key,
 						o.entry.id,
 						reason,
-						entryOfForm(o.entry.kind as server.CashKind)
+						entryOfForm(o.entry.kind as server.EntryKind)
 					);
 					break;
 				case 'cancel':
@@ -214,6 +272,29 @@
 				arriving: money(m.to_amount, m.to_account.currency)
 			});
 		return money(m.amount, m.account.currency);
+	}
+
+	/** What a buy or a sell says beyond its settled amount: quantity, security, price, fees, and
+	 * the rate to CHF it keeps. */
+	function tradeText(m: server.Money): string[] {
+		const tr = m.trade;
+		if (!tr) return [];
+		const said = [
+			t('portfolio-trade-line', {
+				quantity: amount(tr.quantity),
+				symbol: tr.security.symbol,
+				price: amount(tr.price),
+				quote: tr.quote_currency,
+				fees: money(tr.fees, m.account.currency)
+			})
+		];
+		if (tr.rate)
+			said.push(
+				tr.rate.typed || !tr.rate.session
+					? t('portfolio-trade-rate-typed', { rate: amount(tr.rate.rate) })
+					: t('portfolio-trade-rate', { rate: amount(tr.rate.rate), date: shortDay(tr.rate.session) })
+			);
+		return said;
 	}
 
 	function accountText(m: server.Money): string {
@@ -438,6 +519,75 @@
 		{/if}
 	</section>
 
+
+	<section aria-labelledby="holdings-title" class="mt-8">
+		<h2 id="holdings-title" class="text-lg font-semibold">{t('portfolio-holdings-title')}</h2>
+		{#if found.holdings.length === 0}
+			<p class="mt-2" data-no-holding>{t('portfolio-no-holding')}</p>
+		{:else}
+			<!-- On a phone, each holding is a card, to read only (screens, section 3). -->
+			<ul class="mt-3 space-y-3 sm:hidden" aria-label={t('portfolio-holdings-title')}>
+				{#each found.holdings as h (h.symbol)}
+					<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-holding-card={h.symbol}>
+						<p class="font-medium">{h.symbol}{h.company ? ` · ${h.company}` : ''}</p>
+						<p>{t('portfolio-col-quantity')} : {amount(h.quantity)}</p>
+						<p>{t('portfolio-col-average')} : {money(h.average, h.quote_currency)}</p>
+						<p>{t('portfolio-col-cost-chf')} : {money(h.cost_chf, 'CHF')}</p>
+						{#if h.open_splits.length > 0}
+							<WaitingSplits splits={h.open_splits} owner={h.symbol} {read} />
+						{/if}
+					</li>
+				{/each}
+			</ul>
+			<div class="mt-3 overflow-x-auto max-sm:hidden">
+				<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
+					<thead class="border-b border-line">
+						<tr>
+							<th scope="col" class="px-3 py-2">{t('portfolio-col-symbol')}</th>
+							<th scope="col" class="px-3 py-2">{t('portfolio-col-company')}</th>
+							<th scope="col" class="px-3 py-2 text-right">{t('portfolio-col-quantity')}</th>
+							<th scope="col" class="px-3 py-2 text-right">
+								<span class="inline-flex items-center gap-1"
+									>{t('portfolio-col-average')}<Help label={t('portfolio-col-average')} key="help-portfolio-average" /></span
+								>
+							</th>
+							<th scope="col" class="px-3 py-2 text-right">
+								<span class="inline-flex items-center gap-1"
+									>{t('portfolio-col-cost-chf')}<Help label={t('portfolio-col-cost-chf')} key="help-portfolio-cost-chf" /></span
+								>
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each found.holdings as h (h.symbol)}
+							<tr class="border-b border-line align-top last:border-0" data-holding={h.symbol}>
+								<th scope="row" class="px-3 py-2 font-medium">{h.symbol}</th>
+								<td class="px-3 py-2 wrap-anywhere">
+									{h.company ?? '—'}
+									{#if h.open_splits.length > 0}
+										<WaitingSplits splits={h.open_splits} owner={h.symbol} {read} />
+									{/if}
+								</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap" data-quantity>
+									{amount(h.quantity)}
+									{#if found.accounts.length > 1}
+										{#each h.accounts as a (a.id)}
+											<span class="block text-xs text-muted" data-held-in
+												>{t('portfolio-held-in', { name: a.name, quantity: amount(a.quantity) })}</span
+											>
+										{/each}
+									{/if}
+								</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap" data-average>{money(h.average, h.quote_currency)}</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap" data-cost-chf>{money(h.cost_chf, 'CHF')}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
+
 	{#if found.may_record}
 		<!-- No entry from a phone (E05-REQ-25). -->
 		<section aria-labelledby="record-title" class="mt-8 max-sm:hidden" data-record>
@@ -464,6 +614,18 @@
 						onclick={() => start({ mode: 'entry', key: server.commandKey(), kind: 'transfer' })}
 						class="px-3 py-1.5 text-sm"
 					/>
+					{#each TRADES as k (k)}
+						<Button
+							label={t(`portfolio-new-${k}`)}
+							reason={k === 'buy' && found.securities.length === 0
+								? t('portfolio-trade-needs-security')
+								: k === 'sell' && found.holdings.length === 0
+									? t('portfolio-sell-needs-holding')
+									: reason_()}
+							onclick={() => start({ mode: 'entry', key: server.commandKey(), kind: k })}
+							class="px-3 py-1.5 text-sm"
+						/>
+					{/each}
 				{/if}
 			</div>
 
@@ -550,55 +712,193 @@
 								{t('portfolio-only-account', { name: found.accounts[0]?.name ?? '' })}
 							</p>
 						{/if}
-						<div class="space-y-1">
-							<label for="entry-amount" class="block text-sm font-medium">
-								{kind === 'transfer'
-									? t('portfolio-amount-leaving', { currency: accountOf(account)?.currency ?? '' })
-									: t('portfolio-amount', { currency: accountOf(account)?.currency ?? '' })}
-							</label>
-							<input
-								id="entry-amount"
-								bind:value={sum}
-								required
-								inputmode="decimal"
-								autocomplete="off"
-								class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
-							/>
-						</div>
-						{#if kind === 'transfer' && !oneCurrency}
+						{#if isTrade(kind)}
+							<datalist id="trade-securities">
+								{#each found.securities as sec (sec.symbol)}<option value={sec.symbol}>{sec.company ?? ''}</option>{/each}
+							</datalist>
 							<div class="space-y-1">
-								<label for="entry-to-amount" class="block text-sm font-medium">
-									{t('portfolio-amount-arriving', { currency: accountOf(toAccount)?.currency ?? '' })}
-								</label>
+								<label for="trade-security" class="block text-sm font-medium">{t('portfolio-security')}</label>
 								<input
-									id="entry-to-amount"
-									bind:value={toSum}
+									id="trade-security"
+									bind:value={security}
+									required
+									list="trade-securities"
+									autocomplete="off"
+									aria-describedby="trade-security-hint"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
+								/>
+								<p id="trade-security-hint" class="text-sm text-muted" data-security-of>
+									{preview?.quote_currency
+										? t('portfolio-security-of', {
+												company: preview.company ?? security.toUpperCase(),
+												currency: preview.quote_currency
+											})
+										: t('portfolio-security-hint')}
+								</p>
+								{#if preview?.currency_held}
+									<p class="text-sm text-error" data-currency-held>
+										{t('portfolio-currency-held', { currency: preview.currency_held })}
+									</p>
+								{/if}
+							</div>
+							<div class="space-y-1">
+								<label for="trade-quantity" class="block text-sm font-medium">{t('portfolio-quantity')}</label>
+								<input
+									id="trade-quantity"
+									bind:value={quantity}
 									required
 									inputmode="decimal"
 									autocomplete="off"
 									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
 								/>
 							</div>
-						{/if}
-						{#if kind !== 'transfer'}
-							{#if found.only_member && open.mode !== 'correct'}
-								<p class="text-sm" data-only-member>
-									{t(kind === 'withdrawal' ? 'portfolio-paid-to' : 'portfolio-paid-by', {
-										name: found.members.find((m) => m.id === found?.only_member)?.name ?? ''
+							<div class="space-y-1">
+								<label for="trade-price" class="block text-sm font-medium"
+									>{t('portfolio-price', { currency: preview?.quote_currency ?? '' })}</label
+								>
+								<input
+									id="trade-price"
+									bind:value={price}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									aria-describedby="trade-price-hint"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+								<p id="trade-price-hint" class="text-sm text-muted">{t('portfolio-price-hint')}</p>
+							</div>
+							<div class="space-y-1">
+								<label for="trade-fees" class="block text-sm font-medium"
+									>{t('portfolio-fees', { currency: accountOf(account)?.currency ?? '' })}</label
+								>
+								<input
+									id="trade-fees"
+									bind:value={fees}
+									inputmode="decimal"
+									autocomplete="off"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+							</div>
+							<div class="space-y-1">
+								<div class="flex items-center gap-1">
+									<label for="trade-settled" class="text-sm font-medium"
+										>{t('portfolio-settled', { currency: accountOf(account)?.currency ?? '' })}</label
+									>
+									<Help
+										label={t('portfolio-settled', { currency: accountOf(account)?.currency ?? '' })}
+										key="help-portfolio-settled"
+									/>
+								</div>
+								<input
+									id="trade-settled"
+									bind:value={sum}
+									oninput={() => (settledTouched = true)}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									aria-describedby="trade-settled-hint"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+								<p id="trade-settled-hint" class="text-sm text-muted">{t('portfolio-settled-hint')}</p>
+								{#if preview?.proposed_amount}
+									<p class="text-sm" data-proposed>
+										{t('portfolio-proposed', {
+											amount: money(preview.proposed_amount, accountOf(account)?.currency ?? '')
+										})}
+									</p>
+								{/if}
+								{#if preview?.implied_rate && preview.quote_currency}
+									<p class="text-sm font-medium" data-implied-rate>
+										{t('portfolio-implied-rate', {
+											rate: amount(preview.implied_rate),
+											account: accountOf(account)?.currency ?? '',
+											quote: preview.quote_currency
+										})}
+									</p>
+								{/if}
+							</div>
+							{#if preview?.rate}
+								<p class="text-sm" data-rate-kept>
+									{t('portfolio-rate-kept', {
+										rate: amount(preview.rate.rate),
+										currency: accountOf(account)?.currency ?? '',
+										date: shortDay(preview.rate.session)
 									})}
 								</p>
-							{:else}
+							{:else if preview?.rate_needed}
 								<div class="space-y-1">
-									<label for="entry-member" class="block text-sm font-medium">
-										{t(kind === 'withdrawal' ? 'portfolio-payee' : 'portfolio-contributor')}
-									</label>
-									<select id="entry-member" bind:value={member} required class="block rounded border border-field bg-white px-3 py-2">
-										<option value="" disabled>{t('portfolio-choose-member')}</option>
-										{#each found.members as m (m.id)}
-											<option value={m.id}>{m.closed ? t('portfolio-member-closed', { name: m.name }) : m.name}</option>
-										{/each}
-									</select>
+									<div class="flex items-center gap-1">
+										<label for="trade-rate" class="text-sm font-medium"
+											>{t('portfolio-rate-typed', {
+												currency: accountOf(account)?.currency ?? '',
+												date: shortDay(date)
+											})}</label
+										>
+										<Help label={t('glossary-typed-rate')} key="help-portfolio-rate" />
+									</div>
+									<input
+										id="trade-rate"
+										bind:value={rateTyped}
+										required
+										inputmode="decimal"
+										autocomplete="off"
+										aria-describedby="trade-rate-hint"
+										class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+									/>
+									<p id="trade-rate-hint" class="text-sm text-muted">{t('portfolio-rate-typed-hint')}</p>
 								</div>
+							{/if}
+						{:else}
+							<div class="space-y-1">
+								<label for="entry-amount" class="block text-sm font-medium">
+									{kind === 'transfer'
+										? t('portfolio-amount-leaving', { currency: accountOf(account)?.currency ?? '' })
+										: t('portfolio-amount', { currency: accountOf(account)?.currency ?? '' })}
+								</label>
+								<input
+									id="entry-amount"
+									bind:value={sum}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+							</div>
+							{#if kind === 'transfer' && !oneCurrency}
+								<div class="space-y-1">
+									<label for="entry-to-amount" class="block text-sm font-medium">
+										{t('portfolio-amount-arriving', { currency: accountOf(toAccount)?.currency ?? '' })}
+									</label>
+									<input
+										id="entry-to-amount"
+										bind:value={toSum}
+										required
+										inputmode="decimal"
+										autocomplete="off"
+										class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+									/>
+								</div>
+							{/if}
+							{#if kind !== 'transfer'}
+								{#if found.only_member && open.mode !== 'correct'}
+									<p class="text-sm" data-only-member>
+										{t(kind === 'withdrawal' ? 'portfolio-paid-to' : 'portfolio-paid-by', {
+											name: found.members.find((m) => m.id === found?.only_member)?.name ?? ''
+										})}
+									</p>
+								{:else}
+									<div class="space-y-1">
+										<label for="entry-member" class="block text-sm font-medium">
+											{t(kind === 'withdrawal' ? 'portfolio-payee' : 'portfolio-contributor')}
+										</label>
+										<select id="entry-member" bind:value={member} required class="block rounded border border-field bg-white px-3 py-2">
+											<option value="" disabled>{t('portfolio-choose-member')}</option>
+											{#each found.members as m (m.id)}
+												<option value={m.id}>{m.closed ? t('portfolio-member-closed', { name: m.name }) : m.name}</option>
+											{/each}
+										</select>
+									</div>
+								{/if}
 							{/if}
 						{/if}
 					{/if}
@@ -657,6 +957,7 @@
 						<p class="font-medium">{t('portfolio-number', { number: e.number })} · {kindText(e)}</p>
 						<p>{shortDay(e.money.date)} · {accountText(e.money)}</p>
 						<p>{entryAmountText(e)}</p>
+						{#each tradeText(e.money) as l, i (i)}<p class="text-muted">{l}</p>{/each}
 						{#if e.money.member}<p>{memberText(e.money)}</p>{/if}
 						<p class="text-muted">{t('portfolio-recorded-by', { name: e.author, date: shortMoment(e.recorded_at) })}</p>
 						{#if e.reason}<p class="whitespace-pre-wrap wrap-anywhere">{t('portfolio-reason-is', { reason: e.reason })}</p>{/if}
@@ -692,7 +993,12 @@
 								<td class="px-3 py-2" data-kind>{kindText(e)}</td>
 								<td class="px-3 py-2 whitespace-nowrap">{shortDay(e.money.date)}</td>
 								<td class="px-3 py-2 wrap-anywhere">{accountText(e.money)}</td>
-								<td class="px-3 py-2 text-right whitespace-nowrap" data-amount>{entryAmountText(e)}</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap" data-amount
+									>{entryAmountText(e)}{#each tradeText(e.money) as l, i (i)}<span
+											class="block text-xs whitespace-normal text-muted"
+											data-trade>{l}</span
+										>{/each}</td
+								>
 								<td class="px-3 py-2 wrap-anywhere">{memberText(e.money)}</td>
 								<td class="px-3 py-2" data-recorded>
 									{t('portfolio-recorded-by', { name: e.author, date: shortMoment(e.recorded_at) })}

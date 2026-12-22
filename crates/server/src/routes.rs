@@ -77,6 +77,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
             post(rename_bank_account),
         )
         .route("/portfolio/entries", post(record_entry))
+        .route("/portfolio/trade-preview", post(trade_preview))
         .route("/portfolio/entries/{id}/correction", post(correct_entry))
         .route("/portfolio/entries/{id}/cancellation", post(cancel_entry))
         .route("/mail", get(mail).put(save_mail))
@@ -799,6 +800,19 @@ struct SentEntry {
     to_bank_account: Option<Uuid>,
     to_amount: Option<String>,
     member: Option<Uuid>,
+    #[serde(default)]
+    security: Option<String>,
+    #[serde(default)]
+    quantity: Option<String>,
+    #[serde(default)]
+    price: Option<String>,
+    #[serde(default)]
+    fees: Option<String>,
+    #[serde(default)]
+    rate: Option<String>,
+    /// For the trade preview of a correction: the entry it replaces.
+    #[serde(default)]
+    corrects: Option<Uuid>,
 }
 
 impl From<SentEntry> for CashRequest {
@@ -811,8 +825,26 @@ impl From<SentEntry> for CashRequest {
             to_bank_account: e.to_bank_account,
             to_amount: e.to_amount,
             member: e.member,
+            security: e.security,
+            quantity: e.quantity,
+            price: e.price,
+            fees: e.fees,
+            rate: e.rate,
+            corrects: e.corrects,
         }
     }
+}
+
+/// E05-REQ-30, 31, 35, 36 — what the trade form shows while the member types; nothing is written.
+async fn trade_preview(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SentEntry>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let preview = shared.services.trade_preview(&caller, &sent.into()).await?;
+    Ok(Json(steadyinvest_services::trade_preview_json(&preview)))
 }
 
 #[derive(Deserialize)]

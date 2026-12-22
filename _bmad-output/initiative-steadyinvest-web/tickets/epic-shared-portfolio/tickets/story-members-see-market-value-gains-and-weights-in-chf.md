@@ -66,3 +66,4 @@ Verify: The owner opens the Portfolio page after the night's update and finds fo
 
 - Assumption: the latest close is read through the confirmed splits, as on the studies list; S7 adds the waiting split.
 - Assumption: a phone shows the holdings as cards with symbol, value, gain, weight and zone, unsorted (owner: no phone work beyond reading).
+- Note (2026-12-22, story 2): trade prices and the quote currency of a trade are stored in the main unit (GBP), while the stored closes of a London security stay in GBX; a market value converts the close to the main unit first (`subunit_major`).

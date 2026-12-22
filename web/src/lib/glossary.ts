@@ -43,7 +43,12 @@ export const TERMS = [
 	'bank-account',
 	'cash-in-chf',
 	'negative-cash',
-	'reversal'
+	'reversal',
+	// Epic 5, story 2 — buys and sells.
+	'average-cost',
+	'cost-in-chf',
+	'settled-amount',
+	'typed-rate'
 ] as const;
 export type Term = (typeof TERMS)[number];
 
@@ -81,7 +86,12 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-portfolio-bank-account': 'bank-account',
 	'help-portfolio-cash-chf': 'cash-in-chf',
 	'help-portfolio-negative': 'negative-cash',
-	'help-portfolio-reversal': 'reversal'
+	'help-portfolio-reversal': 'reversal',
+	// Epic 5, story 2 — buys and sells.
+	'help-portfolio-average': 'average-cost',
+	'help-portfolio-cost-chf': 'cost-in-chf',
+	'help-portfolio-settled': 'settled-amount',
+	'help-portfolio-rate': 'typed-rate'
 };
 
 /** The address of a term on the glossary page; without a term, the page itself (a help without one

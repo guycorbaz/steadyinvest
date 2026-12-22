@@ -6,7 +6,7 @@ mod common;
 
 use common::{HOME, Here};
 use serde_json::{Value, json};
-use steadyinvest_services::AccessLevel;
+use steadyinvest_services::{AccessLevel, StudyRequest};
 use uuid::Uuid;
 
 fn key() -> String {
@@ -161,6 +161,7 @@ async fn read_only_members_read_and_no_key_reaches_the_portfolio() {
         ("POST", "/app/portfolio/entries".to_string()),
         ("POST", format!("/app/portfolio/entries/{id}/correction")),
         ("POST", format!("/app/portfolio/entries/{id}/cancellation")),
+        ("POST", "/app/portfolio/trade-preview".to_string()),
     ] {
         let body = json!({ "key": key(), "name": "x", "currency": "CHF", "reason": "x",
             "entry": { "kind": "deposit", "date": "2027-03-01", "amount": "1" } });
@@ -179,5 +180,130 @@ async fn read_only_members_read_and_no_key_reaches_the_portfolio() {
         )
         .await;
     assert_eq!(page.body["accounts"], json!([]));
+    here.db.remove().await;
+}
+
+/// E05-REQ-26, 28, 30, 32 (story 2) — a buy and its preview over HTTP, and the refusals of a
+/// trade as codes with their values.
+#[tokio::test]
+async fn members_record_trades_over_http() {
+    let here = Here::new().await;
+    let origin = [("cookie", here.session.as_str()), ("origin", HOME)];
+    // A security with a quote currency: an empty study.
+    let request = StudyRequest {
+        ticker: "NESN.SW".to_string(),
+        empty: true,
+        currency: Some("CHF".to_string()),
+        company_name: Some("Example Foods SA".to_string()),
+    };
+    here.services
+        .create_study(&here.anna, &request)
+        .await
+        .unwrap();
+    let made = here
+        .send(
+            "POST",
+            "/app/portfolio/bank-accounts",
+            &origin,
+            &json!({ "key": key(), "name": "UBS CHF", "currency": "CHF" }),
+        )
+        .await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    let buy = json!({ "kind": "buy", "date": "2027-03-02", "amount": "", "security": "nesn.sw",
+        "quantity": "10", "price": "90.00", "fees": "15.00" });
+    let preview = here
+        .send("POST", "/app/portfolio/trade-preview", &origin, &buy)
+        .await;
+    assert_eq!(preview.status, 200, "{}", preview.body);
+    assert_eq!(preview.body["proposed_amount"], "915.00");
+    assert_eq!(preview.body["company"], "Example Foods SA");
+    let mut settled = buy.clone();
+    settled["amount"] = json!("915.00");
+    let done = here
+        .send(
+            "POST",
+            "/app/portfolio/entries",
+            &origin,
+            &json!({ "key": key(), "entry": settled }),
+        )
+        .await;
+    assert_eq!(done.status, 200, "{}", done.body);
+    for (change, code, params) in [
+        (
+            json!({ "security": "NEVER.SW" }),
+            (404, "unknown_security"),
+            Value::Null,
+        ),
+        (
+            json!({ "quantity": "1.1234567" }),
+            (422, "invalid_quantity"),
+            json!({ "decimals": 6 }),
+        ),
+        (
+            json!({ "fees": "-1" }),
+            (422, "invalid_fees"),
+            json!({ "decimals": 2 }),
+        ),
+        (
+            json!({ "amount": "916.35" }),
+            (422, "settled_differs"),
+            json!({ "proposed": "915.00" }),
+        ),
+        (
+            json!({ "amount": "10000000000000000000" }),
+            (422, "invalid_amount"),
+            json!({ "decimals": 2 }),
+        ),
+        (
+            json!({ "kind": "sell", "quantity": "20", "date": "2027-03-05", "amount": "1785.00" }),
+            (409, "more_than_held"),
+            json!({ "on": "2027-03-05", "held": "10" }),
+        ),
+    ] {
+        let mut entry = settled.clone();
+        for (k, v) in change.as_object().unwrap() {
+            entry[k] = v.clone();
+        }
+        let got = here
+            .send(
+                "POST",
+                "/app/portfolio/entries",
+                &origin,
+                &json!({ "key": key(), "entry": entry }),
+            )
+            .await;
+        assert_eq!(got.refusal(), code, "{change}");
+        if !params.is_null() {
+            for (k, v) in params.as_object().unwrap() {
+                assert_eq!(&got.body["params"][k], v, "{change}");
+            }
+        }
+    }
+    let page = here
+        .ask(
+            "GET",
+            "/app/portfolio",
+            &[("cookie", here.session.as_str())],
+        )
+        .await;
+    assert_eq!(page.body["holdings"][0]["quantity"], "10");
+    assert_eq!(page.body["securities"][0]["symbol"], "NESN.SW");
+    // The study's quote currency changes while the shares bought in francs are held: a buy is
+    // refused with the currency held (E05-REQ-33).
+    here.db
+        .run_as_owner("UPDATE studies SET quote_currency = 'EUR'")
+        .await;
+    let mut euro = settled.clone();
+    euro["date"] = json!("2027-03-06");
+    let got = here
+        .send(
+            "POST",
+            "/app/portfolio/entries",
+            &origin,
+            &json!({ "key": key(), "entry": euro }),
+        )
+        .await;
+    assert_eq!(got.refusal(), (409, "quote_currency_changed"));
+    assert_eq!(got.body["params"], json!({ "currency": "CHF" }));
     here.db.remove().await;
 }
