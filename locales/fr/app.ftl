@@ -144,7 +144,7 @@ agent-refusal-too-many-open-proposals = Refusée : trop de propositions ouvertes
 agent-refusal-already-proposed = Refusée : cette clé a déjà proposé ce symbole
 
 proposals-title = Propositions
-proposals-explanation = Un agent IA propose, par sa clé, une société à suivre. Chaque proposition contient un symbole et le texte de l'agent avec ses sources, jamais un chiffre. Un membre qui travaille sur les études l'accepte ou la refuse. Acceptée, le symbole entre dans la liste de suivi et la prochaine mise à jour va chercher ses données ; aucune étude n'est créée.
+proposals-explanation = Un agent IA propose, par sa clé, une société à suivre, avec son propre texte et ses sources. Aucun chiffre de l'agent n'entre dans la liste de suivi ni dans une étude : les données viennent d'EODHD. Un membre qui travaille sur les études accepte ou refuse la proposition. Une fois la proposition acceptée, le symbole entre dans la liste de suivi et la prochaine mise à jour va chercher ses données ; aucune étude n'est créée.
 proposals-none = Il n'y a encore aucune proposition.
 proposals-zone = Les heures sont dans le fuseau horaire de ce navigateur : { $zone }.
 proposals-may-not-decide = Votre niveau d'accès permet de lire les propositions. Un membre qui travaille sur les études décide.
@@ -152,7 +152,7 @@ proposals-open = ouverte
 proposals-accepted = acceptée
 proposals-rejected = refusée
 proposals-by-key = Proposée le { $date } par la clé { $name }
-proposals-by-revoked-key = Proposée le { $date } par la clé { $name }, révoquée depuis
+proposals-by-revoked-key = Proposée le { $date } par la clé { $name } (clé révoquée depuis)
 proposals-accepted-by = Acceptée le { $date } par { $name }
 proposals-rejected-by = Refusée le { $date } par { $name }
 proposals-listed = Déjà sur la liste de suivi
@@ -166,12 +166,13 @@ proposals-accept = Accepter
 proposals-accept-of = Accepter la proposition { $symbol }
 proposals-reject = Refuser
 proposals-reject-of = Refuser la proposition { $symbol }
-proposals-accept-question = Accepter { $symbol } ? Le symbole entre dans la liste de suivi, et la prochaine mise à jour va chercher ses données. Aucune étude n'est créée.
+proposals-accept-question = Accepter { $symbol } ? Le symbole entre dans la liste de suivi, et aucune étude n'est créée. Si steadyinvest ne l'a jamais cherché, la prochaine mise à jour utilise jusqu'à 13 appels du budget quotidien pour le chercher ; si EODHD ne le connaît pas, environ 10 appels à chaque mise à jour, pendant 7 mises à jour au plus.
 proposals-accept-listed-question = Accepter { $symbol } ? Le symbole est déjà sur la liste de suivi, qui ne change pas.
 proposals-reject-question = Refuser { $symbol } ? La décision est définitive.
 proposals-accepted-now = { $symbol } est accepté et sur la liste de suivi. La prochaine mise à jour va chercher ses données.
 proposals-accepted-listed-now = { $symbol } est accepté. Il était déjà sur la liste de suivi.
 proposals-rejected-now = { $symbol } est refusé.
+proposals-see-watchlist = Voir la liste de suivi
 
 backups-title = Sauvegardes
 backups-explanation = Le serveur sauvegarde la base chaque nuit. Les 30 dernières nuits restent dans le dossier de sauvegarde du serveur. Leur copie ailleurs revient à l'administrateur.
@@ -646,7 +647,7 @@ error-unknown-proposal = Cette proposition n'existe pas. Rechargez la page.
 error-already-decided = { $name } a déjà { $decision ->
         [accepted] accepté
        *[rejected] refusé
-    } cette proposition. Rechargez la page.
+    } cette proposition.
 error-too-many-open-proposals = Cette clé a déjà { $max } propositions ouvertes. Les membres en décident d'abord quelques-unes.
 error-already-proposed = Cette clé a déjà proposé ce symbole, et aucun membre n'a encore décidé.
 error-last-administrator = C'est le seul administrateur. Donnez d'abord ce niveau à un autre compte.
@@ -995,6 +996,7 @@ button-reason-tick = Cochez au moins un titre
 button-reason-updating = Une mise à jour est en cours
 button-reason-backup-running = Une sauvegarde est en cours
 button-reason-wait = En attente de la réponse du serveur
+button-reason-read-only = Votre accès est en lecture seule
 button-reason-split-changed = Les splits ont changé : fermez et redemandez
 button-reason-held = { $name } modifie cette étude
 button-reason-blockers = Réglez d'abord les points de la liste à côté

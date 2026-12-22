@@ -101,6 +101,16 @@ Implemented directly in the session that wrote the plan (a subagent of the lead,
 
 Review pinned to none by the lead; the lead runs an independent review on the PR.
 
+**Pass 1 (two independent reviews of d7038c1, by the lead): no important defect; minor points, all fixed:**
+- Texts: "never a figure" was wrong for the free text; now "no figure of the agent enters the watchlist or a study" (page, both languages, user manual). French « Une fois la proposition acceptée, … » and « (clé révoquée depuis) ».
+- Read-only members see Accept and Reject grey (`aria-disabled`) with « Votre accès est en lecture seule » beside them (Button rules), instead of no button.
+- Accepting: the question states the cost (up to 13 calls for a symbol never fetched; about 10 calls a run for up to 7 runs if EODHD does not know it); the notice links « Voir la liste de suivi ». Only the clicked button reads « En cours… »; the other waits with « En attente de la réponse du serveur ». `already_decided` no longer says to reload: the page reads the list again and shows who decided.
+- MCP instructions: the "never" block right after the first paragraph (`the_instructions_say_who_decides` checks the order).
+- Links with a backslash, a space, a no-break space or a tab are refused, not rewritten by the parser (unit test).
+- Tests added: `two_members_deciding_at_once_make_one_decision` (10 rounds, accept/accept and accept/reject); browser: double click on Accept (one question, one request), the waiting button, the read-only buttons, a decision taken elsewhere first named on the page.
+- Spine AD-7: the widened INSERT on `security_profiles`, and the latest profile wins (`seen_at DESC, id DESC`).
+- Leftover date flake (own commit): `docker/test-image.sh` exports `STAND_IN_TODAY`, the day from which it dates the stand-in; `standInDay` (`web/tests/browser/page.ts`) counts from it, used by `updates.test.ts`. `studies.test.ts` and `rates.test.ts` already read the dates from the answers themselves. The other day computations (`splits`, `failures`, `confirm-split`, the scheduled day of `updates`) concern the server's own today, not the stand-in, and already wait out 00:00 UTC; `notes` and `validation` compare a moment the server just wrote with the local today (left as they are, outside the stand-in convention).
+
 ## Design Notes
 
 - **Functions:** `propose_candidate` = `POST /api/v1/proposals/candidates`, body `{symbol, company_name, text, links}`; `list_my_proposals` = `GET /api/v1/proposals` (any level: a read-only key gets its empty list). The MCP tool's input schema is the request body schema (one source in `services`).

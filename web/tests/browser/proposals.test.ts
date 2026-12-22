@@ -8,7 +8,8 @@ import {
 	test,
 	type APIRequestContext,
 	type Browser,
-	type Page
+	type Page,
+	type Request
 } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
@@ -162,7 +163,22 @@ test('E07-REQ-63 — a read-only member reads the proposals and decides nothing'
 	await jade.goto('/proposals');
 	await expect(card(jade, ACCEPTED)).toBeVisible();
 	await expect(jade.locator('[data-may-not-decide]')).toBeVisible();
-	await expect(jade.locator('main').getByRole('button')).toHaveCount(0);
+	// Button rules: shown grey, with the reason beside; a click asks nothing and sends nothing.
+	const accept = jade.getByRole('button', { name: new RegExp(`${ACCEPTED}$`) }).first();
+	await expect(accept).toHaveAttribute('aria-disabled', 'true');
+	await expect(card(jade, ACCEPTED).locator('[data-reason]').first()).toHaveText(
+		/^(Your access is read-only|Votre accès est en lecture seule)$/
+	);
+	let asked = 0;
+	const count = () => (asked += 1);
+	jade.on('dialog', count);
+	await accept.click({ force: true });
+	await expect(card(jade, ACCEPTED).locator('[data-state]')).toHaveText(/^(open|ouverte)$/);
+	expect(asked).toBe(0);
+	jade.off('dialog', count);
+	if (process.env.SCREENSHOT_DIR) {
+		await jade.screenshot({ path: `${process.env.SCREENSHOT_DIR}/proposals-read-only-1280.png` });
+	}
 	await expectSoundPage(jade);
 });
 
@@ -175,11 +191,25 @@ test('E07-REQ-56, 60, 61 — a member rejects one, accepts another, and each nam
 	await anna.getByRole('button', { name: `Reject the proposal ${REJECTED}` }).click();
 	expect(await question).toBe(`Reject ${REJECTED}? The decision is final.`);
 	await expect(rejected.locator('[data-state]')).toHaveText('open');
+	// While the answer is awaited, only the clicked button works; the other waits, with its reason.
+	let release = () => {};
+	const held = new Promise<void>((r) => (release = r));
+	await anna.route('**/rejection', async (route) => {
+		await held;
+		await route.continue();
+	});
 	const agreed = answerNext(anna, true);
 	await anna.getByRole('button', { name: `Reject the proposal ${REJECTED}` }).click();
 	await agreed;
+	await expect(rejected.getByRole('button', { name: 'In progress…' })).toBeVisible();
+	await expect(rejected.locator('[data-reason]')).toHaveText(['Waiting for the answer of the server']);
+	await expect(
+		anna.getByRole('button', { name: `Accept the proposal ${REJECTED}` })
+	).toHaveAttribute('aria-disabled', 'true');
+	release();
 	const told = anna.getByRole('status').locator('> p');
 	await expect(told).toHaveText(`${REJECTED} is rejected.`);
+	await anna.unroute('**/rejection');
 	await expect(told).toBeFocused();
 	await expect(rejected.locator('[data-state]')).toHaveText('rejected');
 	await expect(rejected.locator('[data-decision]')).toHaveText(
@@ -189,17 +219,28 @@ test('E07-REQ-56, 60, 61 — a member rejects one, accepts another, and each nam
 		0
 	);
 
+	// A double click asks once and sends one decision; the question says what it costs.
+	let sent = 0;
+	const counted = (r: Request) => {
+		if (r.method() === 'POST' && r.url().includes('/app/proposals/')) sent += 1;
+	};
+	anna.on('request', counted);
 	const accepted = answerNext(anna, true);
-	await anna.getByRole('button', { name: `Accept the proposal ${ACCEPTED}` }).click();
-	expect(await accepted).toContain('It goes on the watchlist');
+	await anna.getByRole('button', { name: `Accept the proposal ${ACCEPTED}` }).dblclick();
+	const asked = await accepted;
+	expect(asked).toContain('It goes on the watchlist');
+	expect(asked).toContain('up to 13 calls of the daily budget');
+	expect(asked).toContain('about 10 calls at each update, for up to 7 updates');
 	await expect(told).toHaveText(
-		`${ACCEPTED} is accepted and on the watchlist. The next update fetches its data.`
+		`${ACCEPTED} is accepted and on the watchlist. The next update fetches its data. See the watchlist`
 	);
 	await expect(card(anna, ACCEPTED).locator('[data-decision]')).toHaveText(
 		new RegExp(`^Accepted ${MOMENT} by Anna$`)
 	);
+	expect(sent).toBe(1);
+	anna.off('request', counted);
 	// On the watchlist by its symbol alone; no study.
-	await anna.getByRole('navigation').getByRole('link', { name: 'Watchlist' }).click();
+	await told.getByRole('link', { name: 'See the watchlist' }).click();
 	await expect(anna.getByRole('rowheader', { name: new RegExp(ACCEPTED) })).toBeVisible();
 
 	// What the agent reads of it.
@@ -211,14 +252,26 @@ test('E07-REQ-56, 60, 61 — a member rejects one, accepts another, and each nam
 	expect([line.state, line.decided_by]).toEqual(['accepted', 'Anna']);
 });
 
-test('a revoked key keeps its proposals, named and said revoked', async () => {
-	// Another member decided first: the page says who.
+test('a decision taken elsewhere first is named, and a revoked key keeps its proposals', async () => {
+	// The page still shows it open; another window decides first: the page says who.
 	const again = await propose(ACCEPTED);
 	expect(again.status).toBe(200);
+	await anna.locator('header select').selectOption('en');
+	await anna.goto('/proposals');
+	const open = card(anna, ACCEPTED);
+	await expect(open.locator('[data-listed]')).toHaveText('Already on the watchlist');
 	const done = await anna.request.post(`/app/proposals/${again.body.id}/rejection`, {
 		headers: origin()
 	});
 	expect(done.ok()).toBe(true);
+	const question = answerNext(anna, true);
+	await anna.getByRole('button', { name: `Accept the proposal ${ACCEPTED}` }).click();
+	expect(await question).toContain('already on the watchlist');
+	await expect(anna.getByRole('alert')).toHaveText('Anna has already rejected this proposal.');
+	await expect(open.locator('[data-decision]')).toHaveText(
+		new RegExp(`^Rejected ${MOMENT} by Anna$`)
+	);
+
 	const revoked = await anna.request.post(`/app/agent-keys/${keyId}/revocation`, {
 		headers: origin()
 	});
@@ -226,7 +279,7 @@ test('a revoked key keeps its proposals, named and said revoked', async () => {
 	await anna.locator('header select').selectOption('en');
 	await anna.goto('/proposals');
 	await expect(card(anna, REJECTED).locator('[data-proposed]')).toHaveText(
-		new RegExp(`^Proposed ${MOMENT} by the key Candidates, revoked since$`)
+		new RegExp(`^Proposed ${MOMENT} by the key Candidates \\(key revoked since\\)$`)
 	);
 	const refused = await anna.request.post(`/app/proposals/${again.body.id}/acceptance`, {
 		headers: origin()

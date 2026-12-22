@@ -145,7 +145,7 @@ agent-refusal-too-many-open-proposals = Refused: too many open proposals for thi
 agent-refusal-already-proposed = Refused: this key has already proposed this symbol
 
 proposals-title = Proposals
-proposals-explanation = An AI agent proposes, through its key, a company to follow. Each proposal holds a symbol and the agent's own text with its sources, never a figure. A member who works on studies accepts or rejects it. Accepted, the symbol goes on the watchlist and the next update fetches its data; no study is created.
+proposals-explanation = An AI agent proposes, through its key, a company to follow, with its own text and sources. No figure of the agent enters the watchlist or a study: the data come from EODHD. A member who works on studies accepts or rejects the proposal. Once the proposal is accepted, the symbol goes on the watchlist and the next update fetches its data; no study is created.
 proposals-none = There is no proposal yet.
 proposals-zone = Times are in the time zone of this browser: { $zone }.
 proposals-may-not-decide = Your access level lets you read the proposals. A member who works on studies decides.
@@ -153,7 +153,7 @@ proposals-open = open
 proposals-accepted = accepted
 proposals-rejected = rejected
 proposals-by-key = Proposed { $date } by the key { $name }
-proposals-by-revoked-key = Proposed { $date } by the key { $name }, revoked since
+proposals-by-revoked-key = Proposed { $date } by the key { $name } (key revoked since)
 proposals-accepted-by = Accepted { $date } by { $name }
 proposals-rejected-by = Rejected { $date } by { $name }
 proposals-listed = Already on the watchlist
@@ -167,12 +167,13 @@ proposals-accept = Accept
 proposals-accept-of = Accept the proposal { $symbol }
 proposals-reject = Reject
 proposals-reject-of = Reject the proposal { $symbol }
-proposals-accept-question = Accept { $symbol }? It goes on the watchlist, and the next update fetches its data. No study is created.
+proposals-accept-question = Accept { $symbol }? It goes on the watchlist, and no study is created. If steadyinvest never fetched it, the next update uses up to 13 calls of the daily budget to fetch it; if EODHD does not know it, about 10 calls at each update, for up to 7 updates.
 proposals-accept-listed-question = Accept { $symbol }? It is already on the watchlist, which does not change.
 proposals-reject-question = Reject { $symbol }? The decision is final.
 proposals-accepted-now = { $symbol } is accepted and on the watchlist. The next update fetches its data.
 proposals-accepted-listed-now = { $symbol } is accepted. It was already on the watchlist.
 proposals-rejected-now = { $symbol } is rejected.
+proposals-see-watchlist = See the watchlist
 
 backups-title = Backups
 backups-explanation = The server saves the database each night and keeps 30 nights. The files are in the backup folder of the server. Copying them to another place is up to the administrator.
@@ -647,7 +648,7 @@ error-unknown-proposal = This proposal does not exist. Reload the page.
 error-already-decided = { $name } has already { $decision ->
         [accepted] accepted
        *[rejected] rejected
-    } this proposal. Reload the page.
+    } this proposal.
 error-too-many-open-proposals = This key already has { $max } open proposals. Members decide some of them first.
 error-already-proposed = This key has already proposed this symbol, and no member has decided yet.
 error-last-administrator = This is the only administrator. Give another account this level first.
@@ -996,6 +997,7 @@ button-reason-tick = Tick at least one security
 button-reason-updating = An update is in progress
 button-reason-backup-running = A backup is in progress
 button-reason-wait = Waiting for the answer of the server
+button-reason-read-only = Your access is read-only
 button-reason-split-changed = The splits changed: close and ask again
 button-reason-held = { $name } is editing this study
 button-reason-blockers = Settle the items listed beside first

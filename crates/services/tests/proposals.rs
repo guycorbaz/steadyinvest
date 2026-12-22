@@ -568,3 +568,48 @@ async fn no_body_puts_a_figure_or_markup_on_the_watchlist_or_in_a_study() {
     assert!(here.services.studies(&here.anna).await.unwrap().is_empty());
     here.db.remove().await;
 }
+
+/// E07-REQ-62 — two members decide at the same moment: the first decision recorded wins, the other
+/// is refused with its author, and the watchlist gains one line, whatever the order.
+#[tokio::test]
+async fn two_members_deciding_at_once_make_one_decision() {
+    let here = here().await;
+    let (ben, ben_agent) = agent(&here, "Ben", AccessLevel::Studies).await;
+    for round in 0..10 {
+        let symbol = format!("RACE{round}.US");
+        propose(&here, &ben_agent, &body(&symbol)).await.unwrap();
+        let page = here.services.proposals(&here.anna).await.unwrap().lines;
+        let id = page.iter().find(|p| p.symbol == symbol).unwrap().id;
+        // Both accept in even rounds; one accepts and one rejects in odd ones.
+        let second = if round % 2 == 0 {
+            ProposalDecision::Accept
+        } else {
+            ProposalDecision::Reject
+        };
+        let (a, b) = tokio::join!(
+            here.services
+                .decide_proposal(&here.anna, id, ProposalDecision::Accept),
+            here.services.decide_proposal(&ben, id, second),
+        );
+        let (won, lost) = match (&a, &b) {
+            (Ok(_), Err(_)) => ("Anna", b.unwrap_err()),
+            (Err(_), Ok(_)) => ("Ben", a.unwrap_err()),
+            other => panic!("round {round}: {other:?}"),
+        };
+        match lost {
+            Refusal::AlreadyDecided { by, .. } => assert_eq!(by, won, "round {round}"),
+            other => panic!("round {round}: {other:?}"),
+        }
+        let page = here.services.proposals(&here.anna).await.unwrap().lines;
+        let line = page.iter().find(|p| p.symbol == symbol).unwrap();
+        assert_eq!(line.decision.as_ref().unwrap().by, won);
+        let history = here
+            .services
+            .watchlist_history(&here.anna, &symbol)
+            .await
+            .unwrap();
+        let accepted = line.decision.as_ref().unwrap().kind == "accepted";
+        assert_eq!(history.len(), usize::from(accepted), "round {round}");
+    }
+    here.db.remove().await;
+}

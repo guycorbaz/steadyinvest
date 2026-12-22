@@ -10,16 +10,24 @@
 
 	let found = $state<server.Candidates | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
-	/** What the last decision did. */
-	let done = $state('');
-	/** The proposal being decided. */
-	let deciding = $state('');
+	/** What the last decision did, and whether it put a symbol on the watchlist. */
+	let done = $state<{ text: string; listed: boolean } | null>(null);
+	/** The proposal being decided, and by which button. */
+	let deciding = $state<{ id: string; accept: boolean } | null>(null);
 
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const focus = (box: HTMLElement) => box.focus();
 	/** Only a web address becomes a link; the server stores no other, and the page does not rely on
 	 * it alone. */
 	const web = (link: string) => /^https?:\/\//i.test(link);
+
+	/** Why a button of this proposal cannot act now; `null` while it can. */
+	const reason = (proposal: server.Candidate) =>
+		!found?.may_decide
+			? t('button-reason-read-only')
+			: deciding?.id === proposal.id
+				? t('button-reason-wait')
+				: null;
 
 	async function read() {
 		found = await server.readProposals();
@@ -33,21 +41,21 @@
 				: 'proposals-accept-question'
 			: 'proposals-reject-question';
 		if (!confirm(t(question, { symbol }))) return;
-		done = '';
-		deciding = proposal.id;
+		done = null;
+		deciding = { id: proposal.id, accept };
 		refusal = await session.attempt(async () => {
 			if (accept) {
 				const decided = await server.acceptProposal(proposal.id);
 				const said = decided.listed_before
 					? 'proposals-accepted-listed-now'
 					: 'proposals-accepted-now';
-				done = t(said, { symbol });
+				done = { text: t(said, { symbol }), listed: true };
 			} else {
 				await server.rejectProposal(proposal.id);
-				done = t('proposals-rejected-now', { symbol });
+				done = { text: t('proposals-rejected-now', { symbol }), listed: false };
 			}
 		});
-		deciding = '';
+		deciding = null;
 		// Decided here or by another member: the list shows who decided.
 		if (session.installation?.member) refusal = (await session.attempt(read)) ?? refusal;
 	}
@@ -84,7 +92,10 @@
 				{@attach focus}
 				class="mt-4 rounded border border-primary bg-white px-4 py-3 text-sm font-medium wrap-anywhere"
 			>
-				{done}
+				{done.text}
+				{#if done.listed}
+					<a href="/watchlist" class="ml-1 text-primary underline">{t('proposals-see-watchlist')}</a>
+				{/if}
 			</p>
 		{/key}
 	{/if}
@@ -116,20 +127,24 @@
 							</span>
 						{/if}
 						<span class="mr-auto"></span>
-						{#if found.may_decide && !proposal.decision}
+						<!-- Button rules: a level that may not decide sees them grey, with the reason; while
+						     one button works, the other waits with its reason. -->
+						{#if !proposal.decision}
 							<Button
 								label={t('proposals-accept')}
 								ariaLabel={t('proposals-accept-of', { symbol: proposal.symbol })}
-								working={deciding === proposal.id}
+								working={deciding?.id === proposal.id && deciding.accept}
 								workingLabel={t('button-working')}
+								reason={reason(proposal)}
 								onclick={() => decide(proposal, true)}
 								class="px-3 py-1 text-sm"
 							/>
 							<Button
 								label={t('proposals-reject')}
 								ariaLabel={t('proposals-reject-of', { symbol: proposal.symbol })}
-								working={deciding === proposal.id}
+								working={deciding?.id === proposal.id && !deciding.accept}
 								workingLabel={t('button-working')}
+								reason={reason(proposal)}
 								onclick={() => decide(proposal, false)}
 								class="px-3 py-1 text-sm"
 							/>

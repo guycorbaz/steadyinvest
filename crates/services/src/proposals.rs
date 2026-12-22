@@ -61,7 +61,11 @@ fn checked_text(
 /// (its host in punycode, so that a look-alike name shows as what it is) (E07-REQ-47).
 fn checked_link(link: &str) -> Option<String> {
     let link = link.trim();
-    if link.is_empty() || link.chars().count() > LINK_MAX || link.chars().any(|c| c.is_control()) {
+    // A backslash or a space inside would be rewritten by the parser into another address than
+    // the one the agent wrote (`\` as `/`, a space as `%20`): refused, so that the page shows
+    // what was sent.
+    let odd = |c: char| c.is_control() || c.is_whitespace() || c == '\\';
+    if link.is_empty() || link.chars().count() > LINK_MAX || link.chars().any(odd) {
         return None;
     }
     let url = url::Url::parse(link).ok()?;
@@ -359,6 +363,11 @@ mod tests {
             "example.org",
             "file:///etc/passwd",
             "https://a.org/\nb",
+            "https://a.org\\evil.example/",
+            "https:\\\\a.org/",
+            "https://a.org/a b",
+            "https://a.org/a\u{00A0}b",
+            "https://a.org/a\tb",
         ] {
             assert_eq!(refused(&|c| c.links = vec![bad.into()]), "links", "{bad}");
         }
