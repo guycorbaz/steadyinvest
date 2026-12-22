@@ -929,14 +929,16 @@ impl<'w> Doc<'w> {
                 .is_some_and(|s| s != EstimateSource::Entered)
         });
         // E01-REQ-26 (ssg-1.7.0) — a derived estimate starts where the engine starts it: the
-        // trailing twelve months or the latest fiscal year in the latest usable year, or the line.
+        // trailing twelve months, the latest fiscal year or the line, each in its own year.
         let projection_start = projection_path(base_year, line, &growth.eps_start, &eps);
         let has_estimate = est_high.is_some() || est_low.is_some();
+        // The note names the year the projection is drawn from, and the line only when it starts
+        // on it.
         let scale_note = chart_scale_note(
             self.say,
             anchor.map(|a| a.0),
-            base_year,
-            projection_start.is_some(),
+            projection_start.map(|p| p.start_year).or(base_year),
+            projection_start.map(|p| p.on_line),
             has_estimate,
             line.and(growth.estimated_high_eps_source),
             separate_axes,
@@ -2237,13 +2239,16 @@ struct ProjectionPath {
     start_year: i32,
     start_value: f64,
     base_year: i32,
+    /// The start is the trend line's value (said so by the scale note).
+    on_line: bool,
 }
 
 /// E01-REQ-26 (ssg-1.7.0) — a derived estimate starts where the engine starts it, as the screen
-/// chart draws it (`services::form::projected`): the trailing twelve months or the latest fiscal
-/// year at the start's own year — the latest fiscal year may be an earlier year than `base_year`
-/// when the member left the later ones out of the lines — or the trend line in the latest usable
-/// year. An entered estimate starts from that year's positive EPS, else nothing is drawn.
+/// chart draws it (`services::form::projected`): at the start's own value and year — the trailing
+/// twelve months or the latest fiscal year (an earlier year than `base_year` when the member left
+/// the later ones out of the lines), or the trend line in its latest kept year or the value a
+/// validation recorded (E01-REQ-27). Without a start, the line in the latest usable year. An
+/// entered estimate starts from that year's positive EPS, else nothing is drawn.
 fn projection_path(
     base_year: Option<i32>,
     line: Option<&steadyinvest_core::ssg::TrendLine>,
@@ -2251,31 +2256,38 @@ fn projection_path(
     eps: &[(i32, f64)],
 ) -> Option<ProjectionPath> {
     let b = base_year?;
-    let (start_year, start_value) = match (line, start.as_ref()) {
-        (Some(_), Ok(start)) if start.basis != ProjectionStart::TrendLine => {
-            (start.year, start.value.to_f64()?)
+    let (start_year, start_value, on_line) = match (line, start.as_ref()) {
+        (Some(_), Ok(start)) => (
+            start.year,
+            start.value.to_f64()?,
+            start.basis == ProjectionStart::TrendLine,
+        ),
+        (Some(line), Err(_)) => (b, line.value_in(b)?.to_f64()?, true),
+        (None, _) => {
+            let (year, value) = eps.iter().find(|p| p.0 == b).copied()?;
+            (year, value, false)
         }
-        (Some(line), _) => (b, line.value_in(b)?.to_f64()?),
-        (None, _) => eps.iter().find(|p| p.0 == b).copied()?,
     };
     Some(ProjectionPath {
         start_year,
         start_value,
         base_year: b,
+        on_line,
     })
 }
 
 /// G1 F review — the §1 scale note, stating where the guides and the projection really start:
 /// the guides from the last positive EPS (`anchor_year`, possibly years before the latest year),
-/// the projection from the latest usable year (`base_year`) — on the trend line when the high estimate
-/// comes from it (`on_line`), which the note then always says; else named when it differs from the
-/// guides' start, or said not drawn when that year's EPS is not positive (`projection_drawn`
-/// false) or there is no usable year. Nothing about the projection when there is no estimate.
+/// the projection from its start's year (`base_year`, the latest usable year when none is drawn) —
+/// on the trend line when a derived high estimate (`on_line`) starts on it (`projection_drawn`
+/// `Some(true)`), which the note then always says; else named when it differs from the guides'
+/// start, or said not drawn when the latest usable year's EPS is not positive
+/// (`projection_drawn` `None`) or there is no usable year. A proposed estimate is marked. Nothing about the projection when there is no estimate.
 fn chart_scale_note(
     say: Say<'_>,
     anchor_year: Option<i32>,
     base_year: Option<i32>,
-    projection_drawn: bool,
+    projection_drawn: Option<bool>,
     has_estimate: bool,
     on_line: Option<EstimateSource>,
     separate_axes: bool,
@@ -2297,17 +2309,17 @@ fn chart_scale_note(
     });
     if has_estimate {
         match (base_year, projection_drawn) {
-            (Some(b), true) if on_line.is_some() => {
-                parts.push(say.with("pdf-chart-on-line", &[("year", &b.to_string())]));
+            (Some(b), Some(starts_on_line)) => {
+                if on_line.is_some() && starts_on_line {
+                    parts.push(say.with("pdf-chart-on-line", &[("year", &b.to_string())]));
+                } else if Some(b) != anchor_year {
+                    parts.push(say.with("pdf-chart-from", &[("year", &b.to_string())]));
+                }
                 if on_line == Some(EstimateSource::Proposed) {
                     parts.push(say.t("pdf-chart-proposed"));
                 }
             }
-            (Some(b), true) if Some(b) != anchor_year => {
-                parts.push(say.with("pdf-chart-from", &[("year", &b.to_string())]));
-            }
-            (Some(_), true) => {}
-            (Some(b), false) => {
+            (Some(b), None) => {
                 parts.push(say.with("pdf-chart-not-drawn", &[("year", &b.to_string())]));
             }
             (None, _) => parts.push(say.t("pdf-chart-no-base")),
@@ -3398,25 +3410,44 @@ pub(crate) mod tests {
         let not_drawn = |year: &str| en_with("pdf-chart-not-drawn", &[("year", year)]);
         let from = |year: &str| en_with("pdf-chart-from", &[("year", year)]);
         // An entered estimate: both start from the latest year's EPS — one start, named once.
-        let n = chart_scale_note(say, Some(2025), Some(2025), true, true, None, false);
+        let n = chart_scale_note(say, Some(2025), Some(2025), Some(false), true, None, false);
         assert!(n.contains(&guides("2025")));
         assert!(!n.contains(&from("2025")) && !n.contains(&not_drawn("2025")));
         // The latest EPS not positive: the guides start years earlier (named); the projection,
         // whose base is the latest usable year, is not drawn, and the note says why.
-        let n = chart_scale_note(say, Some(2023), Some(2025), false, true, None, false);
+        let n = chart_scale_note(say, Some(2023), Some(2025), None, true, None, false);
         assert!(n.contains(&guides("2023")));
         assert!(n.contains(&not_drawn("2025")));
         // A projection drawn from a start other than the guides' is named.
-        let n = chart_scale_note(say, Some(2025), Some(2024), true, true, None, false);
+        let n = chart_scale_note(say, Some(2025), Some(2024), Some(false), true, None, false);
         assert!(n.contains(&from("2024")));
         // On the trend line, the note says so even when the years agree, and marks a proposal.
-        let on = |s| chart_scale_note(say, Some(2025), Some(2025), true, true, Some(s), false);
+        let on = |s| {
+            chart_scale_note(
+                say,
+                Some(2025),
+                Some(2025),
+                Some(true),
+                true,
+                Some(s),
+                false,
+            )
+        };
         let n = on(EstimateSource::JudgedGrowth);
         assert!(n.contains(&en_with("pdf-chart-on-line", &[("year", "2025")])));
         assert!(!n.contains(&en("pdf-chart-proposed")));
         assert!(on(EstimateSource::Proposed).contains(&en("pdf-chart-proposed")));
+        // A derived estimate from the latest fiscal year or the trailing twelve months: not "on
+        // the line"; its year named when it differs from the guides', a proposal still marked.
+        let off =
+            |b, s| chart_scale_note(say, Some(2025), Some(b), Some(false), true, Some(s), false);
+        let n = off(2024, EstimateSource::Proposed);
+        assert!(!n.contains(&en_with("pdf-chart-on-line", &[("year", "2024")])));
+        assert!(n.contains(&from("2024")) && n.contains(&en("pdf-chart-proposed")));
+        let n = off(2025, EstimateSource::JudgedGrowth);
+        assert!(!n.contains(&from("2025")) && !n.contains("trend line"));
         // No estimate: nothing said about a projection; no positive EPS: no guides.
-        let n = chart_scale_note(say, None, Some(2025), false, false, None, false);
+        let n = chart_scale_note(say, None, Some(2025), None, false, None, false);
         assert!(n.contains(&en("pdf-chart-no-guides")) && !n.contains("projection"));
         // End to end: the last two EPS negative.
         let mut s = demo_study();
@@ -3714,11 +3745,28 @@ pub(crate) mod tests {
         assert_eq!((path.start_year, path.base_year), (2024, 2025));
         assert!((path.start_value - 3.3).abs() < 1e-9, "{path:?}");
 
-        // The trend-line start stays in the latest usable year, on the line.
+        assert!(!path.on_line);
+        // A trend-line start too is drawn at its own year and value (the line's latest kept year,
+        // or the value a validation recorded), on the line.
         let mut on_line = start.clone();
         on_line.basis = ProjectionStart::TrendLine;
+        on_line.value = rust_decimal::Decimal::new(31, 1);
         let path = projection_path(Some(2025), line, &Ok(on_line), &[]).unwrap();
+        assert_eq!((path.start_year, path.base_year), (2024, 2025));
+        assert!(
+            (path.start_value - 3.1).abs() < 1e-9 && path.on_line,
+            "{path:?}"
+        );
+        // Without a start: the line in the latest usable year.
+        let path = projection_path(
+            Some(2025),
+            line,
+            &Err(steadyinvest_core::ssg::NoStart::NoUsableYear),
+            &[],
+        )
+        .unwrap();
         assert_eq!((path.start_year, path.base_year), (2025, 2025));
+        assert!(path.on_line);
         // An entered estimate starts from the latest usable year's EPS.
         let path = projection_path(Some(2025), None, &growth.eps_start, &[(2025, 3.6)]).unwrap();
         assert_eq!((path.start_year, path.start_value), (2025, 3.6));
