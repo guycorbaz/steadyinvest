@@ -48,6 +48,7 @@ When a member confirms a split of a held security, as epic 4 built it, the holdi
 | E05-REQ-32 | After a 2:1 confirmed split, sell 20 of 10 old shares | Accepted: 20 held on the new shares | Automated test |
 | Done when, end to end | One test: deposit, buy, dividend, 2:1 split confirmed, recorded EODHD answers | Expected cash, quantity, cost and market value in CHF at each step | Automated test |
 | E05-REQ-81 | Announced split dated after today; split no longer listed | Announced: holding not provisional (alerts not suspended); no longer listed: provisional as long as `price_alerts` says suspended | Automated test |
+| E05-REQ-97 (story 9) | 10 shares at 600, close 1,000 before a 10:1 split, close 100 after; split waiting, then confirmed | Weekly points after the split date provisional while it waits; after the confirmation the chart shows 10,000 before and after, no jump (added 2026-12-22 with story 9) | Service test (DB) |
 | Property | Random buys, sells and splits in random recording orders | Quantity × cost per share and cost in CHF unchanged by a split; quantity by date matches a plain replay | Property test |
 
 Verify: In a test installation with recorded EODHD answers, the owner holds 10 shares bought at 600, sees the waiting 10:1 split mark the holding provisional, confirms it, and finds 100 shares at 60 with the stop at a tenth of its level.

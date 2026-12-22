@@ -1,4 +1,4 @@
-# Stories of epic-shared-portfolio, in build order. Sliced on 2026-12-22 by the planner session (Sofia), without a human, at the lead session's request; owner questions Q1 to Q12 in the epic's Notes.
+# Stories of epic-shared-portfolio, in build order. Sliced on 2026-12-22 by the planner session (Sofia), without a human, at the lead session's request; owner questions Q1 to Q12 in the epic's Notes. Story 9 (owner decision 2026-12-22) is built after story 4 and before story 5; questions Q13 and Q14.
 
 [[entry]]
 id = 1
@@ -57,6 +57,20 @@ references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-sp
 refine = true
 
 [[entry]]
+id = 9
+type = "story"
+title = "Members follow the portfolio's value and contributions over time"
+description = "The Portfolio page shows one point a week of the portfolio's market value in CHF beside the cumulative net contributions (deposits less withdrawals, opening balances included), rebuilt by the server from dated entries, stored closes and stored rates without any request to EODHD. A carried close or rate past the stale rule marks its point incomplete with the cause; a waiting split makes points provisional. A table gives the same points; nothing relies on colour."
+verify = "In a test installation with the worked example, the owner finds the points of 09.01, 16.01, 23.01 and 30.01 with their values and contributions, the last one incomplete naming AAPL.US; the table shows the same rows; today's point equals the page's total."
+covers = ["E05-REQ-93", "E05-REQ-94", "E05-REQ-95", "E05-REQ-96", "E05-REQ-97", "E05-REQ-98", "E05-REQ-99", "E05-REQ-100", "E05-REQ-101", "E05-REQ-102"]
+invariants = ["INV-5", "INV-6", "INV-8", "INV-14"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["source — owner decision 2026-12-22", "architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-10, AD-12)", "code — web/src/lib/chart.ts; web/src/routes/studies/[id]/GrowthChart.svelte (components to reuse)"]
+refine = true
+
+[[entry]]
 id = 5
 type = "story"
 title = "Members record dividends with the tax withheld, fees and other income"
@@ -64,7 +78,7 @@ description = "A studies member records a dividend from the bank's statement: gr
 verify = "The owner records a Swiss dividend from his bank's statement, with 35 % withheld typed by himself, and a custody fee; the cash and the holding's net dividends match the statement."
 covers = ["E05-REQ-56", "E05-REQ-57", "E05-REQ-58", "E05-REQ-59", "E05-REQ-60", "E05-REQ-61", "E05-REQ-62", "E05-REQ-63", "E05-REQ-64", "E05-REQ-65", "E05-REQ-66"]
 invariants = ["INV-4", "INV-5", "INV-8"]
-after = [4]
+after = [9]
 hitl = false
 risk = "medium"
 references = ["study — _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-finance.md, section 3 (withholding, country, dates)"]

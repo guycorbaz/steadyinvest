@@ -4,7 +4,7 @@ title: "Members study stocks together"
 parent: "initiative-steadyinvest-web"
 covers: [CAP-3]
 okrs: []
-invariants: [INV-1, INV-2, INV-3, INV-4, INV-5, INV-8, INV-9]
+invariants: [INV-1, INV-2, INV-3, INV-4, INV-5, INV-8, INV-9, INV-13]
 sources:
   - _bmad-output/initiative-steadyinvest-web/initiative-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/owner-decisions.md
@@ -34,6 +34,7 @@ A person alone or a small group completes validated studies in the browser.
 - **INV-5 — Exact amounts:** The server shall store and calculate prices, quantities, amounts and rates as exact decimals.
 - **INV-8 — Neutral wording:** Screens, e-mails and PDFs shall state facts without buy or sell advice, in English and in French.
 - **INV-9 — Secrets:** The server shall keep provider keys and the SMTP password out of the database, backups and logs.
+- **INV-13 — Same rights for agents:** The MCP server and the API shall apply the same permission checks and offer no way to accept a proposal. (S14: no agent function archives or brings back a study.)
 
 ## Requirements
 
@@ -316,6 +317,30 @@ A person alone or a small group completes validated studies in the browser.
 
 - **E03-REQ-186 — Position in the range:** For a validated study, the studies list (a sortable column; low to high puts the rows nearest or inside the buy zone first) and the study page, beside the zone, shall show where the latest known price stands between the forecast low and high price of the latest validation, recomputed in the same server computation as the zone: a small bar cut into the buy, hold and sell zones (25 / 50 / 25 % of the range) with a marker at the price, and beside it the position in words (« 28,0 % de la fourchette » with the zone name; 0 % the forecast low, 100 % the forecast high), which is also the bar's accessible name. Above the forecast high price the marker shall sit at the right end and the words say « Au-dessus du prix haut prévu » / "Above the forecast high price"; below the forecast low price the marker shall sit at the left end with an arrow outside the bar and the words say « Sous le prix bas prévu » / "Below the forecast low price" — a fact, never "undervalued"; the help shall say, as the method's rule, that the NAIC method then reads the forecast as to review (Handbook p. 52). The bar shall never rely on colour alone, and the stale-price « provisoire » shall apply to it. A study never validated, or without a forecast low or high price, shall show « — », the help saying why. The glossary shall define "position in the forecast range" in English and French. In the list, the bar shows the percentage alone beside it, as the zone has its column.
 
+#### Archiving a study (story 14, owner decisions 2026-12-22)
+
+- **E03-REQ-187 — Archive:** WHEN a member with the studies level archives a study, with an optional reason of at most 500 characters, the server shall record a fact naming the study, the member, the moment and the reason, and the study shall be archived; its revisions, judgments, validations, notes, history and facts shall stay as they are.
+- **E03-REQ-188 — Held security:** IF the study's security is held in the portfolio (a quantity above zero in any bank account, opening holdings included), THEN the server shall refuse to archive it with `security_held`: « Ce titre est détenu dans le portefeuille : son étude ne peut pas être archivée. » / "This security is held in the portfolio: its study cannot be archived."
+- **E03-REQ-189 — Edit hand:** IF a member holds the study's edit hand, the caller included, THEN the server shall refuse to archive it and name that member (« Anna modifie cette étude : elle ne peut pas être archivée maintenant. »).
+- **E03-REQ-190 — Bring back:** WHEN a member with the studies level brings back (« Ressortir » / "Bring back") an archived study, the server shall record a fact naming the member and the moment, and the study shall be as it was before its archiving.
+- **E03-REQ-191 — No deletion:** No screen, API route or agent function shall delete a study; archiving is the only way out of the list.
+- **E03-REQ-192 — Archived, read only:** WHILE a study is archived, the server shall refuse its edit hand, every change of figure or judgment and every validation with `study_archived` (« Étude archivée : la ressortir pour la modifier. »), refuse a new judgment proposal of an agent and the acceptance of a waiting one, and still accept notes.
+- **E03-REQ-193 — Studies list:** The studies list shall leave out archived studies by default; a checkbox « Afficher les archivées » / "Show archived" shall add them, each marked « Archivée le dd.mm.yyyy » in words in its state column, never by colour alone, sorted with the others; the choice shall be kept for the browser session, as the sort is (E03-REQ-179).
+- **E03-REQ-194 — Study page:** An archived study's page shall say « Archivée par Anna le 22.12.2026 » with the reason, offer « Ressortir » to a member with the studies level (hidden below 640 px, like every entry), and its history shall list each archiving and bringing back with its author, moment and reason.
+- **E03-REQ-195 — Runs and watchlist:** An archived study shall no longer keep its security in the runs or on the watchlist: the security stays in them only while it is followed or held (E04-REQ-01, E05-REQ-40). A followed security keeps its watchlist row, whose study link says « étude archivée ».
+- **E03-REQ-196 — Agents:** `list_studies` shall leave out archived studies unless the agent asks for them with `include_archived: true`, and then mark each with its archiving record; `read_study` and `read_notes` shall answer for an archived study and say it is archived; no agent function shall archive or bring back a study (INV-13).
+- **E03-REQ-197 — Warning before a buy:** WHEN a member records a buy or an opening holding of a security whose study is archived, the form shall warn before recording, « L'étude de ce titre est archivée. L'achat la ressortira. Confirmer ? » / "The study of this security is archived. The buy will bring it back. Confirm?", and record only after an explicit confirmation; the server shall refuse such an entry without its confirmation flag, with `study_archived_confirm` and the same words, so that an API call cannot skip it.
+- **E03-REQ-198 — Brought back by the buy:** WHEN such a buy or opening holding is recorded, the server shall bring the study back in the same transaction, recorded with the member who recorded the entry, the entry and the reason « ressortie automatiquement : titre acheté » / "brought back automatically: security bought".
+- **E03-REQ-199 — Texts:** The user manual (studies list, study page, portfolio buy), the glossary (« Étude archivée » / "Archived study") and the help of the checkbox and of « Archiver » shall say what archiving keeps, that a held security's study cannot be archived, and that a buy brings it back, in English and in French.
+
+#### Creating the study from the watchlist (story 15, owner decision 2026-12-22)
+
+- **E03-REQ-200 — Create from the row:** Each watchlist row whose security has no study shall offer « Créer l'étude » / "Create the study" to a member with the studies level; it shall call the study creation from the stored facts with the row's symbol and open the study; IF another member created it meanwhile, THEN it shall open that study and say it already existed.
+- **E03-REQ-201 — Not found:** IF the provider marks the security not found (`not_found_since`), THEN the button shall be disabled with the written reason « EODHD ne connaît pas ce symbole depuis le dd.mm.yyyy : pas d'étude possible. » / "EODHD has not known this symbol since dd.mm.yyyy: no study possible.", following the shared Button rules (the reason is read by keyboard and screen reader).
+- **E03-REQ-202 — No data yet:** IF no fetch has described the security yet (a candidate accepted from an agent before the night's run), THEN the button shall be disabled with the reason « Pas encore de données : mettre à jour la ligne ou attendre la mise à jour de la nuit. » / "No data yet: update the row or wait for the night's update."
+- **E03-REQ-203 — Who and where:** The button shall be absent for a read-only member and hidden below 640 px, like every entry of the watchlist (UX review, item 4); a row whose study exists, archived or not, shows its link and no button.
+- **E03-REQ-204 — No provider request:** Creating from the row shall send no request to EODHD: it uses the stored facts only, one request fewer than « Nouvelle étude », which fetches the company first.
+
 ## Story Coverage Matrix
 
 | Story | Slice | Requirements | Invariants |
@@ -333,6 +358,8 @@ A person alone or a small group completes validated studies in the browser.
 | **S11** | The study page reads clearly and is worked on in one place (owner's trial of 0.1.0-rc.2, built after S10) | E03-REQ-144 to 158 | INV-1, INV-5, INV-8 |
 | **S12** | Every term of the study is explained in plain words (owner's request after rc.3, built after S11) | E03-REQ-159 to 169 | INV-1, INV-8 |
 | **S13** | The studies list shows, at today's price, which security deserves a look (owner's decisions 2026-12-21 after rc.3, built after S12) | E03-REQ-170 to 186 | INV-1, INV-4, INV-8 |
+| **S14** | A member archives a study and brings it back (owner decisions 2026-12-22) | E03-REQ-187 to 199 | INV-1, INV-3, INV-4, INV-8, INV-13 |
+| **S15** | A member creates the study from the watchlist (owner decision 2026-12-22) | E03-REQ-200 to 204 | INV-8 |
 
 ## Done when
 
@@ -341,6 +368,8 @@ A person alone or a small group completes validated studies in the browser.
 - An edit lock left idle is released, and no confirmed entry is lost.
 - Each judgment shows the facts it was based on, its author and its date.
 - The study and the watchlist survive a restart.
+- An archived study leaves the list and the runs, keeps its history, validations and notes, and comes back with « Ressortir » or with a buy of its security; a held security's study cannot be archived (S14).
+- A watchlist row creates its study without a request to EODHD (S15).
 
 ## Boundaries
 
@@ -388,3 +417,6 @@ A person alone or a small group completes validated studies in the browser.
 - Decision: 2026-12-21, owner's trial of 0.1.0-rc.2 on NESN.SW, through the lead (changes E03-REQ-39 to 41 and 93): EODHD figures are trusted by default; only figures that automatic plausibility checks flag (a change above 50 % of sales or EPS, a sign change of EPS, interim periods that do not add up, a value missing inside the series, a high below the low) need a member's check and block validation, through a check panel. The study and the PDF show the last 10 fiscal years, never a year before the first one with sales or EPS; older facts stay stored. A figure typed by hand is marked everywhere with its author. Story 10 (E03-REQ-123 to 143).
 - Decision: 2026-12-21, owner's trial of 0.1.0-rc.2 on NESN.SW, through the lead: the growth chart shows sales in millions on axes fitted to the values drawn, with "One axis" (default, the NAIC grid) or "Separate axes" (sales left, per-share values right, same height per decade) chosen and saved per member, page and PDF; each judgment shows beside it the values the NAIC form uses for it, in a panel kept in view; every field and parameter has a help bubble, EN and FR. Story 11 (E03-REQ-144 to 158).
 - Decision: 2026-12-21, owner's request after 0.1.0-rc.3, through the lead: help bubbles that stand on their own (a plain first sentence that spells out every abbreviation, then the method), abbreviations with their full form on hover and to screen readers, and a glossary page linked from the study and from each bubble, kept consistent with an appendix of the user manual; the tables keep « C/B », the glossary says « C/B, aussi appelé PER ». Story 12 (E03-REQ-159 to 169).
+- Decision: 2026-12-22, owner decisions 2026-12-22: a study can be archived as a recorded fact and brought back; no deletion ever; a study whose security is held cannot be archived; a buy or an opening holding of an archived study's security is confirmed after a warning and brings the study back automatically. Story 14 (E03-REQ-187 to 199).
+- Decision: 2026-12-22, owner decision 2026-12-22: « Créer l'étude » on watchlist rows without a study, studies level, not on the phone, disabled with its reason for a symbol that EODHD does not know. Story 15 (E03-REQ-200 to 204); the code shows that it costs no EODHD request.
+- Owner question Q-D, with the planner's recommended default (2026-12-22): a correction or cancellation of a portfolio entry that makes an archived study's security held again (cancelling a sell) — default: treated like a buy (warning, confirmation flag, bringing back). Alternative: only buys and opening holdings warn; the bringing back still happens.
