@@ -18,6 +18,8 @@
 		show: (value: string | null, currency: string | null) => string;
 		/** This tab holds the edit hand. */
 		editing: boolean;
+		/** Another member holds the edit hand: their name. */
+		heldBy: string | null;
 		/** The member's level lets them decide. */
 		mayDecide: boolean;
 		/** The proposal under way, and by which button. */
@@ -25,7 +27,7 @@
 		onaccept: (proposal: server.JudgmentProposal) => void;
 		onreject: (proposal: server.JudgmentProposal) => void;
 	};
-	let { name, proposals, now, show, editing, mayDecide, working, onaccept, onreject }: Props =
+	let { name, proposals, now, show, editing, heldBy, mayDecide, working, onaccept, onreject }: Props =
 		$props();
 
 	/** Two exact decimals, written with or without trailing zeros, are the same value. */
@@ -36,6 +38,7 @@
 	const busy = (p: server.JudgmentProposal) => working !== null && working.id === p.id;
 	function acceptReason(p: server.JudgmentProposal): string | null {
 		if (!mayDecide) return t('button-reason-read-only');
+		if (heldBy) return t('button-reason-held', { name: heldBy });
 		if (!editing) return t('button-reason-edit-first');
 		return working && !busy(p) ? t('button-reason-wait') : null;
 	}
@@ -60,13 +63,12 @@
 				<p data-value-now>{t('study-proposal-value-now', { value: show(now, p.currency) })}</p>
 				{#if plain(p.value_then) !== plain(now)}
 					<p data-changed>
-						{t('study-proposal-changed', {
-							then:
-								p.value_then == null
-									? t('proposals-value-none')
-									: show(p.value_then, p.currency),
-							version: p.study_version
-						})}
+						{p.value_then == null
+							? t('study-proposal-changed-from-none', { version: p.study_version })
+							: t('study-proposal-changed', {
+									then: show(p.value_then, p.currency),
+									version: p.study_version
+								})}
 					</p>
 				{/if}
 				<p class="text-muted wrap-anywhere">

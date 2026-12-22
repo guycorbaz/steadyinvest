@@ -58,6 +58,8 @@
 	let study = $state<server.Study | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
 	let done = $state<string | null>(null);
+	/** What the last decision on an agent's proposal did, said in the judgments panel. */
+	let proposalSaid = $state('');
 	let refreshing = $state(false);
 	/** Which "Refresh price" was chosen, the header's or the one beside a blocker: its refusal
 	 * stands under it (E04-REQ-115). */
@@ -180,16 +182,31 @@
 						name: p.key.name
 					});
 		if (!confirm(question)) return;
-		done = null;
+		proposalSaid = '';
 		proposing = { id: p.id, accept: true };
 		const saved = await edit.send(
 			(held, version) => server.acceptJudgmentProposal(id, p.id, held, version),
 			() => void acceptAgentValue(p)
 		);
 		proposing = null;
-		if (saved) done = t('study-proposal-accepted-now', { value, judgment });
+		await afterDecision(p, saved ? t('study-proposal-accepted-now', { value, judgment }) : '');
+	}
+
+	/** After a decision the proposal and its focused button are gone: the panel says what was done,
+	 * in its own live region, and the focus goes to the next proposal of the same judgment, to the
+	 * judgment's field, or to that sentence (review of #347, as for "Exact" in #337). */
+	async function afterDecision(p: server.JudgmentProposal, said: string) {
+		proposalSaid = said;
 		const failed = await edit.attempt(readProposals);
 		if (failed) refusal = failed;
+		await tick();
+		const focused = document.activeElement;
+		if (focused && focused !== document.body && focused.isConnected) return;
+		const target =
+			document.querySelector<HTMLElement>(`[data-judgment-proposal="${p.field}"] summary`) ??
+			document.getElementById(`j-${p.field}`) ??
+			document.getElementById('proposal-said');
+		target?.focus();
 	}
 
 	/** E07-REQ-75 — any member who works on studies rejects, without the lock. */
@@ -197,15 +214,15 @@
 		const judgment = judgmentName(p.field);
 		const value = valueText(p.field, p.value, p.currency);
 		if (!confirm(t('study-proposal-reject-question', { value, judgment }))) return;
-		done = null;
+		proposalSaid = '';
 		proposing = { id: p.id, accept: false };
+		let said = '';
 		refusal = await edit.attempt(async () => {
 			await server.rejectProposal(p.id);
-			done = t('study-proposal-rejected-now', { value, judgment });
+			said = t('study-proposal-rejected-now', { value, judgment });
 		});
 		proposing = null;
-		const failed = await edit.attempt(readProposals);
-		if (failed) refusal = failed;
+		await afterDecision(p, said);
 	}
 
 	async function read() {
@@ -233,6 +250,7 @@
 		dropPreview();
 		agentProposals = [];
 		proposing = null;
+		proposalSaid = '';
 		edit.attempt(read).then((r) => (refusal = r));
 	});
 
@@ -1742,6 +1760,14 @@
 	>
 		<h2 id="judgments-title" class="text-lg font-semibold">{t('study-judgments')}</h2>
 		<p class="text-sm text-muted">{t('study-judgments-rule')}</p>
+		<!-- The decisions on agents' proposals are said here, near them; the sentence takes the
+		     focus when nothing of the proposal is left to hold it. -->
+		<p
+			role="status"
+			id="proposal-said"
+			tabindex="-1"
+			class="text-sm focus:outline-none"
+			data-proposal-said>{proposalSaid}</p>
 		<!-- E03-REQ-116 — on a narrow screen the judgments are for reading, even for the lock holder,
 		     whose tools are hidden there: each value under its name, so a long one does not wrap word
 		     by word; the fields are for a wide screen. -->
@@ -1788,6 +1814,7 @@
 					now={study?.judgment.values[field] ?? null}
 					show={(v, c) => valueText(field, v, c)}
 					{editing}
+					heldBy={study?.editor && !study.editor.you ? study.editor.name : null}
 					mayDecide={changes}
 					working={proposing}
 					onaccept={acceptAgentValue}

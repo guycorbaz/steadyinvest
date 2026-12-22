@@ -84,7 +84,7 @@ context:
 Choices made without a human (autonomous run), for the lead and the owner:
 - **Scope:** the eight numeric judgments only. The forecast-low option, the rationale and the years left out are refused by name (`input: field`), per the owner's decision and the story note.
 - **Shared cap:** the 50 open proposals of a key count candidates and judgment values together (`open_proposals` in the store, under the key's advisory lock); one open value per key, study and judgment (`already_proposed`). Another key may propose the same judgment.
-- **Value:** the page's `number()` format (`^-?\d{1,15}(\.\d{1,10})?$`, a JSON string, never a number), and a stricter range: P/E > 0, growth > -100, severe low > 0, dividend >= 0, EPS any sign. `currency` required for a per-share value and equal to the study's (quote currency for the severe low, statement currency, else quote, for EPS and dividend); refused for a ratio or growth. Nothing is converted.
+- **Value:** the page's `number()` format (`^-?\d{1,15}(\.\d{1,10})?$`, a JSON string, never a number), and a range that typing does not have (stricter on purpose): P/E > 0, growth > -100, severe low > 0, dividend >= 0, EPS any sign; acceptance goes through `change()`, which applies the entry rule of typing again. `currency` required for a per-share value and equal to the study's (quote currency for the severe low, statement currency, else quote, for EPS and dividend); refused for a ratio or growth. Nothing is converted.
 - **`study_version`** is required: the revision the agent read (`last_change.revision` of read_study), 1 to the latest. The value of the judgment in that revision is stored (`value_then`); members see it beside the value in use whenever they differ, and acceptance always applies to the current version (stale page: `stale_version`).
 - **Acceptance** only in the study, by the lock holder, through `enter` (target `judgment:<field>`): undo, review and validation state behave as for typing (a validated study becomes "changed", proven equal to a typed twin). The decision row points at the revision and is written in the same transaction as the revision; a lost race rolls the revision back (`already_decided`). The accepted value is the member's entry: no AI mark, basis the member. Same value as in use: the decision alone, no revision. The generic `/app/proposals/{id}/acceptance` answers `no_lock` for a judgment value.
 - **Rejection:** the generic `/app/proposals/{id}/rejection`, without the lock, studies level; also offered in the study.
@@ -100,12 +100,27 @@ Choices made without a human (autonomous run), for the lead and the owner:
 
 ## Review Triage Log
 
+**Review pass 1 (lead's reviews of PR #347 at 8756aa2), all fixed:**
+
+| # | Finding | Verdict | Fix |
+|---|---------|---------|-----|
+| 1 | Accept/Reject in the study: the proposal and its focused button vanish, focus falls to body, the notice shows at the top of the page | medium | `afterDecision`: the panel's own live region `#proposal-said` says it; the focus goes to the next proposal of the judgment, else the judgment's field, else that sentence. `toBeFocused` tests for accept (field) and reject (sentence, no Edit); the Proposals page already focused its notice, now tested |
+| 2 | FR « elle était aucune à la révision N » | low | `study-proposal-changed-from-none` and `proposals-value-then-none`: « elle n'avait pas de valeur » / "it had no value" |
+| 3 | Another member holds Edit: Accept said « Choisissez d'abord Modifier » | low | the lock's reason `button-reason-held` (« X modifie cette étude ») |
+| 4 | EN question "Take 12 as …" | low | "Use 12 for Average high P/E?" ("Enter" is a banned verb of the neutral-text check) |
+| 5 | `.all()` does not wait (agent-keys.test.ts:243, proposals.test.ts:301) | low | wait for the first item to be visible before `.all()` |
+| 6 | The number-format fix of 8756aa2 (CI image run: an earlier test set Anna's format, 13,5) weakened the check to `13[.,]5` | low | reverted: `beforeAll` saves Anna's format as apostrophe and `afterAll` restores the former one, as confirm-split does; exact texts again |
+| 7 | `accept_judgment_proposal` did not compare the study's current currency with the proposal's | medium | refused `invalid_request` `input: currency`, nothing entered; test `an_amount_in_a_currency_the_study_left_is_refused` |
+| 8 | Plan said the bounds equal the page's entry rules | low | wording corrected above: stricter on purpose, `change()` reapplies the entry rule |
+| 9 | Accepting a value already in use without the lock | test gap | `a_value_in_use_is_accepted_only_under_the_lock` (no lock, or another's token: `no_lock`, no decision) |
+
+
 Review pinned to none by the lead; the lead runs an independent review on the PR.
 
 ## Design Notes
 
 - **Function:** `propose_judgment` = `POST /api/v1/proposals/judgments`, body `{study, study_version, field, value, currency?, text, links?}`. `currency` required for the per-share judgments (statement currency for the EPS and the dividend, quote currency for the severe low) and refused for the P/Es and growths; `links` 0 to 10.
-- **Value rules (proposal only, stricter than typing, never looser):** the page's `number` format; P/E > 0; growth > -100; severe low > 0; dividend ≥ 0; EPS any sign. A proposal can never hold a value a member could not type.
+- **Value rules (proposal only, stricter than typing on purpose, never looser):** the page's `number` format; P/E > 0; growth > -100; severe low > 0; dividend ≥ 0; EPS any sign. Typing a judgment has the format only and no range, so these bounds are the proposal's own; on acceptance `change()` applies the entry rule of typing again. A proposal can never hold a value a member could not type.
 - **Shared cap:** 50 open proposals per key, candidates and judgments together, under the same advisory lock; one open per key, study and field.
 - **Acceptance:** `POST /app/studies/{id}/judgment-proposals/{proposal}/acceptance` `{token, version}`: `EditStudies` + `DecideProposals`, `Entry::Judgment` through `change`; the store writes the revision and the decision (`revision_id`) in one transaction; target `judgment:<field>` as typing, so undo, review and validation state behave the same. Same value as in use: decision recorded, no revision.
 - **Study page:** proposals of the study come with a separate read; the lock poll carries the open ids, and the page reads again when they change (re-render completeness).

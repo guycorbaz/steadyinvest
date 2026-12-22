@@ -14,6 +14,19 @@ let agent: APIRequestContext;
 let bearer: string;
 let keyId: string;
 let study: string;
+/** Anna's number format before the test, saved again after it. */
+let formatBefore = '';
+
+/** Anna's number format, saved from "Mon compte"; the format it replaces. */
+async function saveFormat(page: Page, chosen: string): Promise<string> {
+	await page.getByRole('link', { name: 'Mon compte' }).click();
+	const select = page.getByLabel('Format des nombres');
+	const before = await select.inputValue();
+	await select.selectOption(chosen);
+	await page.getByRole('button', { name: 'Enregistrer le format des nombres' }).click();
+	await expect(page.getByText('Les nombres suivent désormais ce format.')).toBeVisible();
+	return before;
+}
 
 const SYMBOL = 'JUDGE.SW';
 const KEY = 'Judgments';
@@ -72,6 +85,9 @@ test.beforeAll(async ({ browser }) => {
 	await anna.goto('/');
 	await signIn(anna, 'Anna', PASSWORD);
 	await expect(anna.getByRole('heading', { level: 1 })).toHaveText(/^(Welcome|Bienvenue), Anna$/);
+	// An earlier test may have chosen another number format: the texts below use 1'234.56.
+	await anna.locator('header select').selectOption('fr');
+	formatBefore = await saveFormat(anna, 'apostrophe');
 	const created = await anna.request.post('/app/studies', {
 		headers: origin(),
 		data: { ticker: SYMBOL, empty: true, currency: 'CHF' }
@@ -115,6 +131,10 @@ test.afterAll(async () => {
 		await anna?.request.post(`/app/agent-keys/${keyId}/revocation`, {
 			headers: origin()
 		});
+	}
+	if (anna && formatBefore !== '') {
+		await anna.locator('header select').selectOption('fr');
+		await saveFormat(anna, formatBefore);
 	}
 	await anna?.context().close();
 	await agent?.dispose();
@@ -182,13 +202,15 @@ test('E07-REQ-72, 73 — the member who holds Edit accepts: their entry, propose
 	const question = answerNext(anna, true);
 	await high.getByRole('button', { name: 'Accept 12 for Average high P/E' }).click();
 	expect(await question).toBe(
-		`Take 12 as Average high P/E? It becomes your entry, shown in the history as proposed by the agent ${KEY}.`
+		`Use 12 for Average high P/E? It becomes your entry, shown in the history as proposed by the agent ${KEY}.`
 	);
-	await expect(anna.getByRole('status').locator('> p').first()).toHaveText(
+	// Said near the panel, and the focus goes to the judgment's field: its button is gone.
+	await expect(anna.locator('[data-judgments] [data-proposal-said]')).toHaveText(
 		'12 is saved for Average high P/E as your entry.'
 	);
-	await expect(anna.locator('#j-judged_avg_high_pe')).toHaveValue('12');
 	await expect(high).toHaveCount(0);
+	await expect(anna.locator('#j-judged_avg_high_pe')).toHaveValue('12');
+	await expect(anna.locator('#j-judged_avg_high_pe')).toBeFocused();
 	await anna.getByRole('button', { name: 'History', exact: true }).click();
 	await expect(
 		anna.getByRole('cell', {
@@ -223,9 +245,9 @@ test('E07-REQ-69, 75 — the Proposals page shows the study and the values; a me
 	expect(await question).toBe(
 		`Reject the value 8 proposed for Average low P/E of ${SYMBOL}? The decision is final, and the study does not change.`
 	);
-	await expect(anna.getByRole('status').locator('> p')).toHaveText(
-		`The value proposed for Average low P/E of ${SYMBOL} is rejected.`
-	);
+	const told = anna.getByRole('status').locator('> p');
+	await expect(told).toHaveText(`The value proposed for Average low P/E of ${SYMBOL} is rejected.`);
+	await expect(told).toBeFocused();
 	await expect(card.locator('[data-decision]')).toHaveText(
 		new RegExp(`^Rejected ${MOMENT} by Anna$`)
 	);
@@ -237,14 +259,11 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 	expect((await propose('judged_avg_high_pe', '13.5', before)).status).toBe(200);
 	await anna.goto(`/studies/${study}`);
 	const high = mark(anna, 'judged_avg_high_pe');
-	// The separator is the one of Anna's number format, which an earlier test may have chosen.
-	await expect(high.locator('summary')).toHaveText(
-		new RegExp(`^Proposition d'un agent : 13[.,]5 \\(clé ${KEY}\\)$`)
-	);
+	await expect(high.locator('summary')).toHaveText(`Proposition d'un agent : 13.5 (clé ${KEY})`);
 	await high.locator('summary').click();
 	await expect(high.locator('[data-value-now]')).toHaveText('Valeur en usage : 12');
 	await expect(high.locator('[data-changed]')).toHaveText(
-		`La valeur a changé depuis la proposition : elle était aucune à la révision ${before}.`
+		`La valeur a changé depuis la proposition : elle n'avait pas de valeur à la révision ${before}.`
 	);
 	await expectSoundPage(anna);
 	const dir = shots();
@@ -261,7 +280,7 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 	await anna.goto('/proposals');
 	const card = anna.locator('[data-judgment-proposal="judged_avg_high_pe"]').first();
 	await expect(card.locator('[data-changed]')).toHaveText(
-		`À la proposition, l'étude était à la révision ${before} et la valeur était aucune.`
+		`À la proposition, l'étude était à la révision ${before} et le jugement n'avait pas de valeur.`
 	);
 	for (const width of [1280, 390]) {
 		await anna.setViewportSize({ width, height: 900 });
@@ -278,7 +297,11 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 	await anna.goto(`/studies/${study}`);
 	await high.locator('summary').click();
 	const question = answerNext(anna, true);
-	await high.getByRole('button', { name: /^Refuser 13[.,]5 pour C\/B moyen haut$/ }).click();
+	await high.getByRole('button', { name: 'Refuser 13.5 pour C/B moyen haut' }).click();
 	expect(await question).toContain('La décision est définitive');
 	await expect(high).toHaveCount(0);
+	// Without Edit the judgment has no field: the sentence that says it takes the focus.
+	const said = anna.locator('[data-judgments] [data-proposal-said]');
+	await expect(said).toHaveText('La valeur 13.5 proposée pour C/B moyen haut est refusée.');
+	await expect(said).toBeFocused();
 });

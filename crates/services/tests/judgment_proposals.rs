@@ -935,3 +935,87 @@ async fn an_acceptance_and_a_rejection_at_once_make_one_decision() {
     );
     here.db.remove().await;
 }
+
+/// Review of #347 — a study whose currency changed since the proposal (as a look-up at the
+/// provider can do) refuses the amount by its currency, and enters nothing.
+#[tokio::test]
+async fn an_amount_in_a_currency_the_study_left_is_refused() {
+    let here = here().await;
+    let (bob, claude) = agent(&here, "Claude laptop", "Bob", AccessLevel::Studies).await;
+    let id = study(&here, &bob, "CURR.SW").await;
+    let mut chf = body(id, 1, "estimated_high_eps", "5");
+    chf.insert("currency".to_string(), json!("CHF"));
+    let answer = propose(&here, &claude, &chf).await.unwrap();
+    let proposal: Uuid = answer["id"].as_str().unwrap().parse().unwrap();
+    here.db
+        .run_as_owner(&format!(
+            "UPDATE studies SET quote_currency = 'USD' WHERE id = '{id}'"
+        ))
+        .await;
+    let lock = here.services.take_lock(&bob, id).await.unwrap();
+    let before = study_tables(&here).await;
+    let refused = here
+        .services
+        .accept_judgment_proposal(&bob, id, proposal, lock.token, lock.version)
+        .await;
+    assert!(
+        matches!(refused, Err(Refusal::InvalidInput { name: "currency" })),
+        "{refused:?}"
+    );
+    assert_eq!(study_tables(&here).await, before, "nothing entered");
+    here.db.remove().await;
+}
+
+/// Review of #347 — a value already in use is accepted as a decision alone, and still only by the
+/// lock holder: without the lock nothing is decided.
+#[tokio::test]
+async fn a_value_in_use_is_accepted_only_under_the_lock() {
+    let here = here().await;
+    let (bob, claude) = agent(&here, "Claude laptop", "Bob", AccessLevel::Studies).await;
+    let cleo = here.member("Cleo", AccessLevel::Studies).await;
+    let id = study(&here, &bob, "INUSE.SW").await;
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    enter(
+        &here,
+        &bob,
+        id,
+        &mut lock,
+        judgment("judged_avg_high_pe", "12"),
+    )
+    .await;
+    let answer = propose(
+        &here,
+        &claude,
+        &body(id, lock.version, "judged_avg_high_pe", "12"),
+    )
+    .await
+    .unwrap();
+    let proposal: Uuid = answer["id"].as_str().unwrap().parse().unwrap();
+    let before = study_tables(&here).await;
+    for token in [Uuid::now_v7(), lock.token] {
+        let refused = here
+            .services
+            .accept_judgment_proposal(&cleo, id, proposal, token, lock.version)
+            .await;
+        assert!(matches!(refused, Err(Refusal::NoLock)), "{refused:?}");
+    }
+    assert_eq!(study_tables(&here).await, before, "no decision");
+    let open = here
+        .services
+        .study_judgment_proposals(&bob, id)
+        .await
+        .unwrap();
+    assert_eq!(open.len(), 1);
+    here.services
+        .accept_judgment_proposal(&bob, id, proposal, lock.token, lock.version)
+        .await
+        .unwrap();
+    assert!(
+        here.services
+            .study_judgment_proposals(&bob, id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    here.db.remove().await;
+}

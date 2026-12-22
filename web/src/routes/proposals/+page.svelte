@@ -336,7 +336,12 @@
 		</p>
 		{#if plain(p.value_then) !== plain(p.value_now)}
 			<p class="mt-1 text-sm" data-changed>
-				{t('proposals-value-then', { version: p.study_version, value: valueText(p, p.value_then) })}
+				{p.value_then == null
+					? t('proposals-value-then-none', { version: p.study_version })
+					: t('proposals-value-then', {
+							version: p.study_version,
+							value: valueText(p, p.value_then)
+						})}
 			</p>
 		{/if}
 		{#if !p.decision}

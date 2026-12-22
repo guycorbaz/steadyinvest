@@ -297,7 +297,9 @@ test('the page and the bar read in both languages at 1280 px and on a phone', as
 		await anna.locator('header select').selectOption(language);
 		await anna.goto('/proposals');
 		await expect(anna.getByRole('heading', { level: 1 })).toHaveText(title);
-		// Decided, the agent's text is folded: open them all for the picture.
+		// Decided, the agent's text is folded: open them all for the picture. The list arrives
+		// after the heading: wait for it, as all() does not.
+		await expect(anna.getByText(label, { exact: true }).first()).toBeVisible();
 		for (const fold of await anna.getByText(label, { exact: true }).all()) {
 			if (!(await fold.evaluate((s) => (s.parentElement as HTMLDetailsElement).open))) {
 				await fold.click();

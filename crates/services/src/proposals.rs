@@ -495,6 +495,21 @@ pub struct ProposedJudgmentAnswer {
     proposed_at: String,
 }
 
+/// The unit of the study page: the currency that the study shows beside the judgment, none for a
+/// ratio or a growth.
+fn currency_of(stored: &crate::StoredStudy, unit: Unit) -> Option<String> {
+    match unit {
+        Unit::Multiple | Unit::Percent => None,
+        Unit::QuotePerShare => Some(stored.quote_currency.clone()),
+        Unit::StatementPerShare => Some(
+            stored
+                .statement_currency
+                .clone()
+                .unwrap_or_else(|| stored.quote_currency.clone()),
+        ),
+    }
+}
+
 impl Services {
     /// E07-REQ-65 to 68, 12 — store an open judgment proposal of this key, with the line of its
     /// request in the same transaction. The study is only read: no revision, no lock, no judgment,
@@ -511,17 +526,7 @@ impl Services {
         let (field, value, text, links) = checked_judgment(proposal)?;
         let (stored, _) = self.study_untouched(proposal.study).await?;
         let unit = Unit::of(field);
-        // The unit of the study page: the currency that the study shows beside the judgment.
-        let expected = match unit {
-            Unit::Multiple | Unit::Percent => None,
-            Unit::QuotePerShare => Some(stored.quote_currency.clone()),
-            Unit::StatementPerShare => Some(
-                stored
-                    .statement_currency
-                    .clone()
-                    .unwrap_or_else(|| stored.quote_currency.clone()),
-            ),
-        };
+        let expected = currency_of(&stored, unit);
         let given = proposal.currency.as_deref().map(str::trim);
         if given != expected.as_deref() {
             return Err(Refusal::InvalidInput { name: "currency" });
@@ -641,6 +646,13 @@ impl Services {
                 accepted: first.kind == "accepted",
                 by: first.by,
             });
+        }
+        // The study may have changed its currency since the proposal, as a look-up at the provider
+        // can: an amount in the old one is refused, never entered as if it were in the new one.
+        let (stored, _) = self.study_untouched(study).await?;
+        let unit = Unit::of(&line.field);
+        if line.currency != currency_of(&stored, unit) {
+            return Err(Refusal::InvalidInput { name: "currency" });
         }
         let entry = crate::Entry::Judgment {
             field: line.field.clone(),
