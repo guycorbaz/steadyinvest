@@ -2,8 +2,8 @@
 //! [`JobStore`], whose PostgreSQL role writes facts, splits, rates, runs and the call count only
 //! (AD-7); the pages read the log through [`Store`].
 
-use crate::securities::{Origin, add_facts, lock, security};
-use crate::splits::{FeedSplit, accepted_splits};
+use crate::securities::{Origin, Profile, add_facts, add_profile, lock, security};
+use crate::splits::{FeedSplit, accepted_splits, add_splits};
 use crate::studies::STATEMENT_KINDS;
 use crate::{NewFact, Store, StoreError, TYPED};
 use jiff::Timestamp;
@@ -40,7 +40,9 @@ pub struct StartedRun {
 pub struct RunSecurity {
     pub id: Uuid,
     pub symbol: String,
-    pub quote_currency: String,
+    /// `None` while neither a fetch nor a study gave it: a followed symbol alone, such as an
+    /// accepted candidate (E07-REQ-57). The run describes it first (E07-REQ-58).
+    pub quote_currency: Option<String>,
     /// Whether a fetch described it: without one, the unit of its quotes is unknown.
     pub fetched: bool,
     /// The provider's code when it quotes in hundredths.
@@ -415,7 +417,6 @@ impl JobStore {
                FROM facts y \
                WHERE y.security_id = s.id AND y.kind = 'price' AND y.provider <> $1) f \
              WHERE (w.kind = 'follow' OR t.id IS NOT NULL) \
-             AND coalesce(p.quote_currency, t.quote_currency) IS NOT NULL \
              ORDER BY s.symbol",
         )
         .bind(TYPED)
@@ -547,6 +548,46 @@ impl JobStore {
     /// Whether an administrator chose to fetch the statements at every run (E04-REQ-62).
     pub async fn statements_daily(&self) -> Result<bool, StoreError> {
         statements_daily(&self.pool).await
+    }
+
+    /// Store the description of a followed security that no fetch described, as "Fetch the
+    /// company" stores it, in one transaction under the lock of the security: the split feed of the
+    /// same answers, the profile, the yearly facts and interim periods that `figures` gives from the
+    /// splits that rebase its prices (E07-REQ-58). The run writes it, never a member: no fetch of a
+    /// member is recorded. `false` when the security is unknown; when `figures` refuses, nothing is
+    /// stored.
+    #[allow(clippy::type_complexity)]
+    pub async fn record_description<E: From<StoreError>>(
+        &self,
+        run: Uuid,
+        symbol: &str,
+        feed: &[FeedSplit],
+        provider: &str,
+        now: Timestamp,
+        figures: impl FnOnce(&[FeedSplit]) -> Result<(Profile, Vec<NewFact>, Vec<NewInterim>), E>,
+    ) -> Result<bool, E> {
+        let failed = |e: sqlx::Error| E::from(StoreError::from(e));
+        let mut tx = self.pool.begin().await.map_err(failed)?;
+        lock(&mut tx, symbol).await.map_err(failed)?;
+        let Some(id) = security(&mut tx, symbol).await.map_err(failed)? else {
+            return Ok(false);
+        };
+        add_splits(&mut tx, id, feed, provider, Origin::Run(run), now)
+            .await
+            .map_err(failed)?;
+        let accepted = accepted_splits(&mut tx, id, now).await.map_err(failed)?;
+        let (profile, facts, interims) = figures(&accepted)?;
+        add_profile(&mut tx, id, &profile, now)
+            .await
+            .map_err(failed)?;
+        add_facts(&mut tx, id, &facts, provider, Origin::Run(run), now)
+            .await
+            .map_err(failed)?;
+        add_interims(&mut tx, id, &interims, provider, run, now)
+            .await
+            .map_err(failed)?;
+        tx.commit().await.map_err(failed)?;
+        Ok(true)
     }
 
     /// Store the statements that a run fetched for a security, in one transaction under the lock

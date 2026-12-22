@@ -5,7 +5,7 @@
 // Then Gina updates one security from its watchlist line on a phone, Iris sees no button, and
 // Anna updates a selection; the log names the kind of each run (E04-REQ-102 to 108).
 import { expect, test, type Page } from '@playwright/test';
-import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn } from './page';
+import { expectSoundPage, failOnErrors, openAdministration, PASSWORD, signIn, standInDay } from './page';
 
 /** The day of the next 06:00 in Zurich, as the page writes it: today before 06:00, else tomorrow. */
 function nextSix(): string {
@@ -32,11 +32,7 @@ const moment = /^\s*\d\d\.\d\d\.\d{4} \d\d:\d\d\s*$/;
 /** The sessions a run brought (E04-REQ-60). The member's fetch of EXMPL.SW stored up to the day
  * before yesterday (universal time, as `docker/test-image.sh` writes the stand-in): "Refresh price"
  * brings yesterday alone, and the runs after it bring nothing new. */
-const yesterday = (() => {
-	const day = new Date(Date.now() - 86_400_000);
-	const two = (n: number) => String(n).padStart(2, '0');
-	return `${two(day.getUTCDate())}.${two(day.getUTCMonth() + 1)}.${day.getUTCFullYear()}`;
-})();
+const yesterday = standInDay(1);
 const none = '—';
 
 /** What the page says, in its status or its alert. */

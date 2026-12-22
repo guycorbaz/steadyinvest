@@ -135,6 +135,21 @@ impl From<Refusal> for Answer {
             Refusal::InvalidInput { name } => {
                 Self::invalid_request().with(json!({ "input": name }))
             }
+            Refusal::UnknownInput { name } => {
+                Self::invalid_request().with(json!({ "input": name }))
+            }
+            Refusal::TooManyOpenProposals { max } => {
+                Self::new(StatusCode::CONFLICT, "too_many_open_proposals")
+                    .with(json!({ "max": max }))
+            }
+            Refusal::AlreadyProposed => Self::new(StatusCode::CONFLICT, "already_proposed"),
+            Refusal::UnknownProposal => Self::new(StatusCode::NOT_FOUND, "unknown_proposal"),
+            Refusal::AlreadyDecided { by, accepted } => {
+                Self::new(StatusCode::CONFLICT, "already_decided").with(json!({
+                    "name": by,
+                    "decision": if accepted { "accepted" } else { "rejected" },
+                }))
+            }
             Refusal::UnknownSection => bad("unknown_section"),
             Refusal::InvalidCurrency => bad("invalid_currency"),
             Refusal::StudyLocked { by, since } => Self::new(StatusCode::CONFLICT, "study_locked")

@@ -60,9 +60,11 @@ pub enum Permission {
     ManageAgentKeys,
     /// An agent asks who it is (E07-REQ-20).
     KnowOneself,
-    /// Adding a proposal, and reading one's own (E07-REQ-11, 12): the stories of the proposals use
-    /// it.
+    /// Adding a proposal (E07-REQ-11, 12). A key reads its own proposals with `ReadStudies`.
     Propose,
+    /// Accepting or rejecting a proposal (E07-REQ-56, 60, 63): accepting a candidate follows a
+    /// security, which needs the studies level. Never a key's (INV-13).
+    DecideProposals,
 }
 
 impl Permission {
@@ -77,7 +79,8 @@ impl Permission {
             | Self::EditStudies
             | Self::UpdateSecurities
             | Self::WriteNotes
-            | Self::Propose => AccessLevel::Studies,
+            | Self::Propose
+            | Self::DecideProposals => AccessLevel::Studies,
             Self::ManageMembers
             | Self::ManageMail
             | Self::ManageBackups
@@ -106,7 +109,8 @@ impl Permission {
             | Self::ManageAgentKeys
             | Self::EndLocks
             | Self::WriteNotes
-            | Self::WithdrawConcernsOfClosedAccounts => false,
+            | Self::WithdrawConcernsOfClosedAccounts
+            | Self::DecideProposals => false,
         }
     }
 }
@@ -209,6 +213,7 @@ mod tests {
             (Permission::FoldSections, &AccessLevel::ALL[..]),
             (Permission::KnowOneself, &AccessLevel::ALL[..]),
             (Permission::Propose, &[Studies, Administrator]),
+            (Permission::DecideProposals, &[Studies, Administrator]),
             (Permission::WriteNotes, &[Studies, Administrator]),
             (
                 Permission::WithdrawConcernsOfClosedAccounts,
@@ -244,6 +249,7 @@ mod tests {
             ManageAgentKeys,
             KnowOneself,
             Propose,
+            DecideProposals,
         ];
         let (_, body) = include_str!("access.rs")
             .split_once("pub enum Permission {")

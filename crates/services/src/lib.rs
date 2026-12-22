@@ -17,6 +17,7 @@ mod new_data;
 mod notes;
 mod pdf;
 pub mod plausibility;
+mod proposals;
 mod provider;
 mod rescale;
 mod review;
@@ -34,7 +35,8 @@ pub use accounts::{ChartAxes, Language, Member, NumberFormat, SESSION_DAYS, Sess
 pub use agent_reads::{NotesAnswer, StudiesAnswer, StudyAnswer};
 pub use agents::{
     AgentAnswer, AgentArrival, AgentCall, AgentFunction, AgentInput, AgentKeys, AgentReading,
-    KEY_MARK, ListedKey, NewKey, REQUESTS_A_MINUTE, REQUESTS_KEPT, REQUESTS_SHOWN, Schemas, WhoAmI,
+    InputKind, KEY_MARK, ListedKey, NewKey, REQUESTS_A_MINUTE, REQUESTS_KEPT, REQUESTS_SHOWN,
+    Schemas, WhoAmI,
 };
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
@@ -53,6 +55,10 @@ pub use method_rules::{MethodRules, agent_rules};
 pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
+pub use proposals::{
+    COMPANY_NAME_MAX, Candidate, DecisionDone, LINK_MAX, LINKS_MAX, OPEN_PROPOSALS_MAX,
+    ProposalDecision, ProposalLine, ProposalsAnswer, ProposalsPage, ProposedAnswer, TEXT_MAX,
+};
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
 pub use rescale::{PER_SHARE_JUDGMENTS, PER_SHARE_KINDS, rescale};
 pub use review::{Review, used_judgments};
@@ -64,9 +70,9 @@ pub use steadyinvest_ingestion::adapters::eodhd::EODHD_ADDRESS;
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
-    Access, AgentRequest, BackupError, BackupFile, BackupRun, Backups, Fact, FailedRate,
-    FailedSecurity, Kind, Price, Profile, RunLine, SplitState, Store, StoreError, StoredRate,
-    StoredSplit, StoredStudy, StudyLine, WatchLine,
+    Access, AgentRequest, BackupError, BackupFile, BackupRun, Backups, CandidateLine, Fact,
+    FailedRate, FailedSecurity, Kind, Price, Profile, RunLine, SplitState, Store, StoreError,
+    StoredRate, StoredSplit, StoredStudy, StudyLine, WatchLine,
 };
 pub use studies::{
     AtPrice, CellView, Figures, Integrity, LatestPrice, ListedStudy, Opened, PRICE_STALE_DAYS,
@@ -222,6 +228,21 @@ pub enum Refusal {
     /// An agent gave no value, or an unreadable one, for this input.
     #[error("the input {name} cannot be read")]
     InvalidInput { name: &'static str },
+    /// An agent gave an input that the function does not take, such as a figure beside a candidate
+    /// (E07-REQ-45): refused, never ignored.
+    #[error("the function takes no input {name}")]
+    UnknownInput { name: String },
+    /// The key holds the open proposals that it may hold (E07-REQ-49).
+    #[error("too many open proposals")]
+    TooManyOpenProposals { max: i64 },
+    /// The key holds an open proposal of this symbol (E07-REQ-50).
+    #[error("an open proposal of this symbol")]
+    AlreadyProposed,
+    #[error("no such proposal")]
+    UnknownProposal,
+    /// A member decided first (E07-REQ-62): their name, and whether they accepted.
+    #[error("the proposal is decided already")]
+    AlreadyDecided { by: String, accepted: bool },
     #[error("no such section")]
     UnknownSection,
     #[error("not a currency code")]

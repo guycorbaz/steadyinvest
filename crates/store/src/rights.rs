@@ -20,8 +20,11 @@ const CHANGEABLE: [(&str, &str); 5] = [
 /// What the job may add to, beyond reading (AD-7, E04-REQ-16): a table that is not listed is
 /// refused, so a new one stays out of its reach until someone lists it here. It changes and deletes
 /// nothing.
-const JOB_WRITES: [&str; 12] = [
+const JOB_WRITES: [&str; 13] = [
     "facts",
+    // The description of a followed security that no fetch described, which a run asks for
+    // as "Fetch the company" does (E07-REQ-58; AD-7 amended by epic 7, story 4).
+    "security_profiles",
     // Measured as the statements give them (AD-4).
     "interim_periods",
     // The split feed as it was read, never a decision about it.
@@ -40,7 +43,7 @@ const JOB_WRITES: [&str; 12] = [
 
 /// What the job has no reason to read.
 const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_key_revocations, \
-                         agent_requests";
+                         agent_requests, candidate_proposals, proposal_decisions";
 
 /// A role with the password that this start gave it.
 pub(crate) struct Role {

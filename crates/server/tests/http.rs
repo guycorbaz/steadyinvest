@@ -328,6 +328,20 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({}),
             admin,
         ),
+        ("GET", app("proposals"), json!({}), Some("read_only")),
+        // No proposal has this identifier: a level that may decide learns that.
+        (
+            "POST",
+            format!("/app/proposals/{member}/acceptance"),
+            json!({}),
+            studies,
+        ),
+        (
+            "POST",
+            format!("/app/proposals/{member}/rejection"),
+            json!({}),
+            studies,
+        ),
         ("GET", app("mail"), json!({}), admin),
         ("PUT", app("mail"), mail, admin),
         (
@@ -625,8 +639,10 @@ async fn a_key_reaches_no_command_of_the_web_application() {
             }
             let outside = path.replacen("/app/", "/api/v1/", 1);
             let got = ask(key, method, &outside, body).await;
-            if (*method, outside.as_str()) == ("GET", "/api/v1/studies") {
-                // The reading function of the agents (story 2): its own answer, not the page's.
+            let own = [("GET", "/api/v1/studies"), ("GET", "/api/v1/proposals")];
+            if own.contains(&(*method, outside.as_str())) {
+                // The reading functions of the agents (stories 2 and 4): their own answer, not the
+                // page's; the proposals there are those of the key alone.
                 assert!(got.body["how_to_read"].is_array(), "{}", got.body);
                 continue;
             }

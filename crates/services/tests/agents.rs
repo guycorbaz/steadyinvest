@@ -152,18 +152,27 @@ async fn a_key_follows_its_member_at_once() {
     let first = me().await;
     assert_eq!((&*first.key, &*first.member), ("Claude laptop", "Ben"));
     assert_eq!(first.access_level, AccessLevel::Studies);
-    // E07-REQ-22 to 27 — every function reads, at every level.
+    // E07-REQ-22 to 27 — every function reads, at every level; E07-REQ-12 — proposing needs the
+    // studies level.
     let all = [
         "who_am_i",
         "list_studies",
         "read_study",
         "read_notes",
         "read_method_rules",
+        "propose_candidate",
+        "list_my_proposals",
     ];
     assert_eq!(first.functions, all);
     for level in [AccessLevel::ReadOnly, AccessLevel::Administrator] {
         services.set_access_level(&anna, ben, level).await.unwrap();
-        assert_eq!(me().await.access_level, level);
+        let now = me().await;
+        assert_eq!(now.access_level, level);
+        let mut expected = all.to_vec();
+        if level == AccessLevel::ReadOnly {
+            expected.retain(|f| *f != "propose_candidate");
+        }
+        assert_eq!(now.functions, expected);
     }
 
     services.reset_password(&anna, ben).await.unwrap();
@@ -231,6 +240,22 @@ async fn the_key_of_an_administrator_administers_nothing_and_writes_nothing() {
         ),
         ("start_update", services.start_update(&agent).await.err()),
         ("follow", services.follow(&agent, "NESN.SW").await.err()),
+        // E07-REQ-63, INV-13 — no key accepts or rejects, nor reads every proposal.
+        (
+            "accept",
+            services
+                .decide_proposal(&agent, own, steadyinvest_services::ProposalDecision::Accept)
+                .await
+                .err(),
+        ),
+        (
+            "reject",
+            services
+                .decide_proposal(&agent, own, steadyinvest_services::ProposalDecision::Reject)
+                .await
+                .err(),
+        ),
+        ("proposals", services.proposals(&agent).await.err()),
         ("take_lock", services.take_lock(&agent, own).await.err()),
         ("fold", services.fold(&agent, own, 1, true).await.err()),
         (

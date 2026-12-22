@@ -18,7 +18,8 @@
 
 	const links = $derived([
 		{ href: '/studies', text: t('menu-studies') },
-		{ href: '/watchlist', text: t('menu-watchlist') }
+		{ href: '/watchlist', text: t('menu-watchlist') },
+		{ href: '/proposals', text: t('menu-proposals') }
 	]);
 	/** The administrator's pages, under one disclosure so that the bar holds on one line in French
 	 * at 1280 px (UX review 2026-12-18, item 12). */

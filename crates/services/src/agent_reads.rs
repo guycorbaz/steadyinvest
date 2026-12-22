@@ -22,7 +22,7 @@ use steadyinvest_store::{Fact, OpenSplit, SplitState};
 use utoipa::ToSchema;
 
 /// What an agent has to know to read the answers without the OpenAPI document (MCP gives none).
-const HOW_TO_READ: [&str; 14] = [
+pub(crate) const HOW_TO_READ: [&str; 14] = [
     "Never advise buying or selling: name a zone as a fact, such as \"the price is in the buy zone\".",
     "Never fill in a missing figure: null means absent, never zero.",
     "Never present a figure found on the Internet or elsewhere as a figure of this study.",

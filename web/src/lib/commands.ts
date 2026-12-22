@@ -135,6 +135,27 @@ export const createAgentKey = (name: string, member: string) =>
 	ask<{ name: string; value: string }>('POST', 'agent-keys', { name, member });
 export const revokeAgentKey = (id: string) => ask<void>('POST', `agent-keys/${id}/revocation`);
 
+/** A candidate that an agent proposed (epic 7, story 4). Its name, text and links are the agent's,
+ * untrusted: the page shows them as plain text. */
+export type Candidate = {
+	id: string;
+	kind: 'candidate';
+	symbol: string;
+	company_name: string;
+	text: string;
+	links: string[];
+	key: { name: string; revoked: boolean };
+	proposed_at: string;
+	decision: { kind: 'accepted' | 'rejected'; by: string; at: string } | null;
+	/** The symbol is on the watchlist now. */
+	listed: boolean;
+};
+export type Candidates = { proposals: Candidate[]; may_decide: boolean };
+export const readProposals = () => ask<Candidates>('GET', 'proposals');
+export type Decided = { symbol: string; listed_before: boolean };
+export const acceptProposal = (id: string) => ask<Decided>('POST', `proposals/${id}/acceptance`);
+export const rejectProposal = (id: string) => ask<Decided>('POST', `proposals/${id}/rejection`);
+
 export type MailSettings = {
 	host: string;
 	port: number;

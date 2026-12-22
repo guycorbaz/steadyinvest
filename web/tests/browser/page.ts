@@ -38,3 +38,13 @@ export async function openAdministration(page: Page, name: string) {
 	await page.getByRole('button', { name: 'Administration' }).click();
 	await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
 }
+
+/** A day before the reference day of `docker/test-image.sh` (`STAND_IN_TODAY`, in universal time),
+ * as the pages write it: the days of the answers of the stand-in. Never the clock of the test, which
+ * may have passed 00:00 UTC since the answers were written. Without the variable, as in a run by
+ * hand, today in universal time. */
+export function standInDay(daysBefore: number): string {
+	const reference = process.env.STAND_IN_TODAY ?? new Date().toISOString().slice(0, 10);
+	const day = new Date(Date.parse(`${reference}T00:00:00Z`) - daysBefore * 86_400_000);
+	return day.toISOString().slice(0, 10).split('-').reverse().join('.');
+}

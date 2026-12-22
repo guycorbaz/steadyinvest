@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
     AccessLevel, AgentRequest, Caller, ChartAxes, DEFAULT_ZONE, Entry, Language, MailSettings,
-    Member, NumberFormat, OneUpdate, Profile, Refusal, STOPPED, SUGGESTED_TIME, Services, Session,
-    StudyRequest, at_price_json, open_splits_json,
+    Member, NumberFormat, OneUpdate, Profile, ProposalDecision, Refusal, STOPPED, SUGGESTED_TIME,
+    Services, Session, StudyRequest, at_price_json, open_splits_json,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -67,6 +67,9 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/members/{id}/close", post(close_member))
         .route("/agent-keys", get(agent_keys).post(create_agent_key))
         .route("/agent-keys/{id}/revocation", post(revoke_agent_key))
+        .route("/proposals", get(proposals))
+        .route("/proposals/{id}/acceptance", post(accept_proposal))
+        .route("/proposals/{id}/rejection", post(reject_proposal))
         .route("/mail", get(mail).put(save_mail))
         .route("/mail/test", post(send_test_mail))
         .route("/backups", get(backups).post(request_backup))
@@ -572,6 +575,72 @@ async fn revoke_agent_key(
     let caller = caller(&shared, &headers).await?;
     shared.services.revoke_agent_key(&caller, id(key)?).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// E07-REQ-51, 52, 61 — every proposal, for every member. The agent's text travels as it was
+/// written; the page shows it as plain text.
+async fn proposals(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let found = shared.services.proposals(&caller).await?;
+    let proposals: Vec<Value> = found
+        .lines
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "kind": "candidate",
+                "symbol": p.symbol,
+                "company_name": p.company_name,
+                "text": p.text,
+                "links": p.links,
+                "key": { "name": p.key_name, "revoked": p.key_revoked },
+                "proposed_at": p.proposed_at.to_string(),
+                "decision": p.decision.as_ref().map(|d| json!({
+                    "kind": d.kind,
+                    "by": d.by,
+                    "at": d.at.to_string(),
+                })),
+                "listed": p.listed,
+            })
+        })
+        .collect();
+    Ok(Json(
+        json!({ "proposals": proposals, "may_decide": found.may_decide }),
+    ))
+}
+
+async fn decide(
+    shared: &Shared,
+    headers: &HeaderMap,
+    proposal: Id,
+    decision: ProposalDecision,
+) -> Reply<Json<Value>> {
+    let caller = caller(shared, headers).await?;
+    let done = shared
+        .services
+        .decide_proposal(&caller, id(proposal)?, decision)
+        .await?;
+    Ok(Json(
+        json!({ "symbol": done.symbol, "listed_before": done.listed_before }),
+    ))
+}
+
+/// E07-REQ-56, 57, 59 — the symbol goes on the watchlist; no study, no request to EODHD.
+async fn accept_proposal(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    proposal: Id,
+) -> Reply<Json<Value>> {
+    decide(&shared, &headers, proposal, ProposalDecision::Accept).await
+}
+
+/// E07-REQ-60
+async fn reject_proposal(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    proposal: Id,
+) -> Reply<Json<Value>> {
+    decide(&shared, &headers, proposal, ProposalDecision::Reject).await
 }
 
 async fn mail(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
