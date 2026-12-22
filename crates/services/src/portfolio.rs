@@ -824,6 +824,17 @@ impl Services {
         request: &CashRequest,
         kept: Option<Kept>,
     ) -> Result<OpeningHolding, Refusal> {
+        // No cash moves: a settled amount, a price, fees or a rate would be dropped unseen.
+        for (name, field) in [
+            ("amount", Some(request.amount.as_str())),
+            ("price", request.price.as_deref()),
+            ("fees", request.fees.as_deref()),
+            ("rate", request.rate.as_deref()),
+        ] {
+            if given(field).is_some() {
+                return Err(Refusal::InvalidInput { name });
+            }
+        }
         let date = checked_date(&request.date, context.today)?;
         let account = context.account_or_only(request.bank_account)?;
         // It adds shares as a buy does: refused while shares in a former quote currency are held.
@@ -835,7 +846,15 @@ impl Services {
         }
         let quantity = checked_quantity(request.quantity.as_deref())?;
         let cost = checked_cost(request.cost.as_deref())?;
-        let cost_chf = checked_cost(request.cost_chf.as_deref())?;
+        // Quoted in CHF, both costs are one amount: the form sends it once, and the server, not
+        // the form's preview, decides that it is the cost in CHF too.
+        let cost_chf = match (
+            given(request.cost_chf.as_deref()),
+            security.quote_currency == CHF,
+        ) {
+            (None, true) => cost,
+            (typed, _) => checked_cost(typed)?,
+        };
         if security.quote_currency == CHF && cost != cost_chf {
             return Err(Refusal::OpeningCostsDiffer);
         }

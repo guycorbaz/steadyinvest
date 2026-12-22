@@ -310,14 +310,6 @@ async fn an_opening_holding_needs_positive_fields() {
         );
     }
     let bad = CashRequest {
-        cost_chf: None,
-        ..good.clone()
-    };
-    assert!(matches!(
-        record(&here, &bad).await,
-        Err(Refusal::InvalidCost { .. })
-    ));
-    let bad = CashRequest {
         cost: Some("4000.005".into()),
         ..good.clone()
     };
@@ -507,5 +499,72 @@ async fn read_only_members_record_no_opening_balance() {
         ));
     }
     assert_eq!(page(&here).await["entries"], json!([]));
+    here.db.remove().await;
+}
+
+/// The server, not the form, decides the cost in CHF of a security quoted in CHF: sent once, it is
+/// both costs; for a dollar share, a missing cost in CHF is refused, never guessed. A settled
+/// amount, a price, fees or a rate sent with an opening holding is refused, not dropped.
+#[tokio::test]
+async fn the_server_decides_the_cost_in_chf() {
+    let here = ready().await;
+    dollar_company(&here, "USD").await;
+    let chf = account(&here, "UBS CHF", "CHF").await;
+    let dollar = CashRequest {
+        cost_chf: None,
+        ..opening(chf, USDCO, "2027-01-01", "10", "1000", "900")
+    };
+    assert!(matches!(
+        record(&here, &dollar).await,
+        Err(Refusal::InvalidCost { decimals: 2 })
+    ));
+    let good = opening(chf, NESN, "2027-01-01", "50", "4000", "4000");
+    for (name, stray) in [
+        (
+            "amount",
+            CashRequest {
+                amount: "4000".into(),
+                ..good.clone()
+            },
+        ),
+        (
+            "price",
+            CashRequest {
+                price: Some("80".into()),
+                ..good.clone()
+            },
+        ),
+        (
+            "fees",
+            CashRequest {
+                fees: Some("1".into()),
+                ..good.clone()
+            },
+        ),
+        (
+            "rate",
+            CashRequest {
+                rate: Some("1".into()),
+                ..good.clone()
+            },
+        ),
+    ] {
+        assert!(
+            matches!(record(&here, &stray).await, Err(Refusal::InvalidInput { name: n }) if n == name),
+            "{name}"
+        );
+    }
+    record(
+        &here,
+        &CashRequest {
+            cost_chf: None,
+            ..good
+        },
+    )
+    .await
+    .unwrap();
+    let now = page(&here).await;
+    assert_eq!(now["entries"][0]["money"]["trade"]["cost_chf"], "4000.00");
+    assert_eq!(now["holdings"][0]["cost_chf"], "4000.00");
     here.db.remove().await;
 }

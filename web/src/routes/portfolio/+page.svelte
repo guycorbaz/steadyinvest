@@ -163,7 +163,9 @@
 			entry.security = security.trim().toUpperCase();
 			entry.quantity = exact(quantity);
 			entry.cost = exact(cost);
-			entry.cost_chf = untrack(() => oneCost) ? exact(cost) : exact(costChf);
+			// Quoted in CHF, the cost is sent once and the server takes it as the cost in CHF too;
+			// from a stale preview, the server refuses a missing cost in CHF rather than guess it.
+			if (!untrack(() => oneCost)) entry.cost_chf = exact(costChf);
 		} else if (isTrade(k)) {
 			if (several || open?.mode === 'correct') entry.bank_account = account;
 			entry.security = security.trim().toUpperCase();
@@ -808,7 +810,9 @@
 							{#if kind === 'opening_holding'}
 							<div class="space-y-1">
 								<label for="opening-cost" class="block text-sm font-medium"
-									>{t('portfolio-opening-cost', { currency: preview?.quote_currency ?? '' })}</label
+									>{preview?.quote_currency
+										? t('portfolio-opening-cost', { currency: preview.quote_currency })
+										: t('portfolio-opening-cost-quote')}</label
 								>
 								<input
 									id="opening-cost"
