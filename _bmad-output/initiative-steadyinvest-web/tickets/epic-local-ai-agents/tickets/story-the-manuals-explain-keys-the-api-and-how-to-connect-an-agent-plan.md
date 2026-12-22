@@ -11,7 +11,7 @@ risk: medium
 review: none
 review_source: pinned
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md
   - _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md
@@ -107,6 +107,13 @@ Implemented directly in the session that wrote the plan (a subagent of the lead,
 ## Review Triage Log
 
 Review pinned to none by the lead; the lead runs an independent review on the PR.
+
+**Pass 1 (lead's independent review of PR #348 at 5897010): no important defect; five minor points, all fixed in one commit:**
+1. Troubleshooting, `member_closed`: "or create a key for another member".
+2. curl script: lines in a subshell (`umask 077` and the key do not stay), file `"$HOME"/.steadyinvest.curl`, removed at the end and in trial step 8; "in bash or zsh" (`read -s` is not in sh or dash). The subshell form was run in bash: file mode 600, umask and `KEY` unchanged after it.
+3. Restore: the server accepts the keys as soon as it starts again; "as soon as it restarts, open Agent keys and revoke again".
+4. Trial: the candidate of step 5 is neither in a study nor on the watchlist; the introduction says that accepting it uses up to 13 EODHD calls.
+5. Trial step 3: "the same zone, and the same figures to their rounding".
 
 ## Design Notes
 

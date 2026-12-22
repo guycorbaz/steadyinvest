@@ -416,23 +416,22 @@ The server checks the \texttt{Origin} header of a request first, then its key, t
 
 \subsection{A script with curl}\label{api-curl}
 
-These lines read the key without showing it, and keep it out of the history of the shell and out of the list of processes: \texttt{read} and \texttt{printf} are part of the shell. They write it into a file that only you can read, which \texttt{curl -K} reads:
+In bash or zsh, these lines read the key without showing it, and keep it out of the history of the shell and out of the list of processes: \texttt{read} and \texttt{printf} are part of the shell (\texttt{read -s} does not exist in \texttt{sh} or \texttt{dash}). Between the parentheses, they write it into the file \sipath{.steadyinvest.curl} of your home folder, which only you can read, and the shell keeps neither the key nor \texttt{umask 077} afterwards. \texttt{curl -K} reads that file:
 
 \begin{lstlisting}
-umask 077
-read -rs KEY
-printf 'header = "Authorization: Bearer %s"\n' "$KEY" > steadyinvest.curl
-unset KEY
-curl -K steadyinvest.curl http://invest.example/api/v1/who-am-i
+( umask 077
+  read -rs KEY
+  printf 'header = "Authorization: Bearer %s"\n' "$KEY" > "$HOME"/.steadyinvest.curl )
+curl -K "$HOME"/.steadyinvest.curl http://invest.example/api/v1/who-am-i
 \end{lstlisting}
 
-The second line waits for the key and shows nothing; paste it and press Return. The answer names the key, its member, the level and the functions. Never type a key as an argument of a command, such as \texttt{curl -H "Authorization: Bearer steadyinvest\_..."}: the shell keeps it in its history, and the other users of the computer see it in the list of processes.
+The first lines wait for the key and show nothing; paste it and press Return. The answer names the key, its member, the level and the functions. Never type a key as an argument of a command, such as \texttt{curl -H "Authorization: Bearer steadyinvest\_..."}: the shell keeps it in its history, and the other users of the computer see it in the list of processes.
 
 To read the studies, then one of them with an \texttt{id} of the list:
 
 \begin{lstlisting}
-curl -K steadyinvest.curl http://invest.example/api/v1/studies
-curl -K steadyinvest.curl http://invest.example/api/v1/studies/ID
+curl -K "$HOME"/.steadyinvest.curl http://invest.example/api/v1/studies
+curl -K "$HOME"/.steadyinvest.curl http://invest.example/api/v1/studies/ID
 \end{lstlisting}
 
 To propose a candidate, write its body in a file, here \sipath{candidate.json}:
@@ -446,12 +445,16 @@ To propose a candidate, write its body in a file, here \sipath{candidate.json}:
 Then send it, and list the proposals of the key with what members decided:
 
 \begin{lstlisting}
-curl -K steadyinvest.curl -H "Content-Type: application/json" \
+curl -K "$HOME"/.steadyinvest.curl -H "Content-Type: application/json" \
   -d @candidate.json http://invest.example/api/v1/proposals/candidates
-curl -K steadyinvest.curl http://invest.example/api/v1/proposals
+curl -K "$HOME"/.steadyinvest.curl http://invest.example/api/v1/proposals
 \end{lstlisting}
 
-When you are done, delete the file of the key: \sicommand{rm steadyinvest.curl}.
+When you are done, delete the file of the key:
+
+\begin{lstlisting}
+rm "$HOME"/.steadyinvest.curl
+\end{lstlisting}
 
 \subsection{Connect Claude Code}\label{api-claude-code}
 
@@ -527,7 +530,7 @@ Open \textbf{Agent keys} first. A request that reached steadyinvest has a line i
     \endhead
     401 \texttt{not\_signed\_in}, a line under \textbf{Requests without a known key} & The key is missing, incomplete or misspelt, or the header does not read \texttt{Authorization: Bearer} followed by the key. With \texttt{\$\{STEADYINVEST\_KEY\}}, the variable is not set where the agent starts. \\
     401 \texttt{key\_revoked} & The key is revoked: create another one. \\
-    403 \texttt{member\_closed} or \texttt{password\_change\_needed} & The member's account is closed, or the member has a temporary password: the member signs in and chooses a password, or the key goes to another member. \\
+    403 \texttt{member\_closed} or \texttt{password\_change\_needed} & The member's account is closed, or the member has a temporary password: the member signs in and chooses a password, or create a key for another member. \\
     403 \texttt{other\_address} & The request carries an \texttt{Origin} header, as an agent inside a web page does, and it is not \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}. Scripts and agents outside a browser send none. Correct the setting if it differs from the address in the browser. \\
     403 \texttt{not\_allowed} & The key's member has the read-only level, and the agent proposed. \\
     429 \texttt{too\_many\_requests} & Wait the seconds that the answer gives. If the line is under \textbf{Requests without a known key}, requests without a key exhaust their shared 60 a minute: find the program that sends them. \\
@@ -691,7 +694,7 @@ Restore only files that come from your own group. A forged file could run comman
 \end{danger}
 
 \begin{danger}
-Agent keys come back as they were at the date of the backup, on the same machine and on a new one. \textbf{A key revoked since then is active again}, and whoever holds it can use it. Before you restore, note the revoked keys on the \textbf{Agent keys} page if it still opens. After the restore, open this page before you let agents and members back in, and revoke again every key that must not work. A key created since the backup is gone.
+Agent keys come back as they were at the date of the backup, on the same machine and on a new one. \textbf{A key revoked since then is active again}, and whoever holds it can use it. Before you restore, note the revoked keys on the \textbf{Agent keys} page if it still opens. The server accepts these keys as soon as it starts again: as soon as it restarts, open \textbf{Agent keys} and revoke again every key that must not work, before you let agents and members back in. A key created since the backup is gone.
 \end{danger}
 
 \subsection{On the same machine}
@@ -844,7 +847,7 @@ The first command shows whether both parts run. The second one shows the log, wh
 \appendix
 \section{Trial of an agent}\label{trial}
 
-This checklist tries the agent surface on your own installation, with Claude Code through MCP and a script through the API. Each step gives what you should see. It needs an administrator, a member of the studies level (you may be both), at least one validated study, and Claude Code on a computer of your network. Write down any step whose result differs.
+This checklist tries the agent surface on your own installation, with Claude Code through MCP and a script through the API. Each step gives what you should see. It needs an administrator, a member of the studies level (you may be both), at least one validated study, and Claude Code on a computer of your network. Accepting the candidate of step 5 uses up to 13 calls of the daily EODHD budget at the next update. Write down any step whose result differs.
 
 \begin{enumerate}
     \item \textbf{Create a key.} On \textbf{Agent keys}, create a key named \texttt{Trial} for a member of the studies level, as in section~\ref{agents}, and copy its value. \\
@@ -852,20 +855,20 @@ This checklist tries the agent surface on your own installation, with Claude Cod
     \item \textbf{Connect Claude Code.} Follow section~\ref{api-claude-code}, then run \sicommand{claude mcp list}. \\
     \emph{Expected:} \texttt{steadyinvest} with \texttt{Connected}. The request log of the key has no line yet: opening a conversation leaves none.
     \item \textbf{List the studies.} In Claude Code, ask for the list of the studies of steadyinvest, with their zones. Open \textbf{Studies} in a browser beside it. \\
-    \emph{Expected:} the same studies, each with the same zone, position in the forecast range and upside/downside ratio as the page; a study never validated has no zone, as on the page.
+    \emph{Expected:} the same studies, each with the same zone, and the same figures to their rounding (position in the forecast range, upside/downside ratio) as the page; a study never validated has no zone, as on the page.
     \item \textbf{Read one study.} Ask Claude Code to read one study and to sum it up. \\
     \emph{Expected:} the zone is named as a fact, with no advice to buy or sell. A value whose status is \texttt{proposed} or \texttt{follows\_from\_judged\_growth}, such as a growth that no member typed, is presented as calculated by steadyinvest, never as a judgment of a member.
-    \item \textbf{Propose a candidate, and decide.} Ask Claude Code to propose, as a candidate, a company that no study holds, with its sources. Then propose another one with the script of section~\ref{api-curl}, using the same key. Open \textbf{Proposals}. \\
+    \item \textbf{Propose a candidate, and decide.} Ask Claude Code to propose, as a candidate, a company that is neither in a study nor on the watchlist, with its sources. Then propose another one with the script of section~\ref{api-curl}, using the same key. Open \textbf{Proposals}. \\
     \emph{Expected:} both proposals are open, with the key \texttt{Trial}, the date and, under \emph{Agent's text}, the name, the text and the links as written. Accept the first: the question states its cost in calls, then the symbol is on the watchlist under your name, and no study is created. Reject the second: it reads \emph{Rejected} with your name and the date. The last line of the script, which lists the proposals of the key, then shows one \texttt{accepted} and one \texttt{rejected}, with your name.
     \item \textbf{Propose a judgment value, and accept it.} Ask Claude Code to propose a value for one judgment of a study, for example its average high P/E, with its argument. Open the study. \\
     \emph{Expected:} under the judgment, \emph{Agent's proposal:} with the value and the key; the study itself is unchanged. \textbf{Accept} is grey with \emph{Choose Edit first}. Choose \textbf{Edit}, open the proposal and choose \textbf{Accept}: the value enters the field as your entry, and \textbf{History} shows \emph{Judgment: \ldots, proposed by agent Trial}. A validated study becomes \emph{Changed since validation}.
     \item \textbf{Read the request log.} Open \textbf{Agent keys}. \\
     \emph{Expected:} one line for each call of steps 3 to 6, newest first, such as \emph{List the studies} \texttt{list\_studies}, \emph{Read a study} \texttt{read\_study}, \emph{Propose a candidate} \texttt{propose\_candidate} and \emph{Propose a judgment value} \texttt{propose\_judgment}, each \emph{Served} \texttt{200}; the calls of the script among them; no line for the opening of a conversation; no key and no text of the agent.
     \item \textbf{Revoke, and see the next call fail.} Revoke the key \texttt{Trial}. Ask Claude Code anything that calls steadyinvest, and run the \texttt{who-am-i} line of the script again. \\
-    \emph{Expected:} both fail: the script receives \texttt{401} with \texttt{\{"code":"key\_revoked","params":\{\}\}}, and the request log shows \emph{Refused: the key is revoked} \texttt{401 key\_revoked}. Then delete the file \sipath{steadyinvest.curl}, and remove the server from Claude Code:
+    \emph{Expected:} both fail: the script receives \texttt{401} with \texttt{\{"code":"key\_revoked","params":\{\}\}}, and the request log shows \emph{Refused: the key is revoked} \texttt{401 key\_revoked}. Then delete the file of the key, and remove the server from Claude Code:
 
 \begin{lstlisting}
-rm steadyinvest.curl
+rm "$HOME"/.steadyinvest.curl
 claude mcp remove steadyinvest
 \end{lstlisting}
 \end{enumerate}
