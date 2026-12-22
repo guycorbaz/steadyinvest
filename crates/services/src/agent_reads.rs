@@ -257,6 +257,8 @@ pub struct StudyAnswer {
     forecast_low_option: ForecastLowChoice,
     /// The fiscal years that a member left out of the trend lines.
     excluded_years: ExcludedYears,
+    /// Where the projections start (E01-REQ-23): a member's choice; never proposed by an agent.
+    projection_start: StartChoice,
     /// Why the member judges so: one text for the whole study. Null while nobody wrote it.
     rationale: Option<Rationale>,
     /// The verdict now, on the figures and the judgments in use. Null when the figures of the study
@@ -446,6 +448,19 @@ pub struct ForecastLowChoice {
     judged_at: Option<String>,
 }
 
+/// The starting point of the projections (E01-REQ-23).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StartChoice {
+    /// One of: `trailing_twelve_months` (the default), `latest_fiscal_year`, `trend_line`. The
+    /// starts actually used, with their values, are in `section_1_growth`.
+    option: &'static str,
+    /// One of: `member_judgment`, `default` (nobody chose: the trailing twelve months apply).
+    status: &'static str,
+    judged_by: Option<String>,
+    /// Moment of the choice, in universal time.
+    judged_at: Option<String>,
+}
+
 /// Fiscal years left out of the trend lines of sales and earnings.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ExcludedYears {
@@ -591,8 +606,56 @@ pub struct Growth {
     trend_line: Option<Line>,
     /// Why there is no line.
     no_trend_line: Option<NoLine>,
-    /// From the line to five years after the latest complete year.
+    /// From its start to five years after the latest complete year.
     projection: Option<ProjectedTo>,
+    /// Where the projection starts (E01-REQ-26). Null when there is none: `no_start` says why.
+    start: Option<StartAnswer>,
+    /// Why there is no start. One of: `no_usable_year`, `no_trend_line` (the trend line was
+    /// chosen), `latest_year_not_positive` (the latest fiscal year's figure is absent, zero or
+    /// below; `no_start_fallback` says why the trailing twelve months did not serve).
+    no_start: Option<&'static str>,
+    /// With `latest_year_not_positive`: why the trailing twelve months did not serve.
+    no_start_fallback: Option<&'static str>,
+}
+
+/// The start of a projection (E01-REQ-22 to 28): a member's choice, the trailing twelve months by
+/// default.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StartAnswer {
+    /// One of: `trailing_twelve_months`, `latest_fiscal_year`, `trend_line`.
+    basis: &'static str,
+    value: String,
+    /// The fiscal year it stands in: the latest complete year for the trailing twelve months and the
+    /// latest fiscal year, the line's latest kept year for the trend line.
+    fiscal_year: i32,
+    /// The last day of the trailing twelve months (`YYYY-MM-DD`), for that basis.
+    period_end: Option<String>,
+    /// Why the latest fiscal year stands in for the trailing twelve months that were chosen. One of:
+    /// `no_ttm`, `ttm_not_positive`, `ttm_other_currency`, `ttm_older_than_latest_year`,
+    /// `no_ttm_sales` (steadyinvest stores no trailing twelve months of sales).
+    fallback: Option<&'static str>,
+    /// With `ttm_other_currency`: the currency of the trailing twelve months, then that of the
+    /// statements (`USD/CHF`); with `ttm_older_than_latest_year`: the end of their period.
+    fallback_detail: Option<String>,
+    /// For the latest fiscal year: the later fiscal years the member left out of the lines, which
+    /// the start skips (the growth then covers them up to the horizon).
+    left_out_fiscal_years: Vec<i32>,
+    currency: String,
+}
+
+fn fallback_code(f: &steadyinvest_core::ssg::StartFallback) -> (&'static str, Option<String>) {
+    use steadyinvest_core::ssg::StartFallback as F;
+    match f {
+        F::NoTtm => ("no_ttm", None),
+        F::TtmNotPositive => ("ttm_not_positive", None),
+        F::TtmOtherCurrency { ttm, statements } => {
+            ("ttm_other_currency", Some(format!("{ttm}/{statements}")))
+        }
+        F::TtmOlderThanLatestYear { period_end } => {
+            ("ttm_older_than_latest_year", Some(period_end.clone()))
+        }
+        F::NoTtmSales => ("no_ttm_sales", None),
+    }
 }
 
 /// A trend line.
@@ -624,8 +687,13 @@ pub struct ProjectedTo {
     status: &'static str,
     growth_pct_a_year: String,
     from_fiscal_year: i32,
-    /// The value of the trend line in that year, not the figure of the year.
+    /// The start of the projection (E01-REQ-26): the trailing twelve months, the latest fiscal
+    /// year's figure or the trend line's value in its latest kept year, as `from_basis` says.
     from_value: String,
+    /// One of: `trailing_twelve_months`, `latest_fiscal_year`, `trend_line`.
+    from_basis: &'static str,
+    /// The last day of the trailing twelve months (`YYYY-MM-DD`), for that basis.
+    from_period_end: Option<String>,
     to_fiscal_year: i32,
     to_value: String,
     currency: String,
@@ -1129,24 +1197,59 @@ impl From<&Blocker> for ValidationBlocker {
 
 fn growth(
     line: &Result<TrendLine, NoTrendLine>,
+    start: &Result<steadyinvest_core::ssg::StartPoint, steadyinvest_core::ssg::NoStart>,
     given: Option<Money>,
     view: &StudyView,
     field: DisplayField,
 ) -> Growth {
     let percent = |value| shown(value, DisplayField::Percent);
-    let projection = form::projected(line, given, form::horizon(view)).map(|p| ProjectedTo {
-        status: if p.proposed {
-            "proposed"
-        } else {
-            "member_judgment"
-        },
-        growth_pct_a_year: percent(p.growth),
-        from_fiscal_year: p.start,
-        from_value: shown(p.from, field),
-        to_fiscal_year: p.horizon,
-        to_value: shown(p.to, field),
-        currency: statement_currency(view).to_string(),
-    });
+    let projection =
+        form::projected(line, start, given, form::horizon(view)).map(|p| ProjectedTo {
+            status: if p.proposed {
+                "proposed"
+            } else {
+                "member_judgment"
+            },
+            growth_pct_a_year: percent(p.growth),
+            from_fiscal_year: p.start,
+            from_value: shown(p.from, field),
+            from_basis: p.basis.as_str(),
+            from_period_end: p.period_end.clone(),
+            to_fiscal_year: p.horizon,
+            to_value: shown(p.to, field),
+            currency: statement_currency(view).to_string(),
+        });
+    use steadyinvest_core::ssg::NoStart;
+    let (start_answer, no_start, no_start_fallback) = match start {
+        Ok(s) => {
+            let (fallback, fallback_detail) = s
+                .fallback
+                .as_ref()
+                .map(fallback_code)
+                .map_or((None, None), |(c, d)| (Some(c), d));
+            (
+                Some(StartAnswer {
+                    basis: s.basis.as_str(),
+                    value: shown(s.value, field),
+                    fiscal_year: s.year,
+                    period_end: s.period_end.clone(),
+                    fallback,
+                    fallback_detail,
+                    left_out_fiscal_years: s.left_out.clone(),
+                    currency: statement_currency(view).to_string(),
+                }),
+                None,
+                None,
+            )
+        }
+        Err(NoStart::NoUsableYear) => (None, Some("no_usable_year"), None),
+        Err(NoStart::NoLine) => (None, Some("no_trend_line"), None),
+        Err(NoStart::LatestYearNotPositive { fallback }) => (
+            None,
+            Some("latest_year_not_positive"),
+            fallback.as_ref().map(|f| fallback_code(f).0),
+        ),
+    };
     let none = |reason, fiscal_year, years_kept| NoLine {
         reason,
         fiscal_year,
@@ -1174,6 +1277,9 @@ fn growth(
         trend_line,
         no_trend_line,
         projection,
+        start: start_answer,
+        no_start,
+        no_start_fallback,
     }
 }
 
@@ -1198,11 +1304,18 @@ fn sections(view: &StudyView) -> Option<Sections> {
         section_1_growth: Section1 {
             sales: growth(
                 &g.sales_line,
+                &g.sales_start,
                 j.projected_sales_growth_pct,
                 view,
                 LargeMonetary,
             ),
-            eps: growth(&g.eps_line, j.projected_eps_growth_pct, view, PerShare),
+            eps: growth(
+                &g.eps_line,
+                &g.eps_start,
+                j.projected_eps_growth_pct,
+                view,
+                PerShare,
+            ),
             latest_eps_from_line_pct: rounded(g.eps_gap_pct, Percent),
         },
         section_2_management: Section2 {
@@ -1356,6 +1469,7 @@ impl From<&StudyView> for StudyAnswer {
         });
         let (chosen_by, chosen_at) = judged(view, "forecast_low_option");
         let (excluded_by, excluded_at) = judged(view, "excluded_years");
+        let (started_by, started_at) = judged(view, "projection_start");
         let (written_by, written_at) = judged(view, "rationale");
         Self {
             how_to_read: HOW_TO_READ,
@@ -1421,6 +1535,19 @@ impl From<&StudyView> for StudyAnswer {
                 fiscal_years: view.judgment.excluded_years.clone(),
                 judged_by: excluded_by,
                 judged_at: excluded_at,
+            },
+            projection_start: StartChoice {
+                option: steadyinvest_report::form::to_projection_start(
+                    view.judgment.projection_start,
+                )
+                .as_str(),
+                status: if started_by.is_some() {
+                    "member_judgment"
+                } else {
+                    "default"
+                },
+                judged_by: started_by,
+                judged_at: started_at,
             },
             rationale: s.revision.rationale.clone().map(|text| Rationale {
                 text,

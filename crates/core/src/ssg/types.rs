@@ -53,6 +53,111 @@ pub struct JudgmentInputs {
     pub present_full_year_dividend: Option<Decimal>,
     /// Fiscal years a member leaves out of the trend lines (§1), in any order.
     pub excluded_years: Vec<i32>,
+    /// Where the projections start (§1, E01-REQ-23): the trailing twelve months by default.
+    pub projection_start: ProjectionStart,
+}
+
+/// The starting point of the projections (§1, E01-REQ-23, from `ssg-1.7.0`): a member's judgment,
+/// never an agent's. The three NAIC options: Quarter (TTM), "default & most current"; Annual, when
+/// a recent quarter looks temporarily odd; Trend, when the latest figures are distorted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProjectionStart {
+    /// The EPS of the trailing twelve months (Handbook p. 49): the default.
+    #[default]
+    TrailingTwelveMonths,
+    /// The EPS (or the sales) of the latest usable fiscal year.
+    LatestFiscalYear,
+    /// The value of the trend line in its latest kept year (the rule before `ssg-1.7.0`).
+    TrendLine,
+}
+
+impl ProjectionStart {
+    /// The pinned spelling of each option (digest, frozen inputs, wire).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProjectionStart::TrailingTwelveMonths => "trailing_twelve_months",
+            ProjectionStart::LatestFiscalYear => "latest_fiscal_year",
+            ProjectionStart::TrendLine => "trend_line",
+        }
+    }
+
+    /// The option of a pinned spelling.
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            ProjectionStart::TrailingTwelveMonths,
+            ProjectionStart::LatestFiscalYear,
+            ProjectionStart::TrendLine,
+        ]
+        .into_iter()
+        .find(|o| o.as_str() == name)
+    }
+}
+
+/// The trailing twelve months EPS as the start of the projections, or why it cannot be one. The
+/// caller says it, since it knows the currencies and the dates; whether the value is above zero is
+/// the engine's rule (E01-REQ-24).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TtmForStart {
+    /// The fact, in the statements' currency, ending on or after the latest fiscal year.
+    Usable {
+        value: Decimal,
+        /// The last day of its period, `YYYY-MM-DD`, when known.
+        period_end: Option<String>,
+    },
+    /// No trailing twelve months.
+    Absent,
+    /// In another currency than the statements.
+    OtherCurrency { ttm: String, statements: String },
+    /// Its period ends before the end of the latest fiscal year.
+    OlderThanLatestYear { period_end: String },
+}
+
+/// Why a projection starts from the latest fiscal year when the trailing twelve months were
+/// chosen (E01-REQ-24, 28): said in words, never a silent fill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartFallback {
+    NoTtm,
+    TtmNotPositive,
+    TtmOtherCurrency {
+        ttm: String,
+        statements: String,
+    },
+    TtmOlderThanLatestYear {
+        period_end: String,
+    },
+    /// steadyinvest stores no trailing twelve months of sales (E01-REQ-28).
+    NoTtmSales,
+}
+
+/// The start of a projection (E01-REQ-26): its value, its basis and its period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartPoint {
+    /// What it is: the chosen option, or the latest fiscal year when the chosen one could not serve.
+    pub basis: ProjectionStart,
+    pub value: Decimal,
+    /// The year it stands in: the latest usable year for the trailing twelve months and the latest
+    /// fiscal year, the line's latest kept year for the trend line. The projection grows it over
+    /// the years up to the horizon (five after the latest usable year).
+    pub year: i32,
+    /// The last day of the trailing twelve months, for that basis.
+    pub period_end: Option<String>,
+    /// Why the chosen option did not serve.
+    pub fallback: Option<StartFallback>,
+    /// For the latest fiscal year: the later usable years the member left out of the lines, which
+    /// it skips (said with the start).
+    pub left_out: Vec<i32>,
+}
+
+/// Why a projection has no start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoStart {
+    /// No usable year.
+    NoUsableYear,
+    /// The trend line was chosen and there is none.
+    NoLine,
+    /// The latest fiscal year's figure is absent, zero or below; `fallback` says why the trailing
+    /// twelve months did not serve, when they were chosen.
+    LatestYearNotPositive { fallback: Option<StartFallback> },
 }
 
 impl JudgmentInputs {
@@ -70,6 +175,7 @@ impl JudgmentInputs {
             recent_severe_low: None,
             present_full_year_dividend: None,
             excluded_years: Vec::new(),
+            projection_start: ProjectionStart::TrailingTwelveMonths,
         }
     }
 
@@ -77,7 +183,7 @@ impl JudgmentInputs {
     /// [`crate::method::LOAD_BEARING_JUDGMENT_INPUTS`] ⊆ this list plus the current price, a
     /// market fact of [`MarketObservations`] (same mechanical pattern as
     /// `CanonicalYear::VALUE_FIELD_NAMES`, Story 1.7).
-    pub const FIELD_NAMES: [&'static str; 10] = [
+    pub const FIELD_NAMES: [&'static str; 11] = [
         "estimated_high_eps",
         "estimated_low_eps",
         "projected_sales_growth_pct",
@@ -88,6 +194,7 @@ impl JudgmentInputs {
         "recent_severe_low",
         "present_full_year_dividend",
         "excluded_years",
+        "projection_start",
     ];
 }
 
@@ -109,6 +216,13 @@ pub struct MarketObservations {
     pub year_ago_quarter_sales: Option<Decimal>,
     /// EPS of the same quarter one year earlier.
     pub year_ago_quarter_eps: Option<Decimal>,
+    /// The trailing twelve months as the start of the projections (E01-REQ-22, 24). Unlike
+    /// [`Self::ttm_eps`], whose currency is the price's, it is checked against the statements'.
+    pub ttm_start: TtmForStart,
+    /// Not a market fact: the EPS start a validation recorded (E01-REQ-27). When present the engine
+    /// starts the EPS projection from it, so that a new trailing twelve months never moves a
+    /// validated forecast range.
+    pub recorded_start: Option<StartPoint>,
 }
 
 impl MarketObservations {
@@ -121,6 +235,8 @@ impl MarketObservations {
             latest_quarter_eps: None,
             year_ago_quarter_sales: None,
             year_ago_quarter_eps: None,
+            ttm_start: TtmForStart::Absent,
+            recorded_start: None,
         }
     }
 }
@@ -316,13 +432,18 @@ pub struct GrowthOutputs {
     pub eps_line: Result<TrendLine, NoTrendLine>,
     /// How far the latest usable year's EPS is from the line, percent (negative below it).
     pub eps_gap_pct: Option<Decimal>,
-    /// Direct judgment when present; else the EPS line projected to the horizon, at the judged
-    /// growth or, failing that, at its own.
+    /// Direct judgment when present; else the start of the projection grown to the horizon, at the
+    /// judged growth or, failing that, at the line's.
     pub estimated_high_eps: Option<Decimal>,
     /// Where [`Self::estimated_high_eps`] comes from; `None` when it is unknown.
     pub estimated_high_eps_source: Option<EstimateSource>,
     /// Direct judgment only (v1) — never derived.
     pub estimated_low_eps: Option<Decimal>,
+    /// The start of the EPS projection (E01-REQ-22 to 26), or why there is none.
+    pub eps_start: Result<StartPoint, NoStart>,
+    /// The start of the sales projection (E01-REQ-28): the latest fiscal year's sales stand for the
+    /// trailing twelve months, which steadyinvest does not store for sales.
+    pub sales_start: Result<StartPoint, NoStart>,
 }
 
 /// Where an estimate comes from.
@@ -330,9 +451,9 @@ pub struct GrowthOutputs {
 pub enum EstimateSource {
     /// A member entered it.
     Entered,
-    /// The trend line's value, grown at the rate a member judged.
+    /// The start of the projection, grown at the rate a member judged.
     JudgedGrowth,
-    /// The engine's own proposal: the trend line extended. Nobody judged it, so no result that uses
+    /// The engine's own proposal: the start grown at the trend line's rate. Nobody judged it, so no result that uses
     /// it can be validated.
     Proposed,
 }
@@ -613,8 +734,9 @@ mod tests {
             recent_severe_low: _,
             present_full_year_dividend: _,
             excluded_years: _,
+            projection_start: _,
         } = JudgmentInputs::empty();
-        assert_eq!(JudgmentInputs::FIELD_NAMES.len(), 10);
+        assert_eq!(JudgmentInputs::FIELD_NAMES.len(), 11);
     }
 
     /// No invented keys: every raisable flag maps onto the pinned `QUALITY_FLAGS` catalog.

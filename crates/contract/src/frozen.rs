@@ -97,4 +97,9 @@ pub struct FrozenVerdict {
     /// its canonical value (« absent » when none).
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
+    /// The start of the EPS projection the verdict used (E01-REQ-27, from `ssg-1.7.0`): a figure of
+    /// the validation. `None` before `ssg-1.7.0` (the trend line was the rule) or when there was
+    /// none. Additive and skipped when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection_start: Option<crate::study::RecordedStart>,
 }

@@ -614,6 +614,8 @@ export type ComparedRow =
 			differs: boolean;
 	  }
 	| { key: 'method'; validated: string; present: string | null; differs: boolean }
+	/** E01-REQ-27 — the start of the earnings projection, validated and present. */
+	| { key: 'start'; validated: StartShown | null; present: StartShown | null; differs: boolean }
 	| {
 			key:
 				| 'price'
@@ -645,7 +647,31 @@ export type AtPrice = {
 	provisional: boolean;
 	/** Why it is provisional: a split waits for a member. */
 	split_waiting: boolean;
+	/** E01-REQ-27 — the start the validation recorded, on the shares of now. */
+	start: StartShown | null;
+	/** The validation recorded no start (before ssg-1.7.0): the trend line, its rule. */
+	start_of_its_rule: boolean;
 };
+/** The starting point of the projections (E01-REQ-23). */
+export type ProjectionStart = 'trailing_twelve_months' | 'latest_fiscal_year' | 'trend_line';
+/** Why the latest fiscal year stands in for the trailing twelve months (E01-REQ-24, 28). */
+export type StartFallback =
+	| { reason: 'no_ttm' | 'ttm_not_positive' | 'no_ttm_sales' }
+	| { reason: 'ttm_other_currency'; ttm: string; statements: string }
+	| { reason: 'ttm_older_than_latest_year'; period_end: string };
+/** The start of a projection, as the server says it (E01-REQ-26), or why there is none. */
+export type StartShown =
+	| {
+			basis: ProjectionStart;
+			value: string | null;
+			year: number;
+			period_end: string | null;
+			fallback: StartFallback | null;
+			/** For the latest fiscal year: the later years left out of the lines, which it skips. */
+			left_out?: number[];
+			none?: undefined;
+	  }
+	| { none: 'no_usable_year' | 'no_line' | 'latest_year_not_positive'; fallback?: StartFallback | null };
 export type Validation = {
 	by: string;
 	at: string;
@@ -673,6 +699,9 @@ export type Figures = {
 			sales: { year: number; value: string } | null;
 			eps: { year: number; value: string } | null;
 		};
+		/** E01-REQ-26, 28 — where each projection starts. Sales in millions. */
+		eps_start: StartShown;
+		sales_start: StartShown;
 	};
 	s2: {
 		rows: { year: number; a: Figure; b: Figure }[];
@@ -752,7 +781,7 @@ export type LineJudgment =
 /** A growth on the semi-log chart, from the line's latest kept year to the horizon: judged, or
  * proposed while the growth is not judged (E03-REQ-84). */
 export type Projection = {
-	from: { year: number; value: string };
+	from: { year: number; value: string; basis: ProjectionStart; period_end: string | null };
 	to: { year: number; value: string };
 	growth: string;
 	proposed: boolean;
@@ -774,7 +803,12 @@ export type Chart = {
 	sales: Projection;
 	eps: Projection;
 };
-export type JudgmentField = DecimalJudgment | 'forecast_low_option' | 'excluded_years' | 'rationale';
+export type JudgmentField =
+	| DecimalJudgment
+	| 'forecast_low_option'
+	| 'excluded_years'
+	| 'projection_start'
+	| 'rationale';
 export type ForecastLowOption = 'a' | 'b' | 'c' | 'd';
 export type Basis = { author: string; at: string; revision: number; method_version: string };
 /** The judgments as typed, exact, with who set each one (E03-REQ-45 to 50). */
@@ -782,6 +816,7 @@ export type JudgmentState = {
 	values: Record<DecimalJudgment, string | null>;
 	option: ForecastLowOption;
 	excluded_years: number[];
+	projection_start: ProjectionStart;
 	rationale: string | null;
 	basis: Partial<Record<JudgmentField, Basis>>;
 };
@@ -850,7 +885,11 @@ export type Study = {
 	notes: Note[];
 };
 /** The judgments that a review of new data asks to confirm or change (E04-REQ-76). */
-export type ReviewJudgment = DecimalJudgment | 'forecast_low_option' | 'excluded_years';
+export type ReviewJudgment =
+	| DecimalJudgment
+	| 'forecast_low_option'
+	| 'excluded_years'
+	| 'projection_start';
 export type ReviewState = {
 	unfinished: boolean;
 	awaiting: ReviewJudgment[];
@@ -956,6 +995,7 @@ export type Entry =
 	| { kind: 'check'; figure: YearlyKind; year: number; checked: boolean }
 	| { kind: 'judgment'; field: DecimalJudgment; value: string | null }
 	| { kind: 'option'; letter: ForecastLowOption }
+	| { kind: 'start'; basis: ProjectionStart }
 	| { kind: 'excluded'; year: number; excluded: boolean }
 	| { kind: 'rationale'; text: string }
 	| { kind: 'price'; value: string }

@@ -102,6 +102,10 @@
 	{#if study.validation}
 		<p class="mt-1" data-state={study.state}>{stateText(study)}</p>
 	{/if}
+	<!-- E01-REQ-27, Q-C — a validation made before ssg-1.7.0 is read from the trend line. -->
+	{#if atPrice?.start_of_its_rule}
+		<p class="mt-1 text-muted" data-start-rule>{t('study-start-of-its-rule')}</p>
+	{/if}
 	{#if atPrice && changed}
 		<p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1" data-at-price>
 			<span data-at-price-text>{atPriceText}</span>

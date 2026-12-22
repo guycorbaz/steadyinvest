@@ -33,7 +33,10 @@ use steadyinvest_core::normalize::{
     self, CanonicalFinancials, CanonicalYear, Finding, NormalizeError, RawAmount, RawFinancials,
     RawYear, YearUsability,
 };
-use steadyinvest_core::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
+use steadyinvest_core::ssg::{
+    ForecastLowOption, JudgmentInputs, MarketObservations, ProjectionStart, StartFallback,
+    StartPoint, TtmForStart,
+};
 use steadyinvest_core::verdict::{GateState, InputGates, StudySnapshot, YearGates};
 
 // ── contract → core mapping (pure, unit-tested, no I/O) ──
@@ -101,6 +104,83 @@ pub fn to_forecast_low_option(option: CForecastLowOption) -> ForecastLowOption {
     }
 }
 
+/// The contract's starting point → the engine's, by name.
+pub fn to_projection_start(start: steadyinvest_contract::ProjectionStart) -> ProjectionStart {
+    use steadyinvest_contract::ProjectionStart as C;
+    match start {
+        C::TrailingTwelveMonths => ProjectionStart::TrailingTwelveMonths,
+        C::LatestFiscalYear => ProjectionStart::LatestFiscalYear,
+        C::TrendLine => ProjectionStart::TrendLine,
+    }
+}
+
+/// The engine's starting point → the contract's, by name.
+pub fn from_projection_start(start: ProjectionStart) -> steadyinvest_contract::ProjectionStart {
+    use steadyinvest_contract::ProjectionStart as C;
+    match start {
+        ProjectionStart::TrailingTwelveMonths => C::TrailingTwelveMonths,
+        ProjectionStart::LatestFiscalYear => C::LatestFiscalYear,
+        ProjectionStart::TrendLine => C::TrendLine,
+    }
+}
+
+/// The engine's fallback → the contract's.
+pub fn from_fallback(f: &StartFallback) -> steadyinvest_contract::StartFallback {
+    use steadyinvest_contract::StartFallback as C;
+    match f {
+        StartFallback::NoTtm => C::NoTtm,
+        StartFallback::TtmNotPositive => C::TtmNotPositive,
+        StartFallback::TtmOtherCurrency { ttm, statements } => C::TtmOtherCurrency {
+            ttm: ttm.clone(),
+            statements: statements.clone(),
+        },
+        StartFallback::TtmOlderThanLatestYear { period_end } => C::TtmOlderThanLatestYear {
+            period_end: period_end.clone(),
+        },
+        StartFallback::NoTtmSales => C::NoTtmSales,
+    }
+}
+
+fn to_fallback(f: &steadyinvest_contract::StartFallback) -> StartFallback {
+    use steadyinvest_contract::StartFallback as C;
+    match f {
+        C::NoTtm => StartFallback::NoTtm,
+        C::TtmNotPositive => StartFallback::TtmNotPositive,
+        C::TtmOtherCurrency { ttm, statements } => StartFallback::TtmOtherCurrency {
+            ttm: ttm.clone(),
+            statements: statements.clone(),
+        },
+        C::TtmOlderThanLatestYear { period_end } => StartFallback::TtmOlderThanLatestYear {
+            period_end: period_end.clone(),
+        },
+        C::NoTtmSales => StartFallback::NoTtmSales,
+    }
+}
+
+/// The engine's start → the shape a validation records (E01-REQ-27).
+pub fn recorded_start(start: &StartPoint) -> steadyinvest_contract::RecordedStart {
+    steadyinvest_contract::RecordedStart {
+        basis: from_projection_start(start.basis),
+        value: Money::from(start.value),
+        year: start.year,
+        period_end: start.period_end.clone(),
+        fallback: start.fallback.as_ref().map(from_fallback),
+        left_out: start.left_out.clone(),
+    }
+}
+
+/// A recorded start → the engine's.
+pub fn to_start_point(start: &steadyinvest_contract::RecordedStart) -> StartPoint {
+    StartPoint {
+        basis: to_projection_start(start.basis),
+        value: start.value.as_decimal(),
+        year: start.year,
+        period_end: start.period_end.clone(),
+        fallback: start.fallback.as_ref().map(to_fallback),
+        left_out: start.left_out.clone(),
+    }
+}
+
 /// `contract::Judgment` → [`JudgmentInputs`]: each `Option<Money>` → `Option<Decimal>`; the option
 /// enum glued by name.
 pub fn to_judgment_inputs(judgment: &Judgment) -> JudgmentInputs {
@@ -115,6 +195,7 @@ pub fn to_judgment_inputs(judgment: &Judgment) -> JudgmentInputs {
         recent_severe_low: money_dec(judgment.recent_severe_low),
         present_full_year_dividend: money_dec(judgment.present_full_year_dividend),
         excluded_years: judgment.excluded_years.clone(),
+        projection_start: to_projection_start(judgment.projection_start),
     }
 }
 
@@ -141,7 +222,61 @@ pub fn to_observations(study: &Study, facts: &MarketFacts) -> MarketObservations
             .as_ref()
             .filter(|t| t.currency == study.native_currency)
             .map(|t| t.value.as_decimal()),
+        ttm_start: ttm_for_start(study, facts),
+        recorded_start: study.recorded_start.as_ref().map(to_start_point),
         ..MarketObservations::empty()
+    }
+}
+
+/// The trailing twelve months as the start of the projections (E01-REQ-22, 24): in the currency
+/// of the statements (the EPS line's), and not ending before the latest fiscal year — compared by
+/// month when the month that ends the fiscal year is known, by year otherwise, so that a doubt
+/// never discards them.
+pub fn ttm_for_start(study: &Study, facts: &MarketFacts) -> TtmForStart {
+    let Some(t) = facts.trailing_eps.as_ref() else {
+        return TtmForStart::Absent;
+    };
+    let statements = study
+        .statement_currency
+        .as_deref()
+        .unwrap_or(&study.native_currency);
+    if t.currency != statements {
+        return TtmForStart::OtherCurrency {
+            ttm: t.currency.clone(),
+            statements: statements.to_string(),
+        };
+    }
+    // The latest usable year, as the engine counts it: the four load-bearing figures present.
+    let latest = study
+        .years
+        .iter()
+        .filter(|y| {
+            [&y.sales, &y.eps, &y.high_price, &y.low_price]
+                .iter()
+                .all(|c| c.value.is_some())
+        })
+        .map(|y| y.year)
+        .max();
+    if let Some(year) = latest {
+        let end = t.period_end.as_str();
+        let older = match study.fiscal_year_end_month {
+            Some(month) => end
+                .get(..7)
+                .is_some_and(|m| m < format!("{year:04}-{month:02}").as_str()),
+            None => end
+                .get(..4)
+                .and_then(|y| y.parse::<i32>().ok())
+                .is_some_and(|y| y < year),
+        };
+        if older {
+            return TtmForStart::OlderThanLatestYear {
+                period_end: t.period_end.clone(),
+            };
+        }
+    }
+    TtmForStart::Usable {
+        value: t.value.as_decimal(),
+        period_end: Some(t.period_end.clone()),
     }
 }
 
@@ -392,6 +527,13 @@ pub fn verdict_record(
             forecast_high: money(z.forecast_high),
         }),
         inputs: frozen_inputs(study, facts, &frame.series),
+        // E01-REQ-27 — the start of a derived high EPS; a typed one starts from nothing.
+        projection_start: study
+            .judgment
+            .estimated_high_eps
+            .is_none()
+            .then(|| out.growth.eps_start.as_ref().ok().map(recorded_start))
+            .flatten(),
     }
 }
 
@@ -438,6 +580,10 @@ pub fn frozen_inputs(
     map.insert(
         "j.forecast_low_option".to_string(),
         steadyinvest_contract::option_name(study.judgment.forecast_low_option).to_string(),
+    );
+    map.insert(
+        "j.projection_start".to_string(),
+        j.projection_start.as_str().to_string(),
     );
     let excluded: std::collections::BTreeSet<i32> = j.excluded_years.iter().copied().collect();
     map.insert(
@@ -511,6 +657,7 @@ pub(crate) mod tests {
             forecast_low_option: CForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
             present_full_year_dividend: Some(money_of("2")),
+            projection_start: Default::default(),
         };
         let mut s = Study::new(
             Uuid::from_u128(0x5_6),
@@ -569,6 +716,68 @@ pub(crate) mod tests {
         }
     }
 
+    fn ttm_ending(end: &str) -> MarketFacts {
+        let mut t = trailing_eps("6", "CHF");
+        t.period_end = end.to_string();
+        MarketFacts {
+            trailing_eps: Some(t),
+            ..full_facts()
+        }
+    }
+
+    /// E01-REQ-24 — the trailing twelve months start the projection unless they end before the
+    /// latest fiscal year (2025 here): by month when the closing month is known, by year otherwise.
+    #[test]
+    fn the_trailing_twelve_months_serve_unless_older_than_the_latest_year() {
+        use steadyinvest_core::ssg::TtmForStart;
+        let usable = |t: TtmForStart| matches!(t, TtmForStart::Usable { .. });
+        let older = |t: TtmForStart| matches!(t, TtmForStart::OlderThanLatestYear { .. });
+        let mut study = full_study();
+        // Closing in December: a period to December 2025 ends with the year, one to September
+        // 2025 before it.
+        study.fiscal_year_end_month = Some(12);
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2025-12-31"))));
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2026-03-31"))));
+        assert!(older(ttm_for_start(&study, &ttm_ending("2025-09-30"))));
+        // Closing in January (fiscal 2025 ends in January 2025): January 2025 is the same month.
+        study.fiscal_year_end_month = Some(1);
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2025-01-31"))));
+        assert!(older(ttm_for_start(&study, &ttm_ending("2024-10-31"))));
+        // Month unknown: by year, so a doubt never discards them.
+        study.fiscal_year_end_month = None;
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2025-03-31"))));
+        assert!(older(ttm_for_start(&study, &ttm_ending("2024-12-31"))));
+        // Another currency than the statements, and none at all.
+        let mut usd = ttm_ending("2025-12-31");
+        usd.trailing_eps.as_mut().unwrap().currency = "USD".to_string();
+        assert!(matches!(
+            ttm_for_start(&study, &usd),
+            TtmForStart::OtherCurrency { .. }
+        ));
+        assert_eq!(ttm_for_start(&study, &full_facts()), TtmForStart::Absent);
+    }
+
+    /// Second review of #365 — a validation records the start of a derived high EPS only.
+    #[test]
+    fn only_a_derived_high_eps_records_its_start() {
+        let now = Timestamp("2026-09-30T10:00:00Z".to_string());
+        let typed = full_study();
+        let facts = full_facts();
+        let frame = build_frame(&typed, &facts).unwrap();
+        assert_eq!(
+            verdict_record(&typed, &facts, &frame, &now).projection_start,
+            None
+        );
+        let mut derived = full_study();
+        derived.judgment.estimated_high_eps = None;
+        derived.judgment.projected_eps_growth_pct = Some(money_of("10"));
+        let frame = build_frame(&derived, &facts).unwrap();
+        let start = verdict_record(&derived, &facts, &frame, &now).projection_start;
+        let start = start.expect("the start of the derived estimate");
+        assert_eq!(start.value, money_of("5"));
+        assert_eq!(start.year, 2025);
+    }
+
     // Story 8.8 — only a Full verdict freezes; the result carries the engine's own hash and method,
     // and its inputs name exactly what the digest covers.
     #[test]
@@ -590,7 +799,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             frozen.inputs.len(),
-            5 * 7 + 10 + 6,
+            5 * 7 + 11 + 6,
             "every year field, every judgment input, every observation"
         );
         // Deterministic: the same study freezes to the same value.
@@ -717,8 +926,19 @@ pub(crate) mod tests {
         // The price itself still places the security in its zone.
         assert!(snap.outputs().risk_reward.present_price_zone.is_some());
         assert_eq!(
-            snap, without,
+            snap.outputs().risk_reward,
+            without.outputs().risk_reward,
             "unknown, exactly like an absent trailing EPS"
+        );
+        assert_eq!(snap.outputs().valuation, without.outputs().valuation);
+        // E01-REQ-24 — nor does it start the projection: the latest fiscal year, and why.
+        let start = snap.outputs().growth.eps_start.as_ref().unwrap();
+        assert_eq!(
+            start.fallback,
+            Some(steadyinvest_core::ssg::StartFallback::TtmOtherCurrency {
+                ttm: "USD".to_string(),
+                statements: "CHF".to_string()
+            })
         );
     }
 

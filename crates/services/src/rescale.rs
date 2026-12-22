@@ -277,6 +277,22 @@ pub fn verdict_through(verdict: &FrozenVerdict, steps: &[&SplitStep]) -> Option<
             }
         }
     }
+    if let Some(start) = out.projection_start.as_ref() {
+        out.projection_start = Some(start_through(start, steps)?);
+    }
+    Some(out)
+}
+
+/// PURE (E01-REQ-27): the start a validation recorded, on the shares of now — each step after the
+/// validation rescales its value, as the validation's other per-share figures.
+pub fn start_through(
+    start: &steadyinvest_contract::RecordedStart,
+    steps: &[&SplitStep],
+) -> Option<steadyinvest_contract::RecordedStart> {
+    let mut out = start.clone();
+    for step in steps {
+        out.value = Money::from(rescale(out.value.as_decimal(), step.factor)?);
+    }
     Some(out)
 }
 
@@ -415,6 +431,36 @@ mod tests {
         assert_eq!(after.inputs["j.recent_severe_low"], "absent");
         assert_eq!(after.upside_downside, verdict.upside_downside);
         assert_eq!(after.present_zone, verdict.present_zone);
+    }
+
+    /// E01-REQ-27 — the start a validation recorded reads on the shares of now: 1.74 before a
+    /// 2-for-1 split is 0.87 after it, with its basis and period.
+    #[test]
+    fn a_recorded_start_reads_on_the_new_shares() {
+        let verdict: FrozenVerdict = serde_json::from_str(
+            r#"{"frozen_at":"2026-01-05T10:00:00Z","method_version":"ssg-1.7.0",
+            "inputs_hash":"x","quality_value_candidate":true,"present_zone":"low",
+            "ud_at_or_above_target":"met","relative_value_below_ceiling":"met",
+            "present_price_in_low_zone":"met","appreciation_at_or_above_double":"met",
+            "upside_downside":{"state":"ratio","value":"3.5"},"relative_value_pct":"80",
+            "inputs":{},"projection_start":{"basis":"trailing_twelve_months","value":"1.74",
+            "year":2025,"period_end":"2026-03-31"}}"#,
+        )
+        .unwrap();
+        let step = SplitStep {
+            number: 9,
+            factor: by("2", "1"),
+            swaps: HashMap::new(),
+        };
+        let after = verdict_through(&verdict, &[&step]).unwrap();
+        let start = after.projection_start.unwrap();
+        assert_eq!(start.value, Money::from(d("0.87")));
+        assert_eq!(
+            start.basis,
+            steadyinvest_contract::ProjectionStart::TrailingTwelveMonths
+        );
+        assert_eq!(start.period_end.as_deref(), Some("2026-03-31"));
+        assert_eq!(start.year, 2025);
     }
 
     /// Review of #335 — a trailing EPS taken before or on the split day is divided; one taken

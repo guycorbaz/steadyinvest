@@ -41,7 +41,7 @@ pub(crate) const DECIMAL_JUDGMENTS: [&str; 8] = [
     "present_full_year_dividend",
 ];
 /// Every judgment that has a basis (E03-REQ-50).
-const JUDGMENTS: [&str; 11] = [
+const JUDGMENTS: [&str; 12] = [
     "judged_avg_high_pe",
     "judged_avg_low_pe",
     "estimated_high_eps",
@@ -52,6 +52,7 @@ const JUDGMENTS: [&str; 11] = [
     "present_full_year_dividend",
     "forecast_low_option",
     "excluded_years",
+    "projection_start",
     "rationale",
 ];
 const YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;
@@ -88,6 +89,9 @@ pub enum Entry {
     },
     /// The forecast-low option, `a` to `d` (E03-REQ-46).
     Option { letter: String },
+    /// The starting point of the projections (E01-REQ-23): `trailing_twelve_months`,
+    /// `latest_fiscal_year` or `trend_line`.
+    Start { basis: String },
     /// A year left out of the lines, or taken back (E03-REQ-47).
     Excluded { year: i32, excluded: bool },
     /// The rationale (E03-REQ-48).
@@ -278,6 +282,17 @@ fn option_of(letter: &str) -> Option<ForecastLowOption> {
         "b" => Some(ForecastLowOption::AvgLowPriceLast5y),
         "c" => Some(ForecastLowOption::RecentSevereLow),
         "d" => Some(ForecastLowOption::DividendSupported),
+        _ => None,
+    }
+}
+
+/// The starting point of a name (E01-REQ-23).
+fn start_of(name: &str) -> Option<steadyinvest_contract::ProjectionStart> {
+    use steadyinvest_contract::ProjectionStart as P;
+    match name {
+        "trailing_twelve_months" => Some(P::TrailingTwelveMonths),
+        "latest_fiscal_year" => Some(P::LatestFiscalYear),
+        "trend_line" => Some(P::TrendLine),
         _ => None,
     }
 }
@@ -855,6 +870,15 @@ impl Services {
                 judgment.ai_placed.forecast_low_option = None;
                 judged = Some("forecast_low_option");
                 "forecast_low_option".to_string()
+            }
+            Entry::Start { basis } => {
+                let start = start_of(basis).ok_or(Refusal::InvalidEntry)?;
+                if judgment.projection_start == start {
+                    return Ok(None);
+                }
+                judgment.projection_start = start;
+                judged = Some("projection_start");
+                "projection_start".to_string()
             }
             Entry::Excluded { year, excluded } => {
                 if !YEARS.contains(year) {

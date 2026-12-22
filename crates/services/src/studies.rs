@@ -80,6 +80,12 @@ pub struct AtPrice {
     pub provisional: bool,
     /// A split of the security waits for a member: said as the reason, beside a stale price.
     pub split_waiting: bool,
+    /// The start of the EPS projection the reading used: the one the validation recorded, on the
+    /// shares of now (E01-REQ-27); `None` when there was none.
+    pub start: Option<steadyinvest_contract::RecordedStart>,
+    /// The validation recorded no start (before `ssg-1.7.0`): the reading starts from the trend
+    /// line, the rule it was validated under, and says so (Q-C).
+    pub start_of_its_rule: bool,
 }
 
 /// PURE (E03-REQ-186): `price` in the range of `zones`, in percent of the range from its low; `None`
@@ -98,6 +104,23 @@ pub fn range_pct(zones: &steadyinvest_core::ssg::ZoneBounds, price: Decimal) -> 
 /// pinned facts, through each split revision after the validation (`steps`, every split revision
 /// of the study, oldest first), calculated by the engine as the study page calculates its own
 /// verdict. `waiting`: a split of the security awaits a member.
+/// PURE (Q-C): whether a validation of `method_version` came before the validations recorded their
+/// start (`ssg-1.7.0`). An unreadable version counts as earlier.
+fn before_recorded_starts(method_version: &str) -> bool {
+    let numbers: Option<Vec<u32>> = method_version
+        .strip_prefix("ssg-")
+        .map(|v| {
+            v.split('.')
+                .map(|n| n.parse().ok())
+                .collect::<Option<Vec<u32>>>()
+        })
+        .unwrap_or(None);
+    match numbers.as_deref() {
+        Some([major, minor, ..]) => (*major, *minor) < (1, 7),
+        _ => true,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn validated_at_price(
     stored: &StoredStudy,
@@ -116,14 +139,42 @@ pub(crate) fn validated_at_price(
         .collect();
     let judgment: Judgment = serde_json::from_str(&validation.judgment)
         .map_err(|e| Refusal::Internal(format!("judgments of a validation: {e}")))?;
-    let judgment = crate::rescale::judgment_through(&judgment, &since)
+    let mut judgment = crate::rescale::judgment_through(&judgment, &since)
         .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?;
+    // E01-REQ-27 — the start the validation recorded, on the shares of now: a new trailing twelve
+    // months never moves a validated range. Without one (before ssg-1.7.0) the trend line, the
+    // rule it was validated under (Q-C).
+    let verdict: FrozenVerdict = serde_json::from_str(&validation.verdict)
+        .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
+    let start = match verdict.projection_start {
+        Some(start) => Some(
+            crate::rescale::start_through(&start, &since)
+                .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?,
+        ),
+        None => None,
+    };
+    // Only a validation of an earlier method: one of ssg-1.7.0 without a start (a typed high EPS,
+    // no usable start) keeps its own rule.
+    let start_of_its_rule = start.is_none() && before_recorded_starts(&verdict.method_version);
+    if start_of_its_rule {
+        judgment.projection_start = steadyinvest_contract::ProjectionStart::TrendLine;
+    }
     let mut at = stored.clone();
     crate::rescale::pins_in_use(&mut at, &validation.facts, &since)
         .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?;
     let years = years(&at);
-    let figures =
-        price.and_then(|p| figures(&at, &judgment, &years, Some(p), trailing, price_stale, now));
+    let figures = price.and_then(|p| {
+        figures_from(
+            &at,
+            &judgment,
+            &years,
+            Some(p),
+            trailing,
+            price_stale,
+            now,
+            start.as_ref(),
+        )
+    });
     let (position, ratio, total_return, range) = match (&figures, price) {
         (Some(f), Some(p)) => {
             let r = &f.outputs.risk_reward;
@@ -149,6 +200,8 @@ pub(crate) fn validated_at_price(
         range_pct: range,
         provisional: price_stale || waiting,
         split_waiting: waiting,
+        start,
+        start_of_its_rule,
     })
 }
 
@@ -350,6 +403,7 @@ fn empty_judgment() -> Judgment {
         present_full_year_dividend: None,
         ai_placed: Default::default(),
         excluded_years: Vec::new(),
+        projection_start: Default::default(),
     }
 }
 
@@ -571,6 +625,10 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
     );
     study.company_name = stored.company_name.clone();
     study.rationale = stored.revision.rationale.clone();
+    // E01-REQ-24 — the trailing twelve months start the projection in the statements' currency,
+    // and not before the latest fiscal year ends.
+    study.statement_currency = stored.statement_currency.clone();
+    study.fiscal_year_end_month = fiscal_year_end_month(stored);
     study.years = years
         .iter()
         .map(|y| YearData {
@@ -585,6 +643,46 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
         })
         .collect();
     study
+}
+
+/// The month the fiscal year ends, read on the interim periods the provider placed in fiscal years.
+/// `None` without one.
+fn fiscal_year_end_month(stored: &StoredStudy) -> Option<u8> {
+    let periods: Vec<_> = stored
+        .interims
+        .iter()
+        .map(|i| (i.fiscal_year, i.start, i.end))
+        .collect();
+    year_end_month(&periods)
+}
+
+/// PURE (E01-REQ-24): the month that ends the latest fiscal year the interim periods name, from
+/// `(fiscal year, start, end)`. The day before the first later period starts, when one is stored:
+/// a filer that publishes no fourth-quarter interim (its annual report covers it) is not read as
+/// ending its year with its third quarter. Otherwise twelve months after the year's first period
+/// starts; otherwise the end of its latest period.
+pub(crate) fn year_end_month(
+    periods: &[(Option<i32>, jiff::civil::Date, jiff::civil::Date)],
+) -> Option<u8> {
+    let year = periods.iter().filter_map(|p| p.0).max()?;
+    let of_year: Vec<_> = periods.iter().filter(|p| p.0 == Some(year)).collect();
+    let last_end = of_year.iter().map(|p| p.2).max()?;
+    let first_start = of_year.iter().map(|p| p.1).min()?;
+    let next_start = periods
+        .iter()
+        .filter(|p| p.0.is_none_or(|y| y > year) && p.1 > last_end)
+        .map(|p| p.1)
+        .min();
+    let end = match next_start {
+        Some(start) => start.yesterday().ok()?,
+        None => first_start
+            .checked_add(jiff::Span::new().months(12))
+            .ok()
+            .and_then(|d| d.yesterday().ok())
+            .filter(|d| *d >= last_end)
+            .unwrap_or(last_end),
+    };
+    u8::try_from(end.month()).ok()
 }
 
 /// The latest price and trailing earnings, described (AD-2: beside the judgments, never in them).
@@ -646,7 +744,33 @@ pub fn figures(
     price_stale: bool,
     now: jiff::Timestamp,
 ) -> Option<Figures> {
-    let study = engine_study(stored, judgment, years);
+    figures_from(
+        stored,
+        judgment,
+        years,
+        price,
+        trailing,
+        price_stale,
+        now,
+        None,
+    )
+}
+
+/// [`figures`], the EPS projection starting from `start` when a validation recorded one
+/// (E01-REQ-27).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn figures_from(
+    stored: &StoredStudy,
+    judgment: &Judgment,
+    years: &[YearView],
+    price: Option<&Fact>,
+    trailing: Option<&Fact>,
+    price_stale: bool,
+    now: jiff::Timestamp,
+    start: Option<&steadyinvest_contract::RecordedStart>,
+) -> Option<Figures> {
+    let mut study = engine_study(stored, judgment, years);
+    study.recorded_start = start.cloned();
     let facts = market_facts(price, trailing, price_stale);
     match steadyinvest_report::form::build_frame(&study, &facts) {
         Ok(frame) => {
@@ -1144,6 +1268,65 @@ impl Services {
 
 #[cfg(test)]
 mod tests {
+    fn period(
+        year: Option<i32>,
+        start: &str,
+        end: &str,
+    ) -> (Option<i32>, jiff::civil::Date, jiff::civil::Date) {
+        (year, start.parse().unwrap(), end.parse().unwrap())
+    }
+
+    /// E01-REQ-24 — the month that ends the fiscal year, without a fourth-quarter interim.
+    #[test]
+    fn the_fiscal_year_ends_where_the_next_one_starts() {
+        use super::year_end_month;
+        // A US filer: three quarters of 2025, no Q4 interim, then Q1 2026 after the last
+        // published year.
+        let us = [
+            period(Some(2025), "2025-01-01", "2025-03-31"),
+            period(Some(2025), "2025-04-01", "2025-06-30"),
+            period(Some(2025), "2025-07-01", "2025-09-30"),
+            period(None, "2026-01-01", "2026-03-31"),
+        ];
+        assert_eq!(year_end_month(&us), Some(12));
+        // Without a later period: twelve months after the year's first period.
+        assert_eq!(year_end_month(&us[..3]), Some(12));
+        // A fiscal year ending in January (a retailer): Q1 from February.
+        let retail = [
+            period(Some(2025), "2024-02-01", "2024-04-30"),
+            period(Some(2025), "2024-05-01", "2024-07-31"),
+            period(Some(2025), "2024-08-01", "2024-10-31"),
+            period(Some(2025), "2024-11-01", "2025-01-31"),
+        ];
+        assert_eq!(year_end_month(&retail), Some(1));
+        // Half-years to June.
+        let halves = [
+            period(Some(2025), "2024-07-01", "2024-12-31"),
+            period(Some(2025), "2025-01-01", "2025-06-30"),
+            period(None, "2025-07-01", "2025-12-31"),
+        ];
+        assert_eq!(year_end_month(&halves), Some(6));
+        // One period alone, its year's first: twelve months on.
+        assert_eq!(
+            year_end_month(&[period(Some(2025), "2025-04-01", "2025-06-30")]),
+            Some(3)
+        );
+        assert_eq!(
+            year_end_month(&[period(None, "2026-01-01", "2026-03-31")]),
+            None
+        );
+    }
+
+    #[test]
+    fn only_a_validation_before_ssg_1_7_0_reads_from_the_trend_line_of_its_rule() {
+        assert!(super::before_recorded_starts("ssg-1.6.0"));
+        assert!(super::before_recorded_starts("ssg-1.3.2"));
+        assert!(super::before_recorded_starts("unknown"));
+        assert!(!super::before_recorded_starts("ssg-1.7.0"));
+        assert!(!super::before_recorded_starts("ssg-1.10.0"));
+        assert!(!super::before_recorded_starts("ssg-2.0.0"));
+    }
+
     use super::*;
     use jiff::civil::date;
 

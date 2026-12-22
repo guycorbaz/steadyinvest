@@ -5,7 +5,10 @@
 //! reuses them ("the judgment value can also be set numerically — same `core` function").
 
 use super::trend::{NoTrendLine, TrendLine};
-use super::types::{EstimateSource, GrowthOutputs, JudgmentInputs, MarketObservations};
+use super::types::{
+    EstimateSource, GrowthOutputs, JudgmentInputs, MarketObservations, NoStart, ProjectionStart,
+    StartFallback, StartPoint, TtmForStart,
+};
 use crate::method::FORECAST_HORIZON_YEARS;
 use crate::normalize::{CanonicalFinancials, CanonicalYear, YearUsability};
 use rust_decimal::{Decimal, MathematicalOps};
@@ -80,18 +83,128 @@ fn line_of(
     TrendLine::fit(&points, &judgment.excluded_years)
 }
 
-/// The EPS `ahead` years after the latest usable year, at `growth_pct` a year from the line's value
-/// in its latest kept year. When the latest usable year is excluded, the growth also covers the
-/// years between the two: the horizon does not move.
-pub(super) fn projected_eps(
+/// The latest fiscal year's figure as a start: absent, zero or below gives no start (E01-REQ-24).
+fn fiscal_start(
     financials: &CanonicalFinancials,
-    line: &TrendLine,
-    growth_pct: Decimal,
-    ahead: u32,
-) -> Option<Decimal> {
-    let start = line.last_year();
-    let skipped = u32::try_from(latest_usable(financials)?.year - start).ok()?;
-    project(line.value_in(start)?, growth_pct, skipped + ahead)
+    judgment: &JudgmentInputs,
+    field: impl Fn(&CanonicalYear) -> Option<Decimal>,
+    fallback: Option<StartFallback>,
+) -> Result<StartPoint, NoStart> {
+    // The latest usable year the member did not leave out of the lines (second review of #365):
+    // a year left out of the line is left out of its start too, and the start says which.
+    let usable = || {
+        financials
+            .years
+            .iter()
+            .rev()
+            .filter(|y| matches!(y.usability, YearUsability::Usable))
+    };
+    let year = usable()
+        .find(|y| !judgment.excluded_years.contains(&y.year))
+        .ok_or(NoStart::NoUsableYear)?;
+    let mut left_out: Vec<i32> = usable()
+        .take_while(|y| y.year != year.year)
+        .map(|y| y.year)
+        .collect();
+    left_out.reverse();
+    match field(year) {
+        Some(value) if value > Decimal::ZERO => Ok(StartPoint {
+            basis: ProjectionStart::LatestFiscalYear,
+            value,
+            year: year.year,
+            period_end: None,
+            fallback,
+            left_out,
+        }),
+        _ => Err(NoStart::LatestYearNotPositive { fallback }),
+    }
+}
+
+/// The trend line's value in its latest kept year, as a start (the rule before `ssg-1.7.0`).
+fn line_start(line: Option<&TrendLine>) -> Result<StartPoint, NoStart> {
+    let line = line.ok_or(NoStart::NoLine)?;
+    let year = line.last_year();
+    Ok(StartPoint {
+        basis: ProjectionStart::TrendLine,
+        value: line.value_in(year).ok_or(NoStart::NoLine)?,
+        year,
+        period_end: None,
+        fallback: None,
+        left_out: Vec::new(),
+    })
+}
+
+/// The start of the EPS projection (§1, E01-REQ-22 to 24): the option a member chose — the
+/// trailing twelve months by default —, the latest fiscal year when the trailing twelve months
+/// cannot serve, with the reason; a start a validation recorded wins (E01-REQ-27).
+pub(super) fn eps_start(
+    financials: &CanonicalFinancials,
+    judgment: &JudgmentInputs,
+    observations: &MarketObservations,
+    line: Option<&TrendLine>,
+) -> Result<StartPoint, NoStart> {
+    if let Some(recorded) = &observations.recorded_start {
+        return Ok(recorded.clone());
+    }
+    let latest = latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
+    match judgment.projection_start {
+        ProjectionStart::TrendLine => line_start(line),
+        ProjectionStart::LatestFiscalYear => fiscal_start(financials, judgment, |y| y.eps, None),
+        ProjectionStart::TrailingTwelveMonths => {
+            let fallback = match &observations.ttm_start {
+                TtmForStart::Usable { value, period_end } if *value > Decimal::ZERO => {
+                    return Ok(StartPoint {
+                        basis: ProjectionStart::TrailingTwelveMonths,
+                        value: *value,
+                        year: latest.year,
+                        period_end: period_end.clone(),
+                        fallback: None,
+                        left_out: Vec::new(),
+                    });
+                }
+                TtmForStart::Usable { .. } => StartFallback::TtmNotPositive,
+                TtmForStart::Absent => StartFallback::NoTtm,
+                TtmForStart::OtherCurrency { ttm, statements } => StartFallback::TtmOtherCurrency {
+                    ttm: ttm.clone(),
+                    statements: statements.clone(),
+                },
+                TtmForStart::OlderThanLatestYear { period_end } => {
+                    StartFallback::TtmOlderThanLatestYear {
+                        period_end: period_end.clone(),
+                    }
+                }
+            };
+            fiscal_start(financials, judgment, |y| y.eps, Some(fallback))
+        }
+    }
+}
+
+/// The start of the sales projection (E01-REQ-28): the same option; for the trailing twelve
+/// months, which steadyinvest does not store for sales, the latest fiscal year's sales, said so.
+pub(super) fn sales_start(
+    financials: &CanonicalFinancials,
+    judgment: &JudgmentInputs,
+    line: Option<&TrendLine>,
+) -> Result<StartPoint, NoStart> {
+    latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
+    match judgment.projection_start {
+        ProjectionStart::TrendLine => line_start(line),
+        ProjectionStart::LatestFiscalYear => fiscal_start(financials, judgment, |y| y.sales, None),
+        ProjectionStart::TrailingTwelveMonths => fiscal_start(
+            financials,
+            judgment,
+            |y| y.sales,
+            Some(StartFallback::NoTtmSales),
+        ),
+    }
+}
+
+/// The value `horizon` reaches from `start` at `growth_pct` a year: the exponent is the years
+/// between the start's year and the horizon — five from the trailing twelve months or the latest
+/// fiscal year, five and the left-out latest years from the trend line (INV-5: integer powers).
+pub fn projected_from(start: &StartPoint, growth_pct: Decimal, horizon: i32) -> Option<Decimal> {
+    let years = u32::try_from(horizon.checked_sub(start.year)?).ok()?;
+    project(start.value, growth_pct, years)
 }
 
 pub(super) fn compute(
@@ -103,19 +216,32 @@ pub(super) fn compute(
     let eps_line = line_of(financials, judgment, |y| y.eps);
     let line = eps_line.as_ref().ok();
     let latest = latest_usable(financials);
+    let eps_start = eps_start(financials, judgment, observations, line);
+    let sales_start = sales_start(financials, judgment, sales_line.as_ref().ok());
 
-    // A member's value wins; else the line grows at the judged rate; else it is extended as it is,
-    // and the result is only a proposal. Low EPS is direct-only: it stays a member's judgment.
+    // A member's value wins; else the start grows at the judged rate; else at the line's, and the
+    // result is only a proposal. Without a line nothing is projected, even at a judged growth and
+    // from the trailing twelve months (E01-REQ-12 is kept). Low EPS is direct-only: it stays a
+    // member's judgment.
     let derived = || {
         let line = line?;
+        let horizon = latest?.year.checked_add(FORECAST_HORIZON_YEARS as i32)?;
+        let start = eps_start.as_ref().ok()?;
         match judgment.projected_eps_growth_pct {
             Some(growth) => Some((
-                projected_eps(financials, line, growth, FORECAST_HORIZON_YEARS)?,
+                projected_from(start, growth, horizon)?,
                 EstimateSource::JudgedGrowth,
             )),
             None => {
-                let horizon = latest?.year.checked_add(FORECAST_HORIZON_YEARS as i32)?;
-                Some((line.value_in(horizon)?, EstimateSource::Proposed))
+                let value = if start.basis == ProjectionStart::TrendLine
+                    && observations.recorded_start.is_none()
+                {
+                    // The line extended, exactly as before `ssg-1.7.0`.
+                    line.value_in(horizon)?
+                } else {
+                    projected_from(start, line.growth_pct, horizon)?
+                };
+                Some((value, EstimateSource::Proposed))
             }
         }
     };
@@ -141,6 +267,8 @@ pub(super) fn compute(
         estimated_low_eps: judgment.estimated_low_eps,
         sales_line,
         eps_line,
+        eps_start,
+        sales_start,
     }
 }
 

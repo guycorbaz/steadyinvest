@@ -26,7 +26,7 @@ Authority for this initiative. Where a study report differs, this file wins.
 - Zones are 25 % / 50 % / 25 % of the forecast range (SSG Handbook, p. 51), not the thirds of the 1996 paper form. The form stays the reference for layout.
 - A price below the forecast low means "forecast to review". It no longer counts as favourable. This reverses decision H of 2026-10-01 (Handbook, p. 52).
 - A price above the forecast high raises a signal.
-- Projections extend the trend line of past earnings, drawn on the logarithmic chart so that it aligns with the earlier values. They start neither from the last fiscal year alone nor from the last twelve months.
+- Projections extend the trend line of past earnings, drawn on the logarithmic chart so that it aligns with the earlier values. They start neither from the last fiscal year alone nor from the last twelve months. *(Replaced on 2026-12-22, decision 1 below: the trailing twelve months by default, ssg-1.7.0.)*
 - steadyinvest proposes a default projection, calculated by least squares on the logarithms of past earnings.
 - The fit uses at most the last ten years, or all available years when there are fewer.
 - A warning, never a block, appears when the proposed growth exceeds 20 % a year or when earnings are too irregular for the line. Too irregular means a typical spread above 25 % around the line (2026-12-17).

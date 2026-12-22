@@ -63,6 +63,7 @@ fn study() -> Study {
         present_full_year_dividend: None,
         ai_placed: AiPlaced::default(),
         excluded_years: Vec::new(),
+        projection_start: Default::default(),
     };
     let mut s = Study::new(
         Uuid::from_u128(1),

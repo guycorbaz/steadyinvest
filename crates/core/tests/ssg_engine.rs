@@ -14,8 +14,8 @@ use steadyinvest_core::normalize::{
 };
 use steadyinvest_core::ssg::{
     CalcFinding, CriterionFact, EstimateSource, ForecastLowOption, JudgmentInputs,
-    MarketObservations, NoTrendLine, PricePosition, QualityFlagKey, SsgOutputs, UpsideDownside,
-    Zone, compute,
+    MarketObservations, NoStart, NoTrendLine, PricePosition, ProjectionStart, QualityFlagKey,
+    SsgOutputs, StartFallback, StartPoint, TtmForStart, UpsideDownside, Zone, compute,
 };
 
 fn d(s: &str) -> Decimal {
@@ -104,6 +104,10 @@ fn tutorial_observations() -> MarketObservations {
     let mut o = MarketObservations::empty();
     o.current_price = Some(d("18"));
     o.ttm_eps = Some(d("1.60"));
+    o.ttm_start = TtmForStart::Usable {
+        value: d("1.60"),
+        period_end: Some("2026-03-31".to_string()),
+    };
     o.latest_quarter_sales = Some(d("400"));
     o.year_ago_quarter_sales = Some(d("320")); // +25%
     o.latest_quarter_eps = Some(d("0.40"));
@@ -161,6 +165,8 @@ fn worked_example_section_1_growth() {
     );
 }
 
+/// E01-REQ-22 (ssg-1.7.0) — the projection starts from the trailing twelve months: on g01, five
+/// years ahead at 10 % is 1.60 × 1.1^5 = 2.576816 (r1-naic: 2.58), not 1.4641 × 1.1^5 = 2.36.
 #[test]
 fn worked_example_derived_high_eps_when_no_direct_judgment() {
     let mut judgment = tutorial_judgment();
@@ -168,13 +174,176 @@ fn worked_example_derived_high_eps_when_no_direct_judgment() {
     let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
     assert_eq!(
         out.growth.estimated_high_eps,
-        Some(d("2.357947691")),
-        "derived: 1.4641 × 1.1^5 (exact integer power)"
+        Some(d("2.576816")),
+        "derived: 1.60 × 1.1^5 (exact integer power)"
     );
     assert_eq!(
         out.growth.estimated_high_eps_source,
         Some(EstimateSource::JudgedGrowth)
     );
+    let start = out.growth.eps_start.as_ref().unwrap();
+    assert_eq!(start.basis, ProjectionStart::TrailingTwelveMonths);
+    assert_eq!((start.value, start.year), (d("1.60"), 2025));
+    assert_eq!(start.period_end.as_deref(), Some("2026-03-31"));
+    assert_eq!(start.fallback, None);
+    // E01-REQ-23 — the latest fiscal year and the trend line: both 1.4641 here (the line passes
+    // through its last year), 1.4641 × 1.1^5 = 2.357947691.
+    for option in [
+        ProjectionStart::LatestFiscalYear,
+        ProjectionStart::TrendLine,
+    ] {
+        judgment.projection_start = option;
+        let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+        near(out.growth.estimated_high_eps, "2.357947691");
+        assert_eq!(out.growth.eps_start.as_ref().unwrap().basis, option);
+    }
+}
+
+/// The Handbook's example (O'Hara Cruises, p. 49): start 5.82, growth 10 %, high P/E 27.9 —
+/// estimated high EPS 5.82 × 1.1^5 = 9.3732 (9.37), forecast high 27.9 × 9.3732 = 261.51 (the
+/// Handbook prints 261.30, its software rounding in the background).
+#[test]
+fn the_handbook_example_starts_from_its_trailing_twelve_months() {
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    judgment.judged_avg_high_pe = Some(d("27.9"));
+    let mut observations = tutorial_observations();
+    observations.ttm_start = TtmForStart::Usable {
+        value: d("5.82"),
+        period_end: None,
+    };
+    let out = compute(&tutorial_financials(), &judgment, &observations);
+    assert_eq!(out.growth.estimated_high_eps, Some(d("9.3731682")));
+    assert_eq!(out.risk_reward.forecast_high, Some(d("261.51139278")));
+}
+
+/// E01-REQ-24 — the trailing twelve months cannot serve: the latest fiscal year, and why; that
+/// year's EPS at zero or below gives no estimate, and why.
+#[test]
+fn the_latest_fiscal_year_stands_in_for_unusable_trailing_twelve_months() {
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    let cases = [
+        (TtmForStart::Absent, StartFallback::NoTtm),
+        (
+            TtmForStart::Usable {
+                value: d("-0.40"),
+                period_end: None,
+            },
+            StartFallback::TtmNotPositive,
+        ),
+        (
+            TtmForStart::Usable {
+                value: Decimal::ZERO,
+                period_end: None,
+            },
+            StartFallback::TtmNotPositive,
+        ),
+        (
+            TtmForStart::OtherCurrency {
+                ttm: "USD".to_string(),
+                statements: "CHF".to_string(),
+            },
+            StartFallback::TtmOtherCurrency {
+                ttm: "USD".to_string(),
+                statements: "CHF".to_string(),
+            },
+        ),
+        (
+            TtmForStart::OlderThanLatestYear {
+                period_end: "2025-09-30".to_string(),
+            },
+            StartFallback::TtmOlderThanLatestYear {
+                period_end: "2025-09-30".to_string(),
+            },
+        ),
+    ];
+    for (ttm, reason) in cases {
+        let mut observations = tutorial_observations();
+        observations.ttm_start = ttm;
+        let out = compute(&tutorial_financials(), &judgment, &observations);
+        let start = out.growth.eps_start.as_ref().unwrap();
+        assert_eq!(start.basis, ProjectionStart::LatestFiscalYear);
+        assert_eq!(start.fallback.as_ref(), Some(&reason));
+        assert_eq!(start.value, d("1.4641"));
+    }
+    // The story's fallback: no trailing twelve months, latest EPS 2.00, growth 8 %: 2.00 × 1.08^5.
+    let mut financials = tutorial_financials();
+    financials.years[4].eps = Some(d("2.00"));
+    judgment.projected_eps_growth_pct = Some(d("8"));
+    let mut observations = tutorial_observations();
+    observations.ttm_start = TtmForStart::Absent;
+    let out = compute(&financials, &judgment, &observations);
+    assert_eq!(out.growth.estimated_high_eps, Some(d("2.9386561536")));
+    // Latest EPS −1 too: no derived estimate, and the reason.
+    financials.years[4].eps = Some(d("-1"));
+    let out = compute(&financials, &judgment, &observations);
+    assert_eq!(out.growth.estimated_high_eps, None);
+    assert_eq!(
+        out.growth.eps_start,
+        Err(NoStart::LatestYearNotPositive {
+            fallback: Some(StartFallback::NoTtm)
+        })
+    );
+}
+
+/// E01-REQ-25 — without a judged growth: the start × (1 + the line's growth)^5, proposed.
+#[test]
+fn the_proposal_grows_the_start_at_the_line_s_rate() {
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    judgment.projected_eps_growth_pct = None;
+    let mut observations = tutorial_observations();
+    observations.ttm_start = TtmForStart::Usable {
+        value: d("1.74"),
+        period_end: None,
+    };
+    let out = compute(&tutorial_financials(), &judgment, &observations);
+    near(out.growth.estimated_high_eps, "2.8023");
+    assert_eq!(
+        out.growth.estimated_high_eps_source,
+        Some(EstimateSource::Proposed)
+    );
+}
+
+/// E01-REQ-28 — sales follow the start; for the trailing twelve months the latest fiscal year's
+/// sales, said so.
+#[test]
+fn sales_start_from_the_latest_fiscal_year_for_the_trailing_twelve_months() {
+    let out = compute(
+        &tutorial_financials(),
+        &tutorial_judgment(),
+        &tutorial_observations(),
+    );
+    let start = out.growth.sales_start.as_ref().unwrap();
+    assert_eq!(start.basis, ProjectionStart::LatestFiscalYear);
+    assert_eq!(start.value, d("1464.1"));
+    assert_eq!(start.fallback, Some(StartFallback::NoTtmSales));
+    let mut judgment = tutorial_judgment();
+    judgment.projection_start = ProjectionStart::TrendLine;
+    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    assert_eq!(
+        out.growth.sales_start.as_ref().unwrap().basis,
+        ProjectionStart::TrendLine
+    );
+}
+
+/// E01-REQ-27 — a start a validation recorded wins over a new trailing twelve months.
+#[test]
+fn a_recorded_start_wins_over_new_trailing_twelve_months() {
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    let mut observations = tutorial_observations();
+    observations.recorded_start = Some(StartPoint {
+        basis: ProjectionStart::TrailingTwelveMonths,
+        value: d("1.74"),
+        year: 2025,
+        period_end: Some("2025-12-31".to_string()),
+        fallback: None,
+        left_out: Vec::new(),
+    });
+    let out = compute(&tutorial_financials(), &judgment, &observations);
+    assert_eq!(out.growth.estimated_high_eps, Some(d("2.8022874")));
 }
 
 /// The tutorial study with its last EPS at half its trend, and no high estimate.
@@ -190,12 +359,13 @@ fn near(actual: Option<Decimal>, expected: &str) {
     assert_close(actual, expected, "0.0001", "by separate calculation");
 }
 
-/// Local rule of story 4: a projection starts from the line, never from a weak latest EPS. Line of
-/// 1, 1.1, 1.21, 1.331, 0.73205: growth −4.2394 %, value 0.9659 in 2025 (least squares on the
-/// logarithms, calculated apart).
+/// The trend-line start (story 4's rule, an option from ssg-1.7.0): never from a weak latest EPS.
+/// Line of 1, 1.1, 1.21, 1.331, 0.73205: growth −4.2394 %, value 0.9659 in 2025 (least squares on
+/// the logarithms, calculated apart).
 #[test]
 fn a_projection_starts_on_the_line() {
-    let (financials, judgment) = weak_last_year();
+    let (financials, mut judgment) = weak_last_year();
+    judgment.projection_start = ProjectionStart::TrendLine;
     let out = compute(&financials, &judgment, &tutorial_observations());
     near(out.growth.eps_cagr_pct, "-4.2394");
     near(out.growth.estimated_high_eps, "1.5557"); // 0.9659 × 1.1^5, not 0.73205 × 1.1^5 = 1.1790
@@ -206,6 +376,7 @@ fn a_projection_starts_on_the_line() {
 #[test]
 fn the_default_extends_the_line_and_is_marked_as_proposed() {
     let (financials, mut judgment) = weak_last_year();
+    judgment.projection_start = ProjectionStart::TrendLine;
     judgment.projected_eps_growth_pct = None;
     let out = compute(&financials, &judgment, &tutorial_observations());
     near(out.growth.estimated_high_eps, "0.7778"); // 0.9659 × 0.957606^5
@@ -231,6 +402,7 @@ fn the_default_extends_the_line_and_is_marked_as_proposed() {
 #[test]
 fn an_excluded_latest_year_keeps_the_horizon() {
     let (financials, mut judgment) = weak_last_year();
+    judgment.projection_start = ProjectionStart::TrendLine;
     judgment.excluded_years = vec![2025];
     let judged = compute(&financials, &judgment, &tutorial_observations());
     near(judged.growth.eps_cagr_pct, "10");
@@ -1355,4 +1527,42 @@ fn recent_severe_low_proposal_is_the_window_minimum() {
     bare.low_price = amt("7.00");
     let unusable = canonical(vec![bare]);
     assert_eq!(recent_severe_low_proposal(&unusable.years), None);
+}
+
+/// Second review of #365 (lead decision 2026-12-22) — the latest fiscal year as the start skips
+/// the years the member left out of the lines, and says which: 2025 left out, the start is 2024's
+/// 1.331, grown six years to the horizon 2030: 1.331 × 1.1^6 = 2.357947691.
+#[test]
+fn the_latest_fiscal_year_start_skips_the_years_left_out() {
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    judgment.projection_start = ProjectionStart::LatestFiscalYear;
+    judgment.excluded_years = vec![2025];
+    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let start = out.growth.eps_start.as_ref().unwrap();
+    assert_eq!(
+        (start.basis, start.value, start.year, start.left_out.clone()),
+        (
+            ProjectionStart::LatestFiscalYear,
+            d("1.331"),
+            2024,
+            vec![2025]
+        )
+    );
+    assert_eq!(out.growth.estimated_high_eps, Some(d("2.357947691")));
+    let sales = out.growth.sales_start.as_ref().unwrap();
+    assert_eq!((sales.value, sales.year), (d("1331"), 2024));
+    assert_eq!(sales.left_out, vec![2025]);
+    // A year left out before the latest changes nothing of the start.
+    judgment.excluded_years = vec![2023];
+    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let start = out.growth.eps_start.as_ref().unwrap();
+    assert_eq!((start.value, start.year), (d("1.4641"), 2025));
+    assert!(start.left_out.is_empty());
+    // The trailing twelve months, current, keep the latest usable year.
+    judgment.projection_start = ProjectionStart::TrailingTwelveMonths;
+    judgment.excluded_years = vec![2025];
+    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let start = out.growth.eps_start.as_ref().unwrap();
+    assert_eq!((start.value, start.year), (d("1.60"), 2025));
 }

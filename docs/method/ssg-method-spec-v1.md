@@ -1,6 +1,6 @@
 # steadyinvest — SSG Method Specification (v1)
 
-**`method_version`: `ssg-1.6.0`**
+**`method_version`: `ssg-1.7.0`**
 **Status:** authoritative oracle for the calculation engine (`steadyinvest-core`) and its golden tests.
 **Independent project — not affiliated with NAIC / BetterInvesting.** This document specifies the
 *method* (formulas, ratios, thresholds — which are not protectable). It uses **neutral labels** and
@@ -28,6 +28,7 @@ scope here). All money/ratio math is **exact decimal** (`rust_decimal`), never `
 | `ssg-1.4.0` | **The zones, the prices outside the range and the dividend-supported low follow the Handbook (§4, §9; owner decisions, Guy 2026-12-16).** (1) Zones of **25 / 50 / 25 %** of the forecast range instead of equal thirds (Handbook p. 51; thirds were the 1996 form's): the Buy zone now ends where the upside/downside ratio is 3. (2) A price **below the forecast low** means the forecast is to review (Handbook p. 52) and one **above the forecast high** is beyond the Sell zone: neither has a favourable criterion. This reverses the `ssg-1.3.0` rule for a price below the low; at a price **equal** to the low the ratio stays undefined and its criterion met. (3) The dividend-supported low divides by the **highest** yield of the §3 window, not the average (Handbook p. 50). Fingerprinted: `outer_zone_share`, `PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA`, `DIVIDEND_SUPPORTED_YIELD`. |
 | `ssg-1.5.0` | **Growth comes from the trend line (§1; owner decisions, Guy 2026-12-16 and 17).** The historical growth of sales and of EPS is that of the least-squares line on the logarithms of at most the last ten years, instead of the rate between the first and last years. Every growth projection (§1 high EPS, §5 average EPS) starts from the line's value in the latest kept year, instead of that year's own EPS. Without a judged growth nor an entered EPS, the engine proposes the line extended as high estimate, marked as proposed: it never supports a full verdict (§5). A member can exclude years; a kept year of zero or less gives no line. Two warnings that block nothing: growth above 20 %, spread above 25 %. Fingerprinted: `GROWTH_METHOD`, `TREND_YEARS` and the two thresholds. |
 | `ssg-1.6.0` | **The average yield and the management ratios follow the Handbook (§2, §5, §2 flags, §9; owner decision, Guy 2026-12-22: « respecter la méthode au mieux »).** (1) The **average yield** of §5 is the average payout of §3 ÷ the judged average high P/E (Handbook p. 56-57; Calculation Reference « Projected Yield (using Forecast High P/E) »), instead of the average projected EPS × the average payout ÷ the present price (Tutorial p. 21): on the Handbook's example (O'Hara Cruises) 1.04 % instead of 1.51 %, and a total return of 12.8 % instead of 13.3 %, as the Handbook prints. It no longer needs a judged growth nor the price; the average EPS and the average dividend of the five years, which only served the old formula, are no longer outputs. (2) The **return on equity** divides the EPS by the mean of the book values per share at the end of the year before and at the end of the year (Calculation Reference « % Return on Equity »), instead of the year-end figure alone; a year without a year before, or with a book value ≤ 0 at either end, has none, never the year-end figure. (3) The **trend** of the pre-tax margin and of the ROE is up or down when the latest year differs from the five-year average by at least **2 % of that average** (Calculation Reference « Pre-Tax Profit Margin Trend », « %Earned on Equity Trend »; owner question Q-A, default relative), instead of 0.5 percentage point. The four criteria of the verdict do not change. Fingerprinted: `trend_band_share` (replaces `trend_even_band_pp`), `TREND_ON_SHOWN_VALUES`, `ROE_EQUITY`, `AVERAGE_YIELD`. A validation keeps its frozen figures; its reading at today's price shows the new yield and return. |
+| `ssg-1.7.0` | **The earnings projection starts from the trailing twelve months (§1; owner decision, Guy 2026-12-22: « respecter la méthode au mieux », reversing the line of 2026-12-16).** The **starting point of the projections** is a judgment of the member with the three options of the current NAIC tools: the **trailing twelve months** (default; Handbook p. 49: "the starting point is $5.82 ... in the Current/TTM line"), the **latest fiscal year**, or the **trend line** (its value in its latest kept year, the rule of ssg-1.5.0 and ssg-1.6.0). The estimated high EPS derived from a judged growth is start × (1 + growth)^5 (Calculation Reference « 5 Yr EPS Forecast Value »), the proposal start × (1 + growth of the line)^5; from the trend line the exponent stays the years from its latest kept year to the horizon. Trailing twelve months absent, ≤ 0, in another currency than the statements or ending before the latest fiscal year ⇒ the latest fiscal year, with the reason; that year's EPS ≤ 0 ⇒ no estimate, with the reason. The sales projection follows the same start; for the trailing twelve months, which are not stored for sales, the latest fiscal year's sales, said so. A projection needs the trend line still (a kept loss stops it). On the Handbook's example 5.82 × 1.1^5 = 9.37, forecast high 261.51 (printed 261.30); on g02 the estimated high EPS goes from 2.5937 to 2.8023 and the total return from 22.67 % to 24.55 %. A validation records its start (value, basis, period) and is read at today's price from it, on the shares of now; one recorded before ssg-1.7.0 is read from the trend line (owner question Q-C, default). Fingerprinted: `PROJECTION_START_DEFAULT`. |
 
 ---
 
@@ -127,10 +128,33 @@ Normative details *(absorbed at ssg-1.1.0)*:
     then unknown and nothing is projected from it.
   - **Warnings** on the EPS line, which block nothing: growth **> 20 %** a year, spread **> 25 %**
     (none at exactly the threshold).
-- **Estimated high EPS**, in this order: the EPS a member **entered**; else the line's value in its
-  latest kept year, grown at the **judged** rate up to the horizon (exact integer power); else the
-  line itself extended to the horizon, as a **proposal**. The horizon is five years after the latest
-  usable year, even when that year is excluded: the growth then covers the years between.
+- **Starting point of the projections** *(from ssg-1.7.0)*: a member's judgment, never an agent's,
+  with three options [Handbook p49; BetterInvesting, "Why are there three Projection Starting
+  Points"]: **trailing twelve months** (default, "most current": the trailing EPS fact, the one of
+  the current P/E, in the statements' currency); **latest fiscal year** (the latest usable year's
+  EPS or sales, skipping the years the member left out of the lines, which the start names; the
+  exponent is then the years up to the horizon); **trend line** (its value in its latest kept year — the rule before ssg-1.7.0).
+  The trailing twelve months absent, ≤ 0, in another currency than the statements, or of a period
+  ending before the end of the latest fiscal year (by month when the fiscal year's closing month is
+  known, by year otherwise) ⇒ the **latest fiscal year**, with the reason; its EPS ≤ 0 too ⇒ no
+  estimate, with the reason. Sales are not stored for the trailing twelve months: the sales
+  projection starts from the latest fiscal year's sales for that option, and says so. Each start is
+  shown with its value, basis and period.
+- **Estimated high EPS**, in this order: the EPS a member **entered**; else the start grown at the
+  **judged** rate up to the horizon (exact integer power; Calculation Reference "5 Yr EPS Forecast
+  Value = EPS × (1 + Forecast EPS Growth Rate)^5"); else the start grown at the line's rate (from the
+  trend line: the line itself extended), as a **proposal**. The horizon is five years after the
+  latest usable year: from the trailing twelve months or the latest fiscal year the exponent is 5;
+  from the trend line it is the years from its latest kept year, so the growth also covers the
+  latest years excluded. Without a trend line nothing is projected, even at a judged growth.
+- **A validation keeps its start** *(from ssg-1.7.0)*: the start's value, basis and period are a
+  figure of the validation (`FrozenVerdict.projection_start`), read on the shares of now after a
+  split; the reading at today's price uses it, so a new trailing twelve months never moves a
+  validated forecast range. A validation before ssg-1.7.0 recorded none: it is read from the trend
+  line (owner question Q-C, default). A typed high EPS uses no start: its validation records none.
+- **Start re-confirmed on new data** *(lead decision 2026-12-22)*: with a derived high EPS, a start
+  the member chose other than the trailing twelve months is one of the judgments to confirm again in
+  the review of new data (E04-REQ-76).
 - **The proposal fills the high estimate only.** The low estimate waits for a member's judgment (the
   §5 average EPS that also waited is no output from ssg-1.6.0).
 - **Estimated low EPS is direct-only:** a low-EPS judgment is not a growth projection; absent ⇒
@@ -479,7 +503,7 @@ division-by-zero panic.
 
 ## Change control
 Any edit to a formula, threshold, the banned-verb list, the tolerance, the rounding mode, or a display
-scale **must** bump `METHOD_VERSION` (next: `ssg-1.7.0` for additive, `ssg-2.0.0` for breaking).
+scale **must** bump `METHOD_VERSION` (next: `ssg-1.8.0` for additive, `ssg-2.0.0` for breaking).
 So must a change to a verdict rule (which criterion a state meets — the precedents are `ssg-1.3.0` and `ssg-1.4.0`,
 the undefined U/D ratio), mirrored by a fingerprinted `core::method` constant. The
 `core` change-detection test will fail until the version is bumped and the snapshot regenerated, and

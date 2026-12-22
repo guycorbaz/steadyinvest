@@ -17,7 +17,9 @@
 
 use crate::normalize::{RawAmount, RawFinancials, RawYear, SplitEvent};
 use crate::quality_flags::{PLAUSIBILITY_RULES, QUALITY_FLAGS};
-use crate::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
+use crate::ssg::{
+    ForecastLowOption, JudgmentInputs, MarketObservations, ProjectionStart, TtmForStart,
+};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer};
 
@@ -283,6 +285,32 @@ pub struct FixtureJudgment {
     /// Mirrors `JudgmentInputs::present_full_year_dividend`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub present_full_year_dividend: Option<Decimal>,
+    /// Mirrors `JudgmentInputs::projection_start` (omitted = the default, the trailing twelve
+    /// months; from `ssg-1.7.0`).
+    #[serde(default)]
+    pub projection_start: Option<FixtureProjectionStart>,
+}
+
+/// Mirrors `ssg::ProjectionStart`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FixtureProjectionStart {
+    /// Mirrors `ProjectionStart::TrailingTwelveMonths`.
+    TrailingTwelveMonths,
+    /// Mirrors `ProjectionStart::LatestFiscalYear`.
+    LatestFiscalYear,
+    /// Mirrors `ProjectionStart::TrendLine`.
+    TrendLine,
+}
+
+impl From<FixtureProjectionStart> for ProjectionStart {
+    fn from(option: FixtureProjectionStart) -> Self {
+        match option {
+            FixtureProjectionStart::TrailingTwelveMonths => ProjectionStart::TrailingTwelveMonths,
+            FixtureProjectionStart::LatestFiscalYear => ProjectionStart::LatestFiscalYear,
+            FixtureProjectionStart::TrendLine => ProjectionStart::TrendLine,
+        }
+    }
 }
 
 /// The quarterly part of `ssg::MarketObservations`.
@@ -292,6 +320,9 @@ pub struct FixtureQuarterly {
     /// The last 4 quarterly EPS; their sum feeds `MarketObservations::ttm_eps`.
     #[serde(deserialize_with = "nullable_decimal_array")]
     pub ttm_quarterly_eps: Option<[Decimal; 4]>,
+    /// The last day of the four quarters, `YYYY-MM-DD` (omitted = unknown).
+    #[serde(default)]
+    pub ttm_period_end: Option<String>,
     /// Mirrors `MarketObservations::latest_quarter_sales`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub latest_quarter_sales: Option<Decimal>,
@@ -382,6 +413,7 @@ impl From<&FixtureJudgment> for JudgmentInputs {
             present_full_year_dividend: j.present_full_year_dividend,
             // No reference case excludes a year.
             excluded_years: Vec::new(),
+            projection_start: j.projection_start.map(Into::into).unwrap_or_default(),
         }
     }
 }
@@ -389,18 +421,27 @@ impl From<&FixtureJudgment> for JudgmentInputs {
 impl From<&GoldenInput> for MarketObservations {
     fn from(input: &GoldenInput) -> Self {
         let q = &input.quarterly;
+        // Checked: an overflowing sum is unknown, never a panic.
+        let ttm_eps = q.ttm_quarterly_eps.as_ref().and_then(|quarters| {
+            quarters
+                .iter()
+                .try_fold(Decimal::ZERO, |acc, e| acc.checked_add(*e))
+        });
         MarketObservations {
             current_price: input.judgment.current_price,
-            // Checked: an overflowing sum is unknown, never a panic.
-            ttm_eps: q.ttm_quarterly_eps.and_then(|quarters| {
-                quarters
-                    .iter()
-                    .try_fold(Decimal::ZERO, |acc, e| acc.checked_add(*e))
-            }),
+            ttm_eps,
             latest_quarter_sales: q.latest_quarter_sales,
             latest_quarter_eps: q.latest_quarter_eps,
             year_ago_quarter_sales: q.year_ago_quarter_sales,
             year_ago_quarter_eps: q.year_ago_quarter_eps,
+            ttm_start: match ttm_eps {
+                Some(value) => TtmForStart::Usable {
+                    value,
+                    period_end: q.ttm_period_end.clone(),
+                },
+                None => TtmForStart::Absent,
+            },
+            recorded_start: None,
         }
     }
 }

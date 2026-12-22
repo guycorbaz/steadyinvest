@@ -674,3 +674,76 @@ async fn revisions(here: &Here, id: Uuid) -> Vec<(i32, String, Option<String>)> 
         })
         .collect()
 }
+
+/// Lead decision 2026-12-22 (E04-REQ-76, E01-REQ-23) — a member who chose the latest fiscal year as
+/// the starting point re-confirms it once the 2026 results are applied: new figures move it. The
+/// default start, the trailing twelve months, and a typed high EPS ask nothing.
+#[tokio::test]
+async fn a_chosen_start_is_confirmed_again_after_new_figures() {
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let id = study(&here, &bob, "STRT.SW").await;
+    let mut lock = here.services.take_lock(&bob, id).await.unwrap();
+    for (field, value) in [
+        ("judged_avg_high_pe", "20"),
+        ("judged_avg_low_pe", "10"),
+        ("estimated_low_eps", "5"),
+        ("projected_eps_growth_pct", "10"),
+    ] {
+        let judgment = Entry::Judgment {
+            field: field.to_string(),
+            value: Some(value.to_string()),
+        };
+        enter(&here, &bob, id, &mut lock, judgment).await.unwrap();
+    }
+    let start = Entry::Start {
+        basis: "latest_fiscal_year".to_string(),
+    };
+    enter(&here, &bob, id, &mut lock, start).await.unwrap();
+    let rationale = Entry::Rationale {
+        text: "Steady.".to_string(),
+    };
+    let view = enter(&here, &bob, id, &mut lock, rationale).await.unwrap();
+    check_all(&here, &bob, id, &mut lock, view).await;
+    let view = here
+        .services
+        .validate(&bob, id, lock.token, lock.version)
+        .await
+        .unwrap();
+    assert_eq!(view.state(), StudyState::Validated);
+    lock.version = view.stored.revision.number;
+
+    results_arrive(&here, "STRT.SW").await;
+    let mut view = here.services.study(&bob, id).await.unwrap();
+    while let Some(fact) = view.new_data.facts.first().cloned() {
+        view = enter(
+            &here,
+            &bob,
+            id,
+            &mut lock,
+            line(true, fact.kind, fact.year, fact.fact),
+        )
+        .await
+        .unwrap();
+    }
+    assert!(view.review.unfinished());
+    assert!(
+        view.review.awaiting.contains(&"projection_start"),
+        "{:?}",
+        view.review.awaiting
+    );
+    let json = study_json(&view);
+    assert!(
+        json["review"]["awaiting"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("projection_start"))
+    );
+    let confirm = Entry::Confirm {
+        field: "projection_start".to_string(),
+    };
+    let view = enter(&here, &bob, id, &mut lock, confirm).await.unwrap();
+    assert!(view.review.done.contains(&"projection_start"));
+    assert!(!view.review.awaiting.contains(&"projection_start"));
+    here.db.remove().await;
+}

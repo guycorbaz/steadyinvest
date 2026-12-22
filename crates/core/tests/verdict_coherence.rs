@@ -108,6 +108,7 @@ fn all_green_study() -> Study {
         forecast_low_option: study.judgment.forecast_low_option,
         recent_severe_low: None,
         present_full_year_dividend: None,
+        projection_start: Default::default(),
     };
     study
 }

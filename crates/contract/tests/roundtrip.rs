@@ -132,6 +132,7 @@ fn judgment() -> impl Strategy<Value = Judgment> {
             |(hi, lo, sales_growth, eps_growth, php, plp, opt, severe_low, dividend)| Judgment {
                 ai_placed: Default::default(),
                 excluded_years: Vec::new(),
+                projection_start: Default::default(),
                 estimated_high_eps: hi,
                 estimated_low_eps: lo,
                 projected_sales_growth_pct: sales_growth,
@@ -183,6 +184,9 @@ fn study() -> impl Strategy<Value = Study> {
                     notes,
                     frozen_verdict: None,
                     listing_subunit: None,
+                    statement_currency: None,
+                    fiscal_year_end_month: None,
+                    recorded_start: None,
                     created_at: Timestamp(ts),
                     schema_version: sv,
                 }

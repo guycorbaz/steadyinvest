@@ -27,6 +27,7 @@ fn study() -> Study {
         present_full_year_dividend: None,
         ai_placed: AiPlaced::default(),
         excluded_years: Vec::new(),
+        projection_start: Default::default(),
     };
     Study::new(
         Uuid::from_u128(1),
@@ -65,6 +66,7 @@ fn frozen() -> FrozenVerdict {
             forecast_high: m("100"),
         }),
         inputs,
+        projection_start: Default::default(),
     }
 }
 

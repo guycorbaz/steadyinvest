@@ -212,6 +212,8 @@ async fn every_bad_judgment_proposal_is_refused_by_name() {
         "rationale",
         "forecast_low_option",
         "excluded_years",
+        // E01-REQ-22 — the starting point of the projections is a member's judgment only.
+        "projection_start",
         "",
     ] {
         assert_eq!(refused(with(field, "12", &[])).await, "field", "{field}");

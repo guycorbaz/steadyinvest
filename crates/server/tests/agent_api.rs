@@ -452,7 +452,7 @@ async fn a_study_reads_as_the_study_page() {
 
     let s = &ben;
     assert_eq!(s["state"], "validated");
-    assert_eq!(s["method_version"], "ssg-1.6.0");
+    assert_eq!(s["method_version"], "ssg-1.7.0");
     let guide = s["how_to_read"].as_array().unwrap();
     assert!(
         guide[0]
@@ -558,6 +558,18 @@ async fn a_study_reads_as_the_study_page() {
     assert_eq!(high["status"], "proposed");
     let s1 = &e["sections"]["section_1_growth"]["eps"];
     assert_eq!(s1["projection"]["status"], "proposed");
+    // E01-REQ-26 — the start of the projection, the trailing twelve months by default, with the
+    // end of their period.
+    assert_eq!(e["projection_start"]["option"], "trailing_twelve_months");
+    assert_eq!(e["projection_start"]["status"], "default");
+    assert_eq!(e["projection_start"]["judged_by"], Value::Null);
+    assert_eq!(s1["start"]["basis"], "trailing_twelve_months");
+    assert_eq!(s1["start"]["fallback"], Value::Null);
+    assert!(s1["start"]["period_end"].is_string(), "{}", s1["start"]);
+    assert_eq!(s1["projection"]["from_basis"], "trailing_twelve_months");
+    let sales = &e["sections"]["section_1_growth"]["sales"]["start"];
+    assert_eq!(sales["basis"], "latest_fiscal_year");
+    assert_eq!(sales["fallback"], "no_ttm_sales");
     assert_eq!(
         e["sections"]["section_4_risk_and_reward"]["estimated_high_eps_from"],
         "proposed"
@@ -798,7 +810,7 @@ async fn the_method_rules_name_the_version_of_the_engine() {
     );
     assert_eq!(got.body["format"], "markdown");
     let text = got.body["text"].as_str().unwrap();
-    assert!(text.contains("Method version: ssg-1.6.0"));
+    assert!(text.contains("Method version: ssg-1.7.0"));
     assert!(text.contains("Zones (p. 51)"));
     here.db.remove().await;
 }
