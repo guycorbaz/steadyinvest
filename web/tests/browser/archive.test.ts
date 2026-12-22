@@ -124,7 +124,7 @@ test('a member archives a study, reads it, brings it back, and a buy brings it b
 
 	await page.goto(`/studies/${id}`);
 	await expect(page.locator('[data-archived-banner]')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Historique' }).click();
+	await page.getByRole('button', { name: 'Historique', exact: true }).click();
 	await expect(
 		page.getByText(`Ressortie automatiquement : titre acheté (écriture ${number} du portefeuille)`)
 	).toBeVisible();
