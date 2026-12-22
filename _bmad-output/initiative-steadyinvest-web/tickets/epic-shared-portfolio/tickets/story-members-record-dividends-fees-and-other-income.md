@@ -6,7 +6,7 @@ parent: epic-shared-portfolio
 covers: [E05-REQ-56, E05-REQ-57, E05-REQ-58, E05-REQ-59, E05-REQ-60, E05-REQ-61, E05-REQ-62, E05-REQ-63, E05-REQ-64, E05-REQ-65, E05-REQ-66]
 invariants: [INV-4, INV-5, INV-8]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md, _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md]
-after: [4]
+after: [9]
 refined: true
 hitl: false
 risk: medium

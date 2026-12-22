@@ -1,4 +1,4 @@
-# Stories of epic-method-rules, in build order. The owner approved the split on 2026-12-17.
+# Stories of epic-method-rules, in build order. The owner approved the split on 2026-12-17; stories 5 and 6 follow the owner decision of 2026-12-22.
 
 [[entry]]
 id = 1
@@ -55,3 +55,31 @@ hitl = true
 risk = "medium"
 references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-6, AD-10)"]
 refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "The average yield and the management ratios follow the Handbook"
+description = "The average yield of section 5 becomes the average payout divided by the judged average high P/E, the return on equity uses the average of the equity at the start and the end of the year, and the trend of a ratio is even within 2 % of its five-year average. A new method version carries the change and the rules text loses three \"steadyinvest's choice\" marks."
+verify = "On O'Hara Cruises the average yield is 1.0 % and the total return 12.8 %; EPS 2.10 on book values 10.00 and 11.00 gives an ROE of 20.00 %; the owner reads the eleven reference cases before and after."
+covers = ["E01-REQ-17", "E01-REQ-18", "E01-REQ-19", "E01-REQ-20", "E01-REQ-21"]
+invariants = ["INV-5"]
+after = [4]
+hitl = true
+risk = "medium"
+references = ["handbook — docs/NAIC/SSGHandbook.pdf, p. 24-25, 56-57", "calculation reference — BetterInvesting SSG Calculation Reference", "source — owner decision 2026-12-22"]
+refine = false
+
+[[entry]]
+id = 6
+type = "story"
+title = "The earnings projection starts from the trailing twelve months"
+description = "The EPS projection starts by default from the trailing twelve months, as the Handbook does; a member may choose the latest fiscal year or the trend line instead. A validation records its start, so a new quarter never moves a validated range. A new method version carries the change."
+verify = "On O'Hara Cruises 5.82 at 10 % gives 9.37 and a forecast high of 261.51; on g02 the forecast high goes from 46.69 to 50.44; after a validation a new trailing twelve months leaves the list's range unchanged; the owner switches the start on a real study."
+covers = ["E01-REQ-22", "E01-REQ-23", "E01-REQ-24", "E01-REQ-25", "E01-REQ-26", "E01-REQ-27", "E01-REQ-28", "E01-REQ-29"]
+invariants = ["INV-1", "INV-2", "INV-4", "INV-5"]
+after = [5]
+hitl = true
+risk = "high"
+references = ["handbook — docs/NAIC/SSGHandbook.pdf, p. 44, 49-50", "help page — BetterInvesting, three Projection Starting Points", "architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-2, AD-5, AD-10)", "source — owner decision 2026-12-22"]
+refine = false

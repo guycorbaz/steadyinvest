@@ -107,6 +107,19 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-54 — Server values:** The server shall calculate every value, gain, weight and total of the Portfolio page; the browser shall calculate none.
 - **E05-REQ-55 — Order:** The holdings list shall be ordered by weight, highest first, and each column shall be sortable as on the studies list.
 
+### The value of the portfolio over time (story 9, owner decision 2026-12-22)
+
+- **E05-REQ-93 — Value chart:** The Portfolio page shall show a chart of the portfolio's market value in CHF and of its cumulative net contributions in CHF, one point for each Friday from the week of the first entry, and a last point for today (a single point when today is a Friday).
+- **E05-REQ-94 — Value of a point:** The server shall compute a point's market value as the cash of every bank account plus each holding's quantity times its latest stored close on or before the point's date, each converted with the latest stored rate to CHF on or before that date, from the entries dated on or before it as they stand now (corrections and cancellations applied), with the rules of E05-REQ-46 (a price quoted in hundredths in its main currency).
+- **E05-REQ-95 — Contributions:** The server shall compute a point's cumulative net contributions as the deposits and the opening cash dated on or before it, minus the withdrawals, and plus the opening holdings at their total cost in CHF; each amount in another currency than CHF converted at the stored rate of its date, or of the latest session at most 7 days before it (E05-REQ-35). Transfers, trades, dividends, fees and other income are not contributions.
+- **E05-REQ-96 — Carried and incomplete:** WHEN a holding has no close on a point's date, or a currency no rate, the point shall carry the latest earlier one; IF that close or rate is more than 7 calendar days older than the point (the stale rules of E04-REQ-50 for a close and E05-REQ-51 for a rate, as E05-REQ-52 applies them), or none exists yet, THEN the point shall be marked incomplete and name each cause (« NESN.SW : cours du 23.01.2026 »; « USD : pas de cours de change »), and a holding without any close yet shall be left out of that point's value.
+- **E05-REQ-97 — Provisional:** WHILE a split of a held security awaits a decision, the points dated on or after the split's date shall be marked provisional and incomplete and name the split, as the Portfolio page does for its totals (E05-REQ-81); confirmed splits shall read quantities and closes on the same shares, as the Portfolio page reads them (E05-REQ-84), so that a confirmed split makes no jump.
+- **E05-REQ-98 — Rebuilt on reading:** The server shall compute every point on reading from the stored entries, closes, rates and splits, send no request to EODHD, add no nightly phase and store no series (AD-12: results are reproducible); the browser shall compute no value (E05-REQ-54).
+- **E05-REQ-99 — Chart form:** The chart shall reuse the components of the study charts (axes with readable ticks, the legend under the chart, focusable points with a tooltip that hover and keyboard focus both reach) on a linear CHF axis; the two series shall differ by line style and by marker (value: solid line with round markers; contributions: dashed line with square markers) and by their legend words, never by colour alone; an incomplete point shall show a hollow marker and a provisional point a marker with its own shape, each explained in the legend.
+- **E05-REQ-100 — Table:** A button « Voir le tableau » / "Show the table" shall show the same points as a table: date, market value, contributions, difference (value − contributions) in CHF, and the causes of an incomplete or provisional point; the chart's accessible name shall give the first and the last point in words.
+- **E05-REQ-101 — Phone:** Below 640 px the chart shall be readable at the page's width, the table reachable by its button, and nothing more.
+- **E05-REQ-102 — Words:** The chart, its help and the user manual shall call the second series « Apports nets cumulés » / "Cumulative net contributions" and the difference « Écart valeur − apports » / "Value minus contributions", never "performance", "return" or "gain of the members"; the glossary shall define both terms in English and French.
+
 ### Dividends, fees and other income
 
 - **E05-REQ-56 — Dividend:** WHEN a member with the studies level records a dividend with a security, a bank account, a pay date, the gross amount and the tax withheld in the dividend's currency, the country that withheld it, and the settled amount, the server shall add the settled amount to the account's cash.
@@ -161,6 +174,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 | **S2** | Members record buys and sells, and the cost in CHF keeps the rate of the purchase | E05-REQ-26 to 40, 91, 92 | INV-4, INV-5, INV-8 |
 | **S3** | A group starts from the holdings and cash it already has | E05-REQ-42 to 45 | INV-4, INV-5 |
 | **S4** | Members see market value, gains and weights in CHF, and an incomplete total says why | E05-REQ-46 to 55 | INV-5, INV-8 |
+| **S9** | Members follow the portfolio's value and contributions over time (owner decision 2026-12-22; built after S4, before S5) | E05-REQ-93 to 102 | INV-5, INV-6, INV-8, INV-14 |
 | **S5** | Members record dividends with the tax withheld, fees and other income | E05-REQ-56 to 66 | INV-4, INV-5, INV-8 |
 | **S6** | Members set a trailing stop on a holding, labelled as the group's rule | E05-REQ-67 to 77 | INV-4, INV-5, INV-7, INV-8 |
 | **S7** | A confirmed split moves the holdings and the stops to the new shares | E05-REQ-78 to 84 | INV-4, INV-5, INV-6 |
@@ -175,10 +189,11 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - With one active user, a deposit needs no choice of contributor.
 - A trade, a deposit, a dividend and a split give the expected cash, quantity, cost and market value in CHF, and a correction keeps the first entry (initiative, Done when): proven by one end-to-end test in S7, and on the owner's installation for every kind but the split, which may not occur during the trial (S8).
 - No agent function reads or writes the portfolio; a test over the whole agent function list proves it.
+- The weekly chart of market value and cumulative net contributions gives the points of the worked example of S9, today's point equals the Portfolio page's total, and a stale close marks its point incomplete with the cause named.
 
 ## Boundaries
 
-- Not in 1.0: returns, unit value, benchmark, members' shares, realised-gain report and the diversification review; their data is stored (entries with author, contributor, settled amount, rate and withholding).
+- Not in 1.0: returns, unit value, benchmark, members' shares, realised-gain report and the diversification review; their data is stored (entries with author, contributor, settled amount, rate and withholding). The chart of market value and cumulative net contributions (S9, owner decision 2026-12-22) shows amounts in CHF and their difference, no rate of return; NAIC unit-value accounting comes later.
 - Not in 1.0: portfolio access by an agent key (INV-14, levels none, weights, full); owner: epic-local-ai-agents again, as a separate story after this epic.
 - Not in 1.0: ticker changes, spin-offs, mergers and a generic adjustment entry (see owner question Q11).
 - Non-goal: broker orders, tax returns, tax lots and a reclaim of withholding tax (each club's business, owner 2026-12-16).
@@ -220,6 +235,8 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - Risk (medium): the Portfolio page has no design document beyond screens section 3; a builder may guess states. The owner reviews it in S8.
 - Risk (medium): rates are stored only from the first run that read them; a trade dated before needs a typed rate (E05-REQ-36).
 
+- Decision: 2026-12-22, owner decision 2026-12-22: a ninth story, built after S4 and before S5: one point a week of the portfolio's market value in CHF and of the cumulative net contributions (deposits − withdrawals, opening cash included), rebuilt by the server from dated entries, stored closes and stored rates, without any EODHD request; carried values mark a point incomplete, a waiting split makes it provisional; the study chart components are reused; not by colour alone, with a table; no phone work beyond reading. NAIC unit-value accounting is out of scope and comes later. Story 9 (E05-REQ-93 to 102); requirement numbers follow E05-REQ-92, as numbers are never reused.
+
 ### Owner questions, with the planner's recommended default
 
 Owner decision, 2026-12-22: Guy accepted every recommended default below (« ok pour tes recommandations »), with one change to Q7: opening cash always names its contributor, one entry per contributor (E05-REQ-43), so that the capital already held can be divided into members' shares. Q11: ticker changes, spin-offs and mergers stay out of 1.0. Q5: contributors are member accounts.
@@ -238,3 +255,8 @@ Each default is what the stories build unless the owner answers otherwise; none 
 - **Q10 — French and English words.** Default: « Portefeuille » / "Portfolio" is the group's whole portfolio; a bank's register is « Compte bancaire » / "Bank account", always in full, because « Comptes » already names the member accounts page. This replaces the desktop wording of 2026-09-22 for the web version.
 - **Q11 — Other corporate actions.** Default: ticker changes, spin-offs and mergers stay out of 1.0, recorded as a known limit. Meanwhile a member records a ticker change as a sell of the old symbol and a buy of the new one on the same date, both settled at the holding's cost. Limits of that workaround: in a bank account not in CHF the new cost in CHF takes the rate of that day unless the member types the original rate; the stop ends and must be set again; a later dividend dated before the change must name the old symbol. Alternative (r2-finance): a ticker change entry and an administrator-only adjustment entry in 1.0, as a ninth story.
 - **Q12 — Weights and cash.** Default: a holding's weight is its share of the portfolio's market value cash included, so cash has its own weight (r1-finance P2). This also decides when epic 6's 20 % concentration e-mail fires (owner decision: "20 % of the portfolio's market value"): with cash left out, weights are higher and the e-mail comes sooner. r2-finance had proposed ticker changes and a generic adjustment entry for administrators in 1.0.
+
+Owner questions of 2026-12-22 (story 9), with the planner's recommended default; none is an owner decision yet:
+
+- **Q13 — Opening holdings in the contributions.** Default: an opening holding counts as a contribution at its total cost in CHF on its date, so that a group that starts with shares sees the two lines start together. Alternative: only opening cash counts, and the value starts above the contributions by the opening holdings' value.
+- **Q14 — When a carried close makes a point incomplete.** Default: past the 7-day stale rule of S4 (a Friday holiday carrying Thursday's close stays complete). Alternative: every point whose close is not of its own day is marked incomplete.

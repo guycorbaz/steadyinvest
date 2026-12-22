@@ -177,3 +177,29 @@ hitl = false
 risk = "medium"
 references = ["source — owner's decisions 2026-12-21 after rc.3", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3 and 4 (Validation, Facts and judgments)", "method — docs/method/ssg-method-spec-v1.md (§4, §5)"]
 refine = false
+
+[[entry]]
+id = 14
+type = "story"
+title = "A member archives a study and brings it back"
+description = "A studies member archives a study with an optional reason, recorded with his name and the moment; it leaves the list, the watchlist and the runs unless its security is followed, and keeps its history, validations and notes. A held security's study cannot be archived. « Afficher les archivées » shows them; « Ressortir » brings one back; a buy of its security warns first and brings it back automatically. Agents' list_studies leaves archived studies out by default."
+verify = "The owner archives the study of a security he does not hold, finds it gone from the list and back with « Afficher les archivées »; is refused on a held security's study; brings the first back; in a test installation, a buy of an archived study's security warns, records after confirmation and brings the study back with « ressortie automatiquement : titre acheté »."
+covers = ["E03-REQ-187", "E03-REQ-188", "E03-REQ-189", "E03-REQ-190", "E03-REQ-191", "E03-REQ-192", "E03-REQ-193", "E03-REQ-194", "E03-REQ-195", "E03-REQ-196", "E03-REQ-197", "E03-REQ-198", "E03-REQ-199"]
+after = [13]
+hitl = false
+risk = "medium"
+references = ["source — owner decisions 2026-12-22 (archiving, held guard, buy warning, automatic bringing back)", "code — crates/store/src/updates.rs (securities_to_update); crates/store/migrations/0025_portfolio_trades.sql (held_securities); crates/services/src/agents.rs (list_studies)", "predecessor — epic-shared-portfolio story 2 (buy form, merged) and story 3 (opening-holding form, to be merged before this story)"]
+refine = false
+
+[[entry]]
+id = 15
+type = "story"
+title = "A member creates the study from the watchlist"
+description = "A watchlist row without a study offers « Créer l'étude » to a studies member, on a wide screen; it creates the study from the stored facts, without a request to EODHD (« Nouvelle étude » sends three), and opens it. A symbol that EODHD does not know, or a row not fetched yet, disables the button with its written reason."
+verify = "The owner follows a new security, waits for its data, clicks « Créer l'étude » on its row and lands on its study; the « Data provider » page shows no request for that click; a not-found row shows the button disabled with its reason."
+covers = ["E03-REQ-200", "E03-REQ-201", "E03-REQ-202", "E03-REQ-203", "E03-REQ-204"]
+after = [14]
+hitl = false
+risk = "low"
+references = ["source — owner decision 2026-12-22", "code — crates/services/src/studies.rs (create_study asks the provider nothing); crates/services/src/provider.rs (look_up); web/src/routes/watchlist/+page.svelte"]
+refine = false
