@@ -217,7 +217,7 @@ test('a member checks and types figures and types every judgment', async ({ page
 	}, id);
 	await lowPe.fill('13');
 	await page.keyboard.press('Enter');
-	await expect(page.getByText(/Vous ne tenez plus le verrou de cette étude/)).toBeVisible();
+	await expect(page.getByText(/Vous ne tenez plus la main de modification de cette étude/)).toBeVisible();
 	// E03-REQ-58 — when and why, and the value not saved stays in its field, read-only.
 	await expect(
 		page.getByText(/^Votre modification a été terminée ailleurs à \d\d:\d\d\. Les saisies/)
