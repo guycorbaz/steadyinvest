@@ -115,6 +115,39 @@ export function linearTicks(domain: Domain): number[] {
 	return ticks;
 }
 
+/** The 1-2-5 step of an axis that cuts `span` into about `parts` parts. */
+function niceStep(span: number, parts: number): number {
+	const rough = span / parts;
+	const base = 10 ** Math.floor(Math.log10(rough));
+	for (const m of [1, 2, 5]) if (m * base >= rough * (1 - 1e-9)) return m * base;
+	return 10 * base;
+}
+
+/** A linear axis with the step of its ticks. */
+export type AmountDomain = Domain & { step: number };
+
+/** Story 9 (E05-REQ-99) — a linear axis of amounts: from zero, or from the lowest value below it,
+ * to the next step above every value, in 1-2-5 steps; `null` without a value. */
+export function amountDomain(values: number[]): AmountDomain | null {
+	const finite = values.filter((v) => Number.isFinite(v));
+	if (finite.length === 0) return null;
+	const low = Math.min(0, ...finite);
+	const high = Math.max(0, ...finite);
+	if (high === low) return { lo: 0, hi: 1, log: false, step: 1 };
+	const step = niceStep(high - low, 6);
+	return { lo: Math.floor(low / step) * step, hi: Math.ceil(high / step) * step, log: false, step };
+}
+
+/** The ticks of an amount axis, at its step. */
+export function amountTicks(domain: AmountDomain): number[] {
+	const step = domain.step;
+	const ticks: number[] = [];
+	for (let k = Math.round(domain.lo / step); k * step <= domain.hi * (1 + 1e-9) + 1e-9; k++) {
+		ticks.push(Number((k * step).toPrecision(12)));
+	}
+	return ticks;
+}
+
 /** The position of `value` between `from` (at `lo`) and `to` (at `hi`). */
 export function scale(domain: Domain, value: number, from: number, to: number): number {
 	const t = domain.log
@@ -156,7 +189,7 @@ export function valueAt(from: number, years: number, growth: number): number {
 
 /** E03-REQ-125 — the runs of a series between its gaps: a year without a positive value breaks
  * the line, so that a gap year shows as a gap. Each run lists its years in order. */
-export function runs<T extends { year: number }>(series: T[], present: (point: T) => boolean): T[][] {
+export function runs<T>(series: T[], present: (point: T) => boolean): T[][] {
 	const out: T[][] = [];
 	let run: T[] = [];
 	for (const point of series) {

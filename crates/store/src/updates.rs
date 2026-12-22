@@ -815,6 +815,30 @@ impl Store {
         latest_rates(&self.pool).await
     }
 
+    /// Every stored rate to CHF, the latest revision of each session, by currency then session,
+    /// oldest first: the latest of a currency is the rate of the Portfolio page, those of a day or
+    /// before the rate of a point of its chart (E05-REQ-46, 94).
+    pub async fn rate_history(&self) -> Result<Vec<StoredRate>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT ON (base_currency, session_date) base_currency, session_date, rate \
+             FROM exchange_rates WHERE quote_currency = $1 \
+             ORDER BY base_currency, session_date, revision DESC",
+        )
+        .bind(RATE_QUOTE)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut rates = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let session: jiff_sqlx::Date = r.try_get("session_date")?;
+            rates.push(StoredRate {
+                currency: r.try_get("base_currency")?,
+                session: session.to_jiff(),
+                rate: r.try_get("rate")?,
+            });
+        }
+        Ok(rates)
+    }
+
     /// Whether the runs fetch the statements at every run (E04-REQ-62).
     pub async fn statements_daily(&self) -> Result<bool, StoreError> {
         statements_daily(&self.pool).await

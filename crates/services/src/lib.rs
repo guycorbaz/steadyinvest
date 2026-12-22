@@ -11,6 +11,7 @@ mod clock;
 mod days;
 mod entry;
 mod form;
+mod history;
 mod holdings;
 mod mail;
 mod members;
@@ -55,6 +56,7 @@ pub use form::{
     archiving_json, at_price_json, history_json, notes_json, study_json, verdict_position,
     verdict_ratio,
 };
+pub use history::{GainNow, History, Point, Rate, Skipped};
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
 pub use method_rules::{MethodRules, agent_rules};

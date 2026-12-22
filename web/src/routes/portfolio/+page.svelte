@@ -23,6 +23,7 @@
 	import { typedNumber } from '#lib/decimal.ts';
 	import Help from '#lib/Help.svelte';
 	import WaitingSplits from '#lib/WaitingSplits.svelte';
+	import ValueChart from './ValueChart.svelte';
 	import {
 		HOLDING_SORT_KEY,
 		closeTypedText,
@@ -163,7 +164,27 @@
 				return t('portfolio-incomplete-not-calculated', { symbol: c.symbol });
 			case 'no_weight':
 				return t('portfolio-incomplete-no-weight');
+			case 'no_contribution_rate':
+				return t('portfolio-incomplete-no-contribution-rate', { currency: c.currency, date: shortDay(c.date) });
 		}
+	}
+
+	/** A rate in percent with its sign (E05-REQ-103): « +15.00 ». */
+	const rateText = (value: string) => (value.startsWith('-') ? amount(value) : `+${amount(value)}`);
+
+	/** E05-REQ-103 — a time-weighted return in words, cumulative or a year too, with its marks. */
+	function returnText(r: server.TimeWeightedReturn, weeks: boolean): string {
+		const values = { date: shortDay(r.from), rate: rateText(r.cumulative) };
+		const text = weeks
+			? t('portfolio-twr-weeks', values)
+			: r.annualised != null
+				? t('portfolio-twr-since-annualised', { ...values, annual: rateText(r.annualised) })
+				: t('portfolio-twr-since', values);
+		const marks = [
+			r.provisional ? t('portfolio-twr-marked-provisional') : null,
+			r.incomplete && !r.provisional ? t('portfolio-twr-marked-incomplete') : null
+		].filter((m) => m !== null);
+		return [text, ...marks].join(' ');
 	}
 
 	/** The columns of the holdings: the header's words, its help, and whether it holds numbers. */
@@ -553,6 +574,89 @@
 		<p class="mt-2 max-w-2xl text-sm text-muted" data-may-not-record>{t('portfolio-may-not-record')}</p>
 	{/if}
 
+	{#if found.history.gain}
+		{@const gain = found.history.gain}
+		<!-- E05-REQ-104 — at the top: the portfolio gain or loss now, value minus contributions, with
+		     its sign and its word, the close it rests on and the change since the day before with a
+		     close; marked as the totals are. E05-REQ-103 — the time-weighted return beside it. -->
+		<section aria-labelledby="gain-now-title" class="mt-6" data-gain-now>
+			<h2 id="gain-now-title" class="flex items-center gap-1 text-lg font-semibold">
+				{gain.provisional
+					? t('portfolio-gain-now-title-provisional')
+					: gain.incomplete
+						? t('portfolio-gain-now-title-incomplete')
+						: t('portfolio-gain-now-title')}<Help label={t('portfolio-gain-now-title')} key="help-portfolio-gain-now" />
+			</h2>
+			<p class="mt-2 text-xl font-semibold" data-gain-amount>{gainText(gain.gain_chf, gain.kind, 'CHF')}</p>
+			<p class="text-sm text-muted" data-gain-session>
+				{gain.session ? t('portfolio-gain-now-at', { date: shortDay(gain.session) }) : t('portfolio-gain-now-no-close')}
+			</p>
+			<dl class="mt-2 grid w-fit grid-cols-[auto_auto] gap-x-6 gap-y-1 text-sm">
+				<dt>{t('portfolio-gain-now-value')}</dt>
+				<dd class="text-right whitespace-nowrap" data-gain-value>{money(gain.value_chf, 'CHF')}</dd>
+				<dt>{t('portfolio-gain-now-contributions')}</dt>
+				<dd class="text-right whitespace-nowrap" data-gain-contributions>{money(gain.contributions_chf, 'CHF')}</dd>
+				{#if gain.previous && gain.change_chf != null}
+					<dt>{t('portfolio-gain-now-change', { date: shortDay(gain.previous) })}</dt>
+					<dd class="text-right whitespace-nowrap" data-gain-change>
+						{gainText(gain.change_chf, gain.change_kind, 'CHF')}
+						{#if gain.previous_incomplete}
+							<span class="text-muted">· {t('portfolio-gain-now-change-incomplete', { date: shortDay(gain.previous) })}</span>
+						{/if}
+					</dd>
+				{/if}
+			</dl>
+			{#if gain.incomplete}
+				<p class="mt-1 max-w-2xl text-sm" data-gain-incomplete>
+					<span aria-hidden="true">⚠</span>
+					{t('portfolio-gain-now-incomplete')}
+				</p>
+			{/if}
+			<h3 class="mt-4 flex items-center gap-1 font-semibold">
+				{t('portfolio-twr-title')}<Help label={t('portfolio-twr-title')} key="help-portfolio-return" />
+			</h3>
+			<ul class="mt-1 text-sm" data-returns>
+				{#if found.history.since_start}
+					<li data-return-since>{returnText(found.history.since_start, false)}</li>
+				{:else}
+					<li data-return-none>{t('portfolio-twr-none')}</li>
+				{/if}
+				<li data-return-weeks>
+					{found.history.last_52_weeks
+						? returnText(found.history.last_52_weeks, true)
+						: t('portfolio-twr-weeks-short')}
+				</li>
+			</ul>
+			<!-- The periods left out and the causes, of the rate since the start: those of the last
+			     52 weeks are among them. -->
+			{#if found.history.since_start}
+				{@const r = found.history.since_start}
+				{#if r.skipped.length > 0}
+					<ul class="mt-1 max-w-2xl text-sm text-muted" data-return-skipped>
+						{#each r.skipped as s (s.from)}
+							<li>
+								{t(`portfolio-twr-skipped-${s.why.replace('_', '-')}`, {
+									from: shortDay(s.from),
+									to: shortDay(s.to)
+								})}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if r.causes.length > 0}
+					<div class="mt-2 max-w-2xl rounded border border-line bg-white px-4 py-3 text-sm" data-return-causes>
+						<p class="font-medium"><span aria-hidden="true">⚠</span>{t('portfolio-twr-causes')}</p>
+						<ul class="mt-1 list-disc pl-5">
+							{#each r.causes as c, i (i)}
+								<li data-cause={c.cause}>{causeText(c)}</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+			{/if}
+		</section>
+	{/if}
+
 	{#if found.accounts.length > 0 || found.holdings.length > 0}
 		<!-- E05-REQ-49, 52 — the totals in CHF, each a sum of what is known; an incomplete total says
 		     so in words beside its title and names each cause below, never by colour alone. -->
@@ -601,6 +705,10 @@
 				</div>
 			{/if}
 		</section>
+	{/if}
+
+	{#if found.history.points.length > 0}
+		<ValueChart points={found.history.points} {causeText} />
 	{/if}
 
 	<section aria-labelledby="cash-title" class="mt-8">

@@ -58,7 +58,11 @@ export const TERMS = [
 	'market-value',
 	'unrealised-gain',
 	'weight',
-	'incomplete-total'
+	'incomplete-total',
+	// Epic 5, story 9 — the value over time.
+	'net-contributions',
+	'portfolio-gain',
+	'time-weighted-return'
 ] as const;
 export type Term = (typeof TERMS)[number];
 
@@ -115,7 +119,11 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-portfolio-gain': 'unrealised-gain',
 	'help-portfolio-weight': 'weight',
 	'help-portfolio-zone': 'zones',
-	'help-portfolio-incomplete': 'incomplete-total'
+	'help-portfolio-incomplete': 'incomplete-total',
+	// Epic 5, story 9 — the value over time.
+	'help-portfolio-gain-now': 'portfolio-gain',
+	'help-portfolio-return': 'time-weighted-return',
+	'help-portfolio-chart': 'net-contributions'
 };
 
 /** The address of a term on the glossary page; without a term, the page itself (a help without one

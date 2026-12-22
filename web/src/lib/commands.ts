@@ -1190,6 +1190,58 @@ export type Portfolio = {
 	totals: PortfolioTotals;
 	/** Why the totals and the weights are incomplete, each cause once (E05-REQ-52). */
 	incomplete: IncompleteCause[];
+	/** Story 9 — the chart, the time-weighted return and the gain or loss now. */
+	history: PortfolioHistory;
+};
+/** Story 9 — every amount and rate computed by the server (E05-REQ-98); the page places the points. */
+export type PortfolioHistory = {
+	/** Oldest first: each Friday from the first entry, and today (E05-REQ-93). */
+	points: HistoryPoint[];
+	since_start: TimeWeightedReturn | null;
+	/** Null while the history is shorter than 52 weeks. */
+	last_52_weeks: TimeWeightedReturn | null;
+	/** Null without an entry. */
+	gain: GainNow | null;
+};
+export type HistoryPoint = {
+	date: string;
+	value_chf: string;
+	contributions_chf: string;
+	/** Value minus contributions: the portfolio gain or loss. */
+	difference_chf: string;
+	difference_kind: GainKind;
+	incomplete: boolean;
+	/** A waiting split, or one not read into a holding yet (E05-REQ-97). */
+	provisional: boolean;
+	causes: IncompleteCause[];
+};
+export type TimeWeightedReturn = {
+	from: string;
+	to: string;
+	/** In percent, two decimals. */
+	cumulative: string;
+	/** A rate a year, over more than one year only. */
+	annualised: string | null;
+	skipped: { from: string; to: string; why: 'no_value' | 'provisional' | 'left_out' }[];
+	incomplete: boolean;
+	provisional: boolean;
+	causes: IncompleteCause[];
+};
+export type GainNow = {
+	value_chf: string;
+	contributions_chf: string;
+	gain_chf: string;
+	kind: GainKind;
+	/** The latest close that the total rests on; null without a valued holding. */
+	session: string | null;
+	/** The day before it with a close, and the change since then. */
+	previous: string | null;
+	change_chf: string | null;
+	change_kind: GainKind | null;
+	incomplete: boolean;
+	provisional: boolean;
+	previous_incomplete: boolean;
+	previous_causes: IncompleteCause[];
 };
 /** A gain in words beside its sign, never by colour alone (E05-REQ-47). */
 export type GainKind = 'gain' | 'loss' | 'even';
@@ -1215,7 +1267,8 @@ export type IncompleteCause =
 	| { cause: 'no_rate'; currency: string; of: string[] }
 	| { cause: 'stale_rate'; currency: string; session: string; of: string[] }
 	| { cause: 'split_waiting' | 'split_not_applied' | 'not_calculated'; symbol: string }
-	| { cause: 'no_weight' };
+	| { cause: 'no_weight' }
+	| { cause: 'no_contribution_rate'; currency: string; date: string };
 /** A security held, summed over the bank accounts, with each account's quantity. */
 export type Holding = {
 	symbol: string;

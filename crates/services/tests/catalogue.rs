@@ -288,3 +288,52 @@ fn each_kind_of_problem_is_found() {
     let plural = "a = { $n ->\n    [one] Buy it\n   *[other] Wait\n }\n";
     assert_eq!(check(plural, "a = { $n }\n").len(), 1, "inside a variant");
 }
+
+/// E05-REQ-102 (story 9) — the chart, its help and the glossary call the second series « Apports
+/// nets cumulés », the difference « Gain ou perte du portefeuille » and the rate « Rendement
+/// pondéré dans le temps »; « return » and « rendement » name that rate (owner decision
+/// 2026-12-22), and no text of the portfolio speaks of "performance" or of a gain of the members.
+#[test]
+fn the_value_over_time_says_return_never_performance() {
+    let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    for (language, words) in [
+        (
+            "en",
+            [
+                "Cumulative net contributions",
+                "Portfolio gain or loss",
+                "Time-weighted return",
+            ],
+        ),
+        (
+            "fr",
+            [
+                "Apports nets cumulés",
+                "Gain ou perte du portefeuille",
+                "Rendement pondéré dans le temps",
+            ],
+        ),
+    ] {
+        let texts =
+            texts(&std::fs::read_to_string(locales.join(language).join("app.ftl")).unwrap());
+        let text = |id: &str| texts.get(id).map(|(_, w)| w.as_str()).unwrap_or_default();
+        assert_eq!(text("glossary-net-contributions"), words[0]);
+        assert_eq!(text("portfolio-chart-contributions"), words[0]);
+        assert_eq!(text("glossary-portfolio-gain"), words[1]);
+        assert_eq!(text("portfolio-gain-now-title"), words[1]);
+        assert_eq!(text("portfolio-chart-col-difference"), words[1]);
+        assert_eq!(text("glossary-time-weighted-return"), words[2]);
+        assert_eq!(text("portfolio-twr-title"), words[2]);
+        for (id, (_, words)) in &texts {
+            let portfolio = ["portfolio-", "help-portfolio-", "glossary-"]
+                .iter()
+                .any(|p| id.starts_with(p));
+            let lower = words.to_lowercase();
+            if portfolio {
+                for banned in ["performance", "gain of the members", "gain des membres"] {
+                    assert!(!lower.contains(banned), "{language} {id}: \"{banned}\"");
+                }
+            }
+        }
+    }
+}
