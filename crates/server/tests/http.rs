@@ -500,6 +500,18 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
         ),
         ("GET", study("/history"), json!({}), Some("read_only")),
         ("GET", study("/revisions/1"), json!({}), Some("read_only")),
+        (
+            "GET",
+            study("/judgment-proposals"),
+            json!({}),
+            Some("read_only"),
+        ),
+        (
+            "POST",
+            study(&format!("/judgment-proposals/{member}/acceptance")),
+            json!({ "token": member, "version": 1 }),
+            studies,
+        ),
     ]
 }
 

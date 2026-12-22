@@ -30,7 +30,7 @@ pub const SIGNAL_GAP: SignedDuration = SignedDuration::from_secs(15);
 /// The longest rationale, in characters.
 pub const RATIONALE_MAX: usize = 4000;
 /// The decimal judgments a member types (E03-REQ-45, E03-REQ-46).
-const DECIMAL_JUDGMENTS: [&str; 8] = [
+pub(crate) const DECIMAL_JUDGMENTS: [&str; 8] = [
     "judged_avg_high_pe",
     "judged_avg_low_pe",
     "estimated_high_eps",
@@ -152,6 +152,10 @@ pub struct LockView {
     /// The splits to decide of the security: a run or another member changes them while the page is
     /// open, and no new version of the study says so.
     pub open_splits: Vec<OpenSplit>,
+    /// The open judgment proposals of agents for the study (epic 7, story 5): an agent proposes
+    /// while the page is open, and no new version says so. The page reads them again when the
+    /// list changes.
+    pub proposals: Vec<Uuid>,
 }
 
 /// Who set a judgment, when, in which revision and under which method (E03-REQ-50).
@@ -192,6 +196,7 @@ pub fn lock_json(view: &LockView) -> serde_json::Value {
             "by": e.by,
         })),
         "open_splits": crate::splits::open_splits_json(&view.open_splits),
+        "proposals": view.proposals,
     })
 }
 
@@ -202,7 +207,7 @@ pub(crate) fn bases(json: &str) -> Result<BTreeMap<String, Basis>, Refusal> {
 
 /// A decimal as the page sends it: digits, an optional sign and an optional point (the page turns
 /// a comma into a point, E03-REQ-38). Never a float (INV-5).
-fn number(text: &str) -> Result<Decimal, Refusal> {
+pub(crate) fn number(text: &str) -> Result<Decimal, Refusal> {
     let text = text.trim();
     let digits = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
@@ -458,8 +463,10 @@ impl Services {
             }
         });
         let open_splits = self.store.open_splits(Some(&state.symbol), at.now).await?;
+        let proposals = self.store.open_judgment_proposals(id).await?;
         Ok(LockView {
             open_splits,
+            proposals,
             version: state.version,
             saved_by: state.saved_by,
             now: at.now,
@@ -481,16 +488,20 @@ impl Services {
     ) -> Result<StudyView, Refusal> {
         // A large future: on the heap, so that a debug build keeps room on the stack of the thread
         // that awaits it (a test overflowed its 2 MB in CI, review of #335).
-        Box::pin(self.enter_unboxed(caller, id, token, version, entry)).await
+        Box::pin(self.enter_unboxed(caller, id, token, version, entry, None)).await
     }
 
-    async fn enter_unboxed(
+    /// `proposal`: the judgment proposal of an agent that this entry accepts (epic 7, story 5). Its
+    /// decision is written with the revision, in one transaction; an entry that changes nothing
+    /// records the decision alone.
+    pub(crate) async fn enter_unboxed(
         &self,
         caller: &Caller,
         id: Uuid,
         token: Uuid,
         version: i32,
         entry: &Entry,
+        proposal: Option<Uuid>,
     ) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?;
         let (stored, _) = self.stored_study(id).await?;
@@ -508,6 +519,9 @@ impl Services {
             suspended: view.suspended(),
         });
         let Some(change) = self.change(&stored, entry, today, reviewing.as_ref())? else {
+            if let Some(proposal) = proposal {
+                self.accept_in_use(member.id, proposal).await?;
+            }
             return self.study(caller, id).await;
         };
         let mut bases = bases(&stored.revision.basis)?;
@@ -541,6 +555,7 @@ impl Services {
             undoes: None,
             validation: None,
             decision: change.decision,
+            proposal,
         };
         self.write(caller, id, member.id, token, version, &new)
             .await
@@ -636,6 +651,7 @@ impl Services {
             undoes: Some(last.number),
             validation: None,
             decision: None,
+            proposal: None,
         };
         self.write(caller, id, member, token, version, &new).await
     }
@@ -714,6 +730,10 @@ impl Services {
             Written::Saved(_) => self.study(caller, id).await,
             Written::NoLock => Err(Refusal::NoLock),
             Written::Stale(_) => Err(Refusal::StaleVersion),
+            Written::AlreadyDecided(first) => Err(Refusal::AlreadyDecided {
+                accepted: first.kind == "accepted",
+                by: first.by,
+            }),
         }
     }
 

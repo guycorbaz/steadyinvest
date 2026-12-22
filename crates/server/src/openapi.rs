@@ -13,9 +13,10 @@ pub(crate) const API_VERSION: &str = "1";
 
 const DESCRIPTION: &str = "Read the studies of a steadyinvest installation by the NAIC method: the \
 list of studies, one study in full, its notes, and the rules of the method; propose a company that \
-the club may want to study, and read what members decided. Every function reads or proposes, with \
-the rights of the member that the key belongs to: an agent proposes and members decide, and no \
-function accepts a proposal. A candidate carries no figure.\n\n\
+the club may want to study or a value for a judgment of a study, and read what members decided. \
+Every function reads or proposes, with the rights of the member that the key belongs to: an agent \
+proposes and members decide, and no function accepts a proposal, enters a value or changes a study. \
+A candidate carries no figure.\n\n\
 Every request carries `Authorization: Bearer <key>`; an administrator gives the key. At most 60 \
 requests a minute are served for one key.\n\n\
 Every decimal is a string. Each answer begins with `how_to_read`, which says how to read units, \
@@ -45,7 +46,7 @@ const REFUSALS: [(&str, &str); 10] = [
     ),
     (
         "409",
-        "`too_many_open_proposals`: the key holds the open proposals that it may hold, `params.max`. `already_proposed`: the key holds an open proposal of this symbol.",
+        "`too_many_open_proposals`: the key holds the open proposals that it may hold, `params.max`. `already_proposed`: the key holds an open proposal of this symbol, or of this judgment of this study.",
     ),
     (
         "429",

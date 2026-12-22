@@ -687,3 +687,87 @@ async fn a_client_without_initialize_is_served() {
     assert_eq!(here.log().await.0, ["who_am_i 200 -"]);
     here.db.remove().await;
 }
+
+/// E07-REQ-65, 66, 39, 76 — `propose_judgment` through MCP stores what the route stores, with one
+/// line in the log written with the proposal; a field that is no numeric judgment is a tool error;
+/// no tool accepts, enters or locks; without its line, no proposal.
+#[tokio::test]
+async fn an_agent_proposes_a_judgment_through_mcp_as_through_the_api() {
+    let here = Here::new().await;
+    let id = study(&here).await;
+    let url = serve(&here).await;
+    let client = connect(&url, &here.key).await;
+    let proposal = |field: &str, value: &str| {
+        json!({ "study": id.to_string(), "study_version": 1, "field": field, "value": value,
+            "text": "Ten years of P/E between 10 and 14." })
+    };
+    let result = call(
+        &client,
+        "propose_judgment",
+        proposal("judged_avg_high_pe", "12"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.is_error, Some(false), "{result:?}");
+    let by_mcp = text(&result);
+    assert_eq!(by_mcp["state"], "open");
+    assert_eq!(by_mcp["unit"], "multiple");
+    let bearer = here.bearer();
+    let by_api = here
+        .send(
+            "POST",
+            "/api/v1/proposals/judgments",
+            &[("authorization", &bearer)],
+            &proposal("judged_avg_low_pe", "8"),
+        )
+        .await;
+    assert_eq!(by_api.status.as_u16(), 200, "{}", by_api.body);
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&by_mcp), keys(&by_api.body));
+    let refused = call(&client, "propose_judgment", proposal("rationale", "12"))
+        .await
+        .unwrap();
+    assert_eq!(text(&refused)["code"], "invalid_request");
+    assert_eq!(text(&refused)["params"], json!({ "input": "field" }));
+    for tool in [
+        "accept_proposal",
+        "enter",
+        "take_lock",
+        "validate",
+        "accept_judgment",
+    ] {
+        assert!(call(&client, tool, json!({})).await.is_err(), "{tool}");
+    }
+    // Without its line, no proposal.
+    let role = format!("{}_app", here.db.access.database);
+    here.db
+        .run_as_owner(&format!("REVOKE INSERT ON agent_requests FROM {role}"))
+        .await;
+    let failed = call(
+        &client,
+        "propose_judgment",
+        proposal("estimated_low_eps", "1"),
+    )
+    .await;
+    assert!(failed.is_err() || failed.unwrap().is_error == Some(true));
+    client.cancel().await.unwrap();
+    let page = here.services.proposals(&here.anna).await.unwrap();
+    assert_eq!(page.judgments.len(), 2);
+    here.db
+        .run_as_owner(&format!("GRANT INSERT ON agent_requests TO {role}"))
+        .await;
+    let (known, _) = here.log().await;
+    assert!(
+        known.contains(&"propose_judgment 200 invalid_request".to_string()),
+        "{known:?}"
+    );
+    assert_eq!(
+        known
+            .iter()
+            .filter(|l| *l == "propose_judgment 200 -")
+            .count(),
+        2,
+        "{known:?}"
+    );
+    here.db.remove().await;
+}

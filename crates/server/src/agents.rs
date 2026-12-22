@@ -32,6 +32,7 @@ pub(crate) fn path(function: AgentFunction) -> &'static str {
         AgentFunction::ReadNotes => "/api/v1/studies/{id}/notes",
         AgentFunction::ReadMethodRules => "/api/v1/method-rules",
         AgentFunction::ProposeCandidate => "/api/v1/proposals/candidates",
+        AgentFunction::ProposeJudgment => "/api/v1/proposals/judgments",
         AgentFunction::ListMyProposals => "/api/v1/proposals",
     }
 }

@@ -65,6 +65,9 @@ pub struct RevisionLine {
     pub undoes: Option<i32>,
     pub author: String,
     pub at: Timestamp,
+    /// The name of the agent's key whose proposed value the author accepted in this revision
+    /// (epic 7, story 5).
+    pub proposed_by: Option<String>,
 }
 
 impl Store {
@@ -180,8 +183,12 @@ impl Store {
     /// (E03-REQ-113).
     pub async fn revisions(&self, study: Uuid) -> Result<Vec<RevisionLine>, StoreError> {
         let rows = sqlx::query(
-            "SELECT r.number, r.kind, r.target, r.undoes, m.name, r.created_at \
+            "SELECT r.number, r.kind, r.target, r.undoes, m.name, r.created_at, \
+             k.name AS proposed_by \
              FROM study_revisions r JOIN members m ON m.id = r.author_id \
+             LEFT JOIN judgment_decisions d ON d.revision_id = r.id \
+             LEFT JOIN judgment_proposals p ON p.id = d.proposal_id \
+             LEFT JOIN agent_keys k ON k.id = p.key_id \
              WHERE r.study_id = $1 ORDER BY r.number",
         )
         .bind(study)
@@ -197,6 +204,7 @@ impl Store {
                     undoes: r.try_get("undoes")?,
                     author: r.try_get("name")?,
                     at: at.to_jiff(),
+                    proposed_by: r.try_get("proposed_by")?,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()

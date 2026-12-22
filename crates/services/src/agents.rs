@@ -8,8 +8,8 @@ use crate::accounts::{checked_name, new_token};
 use crate::agent_reads::{NotesAnswer, StudiesAnswer, StudyAnswer};
 use crate::method_rules::MethodRules;
 use crate::proposals::{
-    COMPANY_NAME_MAX, Candidate, LINK_MAX, LINKS_MAX, PROPOSE_CANDIDATE, ProposalsAnswer,
-    ProposedAnswer, TEXT_MAX,
+    COMPANY_NAME_MAX, Candidate, JudgmentProposal, LINK_MAX, LINKS_MAX, PROPOSE_CANDIDATE,
+    PROPOSE_JUDGMENT, ProposalsAnswer, ProposedAnswer, ProposedJudgmentAnswer, TEXT_MAX,
 };
 use crate::secret::sha256;
 use crate::{AccessLevel, Agent, Caller, Member, Permission, Refusal, Services};
@@ -49,6 +49,7 @@ pub enum AgentFunction {
     ReadNotes,
     ReadMethodRules,
     ProposeCandidate,
+    ProposeJudgment,
     ListMyProposals,
 }
 
@@ -62,8 +63,18 @@ pub enum InputKind {
     Text {
         max: usize,
     },
-    /// 1 to 10 `http` or `https` addresses.
-    Links,
+    /// `min` to 10 `http` or `https` addresses.
+    Links {
+        min: usize,
+    },
+    /// A decimal written as a string: digits, an optional `-` and an optional `.`.
+    Decimal,
+    /// One of the eight numeric judgments of a study.
+    Judgment,
+    /// The number of a revision of a study.
+    Revision,
+    /// A currency code of three capital letters.
+    Currency,
 }
 
 /// A value that a function needs. A function that only reads takes its inputs in the address; one
@@ -73,6 +84,8 @@ pub struct AgentInput {
     pub name: &'static str,
     pub description: &'static str,
     pub kind: InputKind,
+    /// An input that may be left out (or sent as `null`).
+    pub optional: bool,
 }
 
 impl AgentInput {
@@ -89,9 +102,19 @@ impl AgentInput {
             InputKind::Text { max } => {
                 json!({ "type": "string", "minLength": 1, "maxLength": max })
             }
-            InputKind::Links => json!({
+            InputKind::Decimal => json!({
+                "type": "string",
+                "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,10})?$",
+            }),
+            InputKind::Judgment => json!({
+                "type": "string",
+                "enum": crate::entry::DECIMAL_JUDGMENTS,
+            }),
+            InputKind::Revision => json!({ "type": "integer", "minimum": 1 }),
+            InputKind::Currency => json!({ "type": ["string", "null"], "pattern": "^[A-Z]{3}$" }),
+            InputKind::Links { min } => json!({
                 "type": "array",
-                "minItems": 1,
+                "minItems": min,
                 "maxItems": LINKS_MAX,
                 "items": {
                     "type": "string",
@@ -110,6 +133,7 @@ const STUDY_ID: AgentInput = AgentInput {
     name: "id",
     description: "The identifier of a study, as list_studies gives it.",
     kind: InputKind::Uuid,
+    optional: false,
 };
 
 const CANDIDATE: [AgentInput; 4] = [
@@ -117,6 +141,7 @@ const CANDIDATE: [AgentInput; 4] = [
         name: "symbol",
         description: "The ticker with the suffix of its exchange, as EODHD writes it, such as ROG.SW or AAPL.US.",
         kind: InputKind::Symbol,
+        optional: false,
     },
     AgentInput {
         name: "company_name",
@@ -124,16 +149,64 @@ const CANDIDATE: [AgentInput; 4] = [
         kind: InputKind::Text {
             max: COMPANY_NAME_MAX,
         },
+        optional: false,
     },
     AgentInput {
         name: "text",
         description: "Why the club may want to study this company, 1 to 4000 characters of plain text. Members read it as written, marked as the agent's text. Put no figure in place of a source: a figure found on the Internet never enters a study.",
         kind: InputKind::Text { max: TEXT_MAX },
+        optional: false,
     },
     AgentInput {
         name: "links",
         description: "The sources of the text: 1 to 10 http or https addresses.",
-        kind: InputKind::Links,
+        kind: InputKind::Links { min: 1 },
+        optional: false,
+    },
+];
+
+const JUDGMENT: [AgentInput; 7] = [
+    AgentInput {
+        name: "study",
+        description: "The identifier of the study, as list_studies gives it.",
+        kind: InputKind::Uuid,
+        optional: false,
+    },
+    AgentInput {
+        name: "study_version",
+        description: "The revision of the study that you read: `last_change.revision` in read_study. Members see the value of the judgment in that revision beside the one in use.",
+        kind: InputKind::Revision,
+        optional: false,
+    },
+    AgentInput {
+        name: "field",
+        description: "The judgment, by its name in read_study. Only these eight numeric judgments; never the rationale, the forecast-low option or the years left out.",
+        kind: InputKind::Judgment,
+        optional: false,
+    },
+    AgentInput {
+        name: "value",
+        description: "The value as a decimal string with a point, such as \"18.5\": in the unit of the judgment in read_study. A P/E is a multiple above 0; a growth is percent a year above -100; a recent severe low is above 0, in the currency of the quotes; a dividend is 0 or more and earnings per share may be negative, both in the currency of the statements.",
+        kind: InputKind::Decimal,
+        optional: false,
+    },
+    AgentInput {
+        name: "currency",
+        description: "The currency of a per-share value, as read_study gives it beside the judgment: required for the earnings per share, the dividend and the recent severe low; left out (or null) for a P/E or a growth. Nothing is converted.",
+        kind: InputKind::Currency,
+        optional: true,
+    },
+    AgentInput {
+        name: "text",
+        description: "Why you propose this value, 1 to 4000 characters of plain text. Members read it as written, marked as the agent's text.",
+        kind: InputKind::Text { max: TEXT_MAX },
+        optional: false,
+    },
+    AgentInput {
+        name: "links",
+        description: "The sources of the text, if any: 0 to 10 http or https addresses.",
+        kind: InputKind::Links { min: 0 },
+        optional: true,
     },
 ];
 
@@ -146,6 +219,7 @@ pub enum AgentCall {
     ReadNotes(Uuid),
     ReadMethodRules,
     ProposeCandidate(Candidate),
+    ProposeJudgment(JudgmentProposal),
     ListMyProposals,
 }
 
@@ -159,6 +233,7 @@ pub enum AgentReading {
     Notes(NotesAnswer),
     MethodRules(MethodRules),
     Proposed(ProposedAnswer),
+    ProposedJudgment(ProposedJudgmentAnswer),
     Proposals(ProposalsAnswer),
 }
 
@@ -166,7 +241,7 @@ impl AgentReading {
     /// Whether its function wrote the line of its request itself, with what it stored, in one
     /// transaction: the gate then writes no second one (note of story 1).
     pub fn recorded(&self) -> bool {
-        matches!(self, Self::Proposed(_))
+        matches!(self, Self::Proposed(_) | Self::ProposedJudgment(_))
     }
 }
 
@@ -227,13 +302,14 @@ fn lift_descriptions(value: &mut serde_json::Value) {
 }
 
 impl AgentFunction {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::WhoAmI,
         Self::ListStudies,
         Self::ReadStudy,
         Self::ReadNotes,
         Self::ReadMethodRules,
         Self::ProposeCandidate,
+        Self::ProposeJudgment,
         Self::ListMyProposals,
     ];
 
@@ -245,6 +321,7 @@ impl AgentFunction {
             Self::ReadNotes => "read_notes",
             Self::ReadMethodRules => "read_method_rules",
             Self::ProposeCandidate => PROPOSE_CANDIDATE,
+            Self::ProposeJudgment => PROPOSE_JUDGMENT,
             Self::ListMyProposals => "list_my_proposals",
         }
     }
@@ -270,8 +347,11 @@ impl AgentFunction {
             Self::ProposeCandidate => {
                 "Proposes a company that the club may want to study: its symbol, its name, your text and the links to your sources. A candidate carries no figure: no price, ratio or other number as a field. Members see it on their Proposals page and accept it onto the watchlist or reject it; steadyinvest asks the data provider nothing for it. Needs a key of a member who works on studies; at most 50 open proposals for each key, and one open proposal for each symbol."
             }
+            Self::ProposeJudgment => {
+                "Proposes a value for one of the eight numeric judgments of a study, with your text and, if any, the links to your sources. It changes nothing in the study: the member who holds the edit of the study may accept it as their own entry, shown as proposed by this key, and any member who works on studies may reject it. Needs a key of a member who works on studies; at most 50 open proposals for each key, candidates included, and one open proposal for each judgment of a study."
+            }
             Self::ListMyProposals => {
-                "Lists the proposals of this key, open ones first, with what members decided: accepted or rejected, by whom and when."
+                "Lists the proposals of this key, candidates and judgment values, open ones first, with what members decided: accepted or rejected, by whom and when."
             }
         }
     }
@@ -280,7 +360,7 @@ impl AgentFunction {
     /// effect. Only proposals are written (INV-13).
     pub fn writes(self) -> bool {
         match self {
-            Self::ProposeCandidate => true,
+            Self::ProposeCandidate | Self::ProposeJudgment => true,
             Self::WhoAmI
             | Self::ListStudies
             | Self::ReadStudy
@@ -294,18 +374,24 @@ impl AgentFunction {
         match self {
             Self::ReadStudy | Self::ReadNotes => &[STUDY_ID],
             Self::ProposeCandidate => &CANDIDATE,
+            Self::ProposeJudgment => &JUDGMENT,
             Self::WhoAmI | Self::ListStudies | Self::ReadMethodRules | Self::ListMyProposals => &[],
         }
     }
 
     /// The JSON schema of all its inputs together: the body of a function that writes, and the
-    /// input of its MCP tool. Every input is required, and no other is read.
+    /// input of its MCP tool. Every input is required unless it is optional, and no other is read.
     pub fn input_schema(self) -> serde_json::Value {
         let mut properties = serde_json::Map::new();
         for input in self.inputs() {
             properties.insert(input.name.to_string(), input.schema());
         }
-        let required: Vec<&str> = self.inputs().iter().map(|i| i.name).collect();
+        let required: Vec<&str> = self
+            .inputs()
+            .iter()
+            .filter(|i| !i.optional)
+            .map(|i| i.name)
+            .collect();
         serde_json::json!({
             "type": "object",
             "properties": properties,
@@ -322,7 +408,7 @@ impl AgentFunction {
             | Self::ReadNotes
             | Self::ReadMethodRules
             | Self::ListMyProposals => Permission::ReadStudies,
-            Self::ProposeCandidate => Permission::Propose,
+            Self::ProposeCandidate | Self::ProposeJudgment => Permission::Propose,
         }
     }
 
@@ -335,6 +421,7 @@ impl AgentFunction {
             Self::ReadNotes => schema_of::<NotesAnswer>(named),
             Self::ReadMethodRules => schema_of::<MethodRules>(named),
             Self::ProposeCandidate => schema_of::<ProposedAnswer>(named),
+            Self::ProposeJudgment => schema_of::<ProposedJudgmentAnswer>(named),
             Self::ListMyProposals => schema_of::<ProposalsAnswer>(named),
         }
     }
@@ -386,6 +473,44 @@ impl AgentFunction {
                 AgentCall::ProposeCandidate(Candidate {
                     symbol: text(symbol)?.to_string(),
                     company_name: text(company_name)?.to_string(),
+                    text: text(text_input)?.to_string(),
+                    links,
+                })
+            }
+            Self::ProposeJudgment => {
+                let [study, version, field, value, currency, text_input, links] = &JUDGMENT;
+                let refused = |input: &AgentInput| Refusal::InvalidInput { name: input.name };
+                // Left out, or null: the same.
+                let present = |input: &AgentInput| given.get(input.name).filter(|v| !v.is_null());
+                let study_id = text(study)
+                    .ok()
+                    .and_then(|id| Uuid::try_parse(id).ok())
+                    .ok_or_else(|| refused(study))?;
+                let study_version = given
+                    .get(version.name)
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or_else(|| refused(version))?;
+                let currency = match present(currency) {
+                    None => None,
+                    Some(v) => Some(v.as_str().ok_or_else(|| refused(currency))?.to_string()),
+                };
+                let links = match present(links) {
+                    None => Vec::new(),
+                    Some(v) => v
+                        .as_array()
+                        .and_then(|all| {
+                            all.iter()
+                                .map(|l| l.as_str().map(str::to_string))
+                                .collect::<Option<Vec<_>>>()
+                        })
+                        .ok_or_else(|| refused(links))?,
+                };
+                AgentCall::ProposeJudgment(JudgmentProposal {
+                    study: study_id,
+                    study_version,
+                    field: text(field)?.to_string(),
+                    value: text(value)?.to_string(),
+                    currency,
                     text: text(text_input)?.to_string(),
                     links,
                 })
@@ -727,6 +852,10 @@ impl Services {
                 .propose_candidate(caller, &candidate)
                 .await
                 .map(AgentReading::Proposed),
+            AgentCall::ProposeJudgment(proposal) => self
+                .propose_judgment(caller, &proposal)
+                .await
+                .map(AgentReading::ProposedJudgment),
             AgentCall::ListMyProposals => {
                 self.my_proposals(caller).await.map(AgentReading::Proposals)
             }

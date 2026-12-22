@@ -111,6 +111,11 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
             "/studies/{id}/notes/{note}/withdrawal",
             post(withdraw_concern),
         )
+        .route("/studies/{id}/judgment-proposals", get(study_proposals))
+        .route(
+            "/studies/{id}/judgment-proposals/{proposal}/acceptance",
+            post(accept_judgment),
+        )
         .route("/studies/{id}/history", get(history))
         .route("/studies/{id}/revisions/{number}", get(revision))
         .fallback(async || Answer::new(StatusCode::NOT_FOUND, "not_found"))
@@ -582,10 +587,17 @@ async fn revoke_agent_key(
 async fn proposals(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
     let found = shared.services.proposals(&caller).await?;
-    let proposals: Vec<Value> = found
-        .lines
+    // Open ones first, newest first, candidates and judgment values together.
+    let mut order: Vec<(bool, jiff::Timestamp, Uuid, Value)> = found
+        .judgments
         .iter()
-        .map(|p| {
+        .map(|p| (p.decision.is_some(), p.proposed_at, p.id, judgment_json(p)))
+        .collect();
+    let candidates = found.lines.iter().map(|p| {
+        (
+            p.decision.is_some(),
+            p.proposed_at,
+            p.id,
             json!({
                 "id": p.id,
                 "kind": "candidate",
@@ -601,12 +613,84 @@ async fn proposals(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                     "at": d.at.to_string(),
                 })),
                 "listed": p.listed,
-            })
-        })
-        .collect();
+            }),
+        )
+    });
+    order.extend(candidates);
+    order.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
+    let proposals: Vec<Value> = order.into_iter().map(|(_, _, _, line)| line).collect();
     Ok(Json(
         json!({ "proposals": proposals, "may_decide": found.may_decide }),
     ))
+}
+
+/// A judgment proposal as the pages read it (epic 7, story 5): the agent's text travels as it was
+/// written; the value in use is the judgment of the latest revision of the study.
+fn judgment_json(p: &steadyinvest_services::JudgmentLine) -> Value {
+    json!({
+        "id": p.id,
+        "kind": "judgment",
+        "study": p.study,
+        "symbol": p.symbol,
+        "company_name": p.company_name,
+        "field": p.field,
+        "value": p.value.to_string(),
+        "currency": p.currency,
+        "study_version": p.study_version,
+        "value_then": p.value_then.map(|v| v.to_string()),
+        "value_now": p.value_now,
+        "version_now": p.version_now,
+        "text": p.text,
+        "links": p.links,
+        "key": { "name": p.key_name, "revoked": p.key_revoked },
+        "proposed_at": p.proposed_at.to_string(),
+        "decision": p.decision.as_ref().map(|d| json!({
+            "kind": d.kind,
+            "by": d.by,
+            "at": d.at.to_string(),
+            "revision": p.accepted_revision,
+        })),
+    })
+}
+
+/// E07-REQ-70 — the open judgment proposals of a study, for its page.
+async fn study_proposals(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let lines = shared
+        .services
+        .study_judgment_proposals(&caller, id(study)?)
+        .await?;
+    let proposals: Vec<Value> = lines.iter().map(judgment_json).collect();
+    Ok(Json(json!({ "proposals": proposals })))
+}
+
+/// The lock and the version that an acceptance is made on (AD-8).
+#[derive(Deserialize)]
+struct Held {
+    token: Uuid,
+    version: i32,
+}
+
+/// E07-REQ-71 to 74 — the lock holder accepts a judgment proposal as their own entry; the answer is
+/// the study, recalculated.
+async fn accept_judgment(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    path: Result<InPath<(Uuid, Uuid)>, PathRejection>,
+    sent: Result<Json<Held>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let InPath((study, proposal)) = path.map_err(|_| Answer::invalid_request())?;
+    let sent = body(sent)?;
+    let view = shared
+        .services
+        .accept_judgment_proposal(&caller, study, proposal, sent.token, sent.version)
+        .await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
 }
 
 async fn decide(

@@ -284,6 +284,9 @@ pub struct NewEntry<'a> {
     pub validation: Option<&'a str>,
     /// The fact revision that the entry applies or declines (E04-REQ-74, 75).
     pub decision: Option<FactDecision>,
+    /// The judgment proposal of an agent that the entry accepts (epic 7, story 5): its decision is
+    /// written in the same transaction, naming the new revision, or nothing is.
+    pub proposal: Option<Uuid>,
 }
 
 /// A member's decision on a fact revision that waited beside a study (E04-REQ-74, 75).
@@ -333,7 +336,7 @@ pub struct SplitRevision {
 }
 
 /// What became of an entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Written {
     /// The new version of the study.
     Saved(i32),
@@ -341,6 +344,8 @@ pub enum Written {
     NoLock,
     /// The study is at this version, not the one the entry names (E03-REQ-33).
     Stale(i32),
+    /// The proposal that the entry accepts was decided first, by this decision.
+    AlreadyDecided(crate::Decision),
 }
 
 /// An editing session, open or ended (E03-REQ-34).
@@ -1032,6 +1037,26 @@ impl Store {
             .bind(verdict)
             .execute(&mut *tx)
             .await?;
+        }
+        if let Some(proposal) = entry.proposal {
+            // The key of the table decides between two members at once: the first one stays.
+            let added = sqlx::query(
+                "INSERT INTO judgment_decisions (proposal_id, member_id, kind, decided_at, \
+                 revision_id) VALUES ($1, $2, 'accepted', $3, $4) ON CONFLICT DO NOTHING",
+            )
+            .bind(proposal)
+            .bind(member)
+            .bind(now.to_sqlx())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            if added.rows_affected() == 0 {
+                drop(tx);
+                let mut db = self.pool.acquire().await?;
+                let first = crate::proposals::judgment_decision(&mut db, proposal).await?;
+                let first = first.ok_or(sqlx::Error::RowNotFound)?;
+                return Ok(Written::AlreadyDecided(first));
+            }
         }
         if let Some(decision) = entry.decision {
             sqlx::query(
