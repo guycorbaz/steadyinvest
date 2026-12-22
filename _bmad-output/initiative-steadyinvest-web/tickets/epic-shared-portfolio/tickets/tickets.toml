@@ -1,0 +1,113 @@
+# Stories of epic-shared-portfolio, in build order. Sliced on 2026-12-22 by the planner session (Sofia), without a human, at the lead session's request; owner questions Q1 to Q12 in the epic's Notes.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Members keep the group's cash in bank accounts, and correct an entry without erasing it"
+description = "A new \"Portfolio\" page holds the group's bank accounts, each in one currency, with deposits, withdrawals and transfers. A deposit names its contributor, chosen without asking when one member is open. Any entry is corrected or cancelled by a reversal that keeps it, and the entries list shows both with their authors."
+verify = "The owner creates a bank account, records a deposit without choosing a contributor, corrects its amount with a reason and finds the first entry, its reversal and the replacement with his name, and the right cash."
+covers = ["E05-REQ-01", "E05-REQ-02", "E05-REQ-03", "E05-REQ-04", "E05-REQ-05", "E05-REQ-06", "E05-REQ-07", "E05-REQ-08", "E05-REQ-09", "E05-REQ-10", "E05-REQ-11", "E05-REQ-12", "E05-REQ-13", "E05-REQ-14", "E05-REQ-15", "E05-REQ-16", "E05-REQ-17", "E05-REQ-18", "E05-REQ-19", "E05-REQ-20", "E05-REQ-21", "E05-REQ-22", "E05-REQ-23", "E05-REQ-24", "E05-REQ-25", "E05-REQ-41", "E05-REQ-90"]
+invariants = ["INV-4", "INV-5", "INV-8", "INV-13", "INV-14"]
+after = ["epic-club-installation", "epic-automatic-data", "epic-local-ai-agents"]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-9, AD-10, AD-14, AD-15, AD-16; Consistency conventions)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3, 5 and 6"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Members record buys and sells, and the cost in CHF keeps the rate of the purchase"
+description = "A studies member records a buy or a sell of a known security from a bank account, with the price, the fees and the amount the bank settled. The Portfolio page lists the holdings with quantity, average cost in the quote currency and cost in CHF at the rate of each purchase. Held securities join the runs, so their prices and rates arrive every night."
+verify = "The owner buys a CHF share and a USD share from his CHF bank account, sees each holding with its cost in CHF, sells part of one, and after \"Update now\" the cost in CHF of the USD share is unchanged."
+covers = ["E05-REQ-26", "E05-REQ-27", "E05-REQ-28", "E05-REQ-29", "E05-REQ-30", "E05-REQ-31", "E05-REQ-32", "E05-REQ-33", "E05-REQ-34", "E05-REQ-35", "E05-REQ-36", "E05-REQ-37", "E05-REQ-38", "E05-REQ-39", "E05-REQ-40", "E05-REQ-91", "E05-REQ-92"]
+invariants = ["INV-4", "INV-5", "INV-8"]
+after = [1]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-9, AD-10, AD-11, AD-12)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Portfolio)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A group starts from the holdings and cash it already has"
+description = "A group that already owns shares types each holding once as an opening balance, with its quantity and its total cost in the quote currency and in CHF, and types the cash each bank account held, with its contributor when known, without inventing a deposit or a trade. Later entries build on these opening balances."
+verify = "The owner types two of his real holdings and his bank's cash as opening balances and finds them on the Portfolio page with their costs in CHF."
+covers = ["E05-REQ-42", "E05-REQ-43", "E05-REQ-44", "E05-REQ-45"]
+invariants = ["INV-4", "INV-5"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["study — _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r1-finance.md, section 3 (P1, opening position)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Members see market value, gains and weights in CHF, and an incomplete total says why"
+description = "Each holding shows its latest close with its date, its market value and unrealised gain in CHF and in the quote currency, its weight in the whole portfolio, cash included, and the zone of its latest validation. A missing or stale price or rate marks the totals and the weights as incomplete and names the cause."
+verify = "The owner opens the Portfolio page after the night's update and finds for each holding its close and date, value, gain and weight in CHF; he turns off the update for a week of set clock in a test installation and sees \"Incomplete\" with the stale prices named."
+covers = ["E05-REQ-46", "E05-REQ-47", "E05-REQ-48", "E05-REQ-49", "E05-REQ-50", "E05-REQ-51", "E05-REQ-52", "E05-REQ-53", "E05-REQ-54", "E05-REQ-55"]
+invariants = ["INV-5", "INV-8"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-10, AD-11, AD-12)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Studies list, built story 3.13)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Members record dividends with the tax withheld, fees and other income"
+description = "A studies member records a dividend from the bank's statement: gross, tax withheld and its country, the amount settled. No withholding rate is guessed. Custody fees, interest and a withholding refund are recorded as fees or other income, and each holding shows the net dividends it brought in CHF."
+verify = "The owner records a Swiss dividend from his bank's statement, with 35 % withheld typed by himself, and a custody fee; the cash and the holding's net dividends match the statement."
+covers = ["E05-REQ-56", "E05-REQ-57", "E05-REQ-58", "E05-REQ-59", "E05-REQ-60", "E05-REQ-61", "E05-REQ-62", "E05-REQ-63", "E05-REQ-64", "E05-REQ-65", "E05-REQ-66"]
+invariants = ["INV-4", "INV-5", "INV-8"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["study — _bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-finance.md, section 3 (withholding, country, dates)"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Members set a trailing stop on a holding, labelled as the group's rule"
+description = "A studies member sets an optional trailing stop as a percentage on a holding. Its level follows the highest close since it was set and never falls on its own. The Portfolio page shows the level, the distance from the latest close and the fall to the stop in CHF, says when the close is at or below it, and labels it as the club's rule, not NAIC's."
+verify = "The owner sets a 15 % trailing stop on a holding, reads its level, distance and the club-rule label, changes it to 10 % and finds both settings in the entries list."
+covers = ["E05-REQ-67", "E05-REQ-68", "E05-REQ-69", "E05-REQ-70", "E05-REQ-71", "E05-REQ-72", "E05-REQ-73", "E05-REQ-74", "E05-REQ-75", "E05-REQ-76", "E05-REQ-77"]
+invariants = ["INV-4", "INV-5", "INV-7", "INV-8"]
+after = [5]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-11; Explicitly deferred decisions)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 5 (Words)"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "A confirmed split moves the holdings and the stops to the new shares"
+description = "When a member confirms a split of a held security, as epic 4 built it, the holdings read on the new shares: more shares at a lower cost per share, the same cost in CHF, the stop rescaled. While the split waits, the holding is marked provisional, so that a split never looks like a fall."
+verify = "In a test installation with recorded EODHD answers, the owner holds 10 shares bought at 600, sees the waiting 10:1 split mark the holding provisional, confirms it, and finds 100 shares at 60 with the stop at a tenth of its level."
+covers = ["E05-REQ-78", "E05-REQ-79", "E05-REQ-80", "E05-REQ-81", "E05-REQ-82", "E05-REQ-83", "E05-REQ-84"]
+invariants = ["INV-4", "INV-5", "INV-6"]
+after = [6]
+hitl = false
+risk = "high"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-9, AD-11)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (built epic 4 story 2)"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "The manuals explain the portfolio, and the owner records his own"
+description = "The user manual gains a portfolio chapter with the epic's worked examples, the administrator manual says what held securities add to the runs, and the glossary explains the new terms. The owner then records his own portfolio on his installation and checks the figures against his bank's statements."
+verify = "On his installation, the owner types his opening balances, records one real deposit, buy and dividend from his bank's statements, corrects one entry, and finds cash, quantities, costs and values in CHF that match."
+covers = ["E05-REQ-85", "E05-REQ-86", "E05-REQ-87", "E05-REQ-88", "E05-REQ-89"]
+invariants = ["INV-7", "INV-8"]
+after = [7]
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (Structural seed and operations)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, section 3 (Glossary)"]
+refine = true
