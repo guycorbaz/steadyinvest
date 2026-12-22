@@ -635,6 +635,15 @@ async fn a_waiting_split_of_a_held_security_can_be_decided() {
     let waiting = &page["holdings"][0]["open_splits"];
     assert_eq!(waiting.as_array().unwrap().len(), 1, "{page}");
     assert_eq!(waiting[0]["new_shares"], "2");
+    // Story 4 (E05-REQ-81) — while the split waits, the holding is provisional and named.
+    assert_eq!(page["holdings"][0]["provisional"], "split_waiting");
+    assert!(
+        page["incomplete"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "cause": "split_waiting", "symbol": NESN })),
+        "{page}"
+    );
     let state = here.services.update_state(&here.anna).await.unwrap();
     assert_eq!(state.open_splits.len(), 1);
     assert_eq!(state.open_splits[0].symbol, NESN);
@@ -648,8 +657,17 @@ async fn a_waiting_split_of_a_held_security_can_be_decided() {
     here.services.confirm_split(&paulo, id).await.unwrap();
     let after = portfolio_json(&here.services.portfolio(&here.anna).await.unwrap());
     assert_eq!(after["holdings"][0]["open_splits"], json!([]));
-    // Until story 7, a confirmed split does not move the holdings.
+    // Until story 7, a confirmed split does not move the holdings: their value reads 10 shares
+    // at a close on the new shares, provisional and named.
     assert_eq!(after["holdings"][0]["quantity"], "10");
+    assert_eq!(after["holdings"][0]["provisional"], "split_not_applied");
+    assert!(
+        after["incomplete"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "cause": "split_not_applied", "symbol": NESN })),
+        "{after}"
+    );
     here.db.remove().await;
 }
 

@@ -135,7 +135,7 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	await anna.getByRole('button', { name: 'Record', exact: true }).click();
 	expect(declined.asked).toBe('Create the bank account UBS CHF in CHF? Its currency cannot be changed later.');
 	await expect(anna.locator('[data-form="account"]')).toBeVisible();
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(anna.locator('[data-no-account]')).toBeVisible();
 	// A typo of a currency is no ISO 4217 code: refused, since it could never be changed.
 	await anna.getByRole('button', { name: 'New bank account' }).click();
@@ -146,7 +146,7 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	await expect(anna.locator('[data-refusal]')).toHaveText(
 		'Type the ISO 4217 code of a currency in use, as three capital letters, such as CHF, EUR or USD.'
 	);
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 	const created = await record('New bank account', async () => {
 		await anna.getByLabel('Name of the bank account').fill('UBS CHF');
 		await expect(anna.getByLabel('Currency', { exact: true })).toHaveValue('CHF');
@@ -160,7 +160,7 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	answer();
 	await anna.getByRole('button', { name: 'Record', exact: true }).click();
 	await expect(anna.locator('[data-refusal]')).toHaveText('Another bank account already has this name.');
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(anna.locator('[data-account]')).toHaveCount(1);
 
 	// One bank account: the form names it and asks for none. Several members are open: it asks
@@ -374,7 +374,7 @@ test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the 
 	await expect(anna.locator('[data-refusal]')).toHaveText(
 		/^The bank account would have fewer than zero shares on \d\d\.\d\d\.\d{4}: it had 0 that day\.$/
 	);
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 
 	// E05-REQ-36 — dated before any stored rate of JPY: the rate is asked and kept as typed.
 	await anna.locator('header select').selectOption('fr');
@@ -468,6 +468,67 @@ test('E05-REQ-42, 43, 44 — opening balances: a holding at its typed cost and c
 	await expect(entry(anna, 12).locator('[data-kind]')).toContainText("Position d'ouverture");
 });
 
+test('E05-REQ-46 to 55 — each holding with its close, value, gain, weight and zone; an incomplete total says why', async () => {
+	await english();
+	await anna.setViewportSize({ width: 1280, height: 900 });
+	await anna.goto('/portfolio');
+	const holding = anna.locator('[data-holding="EXMPL.SW"]');
+	// E05-REQ-50 — the latest close of the update, with the date of its session, not stale.
+	const sessions = [standInDay(0), standInDay(1), standInDay(2)].map((d) => d.replaceAll('.', '\\.')).join('|');
+	await expect(holding.locator('[data-close]')).toHaveText(new RegExp(`^\\s*1\\d\\d[.,]\\d\\d CHF\\s*(${sessions})\\s*$`));
+	// E05-REQ-46, 47 — the value in CHF; the gain with its sign and its word, never a colour alone.
+	await expect(holding.locator('[data-value]')).toContainText(/\d[.,]\d\d CHF/);
+	await expect(holding.locator('[data-gain]')).toHaveText(/^\s*[+-]?[\d’' ,.\u202f\u00a0]+ CHF \((gain|loss|neither gain nor loss)\)\s*$/);
+	await expect(holding.locator('[data-weight]')).toHaveText(/^\s*\d+[.,]\d %\s*$/);
+	// E05-REQ-53 — the zone as the studies list reads it, « — » without a validation.
+	await expect(holding.locator('[data-zone]')).not.toBeEmpty();
+	await expect(anna.locator('[data-total-value]')).toContainText(/\d[.,]\d\d CHF/);
+	await expect(anna.locator('[data-total-cost]')).toHaveText(shown('5415.00', 'CHF'));
+	// E05-REQ-55 — by weight first; each column sorts, with `aria-sort` on the header in force.
+	const header = (name: string) => anna.getByRole('columnheader', { name });
+	await expect(anna.locator('th[data-column="weight"]')).toHaveAttribute('aria-sort', 'descending');
+	await anna.getByRole('button', { name: 'Unrealised gain', exact: true }).click();
+	await expect(anna.locator('th[data-column="gain_chf"]')).toHaveAttribute('aria-sort', 'descending');
+	await expect(anna.locator('th[data-column="weight"]')).toHaveAttribute('aria-sort', 'none');
+	await anna.getByRole('button', { name: 'Symbol', exact: true }).click();
+	await expect(anna.locator('th[data-column="symbol"]')).toHaveAttribute('aria-sort', 'ascending');
+	await expect(header('Symbol')).toBeVisible();
+	await anna.getByRole('button', { name: /^Weight/ }).click();
+
+	// E05-REQ-52 — cash in a currency that no update brings a rate for: named, and the
+	// totals and the weights marked incomplete, in words.
+	await record('New bank account', async () => {
+		await anna.getByLabel('Name of the bank account').fill('Bank SEK');
+		await anna.getByLabel('Currency', { exact: true }).fill('SEK');
+		answer();
+	});
+	// A bank account without cash needs no rate: only cash in SEK makes the total incomplete.
+	await expect(anna.locator('[data-incomplete] [data-cause="no_rate"]')).toHaveCount(0);
+	await record('Deposit', async () => {
+		await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'Bank SEK (SEK)' });
+		await anna.getByLabel('Amount in SEK').fill('1000');
+		await anna.getByLabel('Paid in by').selectOption({ label: 'Anna' });
+	});
+	await expect(anna.locator('[data-incomplete] [data-cause="no_rate"]')).toHaveText(
+		'No rate of SEK to CHF yet, so Bank SEK is left out'
+	);
+	await expect(anna.getByRole('heading', { name: 'Value of the portfolio (incomplete)' })).toBeVisible();
+	await expect(anna.locator('th[data-column="weight"]')).toContainText('Weight (incomplete)');
+	await anna.locator('header select').selectOption('fr');
+	await expect(anna.locator('[data-incomplete] [data-cause="no_rate"]')).toHaveText(
+		'Pas encore de cours de SEK en CHF, Bank SEK est donc laissé de côté'
+	);
+	await expect(holding.locator('[data-gain]')).toHaveText(/\((gain|perte|ni gain ni perte)\)\s*$/);
+
+	// On a phone, a card with the value, the gain, the weight and the zone.
+	await anna.setViewportSize({ width: 390, height: 900 });
+	const card = anna.locator('[data-holding-card="EXMPL.SW"]');
+	for (const part of ['[data-card-value]', '[data-card-gain]', '[data-card-weight]', '[data-card-zone]']) {
+		await expect(card.locator(part)).toBeVisible();
+	}
+	await expectNoSidewaysScroll(anna);
+});
+
 test('the page reads in both languages at 1280 px and on a phone', async () => {
 	const shots = process.env.SCREENSHOT_DIR;
 	if (shots) mkdirSync(shots, { recursive: true });
@@ -493,5 +554,5 @@ test('the page reads in both languages at 1280 px and on a phone', async () => {
 	await anna.getByRole('button', { name: 'Virement', exact: true }).click();
 	await expect(anna.getByLabel('Compte bancaire de départ')).toBeVisible();
 	await expectSoundPage(anna);
-	await anna.getByRole('button', { name: 'Fermer' }).click();
+	await anna.getByRole('button', { name: 'Fermer', exact: true }).click();
 });

@@ -50,7 +50,12 @@ export const TERMS = [
 	'settled-amount',
 	'typed-rate',
 	// Epic 5, story 3 — opening balances.
-	'opening-balance'
+	'opening-balance',
+	// Epic 5, story 4 — market value, gains and weights.
+	'market-value',
+	'unrealised-gain',
+	'weight',
+	'incomplete-total'
 ] as const;
 export type Term = (typeof TERMS)[number];
 
@@ -95,7 +100,14 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-portfolio-settled': 'settled-amount',
 	'help-portfolio-rate': 'typed-rate',
 	// Epic 5, story 3 — opening balances.
-	'help-portfolio-opening': 'opening-balance'
+	'help-portfolio-opening': 'opening-balance',
+	// Epic 5, story 4 — market value, gains and weights.
+	'help-portfolio-close': 'price-date',
+	'help-portfolio-value': 'market-value',
+	'help-portfolio-gain': 'unrealised-gain',
+	'help-portfolio-weight': 'weight',
+	'help-portfolio-zone': 'zones',
+	'help-portfolio-incomplete': 'incomplete-total'
 };
 
 /** The address of a term on the glossary page; without a term, the page itself (a help without one

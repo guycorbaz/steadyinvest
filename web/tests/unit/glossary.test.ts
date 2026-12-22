@@ -227,9 +227,17 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 		'help-portfolio-settled',
 		'help-portfolio-rate',
 		// Epic 5, story 3 — opening balances.
-		'help-portfolio-opening'
+		'help-portfolio-opening',
+		// Epic 5, story 4 — market value, gains and weights.
+		'help-portfolio-close',
+		'help-portfolio-value',
+		'help-portfolio-gain',
+		'help-portfolio-weight',
+		'help-portfolio-zone',
+		'help-portfolio-incomplete'
 	]);
-	expect(named.filter((id) => !pages.includes(`key="${id}"`))).toEqual([]);
+	// A help stands by its key, or in a sortable column of a table as the studies list names them.
+	expect(named.filter((id) => !pages.includes(`key="${id}"`) && !pages.includes(`help: '${id}'`))).toEqual([]);
 	// Story 3.13 — the helps of the columns of the studies list, each named in its column.
 	const columns = Object.keys(HELP_TERMS).filter((id) => id.startsWith('help-studies-'));
 	expect(columns.length).toBe(7);

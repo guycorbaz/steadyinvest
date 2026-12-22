@@ -1122,7 +1122,36 @@ export type Portfolio = {
 	holdings: Holding[];
 	/** The securities that a trade may name (E05-REQ-28). */
 	securities: { symbol: string; company: string | null; quote_currency: string }[];
+	/** The portfolio's value, cost, gain and cash in CHF (E05-REQ-49). */
+	totals: PortfolioTotals;
+	/** Why the totals and the weights are incomplete, each cause once (E05-REQ-52). */
+	incomplete: IncompleteCause[];
 };
+/** A gain in words beside its sign, never by colour alone (E05-REQ-47). */
+export type GainKind = 'gain' | 'loss' | 'even';
+export type PortfolioTotals = {
+	/** The holdings' value plus the cash. */
+	value_chf: string;
+	holdings_value_chf: string;
+	cost_chf: string;
+	/** The cost of the holdings that have a value in CHF. */
+	valued_cost_chf: string;
+	/** The gain of the holdings that have a value: their value minus their cost. */
+	gain_chf: string;
+	gain_chf_kind: GainKind;
+	cash_chf: string;
+	/** In percent; null without a bank account or a value. */
+	cash_weight: string | null;
+	incomplete: boolean;
+};
+export type IncompleteCause =
+	| { cause: 'no_price'; symbol: string }
+	| { cause: 'stale_price'; symbol: string; session: string }
+	| { cause: 'price_currency'; symbol: string; currency: string }
+	| { cause: 'no_rate'; currency: string; of: string[] }
+	| { cause: 'stale_rate'; currency: string; session: string; of: string[] }
+	| { cause: 'split_waiting' | 'split_not_applied' | 'not_calculated'; symbol: string }
+	| { cause: 'no_weight' };
 /** A security held, summed over the bank accounts, with each account's quantity. */
 export type Holding = {
 	symbol: string;
@@ -1131,10 +1160,31 @@ export type Holding = {
 	quantity: string;
 	/** Per share, in the quote currency, fees included. */
 	average: string;
+	/** The cost in the quote currency. */
+	cost: string;
 	cost_chf: string;
 	accounts: { id: string; name: string; quantity: string }[];
 	/** Its splits to decide (E05-REQ-92). */
 	open_splits: OpenSplit[];
+	/** Story 4 — every value from the server (E05-REQ-54). The latest close, on the shares of now,
+	 * in the quote currency. */
+	close: { close: string; session: string; stale: boolean; typed_by: string | null } | null;
+	/** The latest rate to CHF of the quote currency; null for CHF. */
+	rate: { rate: string; session: string; stale: boolean } | null;
+	value: string | null;
+	value_chf: string | null;
+	gain: string | null;
+	gain_kind: GainKind | null;
+	gain_chf: string | null;
+	gain_chf_kind: GainKind | null;
+	/** In percent of the portfolio's value, cash included. */
+	weight: string | null;
+	provisional: 'split_waiting' | 'split_not_applied' | null;
+	/** Its study has a validation: the zone below is read at the latest price. */
+	validated: boolean;
+	zone: { position: Position; provisional: boolean; split_waiting: boolean } | null;
+	/** The price the zone is read at, when it is not the close of the value. */
+	zone_price: { session: string; typed_by: string | null } | null;
 };
 /** What the trade form shows while the member types: every value from the server (AD-10). */
 export type TradePreview = {

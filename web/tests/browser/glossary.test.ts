@@ -75,7 +75,7 @@ test('a member goes from a help bubble to its term in the glossary', async ({ pa
 
 	// E03-REQ-164, 166, 167 — every term has its own anchor, in the member's language; the P/E
 	// says « aussi appelé PER ».
-	await expect(page.locator('[data-term]')).toHaveCount(44);
+	await expect(page.locator('[data-term]')).toHaveCount(48);
 	await expect(page.locator('#pe')).toContainText('C/B (cours ÷ bénéfice par action), aussi appelé PER');
 	// From the list of terms, with the keyboard alone.
 	const terms = page.getByRole('navigation', { name: 'Termes' });
@@ -122,7 +122,7 @@ test('the glossary in English', async ({ page }) => {
 	await page.getByRole('navigation').getByRole('link', { name: 'Studies' }).click();
 	await page.locator('[data-glossary]').click();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Glossary');
-	await expect(page.locator('[data-term]')).toHaveCount(44);
+	await expect(page.locator('[data-term]')).toHaveCount(48);
 	await expect(page.locator('#pe-term')).toHaveText('P/E ratio (price ÷ earnings per share)');
 	await expect(page.locator('#eps-term')).toHaveText('Earnings per share (EPS)');
 	await expect(page.locator('#split-term')).toHaveText('Split');
