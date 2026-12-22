@@ -305,3 +305,30 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 	await expect(said).toHaveText('La valeur 13.5 proposée pour C/B moyen haut est refusée.');
 	await expect(said).toBeFocused();
 });
+
+test('after a decision, a field that the screen hides leaves the focus to the sentence', async () => {
+	expect((await propose('judged_avg_low_pe', '9')).status).toBe(200);
+	await anna.locator('header select').selectOption('en');
+	await anna.goto(`/studies/${study}`);
+	await anna.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(anna.getByRole('button', { name: 'Finish editing' })).toBeVisible();
+	const low = mark(anna, 'judged_avg_low_pe');
+	await low.locator('summary').click();
+	// Hidden on a narrow screen, it is still in the page.
+	const accept = low.getByRole('button', {
+		name: 'Accept 9 for Average low P/E',
+		includeHidden: true
+	});
+	await expect(accept).toBeVisible();
+	// The window narrows before the answer: the judgment's field is hidden there.
+	await anna.setViewportSize({ width: 390, height: 900 });
+	const question = answerNext(anna, true);
+	await accept.dispatchEvent('click');
+	await question;
+	const said = anna.locator('[data-judgments] [data-proposal-said]');
+	await expect(said).toHaveText('9 is saved for Average low P/E as your entry.');
+	await expect(anna.locator('#j-judged_avg_low_pe')).toBeHidden();
+	await expect(said).toBeFocused();
+	await anna.setViewportSize({ width: 1280, height: 900 });
+	await expect(anna.locator('#j-judged_avg_low_pe')).toHaveValue('9');
+});
