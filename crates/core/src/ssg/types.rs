@@ -143,6 +143,9 @@ pub struct StartPoint {
     pub period_end: Option<String>,
     /// Why the chosen option did not serve.
     pub fallback: Option<StartFallback>,
+    /// For the latest fiscal year: the later usable years the member left out of the lines, which
+    /// it skips (said with the start).
+    pub left_out: Vec<i32>,
 }
 
 /// Why a projection has no start.

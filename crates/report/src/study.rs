@@ -618,9 +618,16 @@ pub(crate) fn start_text(
                     say.with("study-start-line", &[("year", &year), ("value", &value)])
                 }
             };
-            match &s.fallback {
-                Some(f) => format!("{main} ({})", fallback(f)),
-                None => main,
+            // Why, and which later years the latest fiscal year skips.
+            let mut notes: Vec<String> = s.fallback.iter().map(fallback).collect();
+            if !s.left_out.is_empty() {
+                let years: Vec<String> = s.left_out.iter().map(i32::to_string).collect();
+                notes.push(say.with("study-start-left-out", &[("years", &years.join(", "))]));
+            }
+            if notes.is_empty() {
+                main
+            } else {
+                format!("{main} ({})", notes.join("; "))
             }
         }
         Err(NoStart::NoUsableYear) => say.t("study-start-none-no-year"),

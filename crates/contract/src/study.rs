@@ -97,6 +97,9 @@ pub struct RecordedStart {
     /// Why the chosen option did not serve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<StartFallback>,
+    /// For the latest fiscal year: the later years left out of the lines, which it skips.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<i32>,
 }
 
 /// The user's judgment snapshot — the judged inputs that gate the verdict (method spec §5

@@ -165,6 +165,7 @@ pub fn recorded_start(start: &StartPoint) -> steadyinvest_contract::RecordedStar
         year: start.year,
         period_end: start.period_end.clone(),
         fallback: start.fallback.as_ref().map(from_fallback),
+        left_out: start.left_out.clone(),
     }
 }
 
@@ -176,6 +177,7 @@ pub fn to_start_point(start: &steadyinvest_contract::RecordedStart) -> StartPoin
         year: start.year,
         period_end: start.period_end.clone(),
         fallback: start.fallback.as_ref().map(to_fallback),
+        left_out: start.left_out.clone(),
     }
 }
 
@@ -525,7 +527,13 @@ pub fn verdict_record(
             forecast_high: money(z.forecast_high),
         }),
         inputs: frozen_inputs(study, facts, &frame.series),
-        projection_start: out.growth.eps_start.as_ref().ok().map(recorded_start),
+        // E01-REQ-27 — the start of a derived high EPS; a typed one starts from nothing.
+        projection_start: study
+            .judgment
+            .estimated_high_eps
+            .is_none()
+            .then(|| out.growth.eps_start.as_ref().ok().map(recorded_start))
+            .flatten(),
     }
 }
 
@@ -706,6 +714,68 @@ pub(crate) mod tests {
             period_end: "2025-12-31".to_string(),
             at: Timestamp("2026-03-09T09:30:00Z".to_string()),
         }
+    }
+
+    fn ttm_ending(end: &str) -> MarketFacts {
+        let mut t = trailing_eps("6", "CHF");
+        t.period_end = end.to_string();
+        MarketFacts {
+            trailing_eps: Some(t),
+            ..full_facts()
+        }
+    }
+
+    /// E01-REQ-24 — the trailing twelve months start the projection unless they end before the
+    /// latest fiscal year (2025 here): by month when the closing month is known, by year otherwise.
+    #[test]
+    fn the_trailing_twelve_months_serve_unless_older_than_the_latest_year() {
+        use steadyinvest_core::ssg::TtmForStart;
+        let usable = |t: TtmForStart| matches!(t, TtmForStart::Usable { .. });
+        let older = |t: TtmForStart| matches!(t, TtmForStart::OlderThanLatestYear { .. });
+        let mut study = full_study();
+        // Closing in December: a period to December 2025 ends with the year, one to September
+        // 2025 before it.
+        study.fiscal_year_end_month = Some(12);
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2025-12-31"))));
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2026-03-31"))));
+        assert!(older(ttm_for_start(&study, &ttm_ending("2025-09-30"))));
+        // Closing in January (fiscal 2025 ends in January 2025): January 2025 is the same month.
+        study.fiscal_year_end_month = Some(1);
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2025-01-31"))));
+        assert!(older(ttm_for_start(&study, &ttm_ending("2024-10-31"))));
+        // Month unknown: by year, so a doubt never discards them.
+        study.fiscal_year_end_month = None;
+        assert!(usable(ttm_for_start(&study, &ttm_ending("2025-03-31"))));
+        assert!(older(ttm_for_start(&study, &ttm_ending("2024-12-31"))));
+        // Another currency than the statements, and none at all.
+        let mut usd = ttm_ending("2025-12-31");
+        usd.trailing_eps.as_mut().unwrap().currency = "USD".to_string();
+        assert!(matches!(
+            ttm_for_start(&study, &usd),
+            TtmForStart::OtherCurrency { .. }
+        ));
+        assert_eq!(ttm_for_start(&study, &full_facts()), TtmForStart::Absent);
+    }
+
+    /// Second review of #365 — a validation records the start of a derived high EPS only.
+    #[test]
+    fn only_a_derived_high_eps_records_its_start() {
+        let now = Timestamp("2026-09-30T10:00:00Z".to_string());
+        let typed = full_study();
+        let facts = full_facts();
+        let frame = build_frame(&typed, &facts).unwrap();
+        assert_eq!(
+            verdict_record(&typed, &facts, &frame, &now).projection_start,
+            None
+        );
+        let mut derived = full_study();
+        derived.judgment.estimated_high_eps = None;
+        derived.judgment.projected_eps_growth_pct = Some(money_of("10"));
+        let frame = build_frame(&derived, &facts).unwrap();
+        let start = verdict_record(&derived, &facts, &frame, &now).projection_start;
+        let start = start.expect("the start of the derived estimate");
+        assert_eq!(start.value, money_of("5"));
+        assert_eq!(start.year, 2025);
     }
 
     // Story 8.8 — only a Full verdict freezes; the result carries the engine's own hash and method,

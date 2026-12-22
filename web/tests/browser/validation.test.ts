@@ -115,6 +115,12 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await expect(page.getByText("Rien n'empêche la validation.")).toBeVisible();
 	await expect(validate).toBeEnabled();
 
+	// A price inside the forecast range, 50 to about 82 (from ssg-1.7.0 the projection starts from
+	// the latest fiscal year, 3, far under the line): the validation stands in a zone.
+	await page.getByLabel('Saisir le cours').fill('70');
+	await saving(page, () => page.keyboard.press('Enter'));
+	await expect(validate).toBeEnabled();
+
 	// E03-REQ-98, 101 — validated by Anna, today.
 	await saving(page, () => validate.click(), /\/validation$/);
 	const state = bar.locator('[data-state]');
@@ -135,10 +141,8 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await expect(page.getByText(/^Hausse\/baisse d'au moins 3 : /)).toBeVisible();
 	await expect(page.getByText(/^Cours dans la zone d'achat : /)).toBeVisible();
 
-	// E03-REQ-104 — a price that moves the zone: the band; the study stays validated. From ssg-1.7.0
-	// the projection starts from the latest fiscal year, 3, far under the line: the forecast range
-	// runs from 50 to about 96, so at 100 the price stands above it; 55 is in the buy zone.
-	await page.getByLabel('Saisir le cours').fill('55');
+	// E03-REQ-104 — a price above the range moves the zone: the band; the study stays validated.
+	await page.getByLabel('Saisir le cours').fill('100');
 	await saving(page, () => page.keyboard.press('Enter'));
 	await expect(state).toHaveText(`Validée par Anna le ${today()}`);
 	await expect(page.locator('[data-band]')).toContainText(
@@ -151,16 +155,16 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	const line = (name: string) =>
 		table.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
 	const price = line('Cours');
-	await expect(price.getByRole('cell')).toHaveText(['100,00', '55,00', 'diffère']);
+	await expect(price.getByRole('cell')).toHaveText(['70,00', '100,00', 'diffère']);
 	await expect(line('Zone').getByRole('cell').first()).toHaveText(zone);
 	await expectSoundPage(page);
 
 	// Back to the price of the validation; then a small change of a judgment (E03-REQ-102): changed,
 	// no band.
-	await page.getByLabel('Saisir le cours').fill('100');
+	await page.getByLabel('Saisir le cours').fill('70');
 	await saving(page, () => page.keyboard.press('Enter'));
 	await expect(page.locator('[data-band]')).toHaveCount(0);
-	await expect(price.getByRole('cell')).toHaveText(['100,00', '100,00', 'identique']);
+	await expect(price.getByRole('cell')).toHaveText(['70,00', '70,00', 'identique']);
 	const rationale = page.getByLabel('Justification', { exact: true });
 	await rationale.fill('Croissance régulière, marges stables, dette faible.');
 	await saving(page, () => page.keyboard.press('Tab'));

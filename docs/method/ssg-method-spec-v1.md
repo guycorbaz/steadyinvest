@@ -132,7 +132,8 @@ Normative details *(absorbed at ssg-1.1.0)*:
   with three options [Handbook p49; BetterInvesting, "Why are there three Projection Starting
   Points"]: **trailing twelve months** (default, "most current": the trailing EPS fact, the one of
   the current P/E, in the statements' currency); **latest fiscal year** (the latest usable year's
-  EPS or sales); **trend line** (its value in its latest kept year — the rule before ssg-1.7.0).
+  EPS or sales, skipping the years the member left out of the lines, which the start names; the
+  exponent is then the years up to the horizon); **trend line** (its value in its latest kept year — the rule before ssg-1.7.0).
   The trailing twelve months absent, ≤ 0, in another currency than the statements, or of a period
   ending before the end of the latest fiscal year (by month when the fiscal year's closing month is
   known, by year otherwise) ⇒ the **latest fiscal year**, with the reason; its EPS ≤ 0 too ⇒ no
@@ -150,7 +151,10 @@ Normative details *(absorbed at ssg-1.1.0)*:
   figure of the validation (`FrozenVerdict.projection_start`), read on the shares of now after a
   split; the reading at today's price uses it, so a new trailing twelve months never moves a
   validated forecast range. A validation before ssg-1.7.0 recorded none: it is read from the trend
-  line (owner question Q-C, default).
+  line (owner question Q-C, default). A typed high EPS uses no start: its validation records none.
+- **Start re-confirmed on new data** *(lead decision 2026-12-22)*: with a derived high EPS, a start
+  the member chose other than the trailing twelve months is one of the judgments to confirm again in
+  the review of new data (E04-REQ-76).
 - **The proposal fills the high estimate only.** The low estimate waits for a member's judgment (the
   §5 average EPS that also waited is no output from ssg-1.6.0).
 - **Estimated low EPS is direct-only:** a low-EPS judgment is not a growth projection; absent ⇒

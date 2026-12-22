@@ -637,6 +637,9 @@ pub struct StartAnswer {
     /// With `ttm_other_currency`: the currency of the trailing twelve months, then that of the
     /// statements (`USD/CHF`); with `ttm_older_than_latest_year`: the end of their period.
     fallback_detail: Option<String>,
+    /// For the latest fiscal year: the later fiscal years the member left out of the lines, which
+    /// the start skips (the growth then covers them up to the horizon).
+    left_out_fiscal_years: Vec<i32>,
     currency: String,
 }
 
@@ -1232,6 +1235,7 @@ fn growth(
                     period_end: s.period_end.clone(),
                     fallback,
                     fallback_detail,
+                    left_out_fiscal_years: s.left_out.clone(),
                     currency: statement_currency(view).to_string(),
                 }),
                 None,

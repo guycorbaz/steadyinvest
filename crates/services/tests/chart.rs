@@ -186,7 +186,7 @@ async fn the_chart_draws_the_series_and_each_projection() {
     assert_eq!(
         typed["figures"]["s1"]["eps_start"],
         json!({ "basis": "latest_fiscal_year", "value": "3.05", "year": 2024,
-            "period_end": null, "fallback": { "reason": "no_ttm" } })
+            "period_end": null, "fallback": { "reason": "no_ttm" }, "left_out": [] })
     );
     assert_eq!(
         typed["figures"]["s1"]["sales_start"]["fallback"],

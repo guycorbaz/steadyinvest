@@ -645,17 +645,43 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
     study
 }
 
-/// The month the fiscal year ends, read on the interim periods the provider placed in a published
-/// fiscal year: the end of the latest such period. `None` without one.
+/// The month the fiscal year ends, read on the interim periods the provider placed in fiscal years.
+/// `None` without one.
 fn fiscal_year_end_month(stored: &StoredStudy) -> Option<u8> {
-    use jiff::civil::Date;
-    let latest: Option<(i32, Date)> = stored
+    let periods: Vec<_> = stored
         .interims
         .iter()
-        .filter_map(|i| Some((i.fiscal_year?, i.end)))
-        .max();
-    // The last period of that year ends with it.
-    let (_, end) = latest?;
+        .map(|i| (i.fiscal_year, i.start, i.end))
+        .collect();
+    year_end_month(&periods)
+}
+
+/// PURE (E01-REQ-24): the month that ends the latest fiscal year the interim periods name, from
+/// `(fiscal year, start, end)`. The day before the first later period starts, when one is stored:
+/// a filer that publishes no fourth-quarter interim (its annual report covers it) is not read as
+/// ending its year with its third quarter. Otherwise twelve months after the year's first period
+/// starts; otherwise the end of its latest period.
+pub(crate) fn year_end_month(
+    periods: &[(Option<i32>, jiff::civil::Date, jiff::civil::Date)],
+) -> Option<u8> {
+    let year = periods.iter().filter_map(|p| p.0).max()?;
+    let of_year: Vec<_> = periods.iter().filter(|p| p.0 == Some(year)).collect();
+    let last_end = of_year.iter().map(|p| p.2).max()?;
+    let first_start = of_year.iter().map(|p| p.1).min()?;
+    let next_start = periods
+        .iter()
+        .filter(|p| p.0.is_none_or(|y| y > year) && p.1 > last_end)
+        .map(|p| p.1)
+        .min();
+    let end = match next_start {
+        Some(start) => start.yesterday().ok()?,
+        None => first_start
+            .checked_add(jiff::Span::new().months(12))
+            .ok()
+            .and_then(|d| d.yesterday().ok())
+            .filter(|d| *d >= last_end)
+            .unwrap_or(last_end),
+    };
     u8::try_from(end.month()).ok()
 }
 
@@ -1242,6 +1268,55 @@ impl Services {
 
 #[cfg(test)]
 mod tests {
+    fn period(
+        year: Option<i32>,
+        start: &str,
+        end: &str,
+    ) -> (Option<i32>, jiff::civil::Date, jiff::civil::Date) {
+        (year, start.parse().unwrap(), end.parse().unwrap())
+    }
+
+    /// E01-REQ-24 — the month that ends the fiscal year, without a fourth-quarter interim.
+    #[test]
+    fn the_fiscal_year_ends_where_the_next_one_starts() {
+        use super::year_end_month;
+        // A US filer: three quarters of 2025, no Q4 interim, then Q1 2026 after the last
+        // published year.
+        let us = [
+            period(Some(2025), "2025-01-01", "2025-03-31"),
+            period(Some(2025), "2025-04-01", "2025-06-30"),
+            period(Some(2025), "2025-07-01", "2025-09-30"),
+            period(None, "2026-01-01", "2026-03-31"),
+        ];
+        assert_eq!(year_end_month(&us), Some(12));
+        // Without a later period: twelve months after the year's first period.
+        assert_eq!(year_end_month(&us[..3]), Some(12));
+        // A fiscal year ending in January (a retailer): Q1 from February.
+        let retail = [
+            period(Some(2025), "2024-02-01", "2024-04-30"),
+            period(Some(2025), "2024-05-01", "2024-07-31"),
+            period(Some(2025), "2024-08-01", "2024-10-31"),
+            period(Some(2025), "2024-11-01", "2025-01-31"),
+        ];
+        assert_eq!(year_end_month(&retail), Some(1));
+        // Half-years to June.
+        let halves = [
+            period(Some(2025), "2024-07-01", "2024-12-31"),
+            period(Some(2025), "2025-01-01", "2025-06-30"),
+            period(None, "2025-07-01", "2025-12-31"),
+        ];
+        assert_eq!(year_end_month(&halves), Some(6));
+        // One period alone, its year's first: twelve months on.
+        assert_eq!(
+            year_end_month(&[period(Some(2025), "2025-04-01", "2025-06-30")]),
+            Some(3)
+        );
+        assert_eq!(
+            year_end_month(&[period(None, "2026-01-01", "2026-03-31")]),
+            None
+        );
+    }
+
     #[test]
     fn only_a_validation_before_ssg_1_7_0_reads_from_the_trend_line_of_its_rule() {
         assert!(super::before_recorded_starts("ssg-1.6.0"));

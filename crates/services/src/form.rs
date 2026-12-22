@@ -472,7 +472,7 @@ fn comparison(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Value> 
     let criterion_row = |key: &str, a: FrozenCriterion, b: FrozenCriterion| {
         row(key, json!(criterion(a)), json!(criterion(b)), a != b)
     };
-    vec![
+    let mut rows = vec![
         row("position", json!(pa), json!(pb), pa != pb),
         number_row("price", price(validated), price(present), Price),
         row(
@@ -543,32 +543,36 @@ fn comparison(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Value> 
             validated.appreciation_at_or_above_double,
             present.appreciation_at_or_above_double,
         ),
-        start_row(validated, present),
         row(
             "method",
             json!(validated.method_version),
             json!(present.method_version),
             validated.method_version != present.method_version,
         ),
-    ]
+    ];
+    if let Some(start) = start_row(validated, present) {
+        rows.insert(rows.len() - 1, start);
+    }
+    rows
 }
 
 /// The two starts of the EPS projection (E01-REQ-27): the validation's and the present one; they
-/// differ when the basis or the value does. A validation before ssg-1.7.0 recorded none.
-fn start_row(validated: &FrozenVerdict, present: &FrozenVerdict) -> Value {
+/// differ when the basis or the value does. A validation before ssg-1.7.0 recorded none, and
+/// neither side records one for a typed high EPS: no row when neither has one.
+fn start_row(validated: &FrozenVerdict, present: &FrozenVerdict) -> Option<Value> {
     let (a, b) = (&validated.projection_start, &present.projection_start);
     let differs = match (a, b) {
         (Some(a), Some(b)) => {
             a.basis != b.basis
                 || !same_figure(Some(a.value.as_decimal()), Some(b.value.as_decimal()))
         }
-        (None, None) => false,
+        (None, None) => return None,
         _ => true,
     };
     let json = |s: &Option<steadyinvest_contract::RecordedStart>| {
         s.as_ref().map_or(Value::Null, recorded_json)
     };
-    row("start", json(a), json(b), differs)
+    Some(row("start", json(a), json(b), differs))
 }
 
 /// What makes the band and the rows of the comparison. Without present figures the zone is no
@@ -851,6 +855,7 @@ pub(crate) fn start_json(start: &Result<StartPoint, NoStart>, field: Shown) -> V
             "year": s.year,
             "period_end": s.period_end,
             "fallback": fallback(&s.fallback),
+            "left_out": s.left_out,
         }),
         Err(NoStart::NoUsableYear) => json!({ "none": "no_usable_year" }),
         Err(NoStart::NoLine) => json!({ "none": "no_line" }),

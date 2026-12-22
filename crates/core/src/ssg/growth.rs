@@ -85,17 +85,36 @@ fn line_of(
 
 /// The latest fiscal year's figure as a start: absent, zero or below gives no start (E01-REQ-24).
 fn fiscal_start(
-    latest: &CanonicalYear,
-    value: Option<Decimal>,
+    financials: &CanonicalFinancials,
+    judgment: &JudgmentInputs,
+    field: impl Fn(&CanonicalYear) -> Option<Decimal>,
     fallback: Option<StartFallback>,
 ) -> Result<StartPoint, NoStart> {
-    match value {
+    // The latest usable year the member did not leave out of the lines (second review of #365):
+    // a year left out of the line is left out of its start too, and the start says which.
+    let usable = || {
+        financials
+            .years
+            .iter()
+            .rev()
+            .filter(|y| matches!(y.usability, YearUsability::Usable))
+    };
+    let year = usable()
+        .find(|y| !judgment.excluded_years.contains(&y.year))
+        .ok_or(NoStart::NoUsableYear)?;
+    let mut left_out: Vec<i32> = usable()
+        .take_while(|y| y.year != year.year)
+        .map(|y| y.year)
+        .collect();
+    left_out.reverse();
+    match field(year) {
         Some(value) if value > Decimal::ZERO => Ok(StartPoint {
             basis: ProjectionStart::LatestFiscalYear,
             value,
-            year: latest.year,
+            year: year.year,
             period_end: None,
             fallback,
+            left_out,
         }),
         _ => Err(NoStart::LatestYearNotPositive { fallback }),
     }
@@ -111,6 +130,7 @@ fn line_start(line: Option<&TrendLine>) -> Result<StartPoint, NoStart> {
         year,
         period_end: None,
         fallback: None,
+        left_out: Vec::new(),
     })
 }
 
@@ -129,7 +149,7 @@ pub(super) fn eps_start(
     let latest = latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
     match judgment.projection_start {
         ProjectionStart::TrendLine => line_start(line),
-        ProjectionStart::LatestFiscalYear => fiscal_start(latest, latest.eps, None),
+        ProjectionStart::LatestFiscalYear => fiscal_start(financials, judgment, |y| y.eps, None),
         ProjectionStart::TrailingTwelveMonths => {
             let fallback = match &observations.ttm_start {
                 TtmForStart::Usable { value, period_end } if *value > Decimal::ZERO => {
@@ -139,6 +159,7 @@ pub(super) fn eps_start(
                         year: latest.year,
                         period_end: period_end.clone(),
                         fallback: None,
+                        left_out: Vec::new(),
                     });
                 }
                 TtmForStart::Usable { .. } => StartFallback::TtmNotPositive,
@@ -153,7 +174,7 @@ pub(super) fn eps_start(
                     }
                 }
             };
-            fiscal_start(latest, latest.eps, Some(fallback))
+            fiscal_start(financials, judgment, |y| y.eps, Some(fallback))
         }
     }
 }
@@ -165,13 +186,16 @@ pub(super) fn sales_start(
     judgment: &JudgmentInputs,
     line: Option<&TrendLine>,
 ) -> Result<StartPoint, NoStart> {
-    let latest = latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
+    latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
     match judgment.projection_start {
         ProjectionStart::TrendLine => line_start(line),
-        ProjectionStart::LatestFiscalYear => fiscal_start(latest, latest.sales, None),
-        ProjectionStart::TrailingTwelveMonths => {
-            fiscal_start(latest, latest.sales, Some(StartFallback::NoTtmSales))
-        }
+        ProjectionStart::LatestFiscalYear => fiscal_start(financials, judgment, |y| y.sales, None),
+        ProjectionStart::TrailingTwelveMonths => fiscal_start(
+            financials,
+            judgment,
+            |y| y.sales,
+            Some(StartFallback::NoTtmSales),
+        ),
     }
 }
 

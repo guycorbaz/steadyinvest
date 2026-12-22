@@ -667,6 +667,8 @@ export type StartShown =
 			year: number;
 			period_end: string | null;
 			fallback: StartFallback | null;
+			/** For the latest fiscal year: the later years left out of the lines, which it skips. */
+			left_out?: number[];
 			none?: undefined;
 	  }
 	| { none: 'no_usable_year' | 'no_line' | 'latest_year_not_positive'; fallback?: StartFallback | null };

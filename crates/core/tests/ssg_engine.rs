@@ -340,6 +340,7 @@ fn a_recorded_start_wins_over_new_trailing_twelve_months() {
         year: 2025,
         period_end: Some("2025-12-31".to_string()),
         fallback: None,
+        left_out: Vec::new(),
     });
     let out = compute(&tutorial_financials(), &judgment, &observations);
     assert_eq!(out.growth.estimated_high_eps, Some(d("2.8022874")));
@@ -1526,4 +1527,42 @@ fn recent_severe_low_proposal_is_the_window_minimum() {
     bare.low_price = amt("7.00");
     let unusable = canonical(vec![bare]);
     assert_eq!(recent_severe_low_proposal(&unusable.years), None);
+}
+
+/// Second review of #365 (lead decision 2026-12-22) — the latest fiscal year as the start skips
+/// the years the member left out of the lines, and says which: 2025 left out, the start is 2024's
+/// 1.331, grown six years to the horizon 2030: 1.331 × 1.1^6 = 2.357947691.
+#[test]
+fn the_latest_fiscal_year_start_skips_the_years_left_out() {
+    let mut judgment = tutorial_judgment();
+    judgment.estimated_high_eps = None;
+    judgment.projection_start = ProjectionStart::LatestFiscalYear;
+    judgment.excluded_years = vec![2025];
+    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let start = out.growth.eps_start.as_ref().unwrap();
+    assert_eq!(
+        (start.basis, start.value, start.year, start.left_out.clone()),
+        (
+            ProjectionStart::LatestFiscalYear,
+            d("1.331"),
+            2024,
+            vec![2025]
+        )
+    );
+    assert_eq!(out.growth.estimated_high_eps, Some(d("2.357947691")));
+    let sales = out.growth.sales_start.as_ref().unwrap();
+    assert_eq!((sales.value, sales.year), (d("1331"), 2024));
+    assert_eq!(sales.left_out, vec![2025]);
+    // A year left out before the latest changes nothing of the start.
+    judgment.excluded_years = vec![2023];
+    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let start = out.growth.eps_start.as_ref().unwrap();
+    assert_eq!((start.value, start.year), (d("1.4641"), 2025));
+    assert!(start.left_out.is_empty());
+    // The trailing twelve months, current, keep the latest usable year.
+    judgment.projection_start = ProjectionStart::TrailingTwelveMonths;
+    judgment.excluded_years = vec![2025];
+    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    let start = out.growth.eps_start.as_ref().unwrap();
+    assert_eq!((start.value, start.year), (d("1.60"), 2025));
 }

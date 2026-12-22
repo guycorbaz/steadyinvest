@@ -419,6 +419,11 @@ export function startText(start: StartShown | null | undefined): string {
 			: start.basis === 'latest_fiscal_year'
 				? t('study-start-fiscal', { year, value })
 				: t('study-start-line', { year, value });
-	return withWhy(main, start.fallback);
+	const notes = [why(start.fallback)];
+	if (start.left_out?.length) {
+		notes.push(t('study-start-left-out', { years: start.left_out.join(', ') }));
+	}
+	const said = notes.filter((n) => n !== '');
+	return said.length ? `${main} (${said.join('; ')})` : main;
 }
 

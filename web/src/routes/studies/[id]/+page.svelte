@@ -2059,6 +2059,7 @@
 					onclick={() => showDetails('projection_start')}>{t('study-j-details')}</button
 				>
 			</dd>
+			{@render reviewRow('projection_start', true)}
 			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
 				{judgmentName('excluded_years')}<Help
 					label={judgmentName('excluded_years')}

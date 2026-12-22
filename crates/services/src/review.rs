@@ -55,6 +55,12 @@ pub fn used_judgments(judgment: &Judgment) -> Vec<&'static str> {
     used.push("forecast_low_option");
     if !typed_high {
         used.push("excluded_years");
+        // A start the member chose (lead decision 2026-12-22): new figures move it most. The
+        // default, the trailing twelve months, follows the new figures by itself.
+        if judgment.projection_start != steadyinvest_contract::ProjectionStart::TrailingTwelveMonths
+        {
+            used.push("projection_start");
+        }
     }
     used
 }
@@ -211,6 +217,7 @@ pub(crate) fn held(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
     use steadyinvest_store::ReviewRevision;
 
     fn judgment(high: Option<&str>, option: &str) -> String {
@@ -265,6 +272,24 @@ mod tests {
                 "forecast_low_option",
             ]
         );
+    }
+
+    /// Lead decision 2026-12-22 — a start the member chose is re-confirmed with a derived high
+    /// EPS; the default start and a typed high EPS ask nothing.
+    #[test]
+    fn a_chosen_start_joins_the_judgments_of_the_verdict() {
+        let with = |high: Option<&str>, start: &str| -> Judgment {
+            let mut j: Value =
+                serde_json::from_str(&judgment(high, "avg_low_pe_times_eps")).unwrap();
+            j["projection_start"] = Value::from(start);
+            serde_json::from_value(j).unwrap()
+        };
+        let mut chosen = EACH.to_vec();
+        chosen.push("projection_start");
+        assert_eq!(used_judgments(&with(None, "latest_fiscal_year")), chosen);
+        assert_eq!(used_judgments(&with(None, "trend_line")), chosen);
+        assert_eq!(used_judgments(&with(None, "trailing_twelve_months")), EACH);
+        assert!(!used_judgments(&with(Some("5"), "trend_line")).contains(&"projection_start"));
     }
 
     #[test]

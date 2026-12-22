@@ -176,11 +176,12 @@ pub(super) fn inputs_digest(
         recorded_start
             .as_ref()
             .map_or("absent".to_string(), |s| format!(
-                "{}:{}:{}:{}",
+                "{}:{}:{}:{}:{:?}",
                 s.basis.as_str(),
                 enc(Some(s.value)),
                 s.year,
-                s.period_end.as_deref().unwrap_or("absent")
+                s.period_end.as_deref().unwrap_or("absent"),
+                s.left_out
             ))
     ));
 
