@@ -59,6 +59,16 @@ async function record(button: string, fill: () => Promise<void>, send = 'Record'
 	return anna.locator('[data-done]');
 }
 
+/** Answer the next question of the page, as it opens; what it asked. */
+function answer(accept = true): { asked: string } {
+	const said = { asked: '' };
+	anna.once('dialog', (dialog) => {
+		said.asked = dialog.message();
+		void (accept ? dialog.accept() : dialog.dismiss());
+	});
+	return said;
+}
+
 const account = (page: Page, name: string) => page.locator(`[data-account="${name}"]`);
 const entry = (page: Page, number: number) => page.locator(`[data-entry="${number}"]`);
 
@@ -106,15 +116,37 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	await anna.goto('/portfolio');
 	await expect(anna.getByRole('heading', { level: 1 })).toHaveText('Portfolio');
 	await expect(anna.locator('[data-no-account]')).toHaveText('No bank account yet.');
+	// The currency cannot be changed later: it is asked again before anything is sent, and a "no"
+	// sends nothing.
+	await anna.getByRole('button', { name: 'New bank account' }).click();
+	await anna.getByLabel('Name of the bank account').fill('UBS CHF');
+	const declined = answer(false);
+	await anna.getByRole('button', { name: 'Record', exact: true }).click();
+	expect(declined.asked).toBe('Create the bank account UBS CHF in CHF? Its currency cannot be changed later.');
+	await expect(anna.locator('[data-form="account"]')).toBeVisible();
+	await anna.getByRole('button', { name: 'Close' }).click();
+	await expect(anna.locator('[data-no-account]')).toBeVisible();
+	// A typo of a currency is no ISO 4217 code: refused, since it could never be changed.
+	await anna.getByRole('button', { name: 'New bank account' }).click();
+	await anna.getByLabel('Name of the bank account').fill('UBS CHF');
+	await anna.getByLabel('Currency', { exact: true }).fill('CFH');
+	answer();
+	await anna.getByRole('button', { name: 'Record', exact: true }).click();
+	await expect(anna.locator('[data-refusal]')).toHaveText(
+		'Type the ISO 4217 code of a currency in use, as three capital letters, such as CHF, EUR or USD.'
+	);
+	await anna.getByRole('button', { name: 'Close' }).click();
 	const created = await record('New bank account', async () => {
 		await anna.getByLabel('Name of the bank account').fill('UBS CHF');
 		await expect(anna.getByLabel('Currency', { exact: true })).toHaveValue('CHF');
+		answer();
 	});
 	await expect(created).toHaveText('The bank account UBS CHF is created.');
 	await expect(created).toBeFocused();
 	// The same name in other letters: refused under the button, nothing added.
 	await anna.getByRole('button', { name: 'New bank account' }).click();
 	await anna.getByLabel('Name of the bank account').fill('ubs chf');
+	answer();
 	await anna.getByRole('button', { name: 'Record', exact: true }).click();
 	await expect(anna.locator('[data-refusal]')).toHaveText('Another bank account already has this name.');
 	await anna.getByRole('button', { name: 'Close' }).click();
@@ -166,6 +198,8 @@ test('E05-REQ-17, 18, 21 — a correction keeps the first entry, beside its reve
 	await expect(anna.locator('[data-entry]')).toHaveCount(4);
 	const reversal = entry(anna, 3);
 	await expect(reversal.locator('[data-kind]')).toHaveText('Reversal of entry 1, corrected');
+	// The reversal says that it takes the amount back: not a second deposit.
+	await expect(reversal.locator('[data-amount]')).toHaveText(/^\s*Taken back: 10.?000[.,]00 CHF\s*$/);
 	await expect(reversal.locator('[data-reason]')).toHaveText('typing error');
 	await expect(reversal.locator('[data-links]')).toContainText('Reverses entry 1, recorded by Anna');
 	await expect(reversal.locator('[data-links]')).toContainText('Replacement: entry 4');
@@ -215,6 +249,7 @@ test('E05-REQ-41, 90 — a bank account in JPY has no rate until an update reads
 	await record('New bank account', async () => {
 		await anna.getByLabel('Name of the bank account').fill('Bank JPY');
 		await anna.getByLabel('Currency', { exact: true }).fill('JPY');
+		answer();
 	});
 	const done = await record('Deposit', async () => {
 		await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'Bank JPY (JPY)' });

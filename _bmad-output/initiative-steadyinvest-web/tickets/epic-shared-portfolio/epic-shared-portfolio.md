@@ -42,7 +42,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-01 — Portfolio page:** The web application shall show a "Portfolio" page, reached from the top bar, to every signed-in member.
 - **E05-REQ-02 — Create a bank account:** WHEN a member with the studies level creates a bank account with a name and a currency, the server shall store it with its author.
 - **E05-REQ-03 — Bank account name:** IF a bank account name is empty, longer than 60 characters or already used by another bank account, THEN the server shall refuse it.
-- **E05-REQ-04 — Bank account currency:** IF a bank account currency is not a code of three capital letters, THEN the server shall refuse it.
+- **E05-REQ-04 — Bank account currency:** IF a bank account currency is not an active ISO 4217 currency code in three capital letters, THEN the server shall refuse it; since the currency never changes, the create form shall ask the member to confirm it.
 - **E05-REQ-05 — Rename:** WHEN a member renames a bank account, the server shall add a record with the new name and its author and keep the earlier name.
 - **E05-REQ-06 — One bank account:** WHILE the portfolio holds a single bank account, the entry forms shall use it without asking for one.
 - **E05-REQ-07 — Deposit:** WHEN a member with the studies level records a deposit with a bank account, a date, an amount and a contributor, the server shall add the amount to that account's cash.
@@ -56,7 +56,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-15 — Cash shown:** The Portfolio page shall show each bank account's cash in its currency and in CHF, and the total cash in CHF.
 - **E05-REQ-41 — Rates of the accounts:** Every run that reads rates shall read the rate to CHF of each bank account's currency other than CHF.
 - **E05-REQ-90 — No rate yet:** IF a bank account's currency has no stored rate to CHF, THEN the Portfolio page shall show its cash in CHF as "no rate" and say that the total cash leaves it out.
-- **E05-REQ-16 — Negative cash:** IF a bank account's cash falls below zero on any date, THEN the Portfolio page shall mark that account "negative cash" with the first such date, and the server shall still record the entry.
+- **E05-REQ-16 — Negative cash:** IF a bank account's cash falls below zero on any date, THEN the Portfolio page shall mark that account "negative cash" with the first date of its current or latest period below zero (and that period's end, if it ended), never a span that covers days above zero, and the server shall still record the entry.
 - **E05-REQ-17 — Correct:** WHEN a member corrects an entry, the server shall add, in one transaction, a reversal that names the corrected entry and its author, and the replacement entry, and shall keep the corrected entry.
 - **E05-REQ-18 — Cancel:** WHEN a member cancels an entry, the server shall add a reversal that names the cancelled entry and its author, without a replacement.
 - **E05-REQ-19 — Reason:** IF a correction or a cancellation carries no reason, THEN the server shall refuse it.
