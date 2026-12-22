@@ -1,6 +1,6 @@
 // Epic 7, story 5 — an agent proposes judgment values; the study shows them beside the judgment and
-// the Proposals page with their study; the member who holds Edit accepts one as their own entry,
-// and any member who works on studies rejects one without the lock. The agent is played by
+// the Proposals page with their study; the member who holds the edit hand accepts one as their own
+// entry, and any member who works on studies rejects one without the lock. The agent is played by
 // requests outside the browser, as curl sends them. Anna decides; a study made here holds the
 // values; the key is revoked at the end, and no proposal stays open.
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
@@ -192,7 +192,7 @@ test('E07-REQ-65, 66, 70 — a proposal stands under its judgment, its text as p
 	}
 });
 
-test('E07-REQ-72, 73 — the member who holds Edit accepts: their entry, proposed by the agent', async () => {
+test('E07-REQ-72, 73 — the member who holds the edit hand accepts: their entry, proposed by the agent', async () => {
 	await anna.locator('header select').selectOption('en');
 	await anna.goto(`/studies/${study}`);
 	await anna.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -230,7 +230,9 @@ test('E07-REQ-69, 75 — the Proposals page shows the study and the values; a me
 		'href',
 		`/studies/${study}`
 	);
-	await expect(card).toContainText('Accepting happens in the study, by the member who holds Edit.');
+	await expect(card).toContainText(
+		'Accepting happens in the study, by the member who holds the edit hand.'
+	);
 	const accepted = anna.locator('[data-judgment-proposal="judged_avg_high_pe"]').first();
 	await expect(accepted.locator('[data-decision]')).toHaveText(
 		new RegExp(`^Accepted ${MOMENT} by Anna, in revision \\d+$`)
@@ -304,4 +306,31 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 	const said = anna.locator('[data-judgments] [data-proposal-said]');
 	await expect(said).toHaveText('La valeur 13.5 proposée pour C/B moyen haut est refusée.');
 	await expect(said).toBeFocused();
+});
+
+test('after a decision, a field that the screen hides leaves the focus to the sentence', async () => {
+	expect((await propose('judged_avg_low_pe', '9')).status).toBe(200);
+	await anna.locator('header select').selectOption('en');
+	await anna.goto(`/studies/${study}`);
+	await anna.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(anna.getByRole('button', { name: 'Finish editing' })).toBeVisible();
+	const low = mark(anna, 'judged_avg_low_pe');
+	await low.locator('summary').click();
+	// Hidden on a narrow screen, it is still in the page.
+	const accept = low.getByRole('button', {
+		name: 'Accept 9 for Average low P/E',
+		includeHidden: true
+	});
+	await expect(accept).toBeVisible();
+	// The window narrows before the answer: the judgment's field is hidden there.
+	await anna.setViewportSize({ width: 390, height: 900 });
+	const question = answerNext(anna, true);
+	await accept.dispatchEvent('click');
+	await question;
+	const said = anna.locator('[data-judgments] [data-proposal-said]');
+	await expect(said).toHaveText('9 is saved for Average low P/E as your entry.');
+	await expect(anna.locator('#j-judged_avg_low_pe')).toBeHidden();
+	await expect(said).toBeFocused();
+	await anna.setViewportSize({ width: 1280, height: 900 });
+	await expect(anna.locator('#j-judged_avg_low_pe')).toHaveValue('9');
 });

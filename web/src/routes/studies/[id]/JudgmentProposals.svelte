@@ -1,7 +1,7 @@
 <!-- Epic 7, story 5 (E07-REQ-70 to 75) — the values that agents propose for one judgment, under it
      in the judgments panel: one line each, a disclosure with the value in use, what the study held
      when the agent read it, and the agent's text. The text and the links are the agent's: untrusted,
-     shown as plain text, never as markup. Only the member who holds Edit accepts, as their own
+     shown as plain text, never as markup. Only the member who holds the edit hand accepts, as their own
      entry; any member who works on studies rejects. On a phone the proposals are for reading. -->
 <script lang="ts">
 	import Button from '#lib/Button.svelte';

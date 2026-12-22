@@ -194,7 +194,9 @@
 
 	/** After a decision the proposal and its focused button are gone: the panel says what was done,
 	 * in its own live region, and the focus goes to the next proposal of the same judgment, to the
-	 * judgment's field, or to that sentence (review of #347, as for "Exact" in #337). */
+	 * judgment's field, or to that sentence (review of #347, as for "Exact" in #337). A target that
+	 * the screen hides, such as the field on a narrow screen (`offsetParent` null), takes no focus:
+	 * the sentence takes it instead. */
 	async function afterDecision(p: server.JudgmentProposal, said: string) {
 		proposalSaid = said;
 		const failed = await edit.attempt(readProposals);
@@ -202,9 +204,13 @@
 		await tick();
 		const focused = document.activeElement;
 		if (focused && focused !== document.body && focused.isConnected) return;
+		const shown = (element: HTMLElement | null) =>
+			element && element.offsetParent !== null ? element : null;
 		const target =
-			document.querySelector<HTMLElement>(`[data-judgment-proposal="${p.field}"] summary`) ??
-			document.getElementById(`j-${p.field}`) ??
+			shown(
+				document.querySelector<HTMLElement>(`[data-judgment-proposal="${p.field}"] summary`)
+			) ??
+			shown(document.getElementById(`j-${p.field}`)) ??
 			document.getElementById('proposal-said');
 		target?.focus();
 	}
