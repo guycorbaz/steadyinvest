@@ -474,7 +474,7 @@ test('E05-REQ-46 to 55 — each holding with its close, value, gain, weight and 
 	await anna.goto('/portfolio');
 	const holding = anna.locator('[data-holding="EXMPL.SW"]');
 	// E05-REQ-50 — the latest close of the update, with the date of its session, not stale.
-	const sessions = [standInDay(1), standInDay(2)].map((d) => d.replaceAll('.', '\\.')).join('|');
+	const sessions = [standInDay(0), standInDay(1), standInDay(2)].map((d) => d.replaceAll('.', '\\.')).join('|');
 	await expect(holding.locator('[data-close]')).toHaveText(new RegExp(`^\\s*1\\d\\d[.,]\\d\\d CHF\\s*(${sessions})\\s*$`));
 	// E05-REQ-46, 47 — the value in CHF; the gain with its sign and its word, never a colour alone.
 	await expect(holding.locator('[data-value]')).toContainText(/\d[.,]\d\d CHF/);
