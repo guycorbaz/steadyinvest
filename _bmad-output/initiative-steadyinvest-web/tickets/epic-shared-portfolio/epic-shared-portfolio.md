@@ -125,7 +125,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 ### Dividends, fees and other income
 
 - **E05-REQ-56 — Dividend:** WHEN a member with the studies level records a dividend with a security, a bank account, a pay date, the gross amount and the tax withheld in the dividend's currency, the country that withheld it, and the settled amount, the server shall add the settled amount to the account's cash.
-- **E05-REQ-57 — No default withholding:** The server shall store the tax withheld that the member typed, zero allowed, and apply no default rate.
+- **E05-REQ-57 — No default withholding:** The server shall store the tax withheld that the member typed, zero allowed, and apply no default rate; WHEN the dividend's currency is the bank account's currency, the server shall refuse a settled amount above the gross amount less the tax withheld, giving that maximum (bank charges can only lower it). *(Settled-amount bound added on 2026-12-22, lead decision.)*
 - **E05-REQ-58 — Withholding country:** The dividend form shall propose the country of the security's exchange as withholding country, and the member may change it.
 - **E05-REQ-59 — Ex-date:** The server shall accept an ex-dividend date on a dividend, optional, not after its pay date.
 - **E05-REQ-60 — Dividend after a sale:** The server shall accept a dividend of a security that the bank account held at any time before the pay date, even when no longer held.

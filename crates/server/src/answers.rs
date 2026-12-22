@@ -210,6 +210,31 @@ impl From<Refusal> for Answer {
             }
             Refusal::MoreThanHeld { on, held } => Self::new(StatusCode::CONFLICT, "more_than_held")
                 .with(json!({ "on": on, "held": held })),
+            Refusal::NotHeld { symbol, on } => Self::new(StatusCode::CONFLICT, "not_held")
+                .with(json!({ "symbol": symbol, "on": on })),
+            Refusal::InvalidGross { decimals } => {
+                bad("invalid_gross").with(json!({ "decimals": decimals }))
+            }
+            Refusal::InvalidWithheld { decimals } => {
+                bad("invalid_withheld").with(json!({ "decimals": decimals }))
+            }
+            Refusal::InvalidCountry => bad("invalid_country"),
+            Refusal::ExDateAfterPayDate => bad("ex_date_after_pay_date"),
+            Refusal::InvalidDescription { max } => {
+                bad("invalid_description").with(json!({ "max": max }))
+            }
+            Refusal::UnknownDividend => Self::new(StatusCode::NOT_FOUND, "unknown_dividend"),
+            Refusal::SettledAboveNet { max } => {
+                bad("settled_above_net").with(json!({ "max": max }))
+            }
+            Refusal::PurchaseNeeded { symbol, on } => {
+                Self::new(StatusCode::CONFLICT, "purchase_needed")
+                    .with(json!({ "symbol": symbol, "on": on }))
+            }
+            Refusal::DividendRefunded { number } => {
+                Self::new(StatusCode::CONFLICT, "dividend_refunded")
+                    .with(json!({ "number": number }))
+            }
             Refusal::CommandKeyUsed => Self::new(StatusCode::CONFLICT, "command_key_used"),
             Refusal::InvalidCurrency => bad("invalid_currency"),
             Refusal::StudyLocked { by, since } => Self::new(StatusCode::CONFLICT, "study_locked")

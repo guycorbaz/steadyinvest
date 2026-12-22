@@ -823,6 +823,26 @@ struct SentEntry {
     cost: Option<String>,
     #[serde(default)]
     cost_chf: Option<String>,
+    /// A dividend: the currency of its gross amount and tax withheld, the two amounts, the
+    /// country that withheld the tax and the ex-dividend date.
+    #[serde(default)]
+    currency: Option<String>,
+    #[serde(default)]
+    gross: Option<String>,
+    #[serde(default)]
+    withheld: Option<String>,
+    #[serde(default)]
+    country: Option<String>,
+    #[serde(default)]
+    ex_date: Option<String>,
+    /// A fee or other income: what it is for.
+    #[serde(default)]
+    description: Option<String>,
+    /// Other income: a withholding refund, and the dividend it refunds.
+    #[serde(default)]
+    refund: bool,
+    #[serde(default)]
+    refunds: Option<Uuid>,
 }
 
 impl From<SentEntry> for CashRequest {
@@ -843,6 +863,14 @@ impl From<SentEntry> for CashRequest {
             corrects: e.corrects,
             cost: e.cost,
             cost_chf: e.cost_chf,
+            currency: e.currency,
+            gross: e.gross,
+            withheld: e.withheld,
+            country: e.country,
+            ex_date: e.ex_date,
+            description: e.description,
+            refund: e.refund,
+            refunds: e.refunds,
             confirm_archived: false,
         }
     }

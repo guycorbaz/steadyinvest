@@ -12,7 +12,7 @@ use jiff::civil::Date;
 use jiff_sqlx::ToSqlx;
 use rust_decimal::Decimal;
 use sqlx::{PgConnection, Row};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 /// The changes of the portfolio are written one at a time.
@@ -106,12 +106,68 @@ pub struct OpeningHolding {
     pub cost_chf: Decimal,
 }
 
+/// A dividend, a fee or other income (E05-REQ-56, 64, 65).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IncomeKind {
+    Dividend,
+    Fee,
+    OtherIncome,
+}
+
+impl IncomeKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Dividend => "dividend",
+            Self::Fee => "fee",
+            Self::OtherIncome => "other_income",
+        }
+    }
+}
+
+/// What a dividend says beyond its amount settled (E05-REQ-56 to 59): its gross amount and the tax
+/// withheld in the dividend's currency, as the bank's statement gives them, and the country that
+/// withheld it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DividendFacts {
+    pub security: Uuid,
+    pub currency: String,
+    pub gross: Decimal,
+    pub withheld: Decimal,
+    pub country: String,
+    pub ex_date: Option<Date>,
+}
+
+/// Other income marked as a withholding refund (E05-REQ-66): its country, and the dividend it
+/// refunds if the member names one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refund {
+    pub country: String,
+    pub dividend: Option<Uuid>,
+}
+
+/// A dividend, a fee or other income, checked: its amount is in the bank account's currency; a
+/// dividend keeps the rate to CHF of its pay date as a trade keeps that of its trade date (none in
+/// CHF); a fee and other income say what they are for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomeEntry {
+    pub kind: IncomeKind,
+    pub date: Date,
+    pub account: Uuid,
+    pub amount: Decimal,
+    pub rate: Option<TradeRate>,
+    pub dividend: Option<DividendFacts>,
+    pub description: Option<String>,
+    /// Other income: `Some` when it is a withholding refund.
+    pub refund: Option<Refund>,
+}
+
 /// A new entry, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortfolioEntry {
     Cash(CashEntry),
     Trade(TradeEntry),
     Opening(OpeningHolding),
+    Income(IncomeEntry),
 }
 
 impl PortfolioEntry {
@@ -120,6 +176,7 @@ impl PortfolioEntry {
             Self::Cash(c) => c.kind.code(),
             Self::Trade(t) => t.kind.code(),
             Self::Opening(_) => "opening_holding",
+            Self::Income(i) => i.kind.code(),
         }
     }
 
@@ -127,7 +184,7 @@ impl PortfolioEntry {
     /// none for an entry of cash.
     fn held(&self) -> Option<Held> {
         match self {
-            Self::Cash(_) => None,
+            Self::Cash(_) | Self::Income(_) => None,
             Self::Trade(t) => Some(Held {
                 account: t.account,
                 security: t.security,
@@ -228,6 +285,26 @@ pub enum PortfolioOutcome {
         date: Date,
         currencies: Vec<String>,
     },
+    /// E05-REQ-61 — a dividend would name a security that its bank account did not hold before
+    /// its pay date: the dividend recorded or corrected, or one that stands, whose buys a
+    /// cancellation or a correction would take away. Its symbol and pay date.
+    NotHeld {
+        symbol: String,
+        date: Date,
+    },
+    /// E05-REQ-61 — a cancellation or a correction of a buy or an opening holding would take away
+    /// the purchase that a standing dividend needs: that dividend's symbol and pay date.
+    PurchaseNeeded {
+        symbol: String,
+        date: Date,
+    },
+    /// E05-REQ-66 — a withholding refund names an entry that is not a dividend.
+    NotADividend,
+    /// E05-REQ-66 — a cancellation of a dividend that a standing withholding refund names: that
+    /// refund's number. The refund is cancelled first.
+    RefundNamesIt {
+        number: i32,
+    },
     /// E03-REQ-197 — the change makes held a security whose study is archived, and it came
     /// without the member's confirmation: nothing is recorded. The symbols.
     StudyArchived {
@@ -282,6 +359,29 @@ pub struct PortfolioEntryLine {
     pub replaces: Option<Uuid>,
     /// A trade or an opening holding: its security and what it says.
     pub trade: Option<TradeLine>,
+    /// A dividend, a fee or other income: what it says beyond its amount.
+    pub income: Option<IncomeLine>,
+}
+
+/// What a dividend, a fee or other income says beyond its date, bank account and amount.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomeLine {
+    /// A dividend: its security, with its symbol and company, and its facts.
+    pub security: Option<Uuid>,
+    pub symbol: Option<String>,
+    pub company: Option<String>,
+    pub currency: Option<String>,
+    pub gross: Option<Decimal>,
+    pub withheld: Option<Decimal>,
+    /// The country that withheld a dividend's tax, or that a refund comes from.
+    pub country: Option<String>,
+    pub ex_date: Option<Date>,
+    pub rate: Option<TradeRate>,
+    /// A fee or other income: what it is for.
+    pub description: Option<String>,
+    /// Other income: a withholding refund, and the dividend it refunds.
+    pub refund: bool,
+    pub refunds: Option<Uuid>,
 }
 
 /// What a buy, a sell or an opening holding says beyond its date and bank account: a trade has a
@@ -511,7 +611,192 @@ async fn add_entry(
         PortfolioEntry::Cash(cash) => add_cash(db, cash, replaces, author, now).await,
         PortfolioEntry::Trade(trade) => add_trade(db, trade, replaces, author, now).await,
         PortfolioEntry::Opening(opening) => add_opening(db, opening, replaces, author, now).await,
+        PortfolioEntry::Income(income) => add_income(db, income, replaces, author, now).await,
     }
+}
+
+async fn add_income(
+    db: &mut PgConnection,
+    income: &IncomeEntry,
+    replaces: Option<Uuid>,
+    author: Uuid,
+    now: Timestamp,
+) -> Result<i32, sqlx::Error> {
+    let number = next_number(db).await?;
+    let dividend = income.dividend.as_ref();
+    let country = dividend
+        .map(|d| d.country.clone())
+        .or_else(|| income.refund.as_ref().map(|r| r.country.clone()));
+    let refund = match income.kind {
+        IncomeKind::OtherIncome => Some(income.refund.is_some()),
+        _ => None,
+    };
+    sqlx::query(
+        "INSERT INTO portfolio_entries (id, number, kind, entry_date, bank_account_id, amount, \
+         security_id, rate_chf, rate_session, rate_typed, dividend_currency, gross, withheld, \
+         tax_country, ex_date, description, refund, refunds, replaces, author_id, recorded_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, \
+         $18, $19, $20, $21)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(number)
+    .bind(income.kind.code())
+    .bind(income.date.to_sqlx())
+    .bind(income.account)
+    .bind(income.amount)
+    .bind(dividend.map(|d| d.security))
+    .bind(income.rate.map(|r| r.rate))
+    .bind(income.rate.and_then(|r| r.session).map(|d| d.to_sqlx()))
+    .bind(income.rate.map(|r| r.session.is_none()))
+    .bind(dividend.map(|d| d.currency.clone()))
+    .bind(dividend.map(|d| d.gross))
+    .bind(dividend.map(|d| d.withheld))
+    .bind(country)
+    .bind(dividend.and_then(|d| d.ex_date).map(|d| d.to_sqlx()))
+    .bind(&income.description)
+    .bind(refund)
+    .bind(income.refund.as_ref().and_then(|r| r.dividend))
+    .bind(replaces)
+    .bind(author)
+    .bind(now.to_sqlx())
+    .execute(db)
+    .await?;
+    Ok(number)
+}
+
+/// E05-REQ-60, 61 — whether every dividend that stands once `reversed` no longer counts and `added`
+/// does names a security that its bank account held before its pay date: a buy or an opening
+/// holding of it in that account, dated earlier, that stands. Read under the lock of the
+/// portfolio, in the transaction that writes. A sell later does not matter (E05-REQ-60).
+async fn dividends_held(
+    db: &mut PgConnection,
+    reversed: Option<Uuid>,
+    added: Option<&PortfolioEntry>,
+) -> Result<Option<PortfolioOutcome>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT e.id, e.kind, e.bank_account_id, e.security_id, e.entry_date, s.symbol \
+         FROM portfolio_entries e JOIN securities s ON s.id = e.security_id \
+         WHERE e.kind IN ('buy', 'opening_holding', 'dividend') \
+         AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id)",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    // The earliest standing purchase of each security in each bank account.
+    let mut first: HashMap<(Uuid, Uuid), Date> = HashMap::new();
+    let mut dividends: Vec<(Uuid, Uuid, Date, String)> = Vec::new();
+    let mut symbols: HashMap<Uuid, String> = HashMap::new();
+    for r in &rows {
+        let id: Uuid = r.try_get("id")?;
+        let kind: String = r.try_get("kind")?;
+        let account: Uuid = r.try_get("bank_account_id")?;
+        let security: Uuid = r.try_get("security_id")?;
+        let date: jiff_sqlx::Date = r.try_get("entry_date")?;
+        let symbol: String = r.try_get("symbol")?;
+        symbols.insert(security, symbol.clone());
+        if Some(id) == reversed {
+            continue;
+        }
+        if kind == "dividend" {
+            dividends.push((account, security, date.to_jiff(), symbol));
+        } else {
+            let day = first.entry((account, security)).or_insert(date.to_jiff());
+            *day = (*day).min(date.to_jiff());
+        }
+    }
+    match added {
+        Some(PortfolioEntry::Income(IncomeEntry {
+            date,
+            account,
+            dividend: Some(d),
+            ..
+        })) => {
+            let symbol: String = match symbols.get(&d.security) {
+                Some(symbol) => symbol.clone(),
+                None => {
+                    sqlx::query_scalar("SELECT symbol FROM securities WHERE id = $1")
+                        .bind(d.security)
+                        .fetch_one(&mut *db)
+                        .await?
+                }
+            };
+            dividends.push((*account, d.security, *date, symbol));
+        }
+        Some(PortfolioEntry::Trade(t)) if t.kind == TradeKind::Buy => {
+            let day = first.entry((t.account, t.security)).or_insert(t.date);
+            *day = (*day).min(t.date);
+        }
+        Some(PortfolioEntry::Opening(o)) => {
+            let day = first.entry((o.account, o.security)).or_insert(o.date);
+            *day = (*day).min(o.date);
+        }
+        _ => {}
+    }
+    dividends.sort_by_key(|(_, _, date, _)| *date);
+    Ok(dividends
+        .into_iter()
+        .find(|(account, security, date, _)| {
+            first
+                .get(&(*account, *security))
+                .is_none_or(|bought| bought >= date)
+        })
+        .map(|(_, _, date, symbol)| PortfolioOutcome::NotHeld { symbol, date }))
+}
+
+/// E05-REQ-66 — whether the entry that a withholding refund names is a dividend that stands.
+async fn refunds_a_dividend(
+    db: &mut PgConnection,
+    entry: &PortfolioEntry,
+) -> Result<bool, sqlx::Error> {
+    let PortfolioEntry::Income(IncomeEntry {
+        refund: Some(Refund {
+            dividend: Some(dividend),
+            ..
+        }),
+        ..
+    }) = entry
+    else {
+        return Ok(true);
+    };
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM portfolio_entries WHERE id = $1 AND kind = 'dividend' \
+         AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = $1))",
+    )
+    .bind(dividend)
+    .fetch_one(db)
+    .await
+}
+
+/// A dividend left without the purchase it needs, said as the refusal of the change of that
+/// purchase (E05-REQ-61).
+fn purchase_needed(why: PortfolioOutcome) -> PortfolioOutcome {
+    match why {
+        PortfolioOutcome::NotHeld { symbol, date } => {
+            PortfolioOutcome::PurchaseNeeded { symbol, date }
+        }
+        other => other,
+    }
+}
+
+/// The number of a standing withholding refund that names this dividend, if one does. A refund
+/// names the first entry of a dividend, and follows its corrections: the whole chain is read.
+async fn refund_naming(db: &mut PgConnection, dividend: Uuid) -> Result<Option<i32>, sqlx::Error> {
+    sqlx::query_scalar(
+        "WITH RECURSIVE chain(id, replaces) AS ( \
+           SELECT id, replaces FROM portfolio_entries WHERE id = $1 \
+           UNION ALL \
+           SELECT p.id, p.replaces FROM portfolio_entries p JOIN chain c ON p.id = c.replaces) \
+         SELECT e.number FROM portfolio_entries e WHERE e.refunds IN (SELECT id FROM chain) \
+         AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id) \
+         ORDER BY e.number LIMIT 1",
+    )
+    .bind(dividend)
+    .fetch_optional(db)
+    .await
+}
+
+/// Whether a change of this kind can leave a dividend without the purchase it needs.
+fn touches_dividends(kind: &str) -> bool {
+    matches!(kind, "buy" | "opening_holding" | "dividend")
 }
 
 async fn add_opening(
@@ -674,6 +959,7 @@ async fn accounts_exist(
         PortfolioEntry::Cash(c) => (c.account, c.to_account),
         PortfolioEntry::Trade(t) => (t.account, None),
         PortfolioEntry::Opening(o) => (o.account, None),
+        PortfolioEntry::Income(i) => (i.account, None),
     };
     if !account_exists(db, account).await? {
         return Ok(false);
@@ -839,6 +1125,15 @@ impl Store {
                 {
                     return Ok(why);
                 }
+                if !refunds_a_dividend(&mut tx, entry).await? {
+                    return Ok(PortfolioOutcome::NotADividend);
+                }
+                // A purchase added never takes one away: only a dividend recorded is checked.
+                if entry.code() == "dividend"
+                    && let Some(why) = dividends_held(&mut tx, None, Some(entry)).await?
+                {
+                    return Ok(why);
+                }
                 let number = add_entry(&mut tx, entry, None, author, now).await?;
                 Recorded {
                     entries: vec![number],
@@ -865,6 +1160,19 @@ impl Store {
                 {
                     return Ok(why);
                 }
+                if !refunds_a_dividend(&mut tx, replacement).await? {
+                    return Ok(PortfolioOutcome::NotADividend);
+                }
+                if touches_dividends(&kind)
+                    && let Some(why) =
+                        dividends_held(&mut tx, Some(*entry), Some(replacement)).await?
+                {
+                    return Ok(if kind == "dividend" {
+                        why
+                    } else {
+                        purchase_needed(why)
+                    });
+                }
                 let reversal = add_reversal(&mut tx, *entry, reason, author, now).await?;
                 let number = add_entry(&mut tx, replacement, Some(*entry), author, now).await?;
                 Recorded {
@@ -884,6 +1192,19 @@ impl Store {
                     && let Some(why) = quantities_hold(&mut tx, Some(*entry), None).await?
                 {
                     return Ok(why);
+                }
+                // A buy or an opening holding that a standing dividend needs stays (E05-REQ-61).
+                if touches_dividends(&kind)
+                    && let Some(why) = dividends_held(&mut tx, Some(*entry), None).await?
+                {
+                    return Ok(purchase_needed(why));
+                }
+                // A dividend that a standing withholding refund names stays until that refund is
+                // cancelled (E05-REQ-66).
+                if kind == "dividend"
+                    && let Some(number) = refund_naming(&mut tx, *entry).await?
+                {
+                    return Ok(PortfolioOutcome::RefundNamesIt { number });
                 }
                 let reversal = add_reversal(&mut tx, *entry, reason, author, now).await?;
                 Recorded {
@@ -978,32 +1299,53 @@ impl Store {
             let date: Option<jiff_sqlx::Date> = r.try_get("entry_date")?;
             let at: jiff_sqlx::Timestamp = r.try_get("recorded_at")?;
             let security: Option<Uuid> = r.try_get("security_id")?;
-            let trade = match security {
-                Some(security) => {
-                    let session: Option<jiff_sqlx::Date> = r.try_get("rate_session")?;
-                    let rate: Option<Decimal> = r.try_get("rate_chf")?;
-                    Some(TradeLine {
+            let kind: String = r.try_get("kind")?;
+            let session: Option<jiff_sqlx::Date> = r.try_get("rate_session")?;
+            let rate: Option<Decimal> = r.try_get("rate_chf")?;
+            let rate = rate.map(|rate| TradeRate {
+                rate,
+                session: session.map(|d| d.to_jiff()),
+            });
+            let income = match kind.as_str() {
+                "dividend" | "fee" | "other_income" => {
+                    let ex_date: Option<jiff_sqlx::Date> = r.try_get("ex_date")?;
+                    let refund: Option<bool> = r.try_get("refund")?;
+                    Some(IncomeLine {
                         security,
                         symbol: r.try_get("symbol")?,
                         company: r.try_get("company")?,
-                        quote_currency: r.try_get("quote_currency")?,
-                        quantity: r.try_get("quantity")?,
-                        price: r.try_get("price")?,
-                        fees: r.try_get("fees")?,
-                        rate: rate.map(|rate| TradeRate {
-                            rate,
-                            session: session.map(|d| d.to_jiff()),
-                        }),
-                        cost: r.try_get("cost")?,
-                        cost_chf: r.try_get("cost_chf")?,
+                        currency: r.try_get("dividend_currency")?,
+                        gross: r.try_get("gross")?,
+                        withheld: r.try_get("withheld")?,
+                        country: r.try_get("tax_country")?,
+                        ex_date: ex_date.map(|d| d.to_jiff()),
+                        rate,
+                        description: r.try_get("description")?,
+                        refund: refund.unwrap_or(false),
+                        refunds: r.try_get("refunds")?,
                     })
                 }
+                _ => None,
+            };
+            let trade = match security.filter(|_| income.is_none()) {
+                Some(security) => Some(TradeLine {
+                    security,
+                    symbol: r.try_get("symbol")?,
+                    company: r.try_get("company")?,
+                    quote_currency: r.try_get("quote_currency")?,
+                    quantity: r.try_get("quantity")?,
+                    price: r.try_get("price")?,
+                    fees: r.try_get("fees")?,
+                    rate,
+                    cost: r.try_get("cost")?,
+                    cost_chf: r.try_get("cost_chf")?,
+                }),
                 None => None,
             };
             entries.push(PortfolioEntryLine {
                 id: r.try_get("id")?,
                 number: r.try_get("number")?,
-                kind: r.try_get("kind")?,
+                kind,
                 date: date.map(|d| d.to_jiff()),
                 account: r.try_get("bank_account_id")?,
                 amount: r.try_get("amount")?,
@@ -1016,6 +1358,7 @@ impl Store {
                 reverses: r.try_get("reverses")?,
                 replaces: r.try_get("replaces")?,
                 trade,
+                income,
             });
         }
         Ok(entries)

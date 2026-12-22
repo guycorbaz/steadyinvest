@@ -769,6 +769,7 @@ mod tests {
             reverses: None,
             replaces: None,
             trade: None,
+            income: None,
         }
     }
 

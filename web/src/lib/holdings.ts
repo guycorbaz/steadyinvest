@@ -15,6 +15,7 @@ export const HOLDING_COLUMNS = [
 	'close',
 	'value_chf',
 	'gain_chf',
+	'dividends_chf',
 	'weight',
 	'zone'
 ] as const;
@@ -50,7 +51,7 @@ export function nextHoldingSort(current: HoldingSort, column: HoldingColumn): Ho
 	if (current.column === column) {
 		return { column, direction: current.direction === 'ascending' ? 'descending' : 'ascending' };
 	}
-	const highFirst = ['quantity', 'average', 'cost_chf', 'value_chf', 'gain_chf', 'weight'].includes(column);
+	const highFirst = ['quantity', 'average', 'cost_chf', 'value_chf', 'gain_chf', 'dividends_chf', 'weight'].includes(column);
 	return { column, direction: highFirst ? 'descending' : 'ascending' };
 }
 
@@ -86,6 +87,8 @@ function valueOf(h: Holding, column: HoldingColumn): number | string | null {
 			return decimal(h.value_chf);
 		case 'gain_chf':
 			return decimal(h.gain_chf);
+		case 'dividends_chf':
+			return decimal(h.dividends_chf);
 		case 'weight':
 			return decimal(h.weight);
 		case 'zone':

@@ -321,7 +321,7 @@ async fn a_bad_amount_or_a_later_day_stores_nothing() {
         here.record(
             &here.anna,
             &CashRequest {
-                kind: "fee".into(),
+                kind: "gift".into(),
                 ..deposit("2027-03-14", "10")
             }
         )

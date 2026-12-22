@@ -26,9 +26,10 @@ use steadyinvest_core::risk::convert;
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
 use steadyinvest_ingestion::subunit::subunit_major;
 use steadyinvest_store::{
-    BankAccountLine, CashEntry, CashKind, FeedSplit, OpenSplit, OpeningHolding, PortfolioCommand,
-    PortfolioEntry, PortfolioEntryLine, PortfolioOutcome, Recorded, StoredRate, TradeEntry,
-    TradeKind, TradeRate, TradeSecurity,
+    BankAccountLine, CashEntry, CashKind, DividendFacts, FeedSplit, IncomeEntry, IncomeKind,
+    OpenSplit, OpeningHolding, PortfolioCommand, PortfolioEntry, PortfolioEntryLine,
+    PortfolioOutcome, Recorded, Refund, StoredRate, TradeEntry, TradeKind, TradeRate,
+    TradeSecurity,
 };
 use uuid::Uuid;
 
@@ -45,6 +46,38 @@ pub const QUANTITY_DECIMALS: u32 = 6;
 const WHOLE_DIGITS_MAX: u32 = 12;
 /// The currency of the portfolio's totals.
 const CHF: &str = "CHF";
+/// E05-REQ-64, 65 — what a fee or other income is for.
+pub const DESCRIPTION_MAX: usize = 200;
+
+/// E05-REQ-58 — the country of a security's exchange, from the suffix of its symbol (EODHD's
+/// exchange codes), proposed as the country that withheld a dividend's tax; none for an exchange
+/// this table does not know. The member may change it.
+pub fn exchange_country(symbol: &str) -> Option<&'static str> {
+    let (_, exchange) = symbol.rsplit_once('.')?;
+    Some(match exchange {
+        "SW" | "VX" => "CH",
+        "US" | "NYSE" | "NASDAQ" => "US",
+        "LSE" | "IL" => "GB",
+        "XETRA" | "F" | "BE" | "DU" | "HM" | "HA" | "MU" | "STU" => "DE",
+        "PA" => "FR",
+        "AS" => "NL",
+        "BR" => "BE",
+        "MI" => "IT",
+        "MC" => "ES",
+        "LS" => "PT",
+        "VI" => "AT",
+        "IR" => "IE",
+        "ST" => "SE",
+        "CO" => "DK",
+        "OL" => "NO",
+        "HE" => "FI",
+        "TO" | "V" | "NEO" => "CA",
+        "AU" => "AU",
+        "HK" => "HK",
+        "T" => "JP",
+        _ => return None,
+    })
+}
 
 /// An entry of cash as the page sends it, before its checks. A bank account or a member left out is
 /// the only one there is, when there is only one (E05-REQ-06, 10).
@@ -72,6 +105,20 @@ pub struct CashRequest {
     /// An opening holding: its total cost in the quote currency and in CHF (E05-REQ-42).
     pub cost: Option<String>,
     pub cost_chf: Option<String>,
+    /// A dividend (`amount` is then its settled amount, `security` its security): the currency of
+    /// its gross amount and tax withheld, the quote currency when left out, ...
+    pub currency: Option<String>,
+    pub gross: Option<String>,
+    pub withheld: Option<String>,
+    /// ... the country that withheld the tax (or that a withholding refund comes from) ...
+    pub country: Option<String>,
+    /// ... and its ex-dividend date, optional (E05-REQ-56 to 59).
+    pub ex_date: Option<String>,
+    /// A fee or other income: what it is for (E05-REQ-64, 65).
+    pub description: Option<String>,
+    /// Other income: a withholding refund, and the dividend it refunds, optional (E05-REQ-66).
+    pub refund: bool,
+    pub refunds: Option<Uuid>,
     /// E03-REQ-197 — the member confirmed that the entry brings back the archived study of its
     /// security.
     pub confirm_archived: bool,
@@ -90,6 +137,9 @@ pub struct HoldingView {
     pub cost_chf: Decimal,
     /// Each bank account's quantity, by the order of the accounts.
     pub accounts: Vec<(Uuid, Decimal)>,
+    /// The net dividends it brought, in CHF, to the cent; none before its first dividend
+    /// (E05-REQ-63).
+    pub dividends_chf: Option<Decimal>,
     /// Its splits that wait for a decision (E05-REQ-92).
     pub open_splits: Vec<OpenSplit>,
     /// The earliest day from which a bank account holds it without a break: its shares are on the
@@ -199,6 +249,9 @@ pub struct TradePreview {
     pub rate_needed: bool,
     /// A buy is refused: shares bought in this former quote currency are still held (E05-REQ-33).
     pub currency_held: Option<String>,
+    /// A dividend: the country of the security's exchange, proposed as the country that withheld
+    /// the tax (E05-REQ-58).
+    pub country: Option<&'static str>,
 }
 
 /// A member that an entry may name: an account, open or closed (E05-REQ-09).
@@ -292,10 +345,17 @@ pub(crate) fn movements(entries: &[PortfolioEntryLine]) -> Vec<Movement> {
                 date,
                 amount: -amount,
             }),
-            "sell" => found.push(Movement {
+            // A dividend adds its settled amount, other income its amount; a fee takes its amount
+            // (E05-REQ-56, 64, 65).
+            "sell" | "dividend" | "other_income" => found.push(Movement {
                 account,
                 date,
                 amount,
+            }),
+            "fee" => found.push(Movement {
+                account,
+                date,
+                amount: -amount,
             }),
             "transfer" => {
                 found.push(Movement {
@@ -472,6 +532,55 @@ fn checked_rate(text: &str) -> Result<Decimal, Refusal> {
     positive(text, 10).ok_or(Refusal::InvalidRate)
 }
 
+/// E05-REQ-56 — a gross dividend: above zero, in cents, as an amount of cash.
+fn checked_gross(text: Option<&str>) -> Result<Decimal, Refusal> {
+    checked_amount(text.unwrap_or("")).map_err(|_| Refusal::InvalidGross {
+        decimals: CASH_DECIMALS,
+    })
+}
+
+/// E05-REQ-57 — the tax withheld, as typed from the statement: zero or more, in cents, never more
+/// than the gross amount. Left empty, it is refused: no rate fills it.
+fn checked_withheld(text: Option<&str>, gross: Decimal) -> Result<Decimal, Refusal> {
+    let refused = || Refusal::InvalidWithheld {
+        decimals: CASH_DECIMALS,
+    };
+    let text = given(text).ok_or_else(refused)?;
+    let withheld = number(text).map_err(|_| refused())?.normalize();
+    if withheld < Decimal::ZERO || withheld.scale() > CASH_DECIMALS || withheld > gross {
+        return Err(refused());
+    }
+    let mut withheld = withheld;
+    withheld.rescale(CASH_DECIMALS);
+    Ok(withheld)
+}
+
+/// E05-REQ-58, 66 — a country as two letters (ISO 3166 alpha-2), kept in capitals.
+fn checked_country(text: Option<&str>) -> Result<String, Refusal> {
+    let text = given(text)
+        .ok_or(Refusal::InvalidCountry)?
+        .to_ascii_uppercase();
+    let fine = text.len() == 2 && text.bytes().all(|b| b.is_ascii_uppercase());
+    fine.then_some(text).ok_or(Refusal::InvalidCountry)
+}
+
+/// E05-REQ-64, 65 — what a fee or other income is for: 1 to 200 characters on one line, its
+/// spaces folded.
+fn checked_description(text: Option<&str>) -> Result<String, Refusal> {
+    let text = text
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let count = text.chars().count();
+    if count == 0 || count > DESCRIPTION_MAX || text.chars().any(char::is_control) {
+        return Err(Refusal::InvalidDescription {
+            max: DESCRIPTION_MAX,
+        });
+    }
+    Ok(text)
+}
+
 /// What a correction keeps of the trade it replaces: the quote currency it was recorded in, and
 /// its rate to CHF on the same day and bank account.
 #[derive(Debug, Clone)]
@@ -623,6 +732,46 @@ fn standing_trades(
         .collect()
 }
 
+/// PURE (E05-REQ-63): the net dividends of each security, in CHF, to the cent: the settled amount
+/// of each dividend that stands, for a bank account in CHF, else at the rate to CHF that the
+/// dividend keeps from its pay date; each rounded to the cent, then summed.
+pub(crate) fn dividends_chf(
+    entries: &[PortfolioEntryLine],
+    accounts: &[BankAccountLine],
+) -> HashMap<Uuid, Decimal> {
+    let reversed: HashSet<Uuid> = entries.iter().filter_map(|e| e.reverses).collect();
+    let currency: HashMap<Uuid, &str> = accounts
+        .iter()
+        .map(|a| (a.id, a.currency.as_str()))
+        .collect();
+    let mut found: HashMap<Uuid, Decimal> = HashMap::new();
+    for e in entries {
+        if e.kind != "dividend" || reversed.contains(&e.id) {
+            continue;
+        }
+        let (Some(income), Some(account), Some(amount)) = (&e.income, e.account, e.amount) else {
+            continue;
+        };
+        let Some(security) = income.security else {
+            continue;
+        };
+        let factor = if currency.get(&account).copied() == Some(CHF) {
+            Some(Decimal::ONE)
+        } else {
+            income.rate.map(|r| r.rate)
+        };
+        let Some(chf) = factor.and_then(|f| convert(amount, f)) else {
+            continue;
+        };
+        let chf = valuation::cents(chf);
+        let sum = found
+            .entry(security)
+            .or_insert(Decimal::new(0, CASH_DECIMALS));
+        *sum = sum.saturating_add(chf);
+    }
+    found
+}
+
 /// E05-REQ-38, 39 — the securities held, summed over the bank accounts, by symbol.
 fn holdings_of(
     entries: &[PortfolioEntryLine],
@@ -707,6 +856,7 @@ fn holdings_of(
             cost: valuation::cents(cost),
             cost_chf,
             accounts: held,
+            dividends_chf: None,
             since,
             close: None,
             rate: None,
@@ -1139,6 +1289,16 @@ fn outcome(found: PortfolioOutcome) -> Result<Recorded, Refusal> {
                 currencies: currencies.join(", "),
             })
         }
+        PortfolioOutcome::NotHeld { symbol, date } => Err(Refusal::NotHeld {
+            symbol,
+            on: date.to_string(),
+        }),
+        PortfolioOutcome::NotADividend => Err(Refusal::UnknownDividend),
+        PortfolioOutcome::PurchaseNeeded { symbol, date } => Err(Refusal::PurchaseNeeded {
+            symbol,
+            on: date.to_string(),
+        }),
+        PortfolioOutcome::RefundNamesIt { number } => Err(Refusal::DividendRefunded { number }),
         PortfolioOutcome::StudyArchived { symbols } => Err(Refusal::StudyArchivedConfirm {
             symbols: symbols.join(", "),
         }),
@@ -1181,6 +1341,9 @@ impl Services {
             )),
             "opening_holding" => Ok(PortfolioEntry::Opening(
                 self.checked_opening(context, request, kept).await?,
+            )),
+            "dividend" | "fee" | "other_income" => Ok(PortfolioEntry::Income(
+                self.checked_income(context, request, kept).await?,
             )),
             _ => context.checked(request).map(PortfolioEntry::Cash),
         }
@@ -1266,13 +1429,41 @@ impl Services {
             }
         }
 
-        let typed = given(request.rate.as_deref());
+        let rate = self
+            .rate_to_chf(account, date, given(request.rate.as_deref()), kept)
+            .await?;
+        Ok(TradeEntry {
+            kind,
+            date,
+            account: account.id,
+            security: security.id,
+            quote_currency: security.quote_currency,
+            quantity,
+            price,
+            fees,
+            amount,
+            rate,
+        })
+    }
+
+    /// E05-REQ-34 to 37, 63 — the rate to CHF that a trade or a dividend keeps: none for a bank
+    /// account in CHF; else the stored rate of its date, or of the latest session at most 7 days
+    /// before it, or the one the member typed when none is stored. A correction that keeps the day
+    /// and the bank account keeps the rate of the entry it corrects, stored or typed; a typed one
+    /// may be typed again.
+    async fn rate_to_chf(
+        &self,
+        account: &BankAccountLine,
+        date: Date,
+        typed: Option<&str>,
+        kept: Option<Kept>,
+    ) -> Result<Option<TradeRate>, Refusal> {
         // A correction that keeps the day and the bank account keeps the rate to CHF of the entry
         // it corrects, stored or typed; a typed one may be typed again (E05-REQ-36, 37).
         let kept = kept
             .filter(|k| k.account == account.id && k.date == date)
             .and_then(|k| k.rate);
-        let rate = if account.currency == CHF {
+        Ok(if account.currency == CHF {
             if typed.is_some() {
                 return Err(Refusal::InvalidInput { name: "rate" });
             }
@@ -1315,18 +1506,6 @@ impl Services {
                     });
                 }
             }
-        };
-        Ok(TradeEntry {
-            kind,
-            date,
-            account: account.id,
-            security: security.id,
-            quote_currency: security.quote_currency,
-            quantity,
-            price,
-            fees,
-            amount,
-            rate,
         })
     }
 
@@ -1384,6 +1563,138 @@ impl Services {
         })
     }
 
+    /// E05-REQ-56 to 59, 64 to 66 — a dividend, a fee or other income, checked. A dividend names a
+    /// known security (its currency is the quote currency unless the statement says another), its
+    /// gross amount and the tax withheld as typed, the country that withheld it, an optional
+    /// ex-dividend date not after its pay date, and its settled amount with the rate to CHF of the
+    /// pay date; whether the bank account held the security before is checked under the lock of
+    /// the portfolio (E05-REQ-60, 61). A fee and other income say what they are for; other income
+    /// marked as a withholding refund names its country and, optionally, the dividend it refunds.
+    async fn checked_income(
+        &self,
+        context: &Context,
+        request: &CashRequest,
+        kept: Option<Kept>,
+    ) -> Result<IncomeEntry, Refusal> {
+        let kind = match request.kind.as_str() {
+            "dividend" => IncomeKind::Dividend,
+            "fee" => IncomeKind::Fee,
+            _ => IncomeKind::OtherIncome,
+        };
+        let dividend = kind == IncomeKind::Dividend;
+        let refund = kind == IncomeKind::OtherIncome && request.refund;
+        // No field is dropped unseen: those of another kind are refused.
+        let mut foreign = vec![
+            ("quantity", request.quantity.as_deref()),
+            ("price", request.price.as_deref()),
+            ("fees", request.fees.as_deref()),
+            ("cost", request.cost.as_deref()),
+            ("cost_chf", request.cost_chf.as_deref()),
+            ("to_amount", request.to_amount.as_deref()),
+        ];
+        if dividend {
+            foreign.push(("description", request.description.as_deref()));
+        } else {
+            foreign.extend([
+                ("security", request.security.as_deref()),
+                ("currency", request.currency.as_deref()),
+                ("gross", request.gross.as_deref()),
+                ("withheld", request.withheld.as_deref()),
+                ("ex_date", request.ex_date.as_deref()),
+                ("rate", request.rate.as_deref()),
+            ]);
+        }
+        if !dividend && !refund {
+            foreign.push(("country", request.country.as_deref()));
+        }
+        for (name, field) in foreign {
+            if given(field).is_some() {
+                return Err(Refusal::InvalidInput { name });
+            }
+        }
+        if request.to_bank_account.is_some() {
+            return Err(Refusal::InvalidInput {
+                name: "to_bank_account",
+            });
+        }
+        if request.member.is_some() {
+            return Err(Refusal::InvalidInput { name: "member" });
+        }
+        if (request.refund && kind != IncomeKind::OtherIncome)
+            || (request.refunds.is_some() && !refund)
+        {
+            return Err(Refusal::InvalidInput { name: "refund" });
+        }
+        let date = checked_date(&request.date, context.today)?;
+        let account = context.account_or_only(request.bank_account)?;
+        let amount = checked_amount(&request.amount)?;
+        if !dividend {
+            return Ok(IncomeEntry {
+                kind,
+                date,
+                account: account.id,
+                amount,
+                rate: None,
+                dividend: None,
+                description: Some(checked_description(request.description.as_deref())?),
+                refund: if refund {
+                    Some(Refund {
+                        country: checked_country(request.country.as_deref())?,
+                        dividend: request.refunds,
+                    })
+                } else {
+                    None
+                },
+            });
+        }
+        let security = self.traded(request.security.as_deref()).await?;
+        let currency = match given(request.currency.as_deref()) {
+            None => security.quote_currency.clone(),
+            Some(c) => checked_currency(c).map_err(|_| Refusal::InvalidCurrency)?,
+        };
+        let gross = checked_gross(request.gross.as_deref())?;
+        let withheld = checked_withheld(request.withheld.as_deref(), gross)?;
+        // E05-REQ-57 — in the dividend's own currency the bank credits at most the gross amount
+        // less the tax withheld: its charges can only lower it (lead decision 2026-12-22).
+        let net = gross - withheld;
+        if account.currency == currency && amount > net {
+            return Err(Refusal::SettledAboveNet {
+                max: crate::valuation::cents(net).to_string(),
+            });
+        }
+        let country = checked_country(request.country.as_deref())?;
+        let ex_date = match given(request.ex_date.as_deref()) {
+            None => None,
+            Some(text) => {
+                let ex = checked_date(text, context.today)?;
+                if ex > date {
+                    return Err(Refusal::ExDateAfterPayDate);
+                }
+                Some(ex)
+            }
+        };
+        let rate = self
+            .rate_to_chf(account, date, given(request.rate.as_deref()), kept)
+            .await?;
+        Ok(IncomeEntry {
+            kind,
+            date,
+            account: account.id,
+            amount,
+            rate,
+            dividend: Some(DividendFacts {
+                security: security.id,
+                currency,
+                gross,
+                withheld,
+                country,
+                ex_date,
+            }),
+            description: None,
+            refund: None,
+        })
+    }
+
     /// The rate to CHF of a trade that a correction replaces, with its day and its bank account.
     async fn kept(&self, entry: Uuid) -> Result<Option<Kept>, Refusal> {
         Ok(self
@@ -1393,13 +1704,18 @@ impl Services {
             .into_iter()
             .find(|e| e.id == entry)
             .and_then(|e| {
-                let trade = e.trade?;
+                // A dividend keeps its rate to CHF as a trade does (E05-REQ-63).
+                let (security, quote_currency, rate) = match (e.trade, e.income) {
+                    (Some(t), _) => (t.security, t.quote_currency, t.rate),
+                    (None, Some(i)) => (i.security?, i.currency?, i.rate),
+                    (None, None) => return None,
+                };
                 Some(Kept {
                     account: e.account?,
                     date: e.date?,
-                    security: trade.security,
-                    quote_currency: trade.quote_currency,
-                    rate: trade.rate,
+                    security,
+                    quote_currency,
+                    rate,
                 })
             }))
     }
@@ -1476,14 +1792,37 @@ impl Services {
             Some(entry) => self.kept(entry).await?,
             None => None,
         };
-        let traded = self
-            .traded_as(
+        let dividend = request.kind == "dividend";
+        if dividend {
+            // E05-REQ-58 — the country of the exchange; the gross amount less the tax withheld,
+            // when the bank account holds the dividend's currency.
+            preview.country = given(request.security.as_deref()).and_then(exchange_country);
+            if let Ok(s) = self.traded(request.security.as_deref()).await {
+                preview.quote_currency = Some(s.quote_currency.clone());
+                preview.company.clone_from(&s.company);
+                let currency =
+                    given(request.currency.as_deref()).map_or(s.quote_currency, str::to_string);
+                let gross = checked_gross(request.gross.as_deref()).ok();
+                let withheld =
+                    gross.and_then(|g| checked_withheld(request.withheld.as_deref(), g).ok());
+                if let (Some(a), Some(g), Some(w)) = (account, gross, withheld)
+                    && a.currency == currency
+                {
+                    preview.proposed_amount = Some(g - w).filter(|p| *p > Decimal::ZERO);
+                }
+            }
+        }
+        let traded = if dividend {
+            None
+        } else {
+            self.traded_as(
                 request.security.as_deref(),
                 request.kind != "sell",
                 kept.as_ref(),
             )
             .await
-            .ok();
+            .ok()
+        };
         if let Some((s, held_in)) = &traded {
             preview.quote_currency = Some(s.quote_currency.clone());
             preview.company.clone_from(&s.company);
@@ -1507,7 +1846,7 @@ impl Services {
         // An opening holding moves no cash and keeps no rate: its cost in CHF is typed.
         if let (Some(a), Ok(date)) = (account, checked_date(&request.date, context.today))
             && a.currency != CHF
-            && request.kind != "opening_holding"
+            && matches!(request.kind.as_str(), "buy" | "sell" | "dividend")
         {
             // A correction on the same day and bank account keeps the rate of the entry it
             // replaces: a stored one is shown, a typed one may be typed again.
@@ -1587,6 +1926,15 @@ impl Services {
             totals,
             incomplete,
         } = valued(&standing, &accounts, &market, today, None);
+        // E05-REQ-63 — one row per security carries its net dividends: a security still held in a
+        // former quote currency has two rows, and its dividends count once.
+        let dividends = dividends_chf(&standing, &accounts);
+        let mut shown: HashSet<Uuid> = HashSet::new();
+        for h in &mut holdings {
+            if shown.insert(h.security.id) {
+                h.dividends_chf = dividends.get(&h.security.id).copied();
+            }
+        }
         self.zones(&mut holdings, today, now).await?;
         let history = crate::history::history(
             &standing,
@@ -1904,6 +2252,35 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
                     "typed": r.session.is_none(),
                 })),
             })),
+            "income": e.income.as_ref().map(|i| json!({
+                "security": i.symbol.as_ref().map(|symbol| json!({
+                    "symbol": symbol,
+                    "company": i.company,
+                })),
+                "currency": i.currency,
+                "gross": i.gross.map(|g| valuation::cents(g).to_string()),
+                "withheld": i.withheld.map(|w| valuation::cents(w).to_string()),
+                "country": i.country,
+                "ex_date": i.ex_date.map(|d| d.to_string()),
+                "rate": i.rate.map(|r| json!({
+                    "rate": r.rate.normalize().to_string(),
+                    "session": r.session.map(|d| d.to_string()),
+                    "typed": r.session.is_none(),
+                })),
+                "description": i.description,
+                "refund": i.refund,
+                // A dividend corrected since: its replacement, as it stands now.
+                "refunds": i.refunds.and_then(|r| {
+                    let mut d = *by_id.get(&r)?;
+                    while let Some(next) = replacement_of.get(&d.id) {
+                        d = next;
+                    }
+                    Some(d)
+                }).map(|d| json!({
+                    "id": d.id,
+                    "number": d.number,
+                })),
+            })),
         })
     };
     let entries: Vec<Value> = view
@@ -2018,6 +2395,7 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
                 "session": p.session,
                 "typed_by": p.typed_by,
             })),
+            "dividends_chf": h.dividends_chf.map(|d| d.to_string()),
             "accounts": h.accounts.iter().map(|(id, q)| json!({
                 "id": id,
                 "name": names.get(id).copied().unwrap_or(""),
@@ -2130,6 +2508,7 @@ pub fn trade_preview_json(preview: &TradePreview) -> Value {
         })),
         "rate_needed": preview.rate_needed,
         "currency_held": preview.currency_held,
+        "country": preview.country,
     })
 }
 
