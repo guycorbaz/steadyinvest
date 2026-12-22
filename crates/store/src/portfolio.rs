@@ -358,8 +358,13 @@ impl Store {
         member: Uuid,
         command: &str,
     ) -> Result<Option<Result<Recorded, ()>>, StoreError> {
-        let mut db = self.pool.acquire().await?;
-        Ok(earlier(&mut db, key, member, command).await?)
+        // Under the lock: a request sent again while the first is still being written waits for
+        // it, and gets its answer rather than the checks of the moment (E05-REQ-22).
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx).await?;
+        let done = earlier(&mut tx, key, member, command).await?;
+        tx.commit().await?;
+        Ok(done)
     }
 
     /// Record a change of the portfolio with its command key, in one transaction under the lock of

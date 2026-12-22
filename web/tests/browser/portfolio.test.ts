@@ -158,7 +158,7 @@ test('E05-REQ-17, 18, 21 — a correction keeps the first entry, beside its reve
 	await expect(anna.getByRole('heading', { name: 'Correct entry 1' })).toBeFocused();
 	await expect(anna.getByLabel('Amount in CHF')).toHaveValue('10000.00');
 	await anna.getByLabel('Amount in CHF').fill('12000');
-	await anna.getByLabel('Reason').fill('typing error');
+	await anna.getByLabel('Reason', { exact: true }).fill('typing error');
 	await anna.getByRole('button', { name: 'Record the correction' }).click();
 	await expect(anna.locator('[data-done]')).toHaveText(
 		'Entry 1 is corrected: reversal 3 and replacement 4.'
@@ -180,7 +180,7 @@ test('E05-REQ-17, 18, 21 — a correction keeps the first entry, beside its reve
 
 	// A cancellation asks first, and its reversal has no replacement.
 	await anna.getByRole('button', { name: 'Cancel entry 2' }).click();
-	await anna.getByLabel('Reason').fill('paid twice');
+	await anna.getByLabel('Reason', { exact: true }).fill('paid twice');
 	const question = anna.waitForEvent('dialog');
 	await anna.getByRole('button', { name: 'Cancel the entry' }).click();
 	const dialog = await question;

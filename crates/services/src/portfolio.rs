@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use steadyinvest_core::risk::convert;
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
+use steadyinvest_ingestion::subunit::subunit_major;
 use steadyinvest_store::{
     BankAccountLine, CashEntry, CashKind, PortfolioCommand, PortfolioEntryLine, PortfolioOutcome,
     Recorded, StoredRate,
@@ -148,24 +149,28 @@ pub(crate) fn cash_of(account: Uuid, movements: &[Movement]) -> Decimal {
 }
 
 /// PURE (E05-REQ-16): the first day at whose end the cash of the account is below zero, and the
-/// first later day at whose end it is zero or more again, if any. The entries of one day count
-/// together, whatever the order of their recording.
+/// last day at whose end it came back to zero or more, or none while it is below zero still: an
+/// account that recovered and fell again is never shown as recovered. The entries of one day
+/// count together, whatever the order of their recording.
 pub(crate) fn negative_span(account: Uuid, movements: &[Movement]) -> Option<(Date, Option<Date>)> {
     let mut by_day: BTreeMap<Date, Decimal> = BTreeMap::new();
     for m in movements.iter().filter(|m| m.account == account) {
         *by_day.entry(m.date).or_default() += m.amount;
     }
     let mut cash = Decimal::ZERO;
-    let mut from = None;
+    let mut first = None;
+    let mut until = None;
     for (day, change) in by_day {
+        let was_negative = cash < Decimal::ZERO;
         cash += change;
-        match from {
-            None if cash < Decimal::ZERO => from = Some(day),
-            Some(first) if cash >= Decimal::ZERO => return Some((first, Some(day))),
-            _ => {}
+        if cash < Decimal::ZERO {
+            first.get_or_insert(day);
+            until = None;
+        } else if was_negative {
+            until = Some(day);
         }
     }
-    from.map(|first| (first, None))
+    first.map(|first| (first, until))
 }
 
 /// A bank account name, its spaces folded: 1 to 60 characters, no control character; and its key
@@ -182,14 +187,18 @@ fn checked_account_name(name: &str) -> Result<(String, String), Refusal> {
     Ok((name, key))
 }
 
-/// E05-REQ-04 — three capital letters, as typed: "chf" is refused, not turned into CHF.
+/// E05-REQ-04 — three capital letters, as typed: "chf" is refused, not turned into CHF. A unit of
+/// hundredths such as GBX is refused too: cash is kept in the main currency, whose rate a run reads.
 fn checked_currency(currency: &str) -> Result<String, Refusal> {
-    let fine = currency.len() == 3 && currency.bytes().all(|b| b.is_ascii_uppercase());
+    let fine = currency.len() == 3
+        && currency.bytes().all(|b| b.is_ascii_uppercase())
+        && subunit_major(currency).is_none();
     fine.then(|| currency.to_string())
         .ok_or(Refusal::InvalidBankAccountCurrency)
 }
 
-/// E05-REQ-11 — above zero, at most 2 decimals; stored with exactly 2.
+/// E05-REQ-11 — above zero, at most 2 decimals; stored with exactly 2. `number` takes at most 15
+/// digits before the point, which `numeric(20, 2)` always holds.
 fn checked_amount(text: &str) -> Result<Decimal, Refusal> {
     let amount = number(text).map_err(|_| Refusal::InvalidAmount {
         decimals: CASH_DECIMALS,
@@ -756,6 +765,17 @@ mod tests {
         }
     }
 
+    /// numeric(20, 2) holds every amount that is taken; a unit of hundredths has no rate of its own.
+    #[test]
+    fn amounts_fit_the_column_and_currencies_are_main_units() {
+        assert!(checked_amount("999999999999999.99").is_ok());
+        assert!(checked_amount("1000000000000000").is_err());
+        for code in ["GBX", "ILA", "chf", "CH"] {
+            assert!(checked_currency(code).is_err(), "{code}");
+        }
+        assert_eq!(checked_currency("GBP").unwrap(), "GBP");
+    }
+
     #[test]
     fn a_reason_is_needed() {
         assert!(checked_reason("  ").is_err());
@@ -779,6 +799,23 @@ mod tests {
             Some((d("2027-03-01"), Some(d("2027-03-10"))))
         );
         assert_eq!(negative_span(a, &moves[1..]), Some((d("2027-03-01"), None)));
+        // Recovered, then below zero again: negative since the first day, with no end.
+        let again = [
+            m("2027-03-01", "-2000"),
+            m("2027-03-10", "10000"),
+            m("2027-04-01", "-9000"),
+        ];
+        assert_eq!(negative_span(a, &again), Some((d("2027-03-01"), None)));
+        let back = [
+            m("2027-03-01", "-2000"),
+            m("2027-03-10", "3000"),
+            m("2027-04-01", "-2000"),
+            m("2027-04-05", "5000"),
+        ];
+        assert_eq!(
+            negative_span(a, &back),
+            Some((d("2027-03-01"), Some(d("2027-04-05"))))
+        );
         let same_day = [m("2027-03-01", "-2000"), m("2027-03-01", "2000")];
         assert_eq!(negative_span(a, &same_day), None);
         assert_eq!(negative_span(Uuid::from_u128(2), &moves), None);

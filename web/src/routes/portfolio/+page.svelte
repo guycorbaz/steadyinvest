@@ -157,7 +157,7 @@
 		formRefusal = await session.attempt(async () => {
 			switch (o.mode) {
 				case 'account':
-					recorded = await server.createBankAccount(o.key, name, currency.trim());
+					recorded = await server.createBankAccount(o.key, name, currency.trim().toUpperCase());
 					break;
 				case 'rename':
 					recorded = await server.renameBankAccount(o.key, o.account.id, name);
