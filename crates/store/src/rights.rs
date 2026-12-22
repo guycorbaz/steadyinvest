@@ -47,7 +47,7 @@ const JOB_WRITES: [&str; 13] = [
 const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_key_revocations, \
                          agent_requests, candidate_proposals, proposal_decisions, \
                          judgment_proposals, judgment_decisions, bank_account_names, \
-                         portfolio_entries, portfolio_commands";
+                         portfolio_entries, portfolio_commands, study_archive_events";
 
 /// A role with the password that this start gave it.
 pub(crate) struct Role {

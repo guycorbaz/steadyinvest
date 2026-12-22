@@ -224,6 +224,8 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "SELECT FROM bank_account_names",
         "SELECT FROM portfolio_entries",
         "SELECT FROM portfolio_commands",
+        // E03-REQ-195 — which studies are archived, never who archived them or why.
+        "SELECT FROM study_archive_events",
         "INSERT INTO bank_accounts SELECT * FROM bank_accounts",
         "INSERT INTO securities VALUES (gen_random_uuid(), 'X.SW', now())",
         "UPDATE security_profiles SET name = 'other'",

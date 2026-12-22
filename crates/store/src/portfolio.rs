@@ -895,7 +895,7 @@ impl Store {
         if !recorded.entries.is_empty() {
             // A held security's study is never archived (E03-REQ-188): those found now are made
             // held by this command.
-            let bought = crate::archives::held_and_archived(&mut tx).await?;
+            let bought = crate::archives::held_and_archived(&mut tx, &recorded.entries).await?;
             if !bought.is_empty() {
                 if !confirm_archived {
                     let symbols = bought.into_iter().map(|(_, _, symbol)| symbol).collect();

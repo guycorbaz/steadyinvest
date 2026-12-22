@@ -80,6 +80,9 @@ pub(crate) async fn archiving(
     .transpose()
 }
 
+/// Add an event, under the lock of the study's security. Its moment is never before the latest
+/// event of the study: the moment is read before the locks, and the latest event decides whether
+/// the study is archived, so the order of the writes is the order of the moments.
 async fn add_event(
     db: &mut PgConnection,
     study: Uuid,
@@ -92,7 +95,8 @@ async fn add_event(
     sqlx::query(
         "INSERT INTO study_archive_events \
          (id, study_id, archived, member_id, happened_at, reason, entry_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         SELECT $1, $2, $3, $4, greatest($5, (SELECT max(happened_at) + interval '1 microsecond' \
+                FROM study_archive_events WHERE study_id = $2)), $6, $7",
     )
     .bind(Uuid::now_v7())
     .bind(study)
@@ -106,18 +110,25 @@ async fn add_event(
     Ok(())
 }
 
-/// The securities held now whose study is archived, by symbol: inside the transaction of a
-/// portfolio entry, those that the entry makes held, since a held security's study is never
-/// archived (E03-REQ-188). Under the lock of the portfolio.
+/// The securities that the entries just recorded name, held now, whose study is archived, by
+/// symbol: inside the transaction of a portfolio entry, those that the entries make held, since a
+/// held security's study is never archived (E03-REQ-188). A reversal names the security of the
+/// entry it reverses. Under the lock of the portfolio.
 pub(crate) async fn held_and_archived(
     db: &mut PgConnection,
+    entries: &[i32],
 ) -> Result<Vec<(Uuid, Uuid, String)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT t.id, s.id, s.symbol FROM held_securities h \
          JOIN securities s ON s.id = h.security_id \
          JOIN studies t ON t.security_id = s.id \
-         JOIN archived_studies a ON a.study_id = t.id ORDER BY s.symbol",
+         JOIN archived_studies a ON a.study_id = t.id \
+         WHERE s.id IN (SELECT coalesce(e.security_id, r.security_id) FROM portfolio_entries e \
+                        LEFT JOIN portfolio_entries r ON r.id = e.reverses \
+                        WHERE e.number = ANY($1)) \
+         ORDER BY s.symbol",
     )
+    .bind(entries)
     .fetch_all(db)
     .await
 }
@@ -134,6 +145,10 @@ pub(crate) async fn bring_back_bought(
 ) -> Result<(), sqlx::Error> {
     for (study, security, symbol) in studies {
         crate::securities::lock(db, symbol).await?;
+        // Brought back by hand meanwhile: nothing to add.
+        if archiving(db, *study).await?.is_none() {
+            continue;
+        }
         // The latest entry of the command that names the security; a reversal names none, so a
         // cancellation names the reversal itself.
         let entry: Option<Uuid> = sqlx::query_scalar(

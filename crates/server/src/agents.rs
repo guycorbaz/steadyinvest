@@ -90,14 +90,22 @@ fn answer(function: AgentFunction) -> MethodRouter<Shared> {
             let params = params.map_err(|_| Refusal::InvalidInput { name: "path" })?;
             let Query(query) = query.map_err(|_| Refusal::InvalidInput { name: "query" })?;
             // The inputs that are required stand in the path; an optional one, such as
-            // include_archived, in the query.
-            let given = params
-                .iter()
-                .map(|(key, value)| (key.to_string(), Value::String(value.to_string())))
+            // include_archived, in the query. Any other query parameter is ignored, as before,
+            // and never stands for an input of the path.
+            let optional = |key: &str| {
+                function
+                    .inputs()
+                    .iter()
+                    .any(|i| i.optional && i.name == key)
+            };
+            let given = query
+                .into_iter()
+                .filter(|(key, _)| optional(key))
+                .map(|(key, value)| (key, Value::String(value)))
                 .chain(
-                    query
-                        .into_iter()
-                        .map(|(key, value)| (key, Value::String(value))),
+                    params
+                        .iter()
+                        .map(|(key, value)| (key.to_string(), Value::String(value.to_string()))),
                 )
                 .collect();
             let call = function.call(&given)?;

@@ -482,3 +482,79 @@ async fn agents_see_an_archived_study_only_when_they_ask_and_never_archive() {
     }
     here.db.remove().await;
 }
+
+/// E03-REQ-192 — a value that an agent proposed before the archiving is not accepted after it.
+#[tokio::test]
+async fn a_proposal_made_before_the_archiving_is_not_accepted() {
+    let (here, id) = studied().await;
+    let claude = agent(&here, "Bob").await;
+    let study = ask(
+        &here,
+        &claude,
+        AgentFunction::ReadStudy,
+        json!({ "id": id.to_string() }),
+    )
+    .await
+    .unwrap();
+    let proposal = json!({
+        "study": id.to_string(),
+        "study_version": study["last_change"]["revision"].clone(),
+        "field": "judged_avg_high_pe",
+        "value": "20",
+        "text": "The P/E stayed near 20.",
+    });
+    let proposed = ask(&here, &claude, AgentFunction::ProposeJudgment, proposal)
+        .await
+        .unwrap();
+    let proposal: Uuid = proposed["id"].as_str().unwrap().parse().unwrap();
+    here.services
+        .archive_study(&here.anna, id, None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        here.services
+            .accept_judgment_proposal(&here.anna, id, proposal, Uuid::now_v7(), 1)
+            .await,
+        Err(Refusal::StudyArchived)
+    ));
+    here.db.remove().await;
+}
+
+/// E03-REQ-198 — a confirmed opening holding brings the study back, naming the entry.
+#[tokio::test]
+async fn a_confirmed_opening_holding_brings_the_study_back() {
+    let (here, id) = studied().await;
+    let chf = account(&here).await;
+    here.services
+        .archive_study(&here.anna, id, None)
+        .await
+        .unwrap();
+    let request = CashRequest {
+        confirm_archived: true,
+        ..opening(chf, "10", "800")
+    };
+    let number = record(&here, &request).await.unwrap();
+    assert!(archived(&here, id).await.is_none());
+    assert_eq!(last_archive_event(&here, id).await.entry, Some(number));
+    here.db.remove().await;
+}
+
+/// The latest write decides, whatever moment its command read before waiting for the locks: a
+/// bringing back whose moment was read before the archiving it waited for still brings the study
+/// back, and the history keeps the order of the writes.
+#[tokio::test]
+async fn the_latest_write_decides_whatever_moment_it_read() {
+    let (here, id) = studied().await;
+    here.services
+        .archive_study(&here.anna, id, None)
+        .await
+        .unwrap();
+    here.clock.advance(jiff::SignedDuration::from_secs(-60));
+    here.services
+        .bring_back_study(&here.anna, id)
+        .await
+        .unwrap();
+    assert!(archived(&here, id).await.is_none());
+    assert!(!last_archive_event(&here, id).await.archived);
+    here.db.remove().await;
+}

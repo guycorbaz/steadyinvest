@@ -465,6 +465,12 @@ impl Services {
             .split_plan(split, member, self.clock.now())
             .await?
             .map_err(refused)?;
+        // An archived study is read only (E03-REQ-192): refused before any fetch.
+        if let Some(study) = plan.study
+            && self.store.archiving(study).await?.is_some()
+        {
+            return Err(Refusal::StudyArchived);
+        }
         // A value waiting beside a per-share figure is reviewed first: refused before any fetch.
         if let (Some(study), false) = (plan.study, plan.factor.is_one()) {
             let (stored, _) = self.stored_study(study).await?;
