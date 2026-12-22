@@ -97,9 +97,7 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 
 	await page.getByRole('button', { name: 'Modifier' }).click();
 	await expect(page.getByRole('slider')).toHaveCount(4);
-	await expect(page.getByLabel('Point de départ des projections')).toHaveValue(
-		'trailing_twelve_months'
-	);
+	await expect(page.locator('#j-projection-start')).toHaveValue('trailing_twelve_months');
 	await expectSoundPage(page);
 
 	// E03-REQ-85, 87, 90 — the high P/E line dragged fast: previews one at a time, the last value
