@@ -763,7 +763,6 @@
 										<Button
 											class="px-1.5 py-0.5 font-semibold {c.numeric ? 'text-right' : 'text-left'}"
 											label={c.label}
-											ariaLabel={c.label}
 											onclick={() => chooseHolding(c.column)}
 										/>
 										<span
