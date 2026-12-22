@@ -536,7 +536,7 @@ test('E05-REQ-93, 99 to 104 — the gain or loss now, the time-weighted return, 
 	// E05-REQ-104 — at the top, before the totals: the gain or loss with its sign and its word, and
 	// the close it rests on; the SEK cash without a rate makes the value, and so the gain, incomplete.
 	const gain = anna.locator('[data-gain-now]');
-	await expect(gain.getByRole('heading', { level: 2 })).toHaveText('Portfolio gain or loss (incomplete)');
+	await expect(anna.locator('#gain-now-title')).toHaveText('Portfolio gain or loss (incomplete)');
 	await expect(anna.locator('[data-gain-amount]')).toHaveText(
 		/^\s*[+-]?[\d’' ,.\u202f\u00a0]+[.,]\d\d CHF \((gain|loss|neither gain nor loss)\)\s*$/
 	);
@@ -606,8 +606,8 @@ test('E05-REQ-93, 99 to 104 — the gain or loss now, the time-weighted return, 
 
 	// E05-REQ-102 — the words in French.
 	await anna.locator('header select').selectOption('fr');
-	await expect(gain.getByRole('heading', { level: 2 })).toHaveText('Gain ou perte du portefeuille (incomplet)');
-	await expect(anna.locator('[data-value-chart] h2')).toHaveText('Valeur et apports au fil du temps');
+	await expect(anna.locator('#gain-now-title')).toHaveText('Gain ou perte du portefeuille (incomplet)');
+	await expect(anna.locator('[data-value-chart] h2 > span').first()).toHaveText('Valeur et apports au fil du temps');
 	await expect(anna.locator('[data-chart-legend]')).toContainText('trait tireté, points carrés : apports nets cumulés');
 	await expect(anna.getByRole('heading', { name: 'Rendement pondéré dans le temps' })).toBeVisible();
 	await expect(anna.locator('[data-return-since]')).toContainText('cumulé');

@@ -113,8 +113,9 @@
 </script>
 
 <section aria-labelledby="{id}-title" class="mt-8" data-value-chart>
-	<h2 id="{id}-title" class="flex items-center gap-1 text-lg font-semibold">
-		{t('portfolio-chart-title')}<Help label={t('portfolio-chart-title')} key="help-portfolio-chart" />
+	<!-- The section is named by the title alone, not by the help beside it. -->
+	<h2 class="flex items-center gap-1 text-lg font-semibold">
+		<span id="{id}-title">{t('portfolio-chart-title')}</span><Help label={t('portfolio-chart-title')} key="help-portfolio-chart" />
 	</h2>
 	{#if points.length > 0 && domain}
 		<p class="mt-1 max-w-2xl text-sm text-muted">{t('portfolio-chart-hint')}</p>

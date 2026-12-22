@@ -580,12 +580,15 @@
 		     its sign and its word, the close it rests on and the change since the day before with a
 		     close; marked as the totals are. E05-REQ-103 — the time-weighted return beside it. -->
 		<section aria-labelledby="gain-now-title" class="mt-6" data-gain-now>
-			<h2 id="gain-now-title" class="flex items-center gap-1 text-lg font-semibold">
-				{gain.provisional
-					? t('portfolio-gain-now-title-provisional')
-					: gain.incomplete
-						? t('portfolio-gain-now-title-incomplete')
-						: t('portfolio-gain-now-title')}<Help label={t('portfolio-gain-now-title')} key="help-portfolio-gain-now" />
+			<!-- The section is named by the title alone, not by the help beside it. -->
+			<h2 class="flex items-center gap-1 text-lg font-semibold">
+				<span id="gain-now-title"
+					>{gain.provisional
+						? t('portfolio-gain-now-title-provisional')
+						: gain.incomplete
+							? t('portfolio-gain-now-title-incomplete')
+							: t('portfolio-gain-now-title')}</span
+				><Help label={t('portfolio-gain-now-title')} key="help-portfolio-gain-now" />
 			</h2>
 			<p class="mt-2 text-xl font-semibold" data-gain-amount>{gainText(gain.gain_chf, gain.kind, 'CHF')}</p>
 			<p class="text-sm text-muted" data-gain-session>
