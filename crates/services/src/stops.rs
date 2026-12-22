@@ -30,9 +30,9 @@ pub(crate) fn checked_percentage(text: &str) -> Option<Decimal> {
     fine.then(|| value.normalize())
 }
 
-/// What an entry of a stop did, read in order (E05-REQ-77): set a stop where none stood, changed
-/// the percentage of the one that stood, or removed it. A removal where no stop stood anymore
-/// (ended by a sale) did nothing.
+/// What an entry of a stop did (E05-REQ-77): set a stop where none stood, or changed the percentage
+/// of the one that stood, as recorded with the entry; or removed it, read in order. A removal where
+/// no stop stood anymore (ended by a sale) did nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopAct {
     Set,
@@ -83,6 +83,8 @@ pub(crate) fn stops(standing: &[PortfolioEntryLine], today: Date) -> Stops {
     for e in standing {
         let Some(date) = e.date else { continue };
         if let Some(t) = &e.trade {
+            // story 7: these quantities are not rebased by the splits confirmed since the trade;
+            // the story that moves the holdings with a split brings them onto the shares of now.
             let signed = if e.kind == "sell" {
                 -t.quantity
             } else {
@@ -133,20 +135,30 @@ pub(crate) fn stops(standing: &[PortfolioEntryLine], today: Date) -> Stops {
             if current.is_some_and(|c| ended(c.since, date, false)) {
                 current = None;
             }
+            // M1 (lead decision 2026-12-23): an entry that sets a stop says whether it set one or
+            // changed the one that stood, as the member saw it then. A setting always starts a new
+            // window from its own day, so that a cancellation that brings back an older stop
+            // (the sale that ended it) never gives that older highest close to a later setting.
             let act = match (stop.percentage, current.as_mut()) {
-                (Some(percentage), None) => {
+                (Some(percentage), Some(c)) if stop.change => {
+                    c.percentage = percentage;
+                    c.changed_on = Some(date);
+                    StopAct::Changed
+                }
+                (Some(percentage), _) => {
+                    // A change whose stop no longer stands (a sale dated earlier, typed
+                    // afterwards) keeps the member's stop, from its own day.
                     current = Some(StandingStop {
                         percentage,
                         since: date,
                         changed_on: None,
                         set_at: e.recorded_at,
                     });
-                    StopAct::Set
-                }
-                (Some(percentage), Some(c)) => {
-                    c.percentage = percentage;
-                    c.changed_on = Some(date);
-                    StopAct::Changed
+                    if stop.change {
+                        StopAct::Changed
+                    } else {
+                        StopAct::Set
+                    }
                 }
                 (None, Some(_)) => {
                     current = None;
@@ -171,31 +183,32 @@ pub(crate) fn stops(standing: &[PortfolioEntryLine], today: Date) -> Stops {
 pub struct StopClose {
     pub session: Date,
     pub close: Decimal,
-    /// When this installation first stored it.
+    /// When this installation first stored a close of its session: its first revision, whichever
+    /// revision gives the value.
     pub seen: jiff::Timestamp,
 }
 
-/// PURE (E05-REQ-69): the highest of the closes from the stop's setting: the latest close stored
-/// when it was recorded at `set_at` (the close the member saw), and every close of a later
-/// session. A close of the setting's day stored after it does not replace the one the member saw,
-/// so the level never falls on its own. Without any close stored then, the closes from the
-/// stop's day `since`. `closes` are in order of their day. `None` without any such close.
+/// PURE (E05-REQ-69): the highest of the closes from the stop's setting: the starting close, the
+/// latest session whose close was first stored when the stop was recorded at `set_at` (the close
+/// the member saw), and every close of a session from the stop's day `since` on. A close of a
+/// session between the two, stored after the setting by a run that caught up, does not count; a
+/// close of the setting's day stored after it does not replace the starting close, so the level
+/// never falls on its own. Each close is the provider's latest revision of its session, located by
+/// the moment its first revision was stored: a correction by the provider moves the level (lead
+/// decision 2026-12-23). `closes` are in order of their day. `None` without any such close.
 pub(crate) fn highest_close(
     closes: &[StopClose],
     since: Date,
     set_at: jiff::Timestamp,
 ) -> Option<StopClose> {
-    let seen = closes
+    let start = closes
         .iter()
         .filter(|c| c.seen <= set_at)
         .map(|c| c.session)
         .max();
     closes
         .iter()
-        .filter(|c| match seen {
-            Some(start) => c.session > start || (c.session == start && c.seen <= set_at),
-            None => c.session >= since,
-        })
+        .filter(|c| Some(c.session) == start || c.session >= since)
         .copied()
         .reduce(|best, c| if c.close > best.close { c } else { best })
 }
@@ -248,9 +261,12 @@ pub(crate) fn fall_chf(
 
 /// The closes of the provider of a security, in the quote currency `quote` of a holding, on the
 /// shares of now through the splits in use `in_use`, in order of their day. A price typed in a
-/// study never counts (E05-REQ-70), nor a close that does not read.
+/// study never counts (E05-REQ-70), nor a close that does not read. Each is seen when its session
+/// was first stored, by `first_seen` (period to the moment of its first revision), or else when
+/// its own revision was.
 pub(crate) fn provider_closes(
     facts: &[steadyinvest_store::Fact],
+    first_seen: Option<&HashMap<String, jiff::Timestamp>>,
     in_use: &[FeedSplit],
     quote: &str,
 ) -> Vec<StopClose> {
@@ -258,6 +274,10 @@ pub(crate) fn provider_closes(
         .iter()
         .filter(|f| f.provider != steadyinvest_store::TYPED)
         .filter_map(|f| {
+            let seen = first_seen
+                .and_then(|m| m.get(&f.period))
+                .copied()
+                .unwrap_or(f.first_seen_at);
             let rebased = crate::studies::price_on_new_shares(Some(f.clone()), in_use)
                 .ok()
                 .flatten()?;
@@ -266,7 +286,7 @@ pub(crate) fn provider_closes(
             Some(StopClose {
                 session,
                 close,
-                seen: rebased.first_seen_at,
+                seen,
             })
         })
         .collect();
@@ -355,6 +375,7 @@ mod tests {
                 symbol: "NESN.SW".to_string(),
                 company: None,
                 percentage: percentage.map(dec),
+                change: false,
             }),
             ..line(
                 number,
@@ -366,6 +387,15 @@ mod tests {
                 date,
             )
         }
+    }
+
+    /// A change of the percentage of the stop standing, as the member saw it.
+    fn change(number: i32, date: &str, percentage: &str) -> PortfolioEntryLine {
+        let mut e = stop(number, date, Some(percentage));
+        if let Some(s) = e.stop.as_mut() {
+            s.change = true;
+        }
+        e
     }
 
     /// E05-REQ-67, 69 — worked example E: stop 15 % set on day 1, closes 100, 130, 105: level
@@ -520,7 +550,7 @@ mod tests {
             fact("2027-03-03", "500", steadyinvest_store::TYPED),
             fact("2027-03-01", "100", "eodhd"),
         ];
-        let closes = provider_closes(&facts, &[], "CHF");
+        let closes = provider_closes(&facts, None, &[], "CHF");
         let read: Vec<(Date, Decimal)> = closes.iter().map(|c| (c.session, c.close)).collect();
         assert_eq!(
             read,
@@ -550,7 +580,7 @@ mod tests {
         let entries = vec![
             trade(1, "buy", "2027-01-04", "10"),
             stop(2, "2027-01-05", Some("15")),
-            stop(3, "2027-01-06", Some("10")),
+            change(3, "2027-01-06", "10"),
             stop(4, "2027-01-07", None),
             stop(5, "2027-01-08", Some("20")),
         ];
@@ -607,5 +637,120 @@ mod tests {
             trade(4, "buy", "2027-01-09", "5"),
         ];
         assert!(stops(&backdated, day("2027-01-10")).standing.is_empty());
+    }
+
+    fn revised(period: &str, value: &str, stored: &str) -> steadyinvest_store::Fact {
+        steadyinvest_store::Fact {
+            revision: 2,
+            first_seen_at: at(stored),
+            ..fact(period, value, "eodhd")
+        }
+    }
+
+    /// I1 (review of PR #374) — the starting close is the latest session first stored when the
+    /// stop was set, whatever revision came after: a correction of Friday's close on Sunday keeps
+    /// Friday as the start and moves the level with its new value (lead decision 2026-12-23),
+    /// upwards or downwards; Thursday's close never comes back.
+    #[test]
+    fn a_revision_after_the_setting_keeps_the_starting_session() {
+        let first_seen: HashMap<String, jiff::Timestamp> = [
+            ("2027-03-11".to_string(), at("2027-03-11T22:00:00Z")),
+            ("2027-03-12".to_string(), at("2027-03-12T22:00:00Z")),
+        ]
+        .into();
+        let set_at = noon("2027-03-13");
+        let since = day("2027-03-13");
+        // Thursday 130, Friday 120 corrected to 125 on Sunday: 106.25, not 110.50.
+        let facts = [
+            fact("2027-03-11", "130", "eodhd"),
+            revised("2027-03-12", "125", "2027-03-14T10:00:00Z"),
+        ];
+        let closes = provider_closes(&facts, Some(&first_seen), &[], "CHF");
+        let highest = highest_close(&closes, since, set_at).unwrap();
+        assert_eq!(highest.session, day("2027-03-12"));
+        assert_eq!(level(highest.close, dec("15")), Some(dec("106.25")));
+        // Thursday 100, Friday 120 corrected to 119: 101.15, from Friday.
+        let facts = [
+            fact("2027-03-11", "100", "eodhd"),
+            revised("2027-03-12", "119", "2027-03-14T10:00:00Z"),
+        ];
+        let closes = provider_closes(&facts, Some(&first_seen), &[], "CHF");
+        let highest = highest_close(&closes, since, set_at).unwrap();
+        assert_eq!(highest.session, day("2027-03-12"));
+        assert_eq!(level(highest.close, dec("15")), Some(dec("101.15")));
+    }
+
+    /// I2 (review of PR #374) — Friday's 100 stored; the runs of Monday and Tuesday failed; a stop
+    /// of 15 % set Wednesday at noon reads 85.00. Monday's 140 and Tuesday's 130, stored that
+    /// evening by the run that caught up, come before the setting's day and do not count:
+    /// Wednesday's 105 gives 89.25, and the level is not reached at once.
+    #[test]
+    fn closes_caught_up_before_the_setting_day_do_not_count() {
+        let late = |session: &str, value: &str| StopClose {
+            seen: at("2027-03-17T22:00:00Z"),
+            ..close(session, value)
+        };
+        let set_at = noon("2027-03-17");
+        let since = day("2027-03-17");
+        let friday = [close("2027-03-12", "100")];
+        let before = highest_close(&friday, since, set_at).unwrap();
+        assert_eq!(level(before.close, dec("15")), Some(dec("85.00")));
+        let closes = [
+            close("2027-03-12", "100"),
+            late("2027-03-15", "140"),
+            late("2027-03-16", "130"),
+            late("2027-03-17", "105"),
+        ];
+        let highest = highest_close(&closes, since, set_at).unwrap();
+        assert_eq!(highest.close, dec("105"));
+        let level = level(highest.close, dec("15")).unwrap();
+        assert_eq!(level, dec("89.25"));
+        assert!(dec("105") > level);
+    }
+
+    /// M1 (lead decision 2026-12-23) — a stop set at 200 on 5 January ends at the sale to zero of
+    /// the 6th; shares bought again on the 9th at 100 get a new stop of 20 % on the 10th, level
+    /// 80. The sale of the 6th corrected to 9 shares brings the old stop back, but the setting of
+    /// the 10th, recorded as a setting, starts its own window: the level stays 80, not 160.
+    #[test]
+    fn a_setting_starts_its_own_window_when_an_older_stop_comes_back() {
+        let mut set_again = stop(5, "2027-01-10", Some("20"));
+        set_again.recorded_at = noon("2027-01-10");
+        let mut first = stop(2, "2027-01-05", Some("20"));
+        first.recorded_at = at("2027-01-05T23:00:00Z");
+        let closes = [
+            close("2027-01-05", "200"),
+            close("2027-01-06", "190"),
+            close("2027-01-08", "110"),
+            close("2027-01-09", "100"),
+            close("2027-01-10", "100"),
+        ];
+        for sold in ["10", "9"] {
+            let entries = vec![
+                trade(1, "buy", "2027-01-05", "10"),
+                first.clone(),
+                trade(3, "sell", "2027-01-06", sold),
+                trade(4, "buy", "2027-01-09", "10"),
+                set_again.clone(),
+            ];
+            let found = stops(&entries, day("2027-01-12"));
+            assert_eq!(found.acts[&5], StopAct::Set, "{sold}");
+            let standing = found.standing[&SECURITY];
+            assert_eq!(standing.since, day("2027-01-10"));
+            let highest = highest_close(&closes, standing.since, standing.set_at).unwrap();
+            assert_eq!(
+                level(highest.close, standing.percentage),
+                Some(dec("80.00"))
+            );
+        }
+        // Without the setting of the 10th, the corrected sale brings the old stop back.
+        let entries = vec![
+            trade(1, "buy", "2027-01-05", "10"),
+            first,
+            trade(3, "sell", "2027-01-06", "9"),
+            trade(4, "buy", "2027-01-09", "10"),
+        ];
+        let found = stops(&entries, day("2027-01-12"));
+        assert_eq!(found.standing[&SECURITY].since, day("2027-01-05"));
     }
 }

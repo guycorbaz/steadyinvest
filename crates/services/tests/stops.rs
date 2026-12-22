@@ -182,6 +182,34 @@ async fn distance_and_fall_to_the_stop() {
     here.db.remove().await;
 }
 
+/// I1 (review of PR #374) — Thursday 130, Friday 120, a stop of 15 % set on Sunday: 102.00. The
+/// provider corrects Friday's close to 125 an hour later: Friday stays the starting close, located
+/// by its first revision, and its new value moves the level to 106.25 (lead decision 2026-12-23);
+/// Thursday's 130 never counts, which would give 110.50.
+#[tokio::test]
+async fn a_correction_of_the_starting_close_moves_the_level_from_the_same_session() {
+    let here = ready().await;
+    let chf = account(&here).await;
+    record(&here, &trade("buy", chf, "2027-03-01", "100")).await;
+    closes_after(&here, 0, &[("2027-03-11", "130"), ("2027-03-12", "120")]).await;
+    set(&here, "15").await.unwrap();
+    assert_eq!(stop(&page(&here).await)["level"], "102.00");
+    here.clock.advance(SignedDuration::from_hours(1));
+    here.eodhd.serve_prices(
+        NESN,
+        closes(&[("2027-03-11", "130"), ("2027-03-12", "125")]),
+    );
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let shown = stop(&page(&here).await);
+    assert_eq!(
+        shown["highest"],
+        json!({ "close": "125.00", "session": "2027-03-12" })
+    );
+    assert_eq!(shown["level"], "106.25");
+    here.db.remove().await;
+}
+
 /// E05-REQ-71, 72, 77 — 15 % changed to 10 % then 20 % with a highest close of 130: levels 117.00
 /// then 104.00, the highest close kept; the removal is listed with its author, and no stop shows.
 #[tokio::test]
@@ -268,7 +296,7 @@ async fn a_sale_to_zero_ends_the_stop() {
 }
 
 /// E05-REQ-67, 68, 23 — 0, 100 and 15.555 refused; a security not held refused; a read-only member
-/// and a key set no stop. Nothing is recorded.
+/// and a key set no stop; the percentage that stands is no change. Nothing is recorded.
 #[tokio::test]
 async fn refused_stops_record_nothing() {
     let here = ready().await;
@@ -323,6 +351,14 @@ async fn refused_stops_record_nothing() {
         .await
         .unwrap();
     assert_eq!(first, again);
+    assert_eq!(page(&here).await["entries"].as_array().unwrap().len(), 2);
+    // M4 — a change to the percentage that stands changes nothing, and is refused.
+    for same in ["15", "15.00"] {
+        assert!(
+            matches!(set(&here, same).await, Err(Refusal::NoChange)),
+            "{same}"
+        );
+    }
     assert_eq!(page(&here).await["entries"].as_array().unwrap().len(), 2);
     here.db.remove().await;
 }

@@ -236,9 +236,12 @@ pub enum PortfolioCommand {
         security: Uuid,
         date: Date,
         percentage: Option<Decimal>,
-        /// A removal: the number of the latest entry that the services read when they found a
-        /// stop standing. Another entry since then, and the removal is refused as `Changed`, so
-        /// that the services read again under no stale view.
+        /// A setting that changes the stop standing, as the services read it; `false` for a new
+        /// stop and for a removal.
+        change: bool,
+        /// The number of the latest entry that the services read when they found a
+        /// stop standing, or none, for a setting or a removal. Another entry since then, and the
+        /// command is refused as `Changed`, so that the services read again under no stale view.
         read_up_to: Option<i32>,
     },
 }
@@ -396,6 +399,9 @@ pub struct StopLine {
     pub company: Option<String>,
     /// The percentage set; `None` for a removal.
     pub percentage: Option<Decimal>,
+    /// A setting that changed the stop standing when it was recorded, as the member saw it; `false`
+    /// for a new stop and for a removal.
+    pub change: bool,
 }
 
 /// What a dividend, a fee or other income says beyond its date, bank account and amount.
@@ -635,6 +641,8 @@ fn is_stop(kind: &str) -> bool {
 
 /// E05-REQ-67 — whether the bank accounts together hold some of the security now: its standing
 /// buys and opening holdings less its standing sells, above zero. Read under the lock.
+// story 7: these quantities are not rebased by the splits confirmed since the trades; the story
+// that moves the holdings with a split brings them onto the shares of now.
 async fn held_now(db: &mut PgConnection, security: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT coalesce(sum(CASE WHEN e.kind = 'sell' THEN -e.quantity ELSE e.quantity END), 0) \
@@ -653,13 +661,15 @@ async fn add_stop(
     security: Uuid,
     date: Date,
     percentage: Option<Decimal>,
+    change: bool,
     author: Uuid,
     now: Timestamp,
 ) -> Result<i32, sqlx::Error> {
     let number = next_number(db).await?;
     sqlx::query(
         "INSERT INTO portfolio_entries (id, number, kind, entry_date, security_id, \
-         stop_percentage, author_id, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+         stop_percentage, stop_change, author_id, recorded_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(Uuid::now_v7())
     .bind(number)
@@ -671,6 +681,7 @@ async fn add_stop(
     .bind(date.to_sqlx())
     .bind(security)
     .bind(percentage)
+    .bind(percentage.map(|_| change))
     .bind(author)
     .bind(now.to_sqlx())
     .execute(db)
@@ -1272,6 +1283,7 @@ impl Store {
                 security,
                 date,
                 percentage,
+                change,
                 read_up_to,
             } => {
                 // A removal needs no holding: the services refuse one without a stop standing, as
@@ -1289,7 +1301,8 @@ impl Store {
                         return Ok(PortfolioOutcome::Changed);
                     }
                 }
-                let number = add_stop(&mut tx, *security, *date, *percentage, author, now).await?;
+                let number =
+                    add_stop(&mut tx, *security, *date, *percentage, *change, author, now).await?;
                 Recorded {
                     entries: vec![number],
                     bank_account: None,
@@ -1449,6 +1462,9 @@ impl Store {
                     symbol: r.try_get("symbol")?,
                     company: r.try_get("company")?,
                     percentage: r.try_get("stop_percentage")?,
+                    change: r
+                        .try_get::<Option<bool>, _>("stop_change")?
+                        .unwrap_or(false),
                 }),
                 _ => None,
             };

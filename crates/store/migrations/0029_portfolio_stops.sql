@@ -5,7 +5,9 @@
 -- Each setting, change and removal is an entry of the portfolio, only added, with its date, its
 -- security and its author (E05-REQ-67, 71, 72, 77; INV-4). `stop` sets the percentage, or changes
 -- it while a stop stands; `stop_removal` removes it. Neither names a bank account or moves cash,
--- and neither is corrected or cancelled: a stop is changed or removed by a new entry.
+-- and neither is corrected or cancelled: a stop is changed or removed by a new entry. A `stop`
+-- records whether it set a stop or changed the one that stood, as the member saw it then: a
+-- setting always starts from its own day (lead decision 2026-12-23).
 
 ALTER TABLE portfolio_entries DROP CONSTRAINT portfolio_entries_kind_check;
 ALTER TABLE portfolio_entries ADD CONSTRAINT portfolio_entries_kind_check
@@ -16,6 +18,7 @@ ALTER TABLE portfolio_entries ADD CONSTRAINT portfolio_entries_kind_check
 -- Above 0 and below 100, 2 decimals at most (E05-REQ-68).
 ALTER TABLE portfolio_entries ADD COLUMN stop_percentage numeric(5, 2)
     CHECK (stop_percentage > 0 AND stop_percentage < 100);
+ALTER TABLE portfolio_entries ADD COLUMN stop_change boolean;
 
 ALTER TABLE portfolio_entries DROP CONSTRAINT portfolio_entries_check;
 ALTER TABLE portfolio_entries ADD CONSTRAINT portfolio_entries_check CHECK (CASE kind
@@ -84,7 +87,7 @@ ALTER TABLE portfolio_entries ADD CONSTRAINT portfolio_entries_trade_check CHECK
 
 ALTER TABLE portfolio_entries ADD CONSTRAINT portfolio_entries_stop_check CHECK (
     CASE kind
-    WHEN 'stop' THEN stop_percentage IS NOT NULL
-    ELSE stop_percentage IS NULL
+    WHEN 'stop' THEN stop_percentage IS NOT NULL AND stop_change IS NOT NULL
+    ELSE stop_percentage IS NULL AND stop_change IS NULL
     END
 );

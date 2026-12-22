@@ -403,6 +403,9 @@ pub enum Refusal {
     /// A stop is changed or removed by a new entry, never corrected or cancelled (INV-4).
     #[error("a stop is not corrected or cancelled")]
     StopNotReversible,
+    /// A change of a stop to the percentage that stands: nothing would change.
+    #[error("nothing would change")]
+    NoChange,
     /// The command key came before from another member, or for another command.
     #[error("the command key is used")]
     CommandKeyUsed,

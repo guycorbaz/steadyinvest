@@ -230,6 +230,7 @@ impl From<Refusal> for Answer {
             Refusal::NotHeldNow => Self::new(StatusCode::CONFLICT, "not_held_now"),
             Refusal::NoStop => Self::new(StatusCode::CONFLICT, "no_stop"),
             Refusal::StopNotReversible => Self::new(StatusCode::CONFLICT, "stop_not_reversible"),
+            Refusal::NoChange => Self::new(StatusCode::CONFLICT, "no_change"),
             Refusal::SettledAboveNet { max } => {
                 bad("settled_above_net").with(json!({ "max": max }))
             }

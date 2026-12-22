@@ -48,8 +48,9 @@ const WHOLE_DIGITS_MAX: u32 = 12;
 const CHF: &str = "CHF";
 /// E05-REQ-64, 65 — what a fee or other income is for.
 pub const DESCRIPTION_MAX: usize = 200;
-/// A removal of a stop reads the entries again at most so many times while others are written.
-const STOP_REMOVAL_TRIES: usize = 3;
+/// A setting or a removal of a stop reads the entries again at most so many times while others
+/// are written.
+const STOP_TRIES: usize = 3;
 
 /// E05-REQ-58 — the country of a security's exchange, from the suffix of its symbol (EODHD's
 /// exchange codes), proposed as the country that withheld a dividend's tax; none for an exchange
@@ -373,7 +374,12 @@ fn stop_view(h: &HoldingView, stop: &crate::stops::StandingStop, market: &Market
         .map(Vec::as_slice)
         .unwrap_or_default();
     let in_use = market.in_use(&h.security.symbol, None);
-    let closes = crate::stops::provider_closes(facts, &in_use, &h.security.quote_currency);
+    let closes = crate::stops::provider_closes(
+        facts,
+        market.first_seen.get(&h.security.id),
+        &in_use,
+        &h.security.quote_currency,
+    );
     view.highest = crate::stops::highest_close(&closes, stop.since, stop.set_at);
     view.close = closes.last().copied();
     view.level = view
@@ -1044,6 +1050,9 @@ fn weigh(
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Market {
     pub closes: HashMap<Uuid, Vec<steadyinvest_store::Fact>>,
+    /// When a close of the provider was first stored, by security and session: its first
+    /// revision (E05-REQ-69; the start of a trailing stop).
+    pub first_seen: HashMap<Uuid, HashMap<String, Timestamp>>,
     pub rates: HashMap<String, Vec<StoredRate>>,
     pub in_use: HashMap<String, Vec<FeedSplit>>,
     pub open: Vec<OpenSplit>,
@@ -2088,6 +2097,7 @@ impl Services {
         }
         let ids: Vec<Uuid> = symbols.values().copied().collect();
         let closes = self.store.price_history(&ids).await?;
+        let first_seen = self.store.closes_first_seen(&ids).await?;
         let mut rates: HashMap<String, Vec<StoredRate>> = HashMap::new();
         for r in self.store.rate_history().await? {
             rates.entry(r.currency.clone()).or_default().push(r);
@@ -2098,6 +2108,7 @@ impl Services {
         }
         Ok(Market {
             closes,
+            first_seen,
             rates,
             in_use,
             open: self.store.open_splits(None, now).await?,
@@ -2262,13 +2273,36 @@ impl Services {
                 decimals: crate::stops::STOP_DECIMALS,
             })?;
         let security = self.traded(Some(symbol)).await?;
-        let command = PortfolioCommand::Stop {
-            security: security.id,
-            date: self.today().await?,
-            percentage: Some(percentage),
-            read_up_to: None,
-        };
-        self.portfolio_write(key, author, &command, false).await
+        for _ in 0..STOP_TRIES {
+            let today = self.today().await?;
+            let entries = self.store.portfolio_entries().await?;
+            let stops = crate::stops::stops(&standing_entries(&entries), today);
+            // M1: the entry records whether it sets a stop or changes the one standing, as the
+            // member sees it now; M4: the same percentage changes nothing.
+            let standing = stops.standing.get(&security.id);
+            if standing.is_some_and(|s| s.percentage == percentage) {
+                return Err(Refusal::NoChange);
+            }
+            let command = PortfolioCommand::Stop {
+                security: security.id,
+                date: today,
+                percentage: Some(percentage),
+                change: standing.is_some(),
+                read_up_to: Some(entries.iter().map(|e| e.number).max().unwrap_or(0)),
+            };
+            let now = self.clock.now();
+            match self
+                .store
+                .portfolio_command(key, author, &command, false, now)
+                .await?
+            {
+                PortfolioOutcome::Changed => continue,
+                found => return outcome(found),
+            }
+        }
+        Err(Refusal::Internal(
+            "the portfolio kept changing during a setting of a stop".to_string(),
+        ))
     }
 
     /// E05-REQ-71 — the level that a percentage would give the stop of a held security: from the
@@ -2331,7 +2365,7 @@ impl Services {
             Err(done) => return Ok(done),
         };
         let security = self.traded(Some(symbol)).await?;
-        for _ in 0..STOP_REMOVAL_TRIES {
+        for _ in 0..STOP_TRIES {
             let today = self.today().await?;
             let entries = self.store.portfolio_entries().await?;
             let stops = crate::stops::stops(&standing_entries(&entries), today);
@@ -2342,6 +2376,7 @@ impl Services {
                 security: security.id,
                 date: today,
                 percentage: None,
+                change: false,
                 read_up_to: Some(entries.iter().map(|e| e.number).max().unwrap_or(0)),
             };
             let now = self.clock.now();
@@ -2708,12 +2743,12 @@ fn stop_json(stop: &StopView) -> Value {
         "since": stop.since.to_string(),
         "changed_on": stop.changed_on.map(|d| d.to_string()),
         "highest": stop.highest.map(|c| json!({
-            "close": price_text(c.close),
+            "close": stop_close_text(c.close),
             "session": c.session.to_string(),
         })),
         "level": stop.level.map(average_text),
         "close": stop.close.map(|c| json!({
-            "close": price_text(c.close),
+            "close": stop_close_text(c.close),
             "session": c.session.to_string(),
         })),
         "distance": stop.distance.map(|d| d.to_string()),
@@ -2729,7 +2764,7 @@ pub fn stop_preview_json(preview: &StopPreview) -> Value {
     json!({
         "percentage": percentage_text(preview.percentage),
         "highest": preview.highest.map(|c| json!({
-            "close": price_text(c.close),
+            "close": stop_close_text(c.close),
             "session": c.session.to_string(),
         })),
         "level": preview.level.map(average_text),
@@ -2749,6 +2784,12 @@ fn price_text(value: Decimal) -> String {
         value.rescale(2);
     }
     value.to_string()
+}
+
+/// A close as a trailing stop reads it, rebased through the splits in use: 2 decimals at least,
+/// 4 at most (half away from zero), as its level.
+fn stop_close_text(value: Decimal) -> String {
+    average_text(value)
 }
 
 /// An average cost per share: 2 decimals at least, 4 at most (half away from zero).
