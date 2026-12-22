@@ -371,8 +371,9 @@
 						<!-- One link, its archiving included: two links to one study side by side say less. -->
 						<a
 							href="/studies/{line.study}"
+							aria-label={line.study_archived ? `${line.symbol}, ${t('watchlist-study-archived')}` : undefined}
 							class="font-medium text-primary underline-offset-4 hover:underline"
-							>{line.symbol}{#if line.study_archived}<span class="sr-only">, </span><span
+							>{line.symbol}{#if line.study_archived}<span
 									class="ml-2 text-xs font-normal underline underline-offset-4"
 									data-study-archived>{t('watchlist-study-archived')}</span
 								>{/if}</a
@@ -463,8 +464,9 @@
 									     say less. -->
 									<a
 										href="/studies/{line.study}"
+										aria-label={line.study_archived ? `${line.symbol}, ${t('watchlist-study-archived')}` : undefined}
 										class="font-medium text-primary underline-offset-4 hover:underline"
-										>{line.symbol}{#if line.study_archived}<span class="sr-only">, </span><span
+										>{line.symbol}{#if line.study_archived}<span
 												class="block text-xs font-normal underline underline-offset-4"
 												data-study-archived>{t('watchlist-study-archived')}</span
 											>{/if}</a
