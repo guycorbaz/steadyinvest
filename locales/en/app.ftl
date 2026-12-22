@@ -1172,7 +1172,7 @@ help-studies-price-date = The day of the latest known price of the security. A p
 help-studies-editor = The member who edits the study now. One member edits a study at a time and holds the edit hand; others read it meanwhile. The hand ends after 15 minutes without input, or when its holder finishes editing.
 help-show-archived = An archived study is one that the club no longer follows: it keeps its revisions, validations, notes and history, and is read only until a member brings it back. It leaves this list, and the nightly update unless its security is followed or held. The choice is kept until the browser is closed.
 help-study-archive = Takes the study out of the list of studies and, unless its security is followed or held, out of the nightly update; nothing is erased. The study of a security held in the portfolio cannot be archived, nor a study that a member is editing. A later entry that leaves the security held brings the study back.
-help-study-bring-back = Brings the study back into the list of studies, as it was before its archiving. An entry that leaves its security held, an opening holding too, brings it back as well.
+help-study-bring-back = Brings the study back into the list of studies, as it was before its archiving. An entry that makes its security held again (an opening holding, a correction or a cancellation included) brings it back too.
 
 abbr-eps = EPS
 abbr-eps-full = earnings per share

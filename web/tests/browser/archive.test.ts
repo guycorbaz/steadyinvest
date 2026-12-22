@@ -50,11 +50,14 @@ async function standing(page: Page): Promise<Line[]> {
 /** WLB.SW as the tests that follow expect it: held by nobody, its study not archived. A study
  * that is not archived answers `not_archived`, which changes nothing. */
 async function leaveAsFound(page: Page, id: string) {
+	// Newest first: a sell is cancelled before the buy it sold. Confirmed, so that a cancellation
+	// that makes WLB.SW held again while its study is archived is not refused.
 	for (const entry of await standing(page)) {
-		await page.request.post(`/app/portfolio/entries/${entry.id}/cancellation`, {
+		const cancelled = await page.request.post(`/app/portfolio/entries/${entry.id}/cancellation`, {
 			headers: origin(),
-			data: { key: crypto.randomUUID(), reason: 'test' }
+			data: { key: crypto.randomUUID(), reason: 'test', confirm_archived: true }
 		});
+		expect.soft(cancelled.ok(), `cancellation of entry ${entry.number}`).toBe(true);
 	}
 	await page.request.post(`/app/studies/${id}/bring-back`, { headers: origin(), data: {} });
 }
@@ -83,7 +86,8 @@ test('a member archives a study, reads it, brings it back, and a buy brings it b
 	try {
 		await walk(page, browser, id);
 	} finally {
-		await leaveAsFound(page, id);
+		// Never hides the failure of the walk: a failure here is soft.
+		await leaveAsFound(page, id).catch((e) => expect.soft(String(e)).toBe(''));
 	}
 	expect(await standing(page)).toHaveLength(0);
 });
@@ -129,14 +133,17 @@ async function walk(page: Page, browser: Browser, id: string) {
 
 	// A read-only member reads the archived study, and its banner.
 	const rosa = await (await browser.newContext()).newPage();
-	failOnErrors(rosa);
-	await rosa.goto('/');
-	await signIn(rosa, 'Rosa', PASSWORD);
-	await speak(rosa, 'fr');
-	await rosa.goto(`/studies/${id}`);
-	await expect(rosa.locator('[data-archived-banner]')).toContainText('Archivée par Anna');
-	await expect(rosa.getByRole('button', { name: 'Ressortir', exact: true })).toHaveCount(0);
-	await rosa.context().close();
+	try {
+		failOnErrors(rosa);
+		await rosa.goto('/');
+		await signIn(rosa, 'Rosa', PASSWORD);
+		await speak(rosa, 'fr');
+		await rosa.goto(`/studies/${id}`);
+		await expect(rosa.locator('[data-archived-banner]')).toContainText('Archivée par Anna');
+		await expect(rosa.getByRole('button', { name: 'Ressortir', exact: true })).toHaveCount(0);
+	} finally {
+		await rosa.context().close();
+	}
 
 	// E03-REQ-190 — « Ressortir »: as it was.
 	await page.goto(`/studies/${id}`);

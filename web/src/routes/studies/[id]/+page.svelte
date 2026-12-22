@@ -240,6 +240,14 @@
 	let archivedBanner = $state<HTMLElement | null>(null);
 	let heading = $state<HTMLElement | null>(null);
 	let reasonField = $state<HTMLTextAreaElement | null>(null);
+	let archiveOpener = $state<HTMLElement | null>(null);
+
+	/** The form closed without archiving: the focus goes back to « Archive ». */
+	async function closeArchiving() {
+		archiving = false;
+		await tick();
+		archiveOpener?.querySelector('button')?.focus();
+	}
 
 	async function openArchiving() {
 		archiving = true;
@@ -1440,7 +1448,7 @@
 				     edit hand, whose band says who; refused for a held security, or when someone took
 				     the hand meanwhile, with the server's words. -->
 				{#if !editing && !archiving && !study.editor}
-					<span class="flex items-center">
+					<span class="flex items-center" bind:this={archiveOpener}>
 						<Button
 							class="px-3 py-1 text-sm"
 							label={t('study-archive')}
@@ -1469,7 +1477,7 @@
 							working={archiveBusy}
 							workingLabel={t('button-working')}
 						/>
-						<Button class="px-3 py-1" label={t('notes-cancel')} onclick={() => (archiving = false)} />
+						<Button class="px-3 py-1" label={t('notes-cancel')} onclick={closeArchiving} />
 					</div>
 				</form>
 			{/if}
