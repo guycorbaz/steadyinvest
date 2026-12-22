@@ -46,6 +46,9 @@
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	/** The entries that move one bank account's cash. */
 	const SIMPLE: server.CashKind[] = ['deposit', 'withdrawal'];
+	/** The currencies offered as the currency of a new bank account; the server takes any active
+	 * ISO 4217 code (E05-REQ-04). */
+	const COMMON_CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP', 'JPY', 'CAD', 'AUD', 'SEK', 'NOK', 'DKK', 'HKD', 'SGD'];
 	const focus = (box: HTMLElement) => box.focus();
 
 	async function read() {
@@ -151,13 +154,17 @@
 		if (!o || sending) return;
 		if (o.mode === 'cancel' && !confirm(t('portfolio-cancel-question', { number: o.entry.number })))
 			return;
+		// The currency of a bank account never changes: the member confirms it first.
+		const code = currency.trim().toUpperCase();
+		if (o.mode === 'account' && !confirm(t('portfolio-currency-question', { name: name.trim(), currency: code })))
+			return;
 		sending = true;
 		formRefusal = null;
 		let recorded: server.Recorded | null = null;
 		formRefusal = await session.attempt(async () => {
 			switch (o.mode) {
 				case 'account':
-					recorded = await server.createBankAccount(o.key, name, currency.trim().toUpperCase());
+					recorded = await server.createBankAccount(o.key, name, code);
 					break;
 				case 'rename':
 					recorded = await server.renameBankAccount(o.key, o.account.id, name);
@@ -195,7 +202,11 @@
 				})
 			: t(`portfolio-kind-${e.kind}`);
 
-	/** What an entry moves, in words: a reversal takes back what its entry moved. */
+	/** What an entry moves, in words: a reversal says that it takes back what its entry moved, so
+	 * that its row is not read as a second movement. */
+	const entryAmountText = (e: server.PortfolioEntry) =>
+		e.kind === 'reversal' ? t('portfolio-taken-back', { amount: amountText(e.money) }) : amountText(e.money);
+
 	function amountText(m: server.Money): string {
 		if (m.kind === 'transfer' && m.to_account && m.to_amount)
 			return t('portfolio-transfer-amounts', {
@@ -483,9 +494,14 @@
 									bind:value={currency}
 									required
 									maxlength="3"
+									list="account-currencies"
+									autocomplete="off"
 									aria-describedby="account-currency-hint"
-									class="block w-24 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
+									class="block w-28 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
 								/>
+								<datalist id="account-currencies">
+									{#each COMMON_CURRENCIES as c (c)}<option value={c}></option>{/each}
+								</datalist>
 								<p id="account-currency-hint" class="text-sm text-muted">{t('portfolio-currency-hint')}</p>
 							</div>
 						{/if}
@@ -640,7 +656,7 @@
 					<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-entry-card={e.number}>
 						<p class="font-medium">{t('portfolio-number', { number: e.number })} · {kindText(e)}</p>
 						<p>{shortDay(e.money.date)} · {accountText(e.money)}</p>
-						<p>{amountText(e.money)}</p>
+						<p>{entryAmountText(e)}</p>
 						{#if e.money.member}<p>{memberText(e.money)}</p>{/if}
 						<p class="text-muted">{t('portfolio-recorded-by', { name: e.author, date: shortMoment(e.recorded_at) })}</p>
 						{#if e.reason}<p class="whitespace-pre-wrap wrap-anywhere">{t('portfolio-reason-is', { reason: e.reason })}</p>{/if}
@@ -676,7 +692,7 @@
 								<td class="px-3 py-2" data-kind>{kindText(e)}</td>
 								<td class="px-3 py-2 whitespace-nowrap">{shortDay(e.money.date)}</td>
 								<td class="px-3 py-2 wrap-anywhere">{accountText(e.money)}</td>
-								<td class="px-3 py-2 text-right whitespace-nowrap" data-amount>{amountText(e.money)}</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap" data-amount>{entryAmountText(e)}</td>
 								<td class="px-3 py-2 wrap-anywhere">{memberText(e.money)}</td>
 								<td class="px-3 py-2" data-recorded>
 									{t('portfolio-recorded-by', { name: e.author, date: shortMoment(e.recorded_at) })}
