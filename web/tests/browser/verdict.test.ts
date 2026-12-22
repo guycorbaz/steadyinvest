@@ -239,6 +239,12 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 	// E03-REQ-77 — the bar stays in view while the study scrolls.
 	await page.getByRole('heading', { name: /Potentiel à 5 ans/ }).scrollIntoViewIfNeeded();
 	await expect(bar).toBeInViewport();
+	// E01-REQ-17 — the average yield is the average payout ÷ the judged average high P/E, with
+	// both figures; the average earnings and dividend of the five years are gone.
+	const potential = page.locator('#s5-body');
+	await expect(potential).toContainText(/Rendement moyen.*taux de distribution moyen .* ÷ C\/B moyen haut /);
+	await expect(potential).not.toContainText('Bénéfice par action annuel moyen');
+	await expect(potential).not.toContainText('Dividende annuel moyen');
 
 	await page.getByRole('button', { name: 'Terminer la modification' }).click();
 	await expect(zone).toHaveText('Zone de conservation');

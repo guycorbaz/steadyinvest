@@ -200,7 +200,6 @@ fn a_projection_starts_on_the_line() {
     near(out.growth.eps_cagr_pct, "-4.2394");
     near(out.growth.estimated_high_eps, "1.5557"); // 0.9659 × 1.1^5, not 0.73205 × 1.1^5 = 1.1790
     near(out.growth.eps_gap_pct, "-24.2142");
-    near(out.returns.avg_annual_eps, "1.2974"); // mean of 0.9659 × 1.1^1..5
 }
 
 /// E01-REQ-10/13 — without a judged growth, the line itself is extended, and only proposed.
@@ -213,10 +212,6 @@ fn the_default_extends_the_line_and_is_marked_as_proposed() {
     assert_eq!(
         out.growth.estimated_high_eps_source,
         Some(EstimateSource::Proposed)
-    );
-    assert_eq!(
-        out.returns.avg_annual_eps, None,
-        "the default fills the high estimate only"
     );
     judgment.estimated_low_eps = None;
     let out = compute(&financials, &judgment, &tutorial_observations());
@@ -259,7 +254,6 @@ fn a_loss_year_stops_every_projection_until_it_is_excluded() {
     );
     assert_eq!(out.growth.estimated_high_eps, None);
     assert_eq!(out.growth.estimated_high_eps_source, None);
-    assert_eq!(out.returns.avg_annual_eps, None);
     assert!(out.growth.sales_line.is_ok(), "sales keep their own line");
     judgment.excluded_years = vec![2022];
     let out = compute(&financials, &judgment, &tutorial_observations());
@@ -286,32 +280,39 @@ fn worked_example_section_2_management() {
         ],
         "per-year PTP% = ptp/sales × 100"
     );
-    for y in &m.per_year {
-        assert_eq!(
+    // E01-REQ-18/19 (ssg-1.6.0): EPS ÷ mean of the book values at the end of the year before and
+    // of the year; the first year has no year before. 0.2 × 1.1 ÷ 1.05 = 20.952380…%.
+    assert_eq!(m.per_year[0].roe_pct, None, "2021 has no year before");
+    for y in &m.per_year[1..] {
+        assert_close(
             y.roe_pct,
-            Some(d("20")),
-            "year {}: eps/bvps = 0.2 exactly",
-            y.year
+            "20.95238095238095238095238095",
+            "0.000000000000000001",
+            "eps ÷ ((bvps/1.1 + bvps) / 2)",
         );
     }
     assert_eq!(m.avg_ptp_pct, Some(d("10")), "(12+11+10+9+8)/5");
-    assert_eq!(m.avg_roe_pct, Some(d("20")));
+    assert_close(
+        m.avg_roe_pct,
+        "20.95238095238095238095238095",
+        "0.000000000000000001",
+        "the four years with a year before",
+    );
     assert_eq!(
         (m.ptp_avg_years, m.roe_avg_years),
-        (5, 5),
-        "the averages run over five years"
+        (5, 4),
+        "the ROE average runs over the four years that have one"
     );
     assert_eq!(m.latest_ptp_pct, Some(d("8")));
-    assert_eq!(m.latest_roe_pct, Some(d("20")));
     assert_eq!(
         m.ptp_trend,
         Some(steadyinvest_core::ssg::Trend::Down),
-        "latest 8 vs avg 10: below the ±0.5 pp band"
+        "latest 8 vs avg 10: −20 %, beyond the 2 % band"
     );
     assert_eq!(
         m.roe_trend,
         Some(steadyinvest_core::ssg::Trend::Even),
-        "latest 20 == avg 20"
+        "latest == avg"
     );
 }
 
@@ -396,20 +397,20 @@ fn worked_example_section_5_returns() {
     let r = &out.returns;
     assert_eq!(r.present_yield_pct, Some(d("2.5")), "0.45 / 18 × 100");
     assert_eq!(
-        r.avg_annual_eps,
-        Some(d("1.9664649202")),
-        "mean of 1.4641 × 1.1^y for y = 1..=5 (exact integer powers, sum 9.832324601)"
+        r.yield_payout_pct,
+        Some(d("30")),
+        "the average payout of §3"
     );
     assert_eq!(
-        r.avg_annual_dividend,
-        Some(d("0.58993947606")),
-        "1.9664649202 × 30 / 100"
+        r.yield_high_pe,
+        Some(d("18")),
+        "the judged average high P/E"
     );
     assert_close(
         r.avg_yield_pct,
-        "3.277441533666666666666666667",
+        "1.666666666666666666666666667",
         "0.000000000000000001",
-        "0.58993947606 / 18 × 100 (non-terminating)",
+        "30 / 18 (E01-REQ-17, Handbook p. 56-57; non-terminating)",
     );
     assert_eq!(
         r.projected_appreciation_pct,
@@ -425,9 +426,9 @@ fn worked_example_section_5_returns() {
     );
     assert_close(
         r.projected_total_annualized_return_pct,
-        "23.277441533666666666666666667",
+        "21.666666666666666666666666667",
         "0.000000000000001",
-        "20% annualised appreciation + 3.2774…% average yield",
+        "20% annualised appreciation + 1.6666…% average yield",
     );
 }
 
@@ -457,7 +458,7 @@ fn absent_dividend_history_withholds_total_but_exposes_annualized_appreciation()
     judgment.present_full_year_dividend = None;
     let out = compute(&financials, &judgment, &tutorial_observations());
     let r = &out.returns;
-    assert_eq!(r.avg_annual_dividend, None, "payout unknown ⇒ no dividend");
+    assert_eq!(r.yield_payout_pct, None, "payout unknown");
     assert_eq!(r.avg_yield_pct, None, "yield term honestly unknown");
     assert_eq!(
         r.projected_total_annualized_return_pct, None,
@@ -473,27 +474,32 @@ fn absent_dividend_history_withholds_total_but_exposes_annualized_appreciation()
         r.appreciation_only_potential(),
         "20",
         "0.000000000000001",
-        "EPS chain judged + only dividends missing ⇒ the appreciation-only fallback applies",
+        "judged high P/E + only the payout missing ⇒ the appreciation-only fallback applies",
     );
 
-    // Counter-case: dividends PRESENT but the EPS-growth judgment missing — the yield term is
-    // unknown for a judgment reason, so the appreciation-only fallback must NOT apply (an
-    // incomplete judgment keeps reading as unknown).
-    let mut incomplete = tutorial_judgment();
-    incomplete.projected_eps_growth_pct = None;
-    let out = compute(
-        &tutorial_financials(),
-        &incomplete,
-        &tutorial_observations(),
-    );
+    // ssg-1.6.0: the yield no longer needs a judged EPS growth, so without it the total stays
+    // known while the high EPS is typed.
+    let mut no_growth = tutorial_judgment();
+    no_growth.projected_eps_growth_pct = None;
+    let out = compute(&tutorial_financials(), &no_growth, &tutorial_observations());
+    assert!(out.returns.projected_total_annualized_return_pct.is_some());
+
+    // Counter-case: the yield is unknown for a judgment reason (the judged average high P/E is
+    // missing or not above zero), so the appreciation-only fallback must NOT apply — an
+    // incomplete judgment keeps reading as unknown, even beside a known appreciation.
+    let mut incomplete = r.clone();
+    incomplete.yield_high_pe = None;
+    assert_eq!(incomplete.appreciation_only_potential(), None);
+    incomplete.yield_high_pe = Some(d("0"));
+    assert_eq!(incomplete.appreciation_only_potential(), None);
+    let mut no_pe = tutorial_judgment();
+    no_pe.judged_avg_high_pe = None;
+    let out = compute(&tutorial_financials(), &no_pe, &tutorial_observations());
     assert_eq!(
-        out.returns.projected_total_annualized_return_pct, None,
-        "no judged EPS growth ⇒ total withheld"
+        out.returns.avg_yield_pct, None,
+        "no judged high P/E ⇒ no yield"
     );
-    assert!(
-        out.returns.projected_annualized_appreciation_pct.is_some(),
-        "the appreciation term itself is still computable"
-    );
+    assert_eq!(out.returns.projected_total_annualized_return_pct, None);
     assert_eq!(
         out.returns.appreciation_only_potential(),
         None,
@@ -937,14 +943,36 @@ fn s9_per_year_nonpositive_denominators_are_excluded_from_averages() {
         .find(|y| y.year == 2023)
         .expect("2023 present in per-year ratios");
     assert_eq!(roe_2023.roe_pct, None, "book value ≤ 0 ⇒ ROE unknown");
+    // ssg-1.6.0: 2024's year before has a book value of 0, so 2024 has no ROE either, and 2021
+    // has no year before; 2022 and 2025 give 0.2 × 1.1 ÷ 1.05 each.
+    let roe_2024 = out
+        .management
+        .per_year
+        .iter()
+        .find(|y| y.year == 2024)
+        .unwrap();
     assert_eq!(
+        roe_2024.roe_pct, None,
+        "the year before's book value ≤ 0 ⇒ ROE unknown"
+    );
+    assert_close(
         out.management.avg_roe_pct,
-        Some(d("20")),
-        "2023 excluded from the ROE average"
+        "20.95238095238095238095238095",
+        "0.000000000000000001",
+        "2021, 2023 and 2024 excluded from the ROE average",
     );
     assert_eq!(
-        out.management.roe_avg_years, 4,
-        "the ROE average says it runs over four years, not five (G1, #237)"
+        out.management.roe_avg_years, 2,
+        "the ROE average says it runs over two years, not five (G1, #237)"
+    );
+    assert_eq!(
+        out.findings
+            .iter()
+            .filter(|f| f.context == "book_value_per_share")
+            .count(),
+        1,
+        "the book value of 2023 is found once: {:?}",
+        out.findings
     );
 
     let finding = |context: &'static str| CalcFinding {
@@ -1021,7 +1049,8 @@ fn degenerate_forecast_range_yields_no_zones_and_unknown_ud() {
     );
 }
 
-/// AC 6 gate (recorded interpretation): `current_price ≤ 0` ⇒ every §5 output unknown.
+/// AC 6 gate (recorded interpretation): `current_price ≤ 0` ⇒ every §5 output that depends on the
+/// price is unknown; the average yield does not depend on it (ssg-1.6.0).
 #[test]
 fn nonpositive_current_price_makes_all_section_5_outputs_unknown() {
     let mut observations = tutorial_observations();
@@ -1031,14 +1060,16 @@ fn nonpositive_current_price_makes_all_section_5_outputs_unknown() {
     assert_eq!(
         (
             r.present_yield_pct,
-            r.avg_annual_eps,
-            r.avg_annual_dividend,
-            r.avg_yield_pct,
             r.projected_appreciation_pct,
+            r.projected_annualized_appreciation_pct,
             r.projected_total_annualized_return_pct,
         ),
-        (None, None, None, None, None, None),
-        "current_price ≤ 0 gates ALL §5 outputs to unknown"
+        (None, None, None, None),
+        "current_price ≤ 0 gates the §5 outputs of the price to unknown"
+    );
+    assert!(
+        r.avg_yield_pct.is_some(),
+        "payout ÷ judged high P/E needs no price"
     );
 }
 
@@ -1170,7 +1201,7 @@ fn boundary_relative_value_ceiling_is_ge_for_flag_and_lt_for_criterion() {
 #[test]
 fn boundary_roe_low_is_strict_below_10() {
     let observations = tutorial_observations();
-    // bvps = eps × 10 ⇒ ROE exactly 10 every year.
+    // ROE exactly 10 in the latest year: 1.4641 ÷ ((13.31 + 15.972) / 2) = 1.4641 ÷ 14.641.
     let roe_10 = canonical(vec![
         full_year(
             2021, "1000", "1.00", "20.00", "10.00", "0.30", "120", "10.00",
@@ -1185,7 +1216,7 @@ fn boundary_roe_low_is_strict_below_10() {
             2024, "1331", "1.331", "26.62", "13.31", "0.3993", "119.79", "13.31",
         ),
         full_year(
-            2025, "1464.1", "1.4641", "29.282", "14.641", "0.43923", "117.128", "14.641",
+            2025, "1464.1", "1.4641", "29.282", "14.641", "0.43923", "117.128", "15.972",
         ),
     ]);
     let out = compute(&roe_10, &tutorial_judgment(), &observations);
@@ -1239,10 +1270,15 @@ fn low_confidence_still_computes_on_available_data() {
         Some(d("20")),
         "averages still run on 3 years"
     );
-    assert_eq!(out.management.avg_roe_pct, Some(d("20")));
+    assert_close(
+        out.management.avg_roe_pct,
+        "20.95238095238095238095238095",
+        "0.000000000000000001",
+        "the two years with a year before",
+    );
     assert_eq!(
-        out.management.roe_avg_years, 3,
-        "three years averaged, never « 5 ans »"
+        out.management.roe_avg_years, 2,
+        "two years averaged (the first has no year before), never « 5 ans »"
     );
     assert_close(
         out.growth.sales_cagr_pct,

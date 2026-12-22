@@ -1,6 +1,6 @@
 # steadyinvest — SSG Method Specification (v1)
 
-**`method_version`: `ssg-1.5.0`**
+**`method_version`: `ssg-1.6.0`**
 **Status:** authoritative oracle for the calculation engine (`steadyinvest-core`) and its golden tests.
 **Independent project — not affiliated with NAIC / BetterInvesting.** This document specifies the
 *method* (formulas, ratios, thresholds — which are not protectable). It uses **neutral labels** and
@@ -27,6 +27,7 @@ scope here). All money/ratio math is **exact decimal** (`rust_decimal`), never `
 | `ssg-1.3.0` | **Verdict rule: an undefined U/D ratio meets the « U/D ≥ 3 » criterion (§1, §9).** When the current price is at or below the forecast low the downside is nil and the upside positive: the ratio is unbounded (∞ ≥ 3), the price deep in the buy range [NAIC], so the criterion is **met** — under `ssg-1.2.0` and before it was withheld (unmet by insufficiency). An *unknown* ratio (missing inputs, degenerate range) still withholds it. Formulas, thresholds and scales are unchanged; the rule is a fingerprinted constant (`core::method::UD_UNDEFINED_MEETS_TARGET`). A study priced at or below its forecast low can now be a quality-and-value candidate. A frozen verdict keeps the method it was frozen under and is never recomputed: beside a live verdict computed under `ssg-1.3.0` it reads as differing, the method named as the cause (FR68) (réconcilié 2026-10-03 : décision Guy H). |
 | `ssg-1.4.0` | **The zones, the prices outside the range and the dividend-supported low follow the Handbook (§4, §9; owner decisions, Guy 2026-12-16).** (1) Zones of **25 / 50 / 25 %** of the forecast range instead of equal thirds (Handbook p. 51; thirds were the 1996 form's): the Buy zone now ends where the upside/downside ratio is 3. (2) A price **below the forecast low** means the forecast is to review (Handbook p. 52) and one **above the forecast high** is beyond the Sell zone: neither has a favourable criterion. This reverses the `ssg-1.3.0` rule for a price below the low; at a price **equal** to the low the ratio stays undefined and its criterion met. (3) The dividend-supported low divides by the **highest** yield of the §3 window, not the average (Handbook p. 50). Fingerprinted: `outer_zone_share`, `PRICE_OUTSIDE_RANGE_WITHHOLDS_CRITERIA`, `DIVIDEND_SUPPORTED_YIELD`. |
 | `ssg-1.5.0` | **Growth comes from the trend line (§1; owner decisions, Guy 2026-12-16 and 17).** The historical growth of sales and of EPS is that of the least-squares line on the logarithms of at most the last ten years, instead of the rate between the first and last years. Every growth projection (§1 high EPS, §5 average EPS) starts from the line's value in the latest kept year, instead of that year's own EPS. Without a judged growth nor an entered EPS, the engine proposes the line extended as high estimate, marked as proposed: it never supports a full verdict (§5). A member can exclude years; a kept year of zero or less gives no line. Two warnings that block nothing: growth above 20 %, spread above 25 %. Fingerprinted: `GROWTH_METHOD`, `TREND_YEARS` and the two thresholds. |
+| `ssg-1.6.0` | **The average yield and the management ratios follow the Handbook (§2, §5, §2 flags, §9; owner decision, Guy 2026-12-22: « respecter la méthode au mieux »).** (1) The **average yield** of §5 is the average payout of §3 ÷ the judged average high P/E (Handbook p. 56-57; Calculation Reference « Projected Yield (using Forecast High P/E) »), instead of the average projected EPS × the average payout ÷ the present price (Tutorial p. 21): on the Handbook's example (O'Hara Cruises) 1.04 % instead of 1.51 %, and a total return of 12.8 % instead of 13.3 %, as the Handbook prints. It no longer needs a judged growth nor the price; the average EPS and the average dividend of the five years, which only served the old formula, are no longer outputs. (2) The **return on equity** divides the EPS by the mean of the book values per share at the end of the year before and at the end of the year (Calculation Reference « % Return on Equity »), instead of the year-end figure alone; a year without a year before, or with a book value ≤ 0 at either end, has none, never the year-end figure. (3) The **trend** of the pre-tax margin and of the ROE is up or down when the latest year differs from the five-year average by at least **2 % of that average** (Calculation Reference « Pre-Tax Profit Margin Trend », « %Earned on Equity Trend »; owner question Q-A, default relative), instead of 0.5 percentage point. The four criteria of the verdict do not change. Fingerprinted: `trend_band_share` (replaces `trend_even_band_pp`), `ROE_EQUITY`, `AVERAGE_YIELD`. A validation keeps its frozen figures; its reading at today's price shows the new yield and return. |
 
 ---
 
@@ -130,8 +131,8 @@ Normative details *(absorbed at ssg-1.1.0)*:
   latest kept year, grown at the **judged** rate up to the horizon (exact integer power); else the
   line itself extended to the horizon, as a **proposal**. The horizon is five years after the latest
   usable year, even when that year is excluded: the growth then covers the years between.
-- **The proposal fills the high estimate only.** The low estimate and the §5 average EPS wait for a
-  member's judgment.
+- **The proposal fills the high estimate only.** The low estimate waits for a member's judgment (the
+  §5 average EPS that also waited is no output from ssg-1.6.0).
 - **Estimated low EPS is direct-only:** a low-EPS judgment is not a growth projection; absent ⇒
   **unknown**.
   *Recorded guidance (2026-09-24, from use — non-normative, the engine is unchanged):* the
@@ -152,13 +153,26 @@ Normative details *(absorbed at ssg-1.1.0)*:
 For each year and as a **5-year average** + **trend** (up / even / down):
 - **% pre-tax profit on sales (PTP)** = `pre_tax_profit / sales × 100`. If only after-tax net profit
   and tax rate are available: `pre_tax_profit = net_profit / (1 − tax_rate)`. [Tutorial p11–12]
-- **% earned on equity (ROE)** = `eps / book_value_per_share × 100`. [Tutorial p12]
-- 5-year average = arithmetic mean of the last 5 usable years. Trend = comparison of recent years to
-  the 5-year average (see quality flags). [Tutorial p12]
+- **% earned on equity (ROE)** = `eps / mean(book_value_per_share of the year before,
+  book_value_per_share of the year) × 100`, both on today's shares *(from ssg-1.6.0; the year-end
+  book value alone before)*. [Handbook p25; SSG Calculation Reference « % Return on Equity »: net
+  income ÷ the average of the equity at the start and at the end of the year — applied to the
+  per-share figures a study holds, equal to it when the share count is unchanged over the year]
+- 5-year average = arithmetic mean of the last 5 usable years. Trend = comparison of the latest year
+  to the 5-year average (see quality flags). [Handbook p24–25]
 
 Normative details *(absorbed at ssg-1.1.0)*:
-- **Trend reading:** "recent years vs the average" = the **latest usable year's** ratio compared to
-  the 5-year average, with the ±0.5 pp even-band **inclusive** (`≤` ⇒ even).
+- **Trend reading** *(from ssg-1.6.0)*: the **latest usable year's** ratio compared to the 5-year
+  average: **up** when `latest − average ≥ 2 % × |average|`, **down** when
+  `average − latest ≥ 2 % × |average|`, **even** otherwise; equal values are even (an average of 0
+  has a band of 0). Exact decimals. [SSG Calculation Reference « Pre-Tax Profit Margin Trend »,
+  « %Earned on Equity Trend »: "if last FY value >= 2% of last 5-year average", read as 2 % of the
+  average, not 2 percentage points — owner question Q-A, default] Until ssg-1.5.0: even within
+  ±0.5 pp, inclusive.
+- **ROE without a year before** *(from ssg-1.6.0)*: the year before absent from the canonical years,
+  or without a book value ⇒ the year's ROE is **unknown**, never the year-end figure, and the
+  average runs over the other years. A book value ≤ 0 at either end ⇒ unknown +
+  `negative_or_zero_denominator` on the year whose book value it is (once).
 - **Averaging window:** the last 5 **usable** years; within the window, a year whose ratio is
   `unknown` is excluded from the mean (mean over the remaining years).
 - **PTP with `sales ≤ 0`:** raises `negative_or_zero_denominator` — the §3 key extends to a
@@ -213,21 +227,25 @@ Normative details *(absorbed at ssg-1.1.0)*:
 
 ### §5 — 5-year potential
 - **Present yield** = `present_full_year_dividend / current_price × 100`. [Tutorial p21]
-- **Average annual EPS (next 5 yrs)** = **mean of the projected yearly EPS** — the normative
-  deterministic pick *(absorbed at ssg-1.1.0; the tutorial's middle-year alternative is NOT used)*.
-- **Average annual dividend** = `avg_annual_eps × avg_payout_pct/100`. [Tutorial p21]
-- **Average yield** = `average_annual_dividend / current_price × 100`. [Tutorial p21]
+- **Average yield** *(from ssg-1.6.0)* = `avg_payout_pct / judged_avg_high_pe` (a percent, as the
+  payout is one); **unknown** when either is absent or the judged P/E is ≤ 0. It needs neither the
+  price nor a judged growth. [Handbook p56–57: O'Hara Cruises 28.9 % ÷ 27.9 = 1.0 %; SSG
+  Calculation Reference « Projected Yield (using Forecast High P/E) »] Until ssg-1.5.0: the mean of
+  the projected yearly EPS × the average payout ÷ the current price [Tutorial p21]; the average EPS
+  and the average dividend are no longer outputs. The prudent return on the average P/E that the
+  NAIC tools also show is not computed (Handbook p57: members mainly use the high P/E).
 - **Projected price appreciation %** = `(forecast_high − current_price) / current_price × 100`.
 - **Projected total annualised return %** = annualised appreciation (current_price → forecast_high over
   the horizon) **plus** average yield. (Study return projection uses the **gross** dividend.)
 
 Normative details *(absorbed at ssg-1.1.0)*:
-- **`current_price` absent or ≤ 0 ⇒ every §5 output is unknown** (each §5 formula divides by, or is
-  relative to, the current price).
+- **`current_price` absent or ≤ 0 ⇒ every §5 output of the price is unknown** (the present yield, the
+  appreciation and the total divide by, or are relative to, the current price); the average yield is
+  not, from ssg-1.6.0.
 - **The total requires both terms:** the annualised appreciation AND the average yield must both be
   known; either `unknown` ⇒ the total is `unknown` — never a silent 0-yield assumption. (Display
-  layers may separately surface the appreciation-only figure, honestly marked; that is presentation,
-  not method.)
+  layers may separately surface the appreciation-only figure, honestly marked, when only the average
+  payout is missing and the judged average high P/E is there; that is presentation, not method.)
 
 ### Verdict (derived, neutral — see FR13)
 A **fact-only** verdict states the present-price zone and the supporting figures. A study is a
@@ -266,8 +284,10 @@ threshold is shown (owner decision 2026-09-26), by one rule `core::ssg::shown_qu
 the study screen and its PDF (« Signaux de qualité », « — » when not assessable), the comparison and the
 review (réconcilié 2026-10-01 : PR #278, PR #285).
 
-**Trend "even" band:** a 5-yr trend is *even* when recent years vary by ≤ **0.5 percentage points**
-from the 5-yr average; beyond that it is up/down. [Tutorial p12 "vary by just a few tenths"]
+**Trend band** *(from ssg-1.6.0)*: a 5-yr trend is *up* when the latest year exceeds the 5-yr average
+by at least **2 % of the average**, *down* when it falls short of it by at least as much, *even*
+otherwise (`core::method::trend_band_share` = 0.02). [SSG Calculation Reference] Until ssg-1.5.0:
+even within ±0.5 percentage point [Tutorial p12 "vary by just a few tenths"].
 
 ---
 
@@ -451,13 +471,13 @@ division-by-zero panic.
 | **A kept year with a value ≤ 0** (from `ssg-1.5.0`; the first and last years only before) | No trend line: the growth is **unknown**, never 0, and the reason names the year. Nothing is projected until a member excludes it. |
 | **Current P/E with TTM EPS ≤ 0** (`Σ last 4 quarterly EPS ≤ 0`) | Current P/E **unknown** → relative value and `relative_value_high` are **unknown** (not computed); verdict's relative-value criterion is unmet-by-insufficiency. |
 | **Per-year P/E with EPS ≤ 0** | that year's P/E is `unknown` (`negative_or_zero_denominator`), excluded from the 5-yr P/E averages. |
-| **ROE with book value ≤ 0** | ROE `unknown` (`negative_or_zero_denominator`), excluded from the 5-yr ROE average/trend. |
+| **ROE with book value ≤ 0** (the year's, or from ssg-1.6.0 the year before's) | ROE `unknown` (`negative_or_zero_denominator` on the year of that book value), excluded from the 5-yr ROE average/trend. Without a year before, the ROE is `unknown` without a finding (ssg-1.6.0). |
 | **PTP gross-up with `tax_rate ≥ 1`** | `pre_tax_profit = net_profit / (1 − tax_rate)` is **unknown** (non-positive denominator); prefer a directly-reported pre-tax profit. |
 | **Forecast-low option (d) with a highest yield ≤ 0** (non-dividend payer) | option (d) is **not selectable** (division by zero); the user must pick (a)/(b)/(c). |
 
 ## Change control
 Any edit to a formula, threshold, the banned-verb list, the tolerance, the rounding mode, or a display
-scale **must** bump `METHOD_VERSION` (next: `ssg-1.6.0` for additive, `ssg-2.0.0` for breaking).
+scale **must** bump `METHOD_VERSION` (next: `ssg-1.7.0` for additive, `ssg-2.0.0` for breaking).
 So must a change to a verdict rule (which criterion a state meets — the precedents are `ssg-1.3.0` and `ssg-1.4.0`,
 the undefined U/D ratio), mirrored by a fingerprinted `core::method` constant. The
 `core` change-detection test will fail until the version is bumped and the snapshot regenerated, and

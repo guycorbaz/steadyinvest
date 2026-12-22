@@ -88,7 +88,7 @@ mod tests {
     use rust_decimal::Decimal;
     use steadyinvest_core::method::{
         FORECAST_HORIZON_YEARS, TREND_YEARS, USABLE_YEARS_FLOOR, growth_warning_pct,
-        outer_zone_share, relative_value_ceiling_pct, spread_warning_pct, trend_even_band_pp,
+        outer_zone_share, relative_value_ceiling_pct, spread_warning_pct, trend_band_share,
         ud_target, verdict_double_appreciation_pct,
     };
 
@@ -152,9 +152,14 @@ mod tests {
                 "Section 2: management (Handbook p. 24-25)",
                 vec![
                     "Pre-tax margin = pre-tax profit / sales x 100.".to_string(),
-                    "Return on equity = earnings per share / book value per share x 100."
+                    "Return on equity = earnings per share / book value per share x 100 (p. 25)"
                         .to_string(),
-                    format!("even within {} percentage points", n(trend_even_band_pp())),
+                    "the mean of the book values per share at the end of the year before and at the end of the year".to_string(),
+                    "steadyinvest never falls back on the year-end figure".to_string(),
+                    format!(
+                        "Up when the latest year exceeds the average by at least {band} % of the average, down when it falls short of it by at least {band} % of the average, even otherwise",
+                        band = n(trend_band_share() * Decimal::ONE_HUNDRED)
+                    ),
                 ],
             ),
             (
@@ -189,9 +194,8 @@ mod tests {
                 "Section 5: five-year potential (Handbook p. 56-58)",
                 vec![
                     "Present yield = present full-year dividend / price x 100 (p. 56).".to_string(),
-                    format!("the mean of the projected earnings of the {} years to come", word(FORECAST_HORIZON_YEARS)),
-                    "Average dividend = average earnings per share x average payout.".to_string(),
-                    "Average yield = average dividend / price x 100. steadyinvest's choice".to_string(),
+                    "Average yield = average payout of section 3 / judged average high P/E, in percent (p. 56-57;".to_string(),
+                    "28.9 / 27.9 = 1.0 %".to_string(),
                     "+ average yield, with the gross dividend (p. 57-58)".to_string(),
                 ],
             ),
@@ -294,12 +298,9 @@ mod tests {
     }
 
     /// What steadyinvest calculates its own way, by the words that start its rule.
-    const OWN_CHOICES: [&str; 4] = [
-        "- Start of the projection:",
-        "- Equity of the return on equity:",
-        "- Trend of a ratio:",
-        "- Average yield =",
-    ];
+    /// The average yield, the equity of the return on equity and the trend band follow the Handbook
+    /// and the NAIC Calculation Reference since `ssg-1.6.0` (owner decision 2026-12-22).
+    const OWN_CHOICES: [&str; 1] = ["- Start of the projection:"];
     const OWN: &str = "steadyinvest's choice, differing from the Handbook";
 
     /// Whether a line cites a page of the Handbook, as "(p. 51)" or "(Handbook p. 64)".
@@ -330,8 +331,18 @@ mod tests {
         }
         assert!(cites_a_page("- Zones (p. 51): the"));
         assert!(!cites_a_page(
-            "- Average yield = average dividend / price x 100."
+            "- Start of the projection: every projection starts from the line."
         ));
+        // The rules aligned with the Handbook in ssg-1.6.0 cite it and are no longer choices.
+        for aligned in [
+            "- Return on equity =",
+            "- Trend of a ratio:",
+            "- Average yield =",
+        ] {
+            let line = TEXT.lines().find(|l| l.starts_with(aligned)).unwrap();
+            assert!(!line.contains(OWN), "{line}");
+            assert!(cites_a_page(line), "{line}");
+        }
     }
 
     /// The worked example is what the engine calculates.

@@ -393,18 +393,6 @@ fn compare_returns(
         deviations,
     );
     compare_numeric(
-        "returns.avg_annual_eps",
-        expected.avg_annual_eps,
-        r.avg_annual_eps,
-        deviations,
-    );
-    compare_numeric(
-        "returns.avg_annual_dividend",
-        expected.avg_annual_dividend,
-        r.avg_annual_dividend,
-        deviations,
-    );
-    compare_numeric(
         "returns.avg_yield_pct",
         expected.avg_yield_pct,
         r.avg_yield_pct,

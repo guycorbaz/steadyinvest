@@ -452,7 +452,7 @@ async fn a_study_reads_as_the_study_page() {
 
     let s = &ben;
     assert_eq!(s["state"], "validated");
-    assert_eq!(s["method_version"], "ssg-1.5.0");
+    assert_eq!(s["method_version"], "ssg-1.6.0");
     let guide = s["how_to_read"].as_array().unwrap();
     assert!(
         guide[0]
@@ -671,6 +671,11 @@ fn compare(api: &Value, page: &Value) {
         let five = &api["sections"]["section_5_five_year_potential"];
         assert_eq!(five["total_return_pct_a_year"], s5["total_return"]);
         assert_eq!(five["average_yield_pct"], s5["avg_yield"]);
+        // E01-REQ-17 — the yield with its two figures, and no average EPS or dividend any more.
+        assert_eq!(five["average_payout_pct"], s5["yield_payout"]);
+        assert_eq!(five["judged_average_high_pe"], s5["yield_high_pe"]);
+        assert!(five.get("average_eps").is_none() && five.get("average_dividend").is_none());
+        assert!(s5.get("avg_eps").is_none() && s5.get("avg_dividend").is_none());
         let s3 = &page["figures"]["s3"];
         let three = &api["sections"]["section_3_price_earnings"];
         assert_eq!(three["relative_value_pct"], s3["relative_value"]);
@@ -793,7 +798,7 @@ async fn the_method_rules_name_the_version_of_the_engine() {
     );
     assert_eq!(got.body["format"], "markdown");
     let text = got.body["text"].as_str().unwrap();
-    assert!(text.contains("Method version: ssg-1.5.0"));
+    assert!(text.contains("Method version: ssg-1.6.0"));
     assert!(text.contains("Zones (p. 51)"));
     here.db.remove().await;
 }

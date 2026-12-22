@@ -964,15 +964,21 @@ fn section_5(doc: &mut Doc<'_>, frame: &StudyFrame, input: &StudyPdf<'_>, say: S
     let mut b = crate::pdf::Block::default();
     for (id, value) in [
         ("study-s5-present-yield", nf.pct(ret.present_yield_pct)),
+        // E01-REQ-17 — average payout ÷ judged average high P/E, with both figures.
         (
-            "study-s5-average-eps",
-            nf.fmt_dec(ret.avg_annual_eps, DisplayField::PerShare),
+            "study-s5-average-yield",
+            format!(
+                "{} · {}",
+                nf.pct(ret.avg_yield_pct),
+                say.with(
+                    "study-s5-yield-basis",
+                    &[
+                        ("payout", &nf.pct(ret.yield_payout_pct)),
+                        ("pe", &nf.fmt_dec(ret.yield_high_pe, DisplayField::PeRatio)),
+                    ],
+                )
+            ),
         ),
-        (
-            "study-s5-average-dividend",
-            nf.fmt_dec(ret.avg_annual_dividend, DisplayField::PerShare),
-        ),
-        ("study-s5-average-yield", nf.pct(ret.avg_yield_pct)),
         (
             "study-s5-appreciation",
             nf.pct(ret.projected_appreciation_pct),
@@ -1317,6 +1323,31 @@ mod tests {
             "{fr:?}"
         );
         assert!(en.iter().any(|t| t.contains("Forecast low price: 40")));
+    }
+
+    /// E01-REQ-17 — section 5 gives the average yield as average payout ÷ judged average high P/E,
+    /// with both figures (demo: dividend 2 on earnings 5, payout 40 %, high P/E 18), and no longer
+    /// the average earnings or dividend of the five years.
+    #[test]
+    fn section_5_gives_the_yield_with_its_two_figures() {
+        let en = text_of(&pdf("en", NumberStyle::Comma, &validated(), &[]));
+        let line = en
+            .iter()
+            .find(|t| t.starts_with("Average yield: "))
+            .unwrap_or_else(|| panic!("{en:?}"));
+        assert!(line.starts_with("Average yield: 2.2"), "{line}");
+        assert!(
+            line.contains("· average payout 40") && line.contains("÷ average high P/E 18"),
+            "{line}"
+        );
+        assert!(!en.iter().any(|t| t.contains("Average yearly")), "{en:?}");
+        let fr = text_of(&pdf("fr", NumberStyle::Comma, &validated(), &[]));
+        assert!(
+            fr.iter()
+                .any(|t| t.contains("taux de distribution moyen 40")
+                    && t.contains("C/B moyen haut 18")),
+            "{fr:?}"
+        );
     }
 
     #[test]

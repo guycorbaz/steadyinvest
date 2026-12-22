@@ -645,12 +645,6 @@ pub struct ExpectedReturns {
     /// Expected `returns.present_yield_pct`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub present_yield_pct: Option<Decimal>,
-    /// Expected `returns.avg_annual_eps`.
-    #[serde(deserialize_with = "nullable_decimal")]
-    pub avg_annual_eps: Option<Decimal>,
-    /// Expected `returns.avg_annual_dividend`.
-    #[serde(deserialize_with = "nullable_decimal")]
-    pub avg_annual_dividend: Option<Decimal>,
     /// Expected `returns.avg_yield_pct`.
     #[serde(deserialize_with = "nullable_decimal")]
     pub avg_yield_pct: Option<Decimal>,

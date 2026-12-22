@@ -719,8 +719,8 @@ export type Figures = {
 	s5: {
 		present_yield: Figure;
 		avg_yield: Figure;
-		avg_eps: Figure;
-		avg_dividend: Figure;
+		yield_payout: Figure;
+		yield_high_pe: Figure;
 		appreciation: Figure;
 		annual_appreciation: Figure;
 		total_return: Figure;

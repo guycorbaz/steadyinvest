@@ -203,14 +203,15 @@ pub struct CalcFinding {
     pub context: &'static str,
 }
 
-/// 5-year trend of a §2 ratio vs its 5-year average (spec §2, ±`trend_even_band_pp()`).
+/// 5-year trend of a §2 ratio vs its 5-year average (spec §2, a band of `trend_band_share()` of the
+/// average).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trend {
-    /// The recent ratio is above the 5-year average, beyond the even band.
+    /// The recent ratio exceeds the 5-year average by at least the band.
     Up,
-    /// The recent ratio is within ±`trend_even_band_pp()` of the 5-year average.
+    /// The recent ratio is less than the band away from the 5-year average, or equal to it.
     Even,
-    /// The recent ratio is below the 5-year average, beyond the even band.
+    /// The recent ratio falls short of the 5-year average by at least the band.
     Down,
 }
 
@@ -343,7 +344,8 @@ pub struct YearRatios {
     pub year: i32,
     /// `pre_tax_profit / sales × 100`.
     pub ptp_pct: Option<Decimal>,
-    /// `eps / book_value_per_share × 100`.
+    /// `eps / mean(book value per share at the end of the year before, at the end of the year) × 100`
+    /// (from `ssg-1.6.0`); unknown without the year before.
     pub roe_pct: Option<Decimal>,
 }
 
@@ -367,7 +369,7 @@ pub struct ManagementOutputs {
     pub latest_ptp_pct: Option<Decimal>,
     /// The latest usable year's ROE.
     pub latest_roe_pct: Option<Decimal>,
-    /// Latest usable year's ratio vs the 5-yr average, ±`trend_even_band_pp()`.
+    /// Latest usable year's ratio vs the 5-yr average, band `trend_band_share()` of the average.
     pub ptp_trend: Option<Trend>,
     /// Latest usable year's ROE vs the 5-yr average, same band.
     pub roe_trend: Option<Trend>,
@@ -467,17 +469,19 @@ pub struct RiskRewardOutputs {
     pub upside_downside: UpsideDownside,
 }
 
-/// §5 Five-year-potential outputs (spec §5). All `None` when `current_price` is absent or ≤ 0
-/// (recorded interpretation — no §9 row covers it).
+/// §5 Five-year-potential outputs (spec §5). Every figure that depends on the price is `None` when
+/// `current_price` is absent or ≤ 0 (recorded interpretation — no §9 row covers it); the average
+/// yield does not depend on it (from `ssg-1.6.0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnOutputs {
     /// `present_full_year_dividend / current_price × 100`.
     pub present_yield_pct: Option<Decimal>,
-    /// Mean of the projected yearly EPS over the horizon (exact integer powers).
-    pub avg_annual_eps: Option<Decimal>,
-    /// `avg_annual_eps × avg_payout_pct / 100`.
-    pub avg_annual_dividend: Option<Decimal>,
-    /// `avg_annual_dividend / current_price × 100`.
+    /// The average payout of §3 that the average yield divides (`valuation.avg_payout_pct`).
+    pub yield_payout_pct: Option<Decimal>,
+    /// The judged average high P/E that divides it.
+    pub yield_high_pe: Option<Decimal>,
+    /// `yield_payout_pct / yield_high_pe` (Handbook p. 56-57, from `ssg-1.6.0`): a percent already,
+    /// as the payout is one. Unknown when either is absent or the P/E is not above zero.
     pub avg_yield_pct: Option<Decimal>,
     /// `(forecast_high − current_price) / current_price × 100`.
     pub projected_appreciation_pct: Option<Decimal>,
@@ -493,12 +497,16 @@ pub struct ReturnOutputs {
 
 impl ReturnOutputs {
     /// The appreciation-only potential (issue #189): the annualised appreciation term alone,
-    /// but ONLY when the total is withheld solely for a missing dividend history — the EPS
-    /// chain must be judged (`avg_annual_eps` known) so an incomplete judgment (no EPS-growth
-    /// figure) still reads as unknown, never as an appreciation-only number. Display-side
-    /// fallback; the total itself stays `None` (absence ≠ 0).
+    /// but ONLY when the total is withheld for a missing average payout — the judged average high
+    /// P/E must be there and above zero, so an incomplete judgment still reads as unknown, never as
+    /// an appreciation-only number. Display-side fallback; the total itself stays `None`
+    /// (absence ≠ 0).
     pub fn appreciation_only_potential(&self) -> Option<Decimal> {
-        if self.projected_total_annualized_return_pct.is_some() || self.avg_annual_eps.is_none() {
+        let judged_pe = self.yield_high_pe.is_some_and(|pe| pe > Decimal::ZERO);
+        if self.projected_total_annualized_return_pct.is_some()
+            || self.yield_payout_pct.is_some()
+            || !judged_pe
+        {
             return None;
         }
         self.projected_annualized_appreciation_pct

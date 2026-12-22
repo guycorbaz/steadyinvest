@@ -3,8 +3,8 @@
     "id": "g10-recent-severe-low-option",
     "title": "Forecast-low option (c): a recent severe market low",
     "description": "The worked-example series with the section-4 forecast low taken from option (c), a user-supplied recent severe market low of 11.5. The zone limits are a quarter of the range 33.28976 from each end; all four verdict criteria remain Met.",
-    "provenance": "Hand-computed 2026-06-11 from the g01 paper derivation with one change: forecast low = 11.5 (the option (c) judgment input, passed through verbatim). Range 44.78976 - 11.5 = 33.28976; third 11.0965866666...; bounds by re-adding: 11.5 + third = 22.5965866667, + third = 33.6931733333. U/D = (44.78976 - 18) / (18 - 11.5) = 26.78976 / 6.5 = 4.1215015385 (cross-checked 6.5 x 4.1215015385 = 26.78976000). All other sections are unchanged from g01's paper derivation (the forecast low feeds only section 4). Revised 2026-12-17 for ssg-1.4.0 (Handbook p. 50-52), from the forecast prices above and not from engine output: a quarter of the range is 8.32244, so the Buy zone ends at 19.82244 and the Sell zone starts at 36.46732 (low + 3 quarters gives the same). The highest yield of the window is 3 %, equal to the average because the yield is constant. Checked 2026-12-17 for ssg-1.5.0: sales and EPS grow by the same ratio every year, so they are on their trend line: its growth and its value in the latest year are those used above, and no figure changes.",
-    "method_version": "ssg-1.5.0",
+    "provenance": "Hand-computed 2026-06-11 from the g01 paper derivation with one change: forecast low = 11.5 (the option (c) judgment input, passed through verbatim). Range 44.78976 - 11.5 = 33.28976; third 11.0965866666...; bounds by re-adding: 11.5 + third = 22.5965866667, + third = 33.6931733333. U/D = (44.78976 - 18) / (18 - 11.5) = 26.78976 / 6.5 = 4.1215015385 (cross-checked 6.5 x 4.1215015385 = 26.78976000). All other sections are unchanged from g01's paper derivation (the forecast low feeds only section 4). Revised 2026-12-17 for ssg-1.4.0 (Handbook p. 50-52), from the forecast prices above and not from engine output: a quarter of the range is 8.32244, so the Buy zone ends at 19.82244 and the Sell zone starts at 36.46732 (low + 3 quarters gives the same). The highest yield of the window is 3 %, equal to the average because the yield is constant. Checked 2026-12-17 for ssg-1.5.0: sales and EPS grow by the same ratio every year, so they are on their trend line: its growth and its value in the latest year are those used above, and no figure changes. Revised 2026-12-22 for ssg-1.6.0 (owner decision 2026-12-22; Handbook p. 24-25, 56-57; SSG Calculation Reference), re-derived by hand from the inputs and not from engine output: the average yield is the average payout of section 3 divided by the judged average high P/E, 30 / 18 = 1.6666666667 % (3.2774415337 % before); the total return is the unchanged annualised appreciation plus that yield, 20 + 1.6666666667 = 21.6666666667 %. The return on equity divides the EPS by the mean of the book values per share at the end of the year before and at the end of the year: the book value grows by 10 % a year with the EPS, so each year with a year before gives 0.2 x 1.1 / 1.05 = 20.9523809524 % (cross-checked as EPS / ((BV / 1.1 + BV) / 2) = 0.2 x 2.2 / 2.1); the first year 2021 has no year before and leaves the average, which is the latest year's 20.9523809524 % over four years. The trend band is 2 % of the average: the latest ROE equals its average, so the ROE trend is even; the pre-tax margin trend stays down (8 against 10, beyond 2 % of it). No flag, zone or criterion changes.",
+    "method_version": "ssg-1.6.0",
     "fixture_format_version": 1
   },
   "input": {
@@ -113,9 +113,9 @@
     },
     "management": {
       "avg_ptp_pct": "10",
-      "avg_roe_pct": "20",
+      "avg_roe_pct": "20.9523809524",
       "latest_ptp_pct": "8",
-      "latest_roe_pct": "20",
+      "latest_roe_pct": "20.9523809524",
       "ptp_trend": "down",
       "roe_trend": "even"
     },
@@ -146,11 +146,9 @@
     },
     "returns": {
       "present_yield_pct": "2.5",
-      "avg_annual_eps": "1.9664649202",
-      "avg_annual_dividend": "0.58993947606",
-      "avg_yield_pct": "3.2774415337",
+      "avg_yield_pct": "1.6666666667",
       "projected_appreciation_pct": "148.832",
-      "projected_total_annualized_return_pct": "23.2774415337"
+      "projected_total_annualized_return_pct": "21.6666666667"
     },
     "quality_flags": ["ptp_trend_declining"],
     "findings": [],
