@@ -245,7 +245,17 @@ async fn members_record_trades_over_http() {
             json!({ "decimals": 2 }),
         ),
         (
-            json!({ "kind": "sell", "quantity": "20", "date": "2027-03-05" }),
+            json!({ "amount": "916.35" }),
+            (422, "settled_differs"),
+            json!({ "proposed": "915.00" }),
+        ),
+        (
+            json!({ "amount": "10000000000000000000" }),
+            (422, "invalid_amount"),
+            json!({ "decimals": 2 }),
+        ),
+        (
+            json!({ "kind": "sell", "quantity": "20", "date": "2027-03-05", "amount": "1785.00" }),
             (409, "more_than_held"),
             json!({ "on": "2027-03-05", "held": "10" }),
         ),

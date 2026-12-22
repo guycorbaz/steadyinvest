@@ -153,6 +153,8 @@ async fn a_trade_names_a_known_security_and_sound_numbers() {
             &here,
             &CashRequest {
                 quantity: Some("1.123456".into()),
+                // 1.123456 × 90 + 15 = 116.11104: 116.11 to the cent.
+                amount: "116.11".into(),
                 ..good.clone()
             }
         )
@@ -474,11 +476,11 @@ async fn the_cost_in_chf_keeps_the_rate_of_the_purchase() {
     for (id, corrected) in [
         (
             first,
-            trade("buy", usd, USDCO, "2027-03-01", "100", "99", "0", "10000"),
+            trade("buy", usd, USDCO, "2027-03-01", "100", "99", "100", "10000"),
         ),
         (
             typed_entry,
-            trade("buy", usd, USDCO, "2027-03-10", "10", "99", "0", "1000"),
+            trade("buy", usd, USDCO, "2027-03-10", "10", "99", "10", "1000"),
         ),
     ] {
         here.services
@@ -492,6 +494,60 @@ async fn the_cost_in_chf_keeps_the_rate_of_the_purchase() {
         now["entries"][0]["money"]["trade"]["rate"],
         json!({ "rate": "0.85", "session": null, "typed": true })
     );
+    // The preview of a correction shows the rate it keeps: the stored one, or a typed one to type
+    // again; a typed rate cannot replace a stored one, even in a correction (E05-REQ-36).
+    let stored_entry = entry_id(&here, 2).await;
+    let corrected = CashRequest {
+        corrects: Some(stored_entry),
+        ..later.clone()
+    };
+    let preview = trade_preview_json(
+        &here
+            .services
+            .trade_preview(&here.anna, &corrected)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        (preview["rate"].clone(), preview["rate_needed"].clone()),
+        (
+            json!({ "rate": "0.9", "session": "2027-03-01" }),
+            json!(false)
+        )
+    );
+    let typed_now = entry_id(&here, 7).await;
+    let again = CashRequest {
+        corrects: Some(typed_now),
+        ..old.clone()
+    };
+    let preview = trade_preview_json(
+        &here
+            .services
+            .trade_preview(&here.anna, &again)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(preview["rate_needed"], true);
+    let over = CashRequest {
+        rate: Some("0.8".into()),
+        ..later.clone()
+    };
+    assert!(matches!(
+        here.services
+            .correct_entry(&here.anna, Uuid::now_v7(), stored_entry, "rate", &over)
+            .await,
+        Err(Refusal::RateStored { rate, .. }) if rate == "0.9"
+    ));
+    let retyped = CashRequest {
+        rate: Some("0.8".into()),
+        ..old.clone()
+    };
+    here.services
+        .correct_entry(&here.anna, Uuid::now_v7(), typed_now, "rate", &retyped)
+        .await
+        .unwrap();
+    // 9,000 + 900 + 800.
+    assert_eq!(page(&here).await["holdings"][0]["cost_chf"], "10700.00");
     here.db.remove().await;
 }
 
@@ -816,4 +872,113 @@ async fn the_holdings_depend_only_on_the_entries_in_effect() {
     assert_eq!(quantities(&again), quantities(&first));
     here.db.remove().await;
     other.db.remove().await;
+}
+
+/// E05-REQ-33 — in the quote currency, the settled amount is the cost or the proceeds, to the
+/// cent: a settled amount that disagrees with the quantity, the price and the fees is refused with
+/// the amount it should be, and the cost in the quote currency and in CHF tell the same amount.
+#[tokio::test]
+async fn in_the_quote_currency_the_settled_amount_is_the_cost() {
+    let here = ready().await;
+    let chf = account(&here, "UBS CHF", "CHF").await;
+    for typed in ["916.35", "9163.50", "1.00"] {
+        let bad = trade("buy", chf, NESN, "2027-03-02", "10", "90", "15", typed);
+        assert!(
+            matches!(
+                record(&here, &bad).await,
+                Err(Refusal::SettledDiffers { proposed }) if proposed == "915.00"
+            ),
+            "{typed}"
+        );
+    }
+    record(
+        &here,
+        &trade("buy", chf, NESN, "2027-03-02", "10", "90", "15", "915.00"),
+    )
+    .await
+    .unwrap();
+    // A sell: the proceeds are the shares less the fees.
+    let sell = trade("sell", chf, NESN, "2027-03-03", "4", "100", "10", "400");
+    assert!(matches!(
+        record(&here, &sell).await,
+        Err(Refusal::SettledDiffers { proposed }) if proposed == "390.00"
+    ));
+    let sell = CashRequest {
+        amount: "390".into(),
+        ..sell
+    };
+    record(&here, &sell).await.unwrap();
+    // Fees above what the shares bring: nothing to settle.
+    let nothing = trade("sell", chf, NESN, "2027-03-03", "1", "5", "10", "1");
+    assert!(matches!(
+        record(&here, &nothing).await,
+        Err(Refusal::SettledTooSmall)
+    ));
+    let holding = page(&here).await["holdings"][0].clone();
+    assert_eq!(
+        (
+            holding["quantity"].clone(),
+            holding["average"].clone(),
+            holding["cost_chf"].clone()
+        ),
+        (json!("6"), json!("91.50"), json!("549.00"))
+    );
+    here.db.remove().await;
+}
+
+/// E05-REQ-33 — a security whose quote currency changes while shares bought in the former one
+/// are held: a buy in the new one is refused, naming the currency of the holding; a sell takes the
+/// shares in the former one; sold out, the security is bought in the new one.
+#[tokio::test]
+async fn one_holding_keeps_one_quote_currency() {
+    let here = ready().await;
+    dollar_company(&here).await;
+    let chf = account(&here, "UBS CHF", "CHF").await;
+    record(
+        &here,
+        &trade("buy", chf, USDCO, "2027-03-02", "10", "100", "0", "900"),
+    )
+    .await
+    .unwrap();
+    // The provider now quotes it in euros.
+    let mut company = fundamentals("Dollar Company", "EUR", "900");
+    company["General"]["CurrencyCode"] = json!("EUR");
+    company["General"]["Exchange"] = json!("US");
+    here.eodhd.serve(USDCO, company, bars("100"));
+    here.services.look_up(&here.anna, USDCO).await.unwrap();
+    let euro = trade("buy", chf, USDCO, "2027-03-03", "10", "100", "0", "950");
+    let refused = record(&here, &euro).await;
+    assert!(
+        matches!(&refused, Err(Refusal::QuoteCurrencyChanged { currency }) if currency == "USD"),
+        "{refused:?}"
+    );
+    // A sell takes the shares held in dollars: 880 CHF for 1,000 USD, then euros may be bought.
+    let preview = trade_preview_json(
+        &here
+            .services
+            .trade_preview(
+                &here.anna,
+                &trade("sell", chf, USDCO, "2027-03-03", "10", "100", "0", "880"),
+            )
+            .await
+            .unwrap(),
+    );
+    assert_eq!(preview["quote_currency"], "USD");
+    assert_eq!(preview["implied_rate"], "0.8800");
+    record(
+        &here,
+        &trade("sell", chf, USDCO, "2027-03-03", "10", "100", "0", "880"),
+    )
+    .await
+    .unwrap();
+    record(&here, &euro).await.unwrap();
+    let holding = page(&here).await["holdings"][0].clone();
+    assert_eq!(
+        (
+            holding["quote_currency"].clone(),
+            holding["quantity"].clone()
+        ),
+        (json!("EUR"), json!("10"))
+    );
+    here.db.remove().await;
 }

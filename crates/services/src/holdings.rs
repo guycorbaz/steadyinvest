@@ -9,7 +9,8 @@
 //! - buy: `(settled − fees) / (quantity × price)`;
 //! - sell: `(settled + fees) / (quantity × price)`.
 //!
-//! The cost of a buy in Q is `quantity × price + fees / rate`; in CHF, the settled amount at the
+//! The cost of a buy in Q is its settled amount when A is Q, which a check holds to `quantity ×
+//! price + fees` to the cent, else `quantity × price + fees / rate`; in CHF, the settled amount at the
 //! rate to CHF of A kept with the trade (E05-REQ-33, 34). A buy re-averages the cost per share; a
 //! sell leaves it unchanged (Appendix A of the desktop PRD, `core::risk::ledger`).
 
@@ -115,10 +116,16 @@ pub(crate) fn buy_costs(t: &Trade) -> Option<(Decimal, Decimal)> {
         t.settled,
         t.same_currency,
     )?;
-    let cost = t
-        .quantity
-        .checked_mul(t.price)?
-        .checked_add(t.fees.checked_div(rate)?)?;
+    // In the quote currency, the settled amount is the cost, fees included: a check holds it to the
+    // quantity × the price plus the fees, to the cent (E05-REQ-33). In another currency, the shares
+    // at their price and the fees at the rate of the trade.
+    let cost = if t.same_currency {
+        t.settled
+    } else {
+        t.quantity
+            .checked_mul(t.price)?
+            .checked_add(t.fees.checked_div(rate)?)?
+    };
     let cost_chf = t.settled.checked_mul(t.rate_chf)?;
     Some((cost, cost_chf))
 }

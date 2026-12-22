@@ -47,6 +47,7 @@ export class Refusal extends Error {
 			params.date = shortDay(params.date);
 		if (typeof params.session === 'string') params.session = shortDay(params.session);
 		if (typeof params.held === 'string') params.held = amount(params.held);
+		if (typeof params.proposed === 'string') params.proposed = amount(params.proposed);
 		return hasText(id) ? t(id, params) : t('error-internal');
 	}
 }
@@ -1154,6 +1155,8 @@ export type SentEntry = {
 	price?: string;
 	fees?: string;
 	rate?: string;
+	/** The trade preview of a correction: the entry it replaces, whose rate to CHF it keeps. */
+	corrects?: string;
 };
 export type Recorded = { entries: number[]; bank_account: string | null };
 

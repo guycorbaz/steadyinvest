@@ -64,6 +64,8 @@ pub struct CashRequest {
     pub fees: Option<String>,
     /// ... and the rate to CHF that the member typed when none is stored (E05-REQ-36).
     pub rate: Option<String>,
+    /// The trade preview of a correction: the entry it replaces, whose rate to CHF it keeps.
+    pub corrects: Option<Uuid>,
 }
 
 /// A security held, summed over the bank accounts (E05-REQ-38).
@@ -328,7 +330,8 @@ fn checked_price(text: Option<&str>) -> Result<Decimal, Refusal> {
     positive(text.unwrap_or(""), 10).ok_or(Refusal::InvalidPrice)
 }
 
-/// E05-REQ-29 — zero or more, in cents; left empty, none.
+/// E05-REQ-29 — zero or more, in cents, 15 digits at most before the point (`number`); left
+/// empty, none.
 fn checked_fees(text: Option<&str>) -> Result<Decimal, Refusal> {
     let text = text.map(str::trim).unwrap_or("");
     if text.is_empty() {
@@ -354,6 +357,7 @@ fn checked_rate(text: &str) -> Result<Decimal, Refusal> {
 /// The rate to CHF of the entry that a correction replaces, with its day and its bank account.
 #[derive(Debug, Clone, Copy)]
 struct Kept {
+    entry: Uuid,
     account: Uuid,
     date: Date,
     rate: TradeRate,
@@ -645,7 +649,13 @@ impl Services {
         };
         let date = checked_date(&request.date, context.today)?;
         let account = context.account_or_only(request.bank_account)?;
-        let security = self.traded(request.security.as_deref()).await?;
+        let security = self
+            .traded_as(
+                request.security.as_deref(),
+                kind == TradeKind::Buy,
+                kept.map(|k| k.entry),
+            )
+            .await?;
         let quantity = checked_quantity(request.quantity.as_deref())?;
         let price = checked_price(request.price.as_deref())?;
         let fees = checked_fees(request.fees.as_deref())?;
@@ -676,9 +686,23 @@ impl Services {
         if !plausible || (buy && holdings::buy_costs(&probe).is_none()) {
             return Err(Refusal::SettledTooSmall);
         }
+        // In the quote currency, the settled amount is the cost or the proceeds: it must be the
+        // quantity × the price plus or minus the fees, to the cent, so that the cost in the quote
+        // currency and the cost in CHF tell the same amount and a typing error shows (E05-REQ-33).
+        if same {
+            let proposed = holdings::proposed_settled(buy, quantity, price, fees)
+                .filter(|p| *p > Decimal::ZERO)
+                .ok_or(Refusal::SettledTooSmall)?;
+            if proposed != amount {
+                return Err(Refusal::SettledDiffers {
+                    proposed: proposed.to_string(),
+                });
+            }
+        }
+
         let typed = given(request.rate.as_deref());
         // A correction that keeps the day and the bank account keeps the rate to CHF of the entry
-        // it corrects, stored or typed, unless the member types another (E05-REQ-37).
+        // it corrects, stored or typed; a typed one may be typed again (E05-REQ-36, 37).
         let kept = kept.filter(|k| k.account == account.id && k.date == date);
         let rate = if account.currency == CHF {
             if typed.is_some() {
@@ -686,19 +710,19 @@ impl Services {
             }
             None
         } else if let Some(k) = kept {
-            match typed {
-                Some(typed) => {
-                    let typed = checked_rate(typed)?;
-                    if k.rate.session.is_none() || k.rate.rate != typed {
-                        Some(TradeRate {
-                            rate: typed,
-                            session: None,
-                        })
-                    } else {
-                        Some(k.rate)
-                    }
+            // A stored rate stays: a typed one replaces only a typed one (E05-REQ-36).
+            match (k.rate.session, typed) {
+                (Some(session), Some(_)) => {
+                    return Err(Refusal::RateStored {
+                        rate: k.rate.rate.normalize().to_string(),
+                        session: session.to_string(),
+                    });
                 }
-                None => Some(k.rate),
+                (None, Some(typed)) => Some(TradeRate {
+                    rate: checked_rate(typed)?,
+                    session: None,
+                }),
+                (_, None) => Some(k.rate),
             }
         } else {
             match (self.store.rate_on(&account.currency, date).await?, typed) {
@@ -738,6 +762,72 @@ impl Services {
         })
     }
 
+    /// The rate to CHF of a trade that a correction replaces, with its day and its bank account.
+    async fn kept(&self, entry: Uuid) -> Result<Option<Kept>, Refusal> {
+        Ok(self
+            .store
+            .portfolio_entries()
+            .await?
+            .into_iter()
+            .find(|e| e.id == entry)
+            .and_then(|e| {
+                Some(Kept {
+                    entry: e.id,
+                    account: e.account?,
+                    date: e.date?,
+                    rate: e.trade?.rate?,
+                })
+            }))
+    }
+
+    /// E05-REQ-33 — the quote currency of shares of the security still held, when it is not the
+    /// security's quote currency now: its quote currency changed while they were held. The entry
+    /// that a correction replaces does not count.
+    async fn former_quote_currency(
+        &self,
+        security: &TradeSecurity,
+        replaced: Option<Uuid>,
+    ) -> Result<Option<String>, Refusal> {
+        let entries = self.store.portfolio_entries().await?;
+        let reversed: HashSet<Uuid> = entries.iter().filter_map(|e| e.reverses).collect();
+        let mut held: BTreeMap<String, Decimal> = BTreeMap::new();
+        for e in &entries {
+            let Some(t) = e.trade.as_ref() else { continue };
+            if t.security != security.id || reversed.contains(&e.id) || Some(e.id) == replaced {
+                continue;
+            }
+            let q = held.entry(t.quote_currency.clone()).or_default();
+            *q = if e.kind == "buy" {
+                q.saturating_add(t.quantity)
+            } else {
+                q.saturating_sub(t.quantity)
+            };
+        }
+        Ok(held
+            .into_iter()
+            .find(|(c, q)| *c != security.quote_currency && *q > Decimal::ZERO)
+            .map(|(currency, _)| currency))
+    }
+
+    /// The security of a trade, in the quote currency of the shares still held when it changed:
+    /// a sell takes them in it; a buy is refused, since one average cost cannot mix two
+    /// currencies (E05-REQ-33).
+    async fn traded_as(
+        &self,
+        symbol: Option<&str>,
+        buy: bool,
+        replaced: Option<Uuid>,
+    ) -> Result<TradeSecurity, Refusal> {
+        let mut security = self.traded(symbol).await?;
+        if let Some(currency) = self.former_quote_currency(&security, replaced).await? {
+            if buy {
+                return Err(Refusal::QuoteCurrencyChanged { currency });
+            }
+            security.quote_currency = currency;
+        }
+        Ok(security)
+    }
+
     /// E05-REQ-30, 31, 35, 36 — what the trade form shows while the member types: the settled
     /// amount it proposes, the rate the settled amount implies, the stored rate to CHF or the
     /// need to type one. A field not typed yet, or not valid yet, leaves its values out.
@@ -751,7 +841,14 @@ impl Services {
         let mut preview = TradePreview::default();
         let account = context.account_or_only(request.bank_account).ok();
         preview.account_currency = account.map(|a| a.currency.clone());
-        let security = self.traded(request.security.as_deref()).await.ok();
+        let security = self
+            .traded_as(
+                request.security.as_deref(),
+                request.kind != "sell",
+                request.corrects,
+            )
+            .await
+            .ok();
         if let Some(s) = &security {
             preview.quote_currency = Some(s.quote_currency.clone());
             preview.company.clone_from(&s.company);
@@ -773,8 +870,34 @@ impl Services {
         if let (Some(a), Ok(date)) = (account, checked_date(&request.date, context.today))
             && a.currency != CHF
         {
-            preview.rate = self.store.rate_on(&a.currency, date).await?;
-            preview.rate_needed = preview.rate.is_none();
+            // A correction on the same day and bank account keeps the rate of the entry it
+            // replaces: a stored one is shown, a typed one may be typed again.
+            let kept = match request.corrects {
+                Some(entry) => self.kept(entry).await?,
+                None => None,
+            }
+            .filter(|k| k.account == a.id && k.date == date);
+            match kept {
+                Some(Kept {
+                    rate:
+                        TradeRate {
+                            rate,
+                            session: Some(session),
+                        },
+                    ..
+                }) => {
+                    preview.rate = Some(StoredRate {
+                        currency: a.currency.clone(),
+                        session,
+                        rate,
+                    });
+                }
+                Some(_) => preview.rate_needed = true,
+                None => {
+                    preview.rate = self.store.rate_on(&a.currency, date).await?;
+                    preview.rate_needed = preview.rate.is_none();
+                }
+            }
         }
         Ok(preview)
     }
@@ -956,19 +1079,7 @@ impl Services {
         };
         let reason = checked_reason(reason)?;
         let context = self.context().await?;
-        let kept = self
-            .store
-            .portfolio_entries()
-            .await?
-            .into_iter()
-            .find(|e| e.id == entry)
-            .and_then(|e| {
-                Some(Kept {
-                    account: e.account?,
-                    date: e.date?,
-                    rate: e.trade?.rate?,
-                })
-            });
+        let kept = self.kept(entry).await?;
         let replacement = self.checked_entry(&context, request, kept).await?;
         let command = PortfolioCommand::Correct {
             entry,
@@ -1225,6 +1336,25 @@ mod tests {
         for bad in ["0", "-5", "10.005", "", "1e3", "abc", "0.00"] {
             assert!(
                 matches!(checked_amount(bad), Err(Refusal::InvalidAmount { .. })),
+                "{bad}"
+            );
+        }
+    }
+
+    /// An amount or fees beyond 15 digits before the point are refused before `numeric(20, 2)`
+    /// would refuse them: a refusal, never an error of the database.
+    #[test]
+    fn amounts_and_fees_have_15_digits_at_most() {
+        let most = "999999999999999.99";
+        assert_eq!(checked_amount(most).unwrap().to_string(), most);
+        assert_eq!(checked_fees(Some(most)).unwrap().to_string(), most);
+        for bad in ["1000000000000000", "10000000000000000000", "1e19"] {
+            assert!(
+                matches!(checked_amount(bad), Err(Refusal::InvalidAmount { .. })),
+                "{bad}"
+            );
+            assert!(
+                matches!(checked_fees(Some(bad)), Err(Refusal::InvalidFees { .. })),
                 "{bad}"
             );
         }

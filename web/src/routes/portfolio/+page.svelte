@@ -144,9 +144,9 @@
 			entry.quantity = exact(quantity);
 			entry.price = exact(price);
 			entry.fees = exact(fees);
-			// The typed rate goes only where no stored rate applies; without an answer of the server
-			// yet, a correction sends the rate it was prefilled with, which the server checks.
-			const needed = untrack(() => (preview ? preview.rate_needed : open?.mode === 'correct'));
+			// The typed rate goes only where the server said that no stored rate applies; before its
+			// answer, none goes, and a correction keeps the rate of the entry it replaces.
+			const needed = untrack(() => preview?.rate_needed ?? false);
 			if (needed && rateTyped.trim() !== '') entry.rate = exact(rateTyped);
 		} else if (k === 'transfer') {
 			entry.bank_account = account;
@@ -166,6 +166,7 @@
 	$effect(() => {
 		if (!open || !isTrade(kind)) return;
 		const sent = entryOfForm(kind);
+		if (open.mode === 'correct') sent.corrects = open.entry.id;
 		const question = ++asked;
 		const timer = setTimeout(async () => {
 			let seen: server.TradePreview | null = null;

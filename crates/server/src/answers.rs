@@ -193,6 +193,13 @@ impl From<Refusal> for Answer {
             Refusal::RateStored { rate, session } => Self::new(StatusCode::CONFLICT, "rate_stored")
                 .with(json!({ "rate": rate, "session": session })),
             Refusal::SettledTooSmall => bad("settled_too_small"),
+            Refusal::SettledDiffers { proposed } => {
+                bad("settled_differs").with(json!({ "proposed": proposed }))
+            }
+            Refusal::QuoteCurrencyChanged { currency } => {
+                Self::new(StatusCode::CONFLICT, "quote_currency_changed")
+                    .with(json!({ "currency": currency }))
+            }
             Refusal::MoreThanHeld { on, held } => Self::new(StatusCode::CONFLICT, "more_than_held")
                 .with(json!({ "on": on, "held": held })),
             Refusal::CommandKeyUsed => Self::new(StatusCode::CONFLICT, "command_key_used"),

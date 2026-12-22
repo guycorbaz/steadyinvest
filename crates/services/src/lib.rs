@@ -324,6 +324,14 @@ pub enum Refusal {
     /// The settled amount leaves nothing for the shares once the fees are taken.
     #[error("the settled amount leaves nothing for the shares")]
     SettledTooSmall,
+    /// E05-REQ-33 — in the quote currency, the settled amount is the quantity × the price plus the
+    /// fees (minus them when shares are sold), to the cent: the amount that it should be.
+    #[error("the settled amount differs from the shares and the fees")]
+    SettledDiffers { proposed: String },
+    /// E05-REQ-33 — a security whose quote currency changed while shares bought in the former one
+    /// are still held: one average cost cannot mix two currencies.
+    #[error("the holding is in another quote currency")]
+    QuoteCurrencyChanged { currency: String },
     /// E05-REQ-32 — a security's quantity in a bank account would fall below zero: the day, and
     /// what the account held on that day before its sells.
     #[error("more than held")]

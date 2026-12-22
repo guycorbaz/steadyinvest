@@ -34,7 +34,8 @@ the open splits without reading an entry.
 - Rate of the trade (A per 1 Q): 1 when the bank account holds the quote currency; otherwise
   `(settled − fees) / (quantity × price)` for a buy, `(settled + fees) / (quantity × price)` for a
   sell. None (refused, `settled_too_small`) when the settled amount leaves nothing for the shares.
-- Cost of a buy in Q: `quantity × price + fees / rate`; in CHF: `settled × rate_chf` (1 in CHF).
+- Cost of a buy in Q: its settled amount when A is Q (held to `quantity × price + fees` to the cent, else
+  `settled_differs`); otherwise `quantity × price + fees / rate`; in CHF: `settled × rate_chf` (1 in CHF).
 - A buy re-averages the cost per share in Q and in CHF; a sell leaves both unchanged.
 - The entries of one day: buys first, then by number; the quantity check reads the end of each day.
 - Displayed: cost in CHF to the cent, average cost to 4 decimals (at least 2), implied rate to 4,
@@ -49,7 +50,10 @@ the open splits without reading an entry.
 - Empty fees are zero.
 - A sold-out security leaves the runs at once (it is no longer held).
 - A correction that keeps the day and the bank account keeps the rate to CHF of the entry it
-  corrects, stored or typed, unless the member types another (E05-REQ-37).
+  corrects: a stored one stays (a typed one is refused, `rate_stored`), a typed one may be typed
+  again (E05-REQ-36, 37); its preview shows the kept rate.
+- A buy is refused (`quote_currency_changed`) while shares bought in a former quote currency of the
+  security are held; a sell takes them in their currency.
 - A settled amount that implies a rate of the trade beyond 1:1,000,000 either way, or a trade worth
   more than 15 digits in its quote currency, is refused (`settled_too_small`): a typing error.
 - A security stored with a hundredths quote currency (GBX) trades in its main currency (GBP).
