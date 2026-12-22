@@ -90,7 +90,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 ### The holdings the group already has
 
 - **E05-REQ-42 — Opening holding:** WHEN a member with the studies level records an opening holding with a security, a bank account, a date, a quantity, its total cost in the quote currency and its total cost in CHF, the server shall add the holding without changing the account's cash.
-- **E05-REQ-43 — Opening cash:** WHEN a member with the studies level records opening cash with a bank account, a date, an amount and, optionally, a contributor, the server shall add it to the account's cash.
+- **E05-REQ-43 — Opening cash:** WHEN a member with the studies level records opening cash with a bank account, a date, an amount and its contributor, the server shall add it to the account's cash; the contributor follows the rules of a deposit (E05-REQ-09, 10), and cash paid in by several members is recorded as one opening entry per contributor.
 - **E05-REQ-44 — Opening marked:** The entries list shall mark an opening holding and opening cash as "opening balance".
 - **E05-REQ-45 — Opening fields:** IF an opening holding's quantity or one of its costs is not positive, THEN the server shall refuse it.
 
@@ -208,9 +208,9 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - Decision: 2026-12-22, planner: no new nightly phase in this epic. A stop level, a market value and a weight are results computed on reading from stored entries, closes, rates and splits (AD-10, AD-12 "results are reproducible"), so missed days need no replay. Epic 6 adds the "stops" and "valuation" phases when it records alert events.
 - Decision: 2026-12-22, planner: a buy, sell or dividend names a security already known with a quote currency (fetched, followed or studied); to trade a new one, a member first follows it on the watchlist. A held security then joins the runs (E05-REQ-40), which epic 4 left to this epic.
 - Decision: 2026-12-22, planner: quantities are kept by bank account and security, so a sale from one bank cannot use shares held in another (E05-REQ-32); the holdings list sums them, with one average cost per security.
-- Decision: 2026-12-22, planner, owner to confirm (Q12): weights include cash in the whole (r1-finance P2). Unrealised gain is shown in CHF and in the quote currency, so the currency effect of worked example C is visible without a split of the gain.
-- Decision: 2026-12-22, planner, owner to confirm: a reason is required for every correction and cancellation, not only for another member's entry (r2-finance asked it only then): one rule is simpler to explain.
-- Decision: 2026-12-22, planner, owner to confirm: the studies level creates and renames bank accounts, as it records trades (permission `RecordTrades`, owner 2026-12-16); read-only members read the whole portfolio, amounts included; e-mails still carry none (INV-12).
+- Decision: 2026-12-22, planner, owner accepted 2026-12-22 (Q12): weights include cash in the whole (r1-finance P2). Unrealised gain is shown in CHF and in the quote currency, so the currency effect of worked example C is visible without a split of the gain.
+- Decision: 2026-12-22, planner, owner accepted 2026-12-22: a reason is required for every correction and cancellation, not only for another member's entry (r2-finance asked it only then): one rule is simpler to explain.
+- Decision: 2026-12-22, planner, owner accepted 2026-12-22: the studies level creates and renames bank accounts, as it records trades (permission `RecordTrades`, owner 2026-12-16); read-only members read the whole portfolio, amounts included; e-mails still carry none (INV-12).
 - Decision: 2026-12-22, planner, after the independent check of the slicing: E05-REQ-90 to 92 were added (numbers are never reused, so they follow E05-REQ-89): a bank account without a rate in S1, the rates of held securities' currencies, and a waiting split of a security that only the portfolio holds, which no screen could decide (`open_splits` and `currencies_of_securities` take only followed or studied securities). E05-REQ-41 moved from S2 to S1, so that S1 ships alone with a bank account in another currency.
 - Decision: 2026-12-22, planner: the 20 % concentration mark and e-mail belong to epic 6 (a warning); this epic shows the weights.
 - Source conflict: the desktop decision of 2026-09-22 (memory « dossier, not journal ») says « portefeuille » is one bank's register and allowed several portfolios. The web initiative keeps one portfolio per installation, with bank accounts inside it (r2-finance, answer 2; screens, section 3 "cash per bank label"). The desktop wording does not carry over; the French wording is owner question Q10.
@@ -221,6 +221,8 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - Risk (medium): rates are stored only from the first run that read them; a trade dated before needs a typed rate (E05-REQ-36).
 
 ### Owner questions, with the planner's recommended default
+
+Owner decision, 2026-12-22: Guy accepted every recommended default below (« ok pour tes recommandations »), with one change to Q7: opening cash always names its contributor, one entry per contributor (E05-REQ-43), so that the capital already held can be divided into members' shares. Q11: ticker changes, spin-offs and mergers stay out of 1.0. Q5: contributors are member accounts.
 
 Each default is what the stories build unless the owner answers otherwise; none is an owner decision yet.
 
