@@ -7,7 +7,7 @@ use common::eodhd::{Here, bars, fundamentals, here};
 use serde_json::{Map, Value, json};
 use steadyinvest_services::{
     AccessLevel, AgentCall, AgentFunction, AgentReading, Caller, Clock, OPEN_PROPOSALS_MAX,
-    ProposalDecision, Refusal,
+    ProposalDecision, Refusal, StudyRequest,
 };
 use uuid::Uuid;
 
@@ -302,6 +302,17 @@ async fn members_decide_and_the_agent_reads_what_they_decided() {
     );
     assert!(line.study.is_none() && line.price.is_none());
     assert!(here.services.studies(&here.anna).await.unwrap().is_empty());
+    // E03-REQ-202 — no fetch described it yet: the creation from its row has nothing to build
+    // on, and asks EODHD nothing.
+    let from_row = StudyRequest {
+        ticker: "NEWCO.US".to_string(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        here.services.create_study(&ben, &from_row).await,
+        Err(Refusal::UnknownSecurity)
+    ));
+    assert_eq!(here.eodhd.seen().len(), before);
     assert!(
         here.services
             .facts(&here.anna, "NEWCO.US")

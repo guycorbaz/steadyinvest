@@ -252,6 +252,71 @@ test('E07-REQ-56, 60, 61 — a member rejects one, accepts another, and each nam
 	expect([line.state, line.decided_by]).toEqual(['accepted', 'Anna']);
 });
 
+// E03-REQ-201, 202, 203 — the accepted symbol is on the watchlist before any fetch described it:
+// « Create the study » is shown inactive with its reason, and "Update" stays offered. The stand-in
+// does not know it, so after 7 updates in a row the reason becomes the day since when EODHD has not
+// known it. A read-only member has no such button.
+test('E03-REQ-201, 202, 203 — a row never fetched, then unknown to EODHD, offers no study', async () => {
+	test.setTimeout(300_000);
+	await speak(anna, 'en');
+	await anna.goto('/watchlist');
+	const row = anna.locator('tbody').filter({ hasText: ACCEPTED });
+	const create = row.getByRole('button', { name: `Create the study of ${ACCEPTED}` });
+	await expect(create).toHaveAttribute('aria-disabled', 'true');
+	await expect(create).toHaveAccessibleDescription(
+		"No data yet: update the row or wait for the night's update."
+	);
+	const update = row.getByRole('button', { name: `Update ${ACCEPTED}` });
+	await expect(update).not.toHaveAttribute('aria-disabled');
+	// Inactive, a click sends nothing.
+	let sent = 0;
+	const counted = (r: Request) => {
+		if (r.method() === 'POST' && new URL(r.url()).pathname === '/app/studies') sent += 1;
+	};
+	anna.on('request', counted);
+	await create.click({ force: true });
+	await expect(anna.getByRole('heading', { level: 1 })).toHaveText('Watchlist');
+	expect(sent).toBe(0);
+	anna.off('request', counted);
+	await expectSoundPage(anna);
+
+	await jade.goto('/watchlist');
+	await expect(jade.getByRole('rowheader', { name: new RegExp(ACCEPTED) })).toBeVisible();
+	await expect(jade.getByRole('button', { name: /^(Create the study|Créer l'étude)/ })).toHaveCount(0);
+
+	// Each update asks for its fundamentals again: room in the day's budget for them, and the
+	// budget of 500 back afterwards for the later tests.
+	const budget = (daily_calls: number) =>
+		anna.request.put('/app/provider/budget', { headers: origin(), data: { daily_calls } });
+	expect((await budget(2000)).ok()).toBe(true);
+	const notFound = row.locator('[data-not-found]');
+	try {
+		for (let run = 0; run < 8 && (await notFound.count()) === 0; run++) {
+			const answered = anna.waitForResponse((r) => r.url().includes('/securities/update'));
+			await update.click();
+			expect((await answered).status()).toBe(200);
+			await expect(update).not.toHaveAttribute('aria-disabled', 'true');
+		}
+	} finally {
+		await budget(500);
+	}
+	await expect(notFound).toBeVisible();
+	const since = /\d\d\.\d\d\.\d{4}/.exec((await notFound.textContent()) ?? '')?.[0];
+	expect(since).toBeTruthy();
+	// The reason is read by keyboard: the button keeps the focus and names it.
+	await create.focus();
+	await expect(create).toBeFocused();
+	await expect(create).toHaveAccessibleDescription(
+		`EODHD has not known this symbol since ${since}: no study possible.`
+	);
+	await speak(anna, 'fr');
+	await anna.goto('/watchlist');
+	await expect(
+		row.getByRole('button', { name: `Créer l'étude de ${ACCEPTED}` })
+	).toHaveAccessibleDescription(`EODHD ne connaît pas ce symbole depuis le ${since} : pas d'étude possible.`);
+	await expectSoundPage(anna);
+});
+
 test('a decision taken elsewhere first is named, and a revoked key keeps its proposals', async () => {
 	// The page still shows it open; another window decides first: the page says who.
 	const again = await propose(ACCEPTED);

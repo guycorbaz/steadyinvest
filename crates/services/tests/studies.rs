@@ -104,6 +104,49 @@ async fn a_study_from_a_fetch_uses_its_facts_and_opens_once() {
     here.db.remove().await;
 }
 
+/// E03-REQ-200, 204 — « Créer l'étude » on a watchlist row: the study comes from the facts that the
+/// fetch stored, with no request to EODHD, and the row then links to it; a second member's click
+/// a moment later opens the same study and says that it existed.
+#[tokio::test]
+async fn a_study_from_a_watchlist_row_asks_the_provider_nothing() {
+    let here = here().await.with_key().await;
+    let ben = here.member("Ben", AccessLevel::Studies).await;
+    here.services.look_up(&ben, "NESN.SW").await.unwrap();
+    here.services.follow(&ben, "NESN.SW").await.unwrap();
+    let row = |lines: &[steadyinvest_store::WatchLine]| {
+        lines
+            .iter()
+            .find(|l| l.symbol == "NESN.SW")
+            .cloned()
+            .unwrap()
+    };
+    let before = row(&here.services.watchlist(&ben).await.unwrap());
+    assert!(before.profile.is_some() && before.study.is_none());
+    let requests = here.eodhd.seen().len();
+
+    let opened = here
+        .services
+        .create_study(&ben, &from_fetch(&before.symbol))
+        .await
+        .unwrap();
+    assert!(!opened.existed);
+    assert_eq!(here.eodhd.seen().len(), requests, "no request to EODHD");
+    let view = here.services.study(&ben, opened.id).await.unwrap();
+    assert!(!view.stored.used.is_empty(), "built from the stored facts");
+    let after = row(&here.services.watchlist(&ben).await.unwrap());
+    assert_eq!(after.study, Some(opened.id));
+
+    let again = here
+        .services
+        .create_study(&here.anna, &from_fetch("NESN.SW"))
+        .await
+        .unwrap();
+    assert_eq!((again.id, again.existed), (opened.id, true));
+    assert_eq!(here.eodhd.seen().len(), requests);
+    assert_eq!(here.services.studies(&ben).await.unwrap().len(), 1);
+    here.db.remove().await;
+}
+
 /// E03-REQ-18 — a fetch without dividends still makes a study; each missing cell is marked.
 #[tokio::test]
 async fn a_partial_fetch_marks_the_missing_cells() {

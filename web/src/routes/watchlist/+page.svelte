@@ -1,8 +1,10 @@
 <!-- E03-REQ-05, 07, 11 to 14 — fetch a company, follow it, and the securities followed.
      E04-REQ-102, 103, 106 — update one security, or the selection of an administrator.
      E04-REQ-117, 118 — the run of a selection or of all that this page started, followed to its end.
-     E04-REQ-42, 49, 51 — a stale price, a failed last update and a ticker not found, in text. -->
+     E04-REQ-42, 49, 51 — a stale price, a failed last update and a ticker not found, in text.
+     E03-REQ-200 to 204 — « Créer l'étude » on a row without a study, from its stored facts. -->
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
@@ -56,6 +58,21 @@
 			: null;
 	const lineReason = (symbol: string) => goingReason(symbol);
 	const refusedAt = (at: string) => (updateRefusal?.at === at ? updateRefusal.refusal : null);
+	/** The symbol whose study is being created: one at a time. */
+	let creating = $state<string | null>(null);
+	/**
+	 * Why « Créer l'étude » cannot act on a row: EODHD does not know its symbol (E03-REQ-201), or
+	 * no fetch described it yet, as for a candidate accepted before the night's run (E03-REQ-202);
+	 * else while another creation waits for its answer.
+	 */
+	const createReason = (line: server.WatchedSecurity) =>
+		line.not_found_since
+			? t('watchlist-create-study-not-found', { date: shortDay(line.not_found_since) })
+			: line.company === null
+				? t('watchlist-create-study-no-data')
+				: creating !== null && creating !== line.symbol
+					? t('button-reason-wait')
+					: null;
 
 	async function read() {
 		const read = await server.readWatchlist();
@@ -114,6 +131,24 @@
 		});
 		if (refused) updateRefusal = { at: symbol, refusal: refused };
 		updating = null;
+	}
+
+	/**
+	 * « Créer l'étude » on a row: the study from the stored facts of its security, which asks
+	 * EODHD nothing, then its page; a study that another member created meanwhile opens, and its
+	 * page says that it existed (E03-REQ-200, 204). A refusal is said under the row.
+	 */
+	async function createStudy(symbol: string) {
+		if (creating) return;
+		creating = symbol;
+		done = null;
+		updateRefusal = null;
+		const refused = await session.attempt(async () => {
+			const { id, existed } = await server.createStudy({ ticker: symbol });
+			await goto(`/studies/${id}`, { state: existed ? { existed } : {} });
+		});
+		if (refused) updateRefusal = { at: symbol, refusal: refused };
+		creating = null;
 	}
 
 	/** Only the lines still listed: a security removed meanwhile is not sent. */
@@ -439,6 +474,19 @@
 							{#if changes}
 								<td class="px-3 py-2">
 									<div class="flex flex-wrap items-center justify-end gap-2">
+										<!-- Not on a phone, like every entry of this page: the cards above have
+										     no such button (E03-REQ-203). -->
+										{#if !line.study}
+											<Button
+												class="{button} whitespace-nowrap"
+												label={t('watchlist-create-study')}
+												ariaLabel={t('watchlist-create-study-of', { symbol: line.symbol })}
+												working={creating === line.symbol}
+												workingLabel={t('watchlist-creating-study')}
+												reason={createReason(line)}
+												onclick={() => createStudy(line.symbol)}
+											/>
+										{/if}
 										<Button
 											class="{button} whitespace-nowrap"
 											label={t('watchlist-update')}
