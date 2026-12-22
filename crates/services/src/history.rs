@@ -76,7 +76,7 @@ pub struct Rate {
     pub cumulative: Decimal,
     /// A rate a year, over more than one year only.
     pub annualised: Option<Decimal>,
-    /// The periods left out: `no_value` when their starting value is zero or below, `provisional`
+    /// The periods left out: `no_value` when their divisor is zero or below, `provisional`
     /// when a point of theirs waits for a split (INV-6: never a fall), `left_out` when a point of
     /// theirs leaves an amount out of its value or its contributions.
     pub skipped: Vec<Skipped>,
@@ -277,7 +277,8 @@ pub(crate) fn history(
         from_start.push(point(first));
     }
     from_start.extend(points.iter().cloned());
-    let since_start = rate_over(&from_start, true);
+    let weighed = flows(&all);
+    let since_start = rate_over(&from_start, &weighed, true);
     let mut rate_causes: Vec<Incomplete> = Vec::new();
     for c in from_start.iter().flat_map(|p| &p.causes) {
         if !rate_causes.contains(c) {
@@ -292,7 +293,7 @@ pub(crate) fn history(
         .and_then(|start| {
             let end = from_start.partition_point(|p| p.date <= start);
             end.checked_sub(1)
-                .and_then(|from| rate_over(&from_start[from..], false))
+                .and_then(|from| rate_over(&from_start[from..], &weighed, false))
         });
     let gain = gain_now(
         standing, accounts, market, &all, first, today, totals, incomplete, holdings,
@@ -381,13 +382,61 @@ pub(crate) struct Period {
     pub rate: Result<Decimal, &'static str>,
 }
 
-/// PURE (E05-REQ-103): for each period between two consecutive points, r = (V_end − C) ÷ V_start −
-/// 1, where C is the net contributions dated in the period, counted at its end. None when V_start
-/// is zero or below (`no_value`), or out of range; none either when a point of the period waits
-/// for a split (`provisional`): its value leaves the holding out, and the rate shows no fall that
-/// the split did not make (INV-6); nor when a point leaves an amount out (`left_out`): a holding
-/// first priced, or a deposit without a rate, would read as a gain or a loss that is none.
-pub(crate) fn periods(points: &[Point]) -> Vec<Period> {
+/// A dated net contribution in CHF, signed: a deposit, opening cash or an opening holding adds, a
+/// withdrawal takes off (E05-REQ-95).
+pub(crate) type Flow = (Date, Decimal);
+
+/// PURE: the contributions that a rate weighs: those converted to CHF (one without a rate makes its
+/// points leave an amount out, and their periods are skipped).
+pub(crate) fn flows(all: &[Contribution]) -> Vec<Flow> {
+    all.iter()
+        .filter_map(|(date, c)| c.as_ref().ok().map(|a| (*date, *a)))
+        .collect()
+}
+
+/// PURE: the days from `from` to `to`.
+fn days_between(from: Date, to: Date) -> Option<i64> {
+    Some(i64::from(from.until(to).ok()?.get_days()))
+}
+
+/// PURE (E05-REQ-103, lead decision 2026-12-22: Modified Dietz per weekly period, chained): the rate
+/// of one period from `start` to `end`, r = (V_end − V_start − C) ÷ (V_start + Σ wᵢ·Cᵢ), where the
+/// Cᵢ are the flows dated after the start and on or before the end, C their sum, and wᵢ the days
+/// from a flow's date to the end divided by the days of the period: a flow on the last day weighs
+/// nothing, one on the day after the start almost all. `None` when the denominator is zero or below,
+/// or out of range.
+fn dietz(start: &Point, end: &Point, flows: &[Flow]) -> Option<Decimal> {
+    let span = Decimal::from(days_between(start.date, end.date)?);
+    if span <= Decimal::ZERO {
+        return None;
+    }
+    let mut sum = Decimal::ZERO;
+    let mut weighted = Decimal::ZERO;
+    for (date, amount) in flows
+        .iter()
+        .filter(|(d, _)| *d > start.date && *d <= end.date)
+    {
+        sum = sum.checked_add(*amount)?;
+        let left = Decimal::from(days_between(*date, end.date)?);
+        weighted = weighted.checked_add(amount.checked_mul(left)?.checked_div(span)?)?;
+    }
+    let denominator = start.value_chf.checked_add(weighted)?;
+    if denominator <= Decimal::ZERO {
+        return None;
+    }
+    end.value_chf
+        .checked_sub(start.value_chf)?
+        .checked_sub(sum)?
+        .checked_div(denominator)
+}
+
+/// PURE (E05-REQ-103): the rate of each period between two consecutive points, by Modified Dietz
+/// (`dietz`). None when its denominator is zero or below (`no_value`), or out of range; none either
+/// when a point of the period waits for a split (`provisional`): its value leaves the holding out,
+/// and the rate shows no fall that the split did not make (INV-6); nor when a point leaves an amount
+/// out (`left_out`): a holding first priced, or a deposit without a rate, would read as a gain or a
+/// loss that is none.
+pub(crate) fn periods(points: &[Point], flows: &[Flow]) -> Vec<Period> {
     points
         .windows(2)
         .map(|w| {
@@ -396,17 +445,8 @@ pub(crate) fn periods(points: &[Point]) -> Vec<Period> {
                 Err("provisional")
             } else if start.leaves_out() || end.leaves_out() {
                 Err("left_out")
-            } else if start.value_chf <= Decimal::ZERO {
-                Err("no_value")
             } else {
-                (|| {
-                    let flow = end.contributions_chf.checked_sub(start.contributions_chf)?;
-                    end.value_chf
-                        .checked_sub(flow)?
-                        .checked_div(start.value_chf)?
-                        .checked_sub(Decimal::ONE)
-                })()
-                .ok_or("no_value")
+                dietz(start, end, flows).ok_or("no_value")
             };
             Period {
                 from: start.date,
@@ -426,12 +466,13 @@ fn percent(fraction: Decimal) -> Option<Decimal> {
     Some(p)
 }
 
-/// PURE (E05-REQ-103): the time-weighted return over `points`, the periods chained as Π(1 + r) − 1;
+/// PURE (E05-REQ-103): the time-weighted return over `points`, the Modified Dietz rates of the
+/// periods chained as Π(1 + r) − 1;
 /// a rate a year as well over more than one year (`annualise`), from the exact number of days from
 /// the first period that counts to the last. None with fewer than two points or without a period
 /// that counts.
-pub(crate) fn rate_over(points: &[Point], annualise: bool) -> Option<Rate> {
-    let periods = periods(points);
+pub(crate) fn rate_over(points: &[Point], flows: &[Flow], annualise: bool) -> Option<Rate> {
+    let periods = periods(points, flows);
     let mut growth = Decimal::ONE;
     let mut span: Option<(Date, Date)> = None;
     let mut skipped = Vec::new();
@@ -575,9 +616,13 @@ mod tests {
         );
     }
 
-    /// E05-REQ-103 — 10,000 → 11,000 with no flow, then → 16,500 with a deposit of 5,000 in the
-    /// second period: +10.00 % and +4.55 % (11,500 ÷ 11,000 − 1), chained +15.00 %; under one year,
-    /// the cumulative rate only.
+    fn flow(date: &str, amount: &str) -> Flow {
+        (day(date), dec(amount))
+    }
+
+    /// E05-REQ-103 — 10,000 → 11,000 with no flow, then → 16,500 with a deposit of 5,000 dated on
+    /// the second period's last day (weight 0): +10.00 % and +4.55 % ((16,500 − 11,000 − 5,000) ÷
+    /// 11,000), chained +15.00 %; under one year, the cumulative rate only.
     #[test]
     fn the_worked_time_weighted_return() {
         let points = [
@@ -585,16 +630,53 @@ mod tests {
             point("2026-01-09", "11000", "10000"),
             point("2026-01-16", "16500", "15000"),
         ];
-        let periods = periods(&points);
-        let rates: Vec<String> = periods
+        let flows = [flow("2026-01-02", "10000"), flow("2026-01-16", "5000")];
+        let rates: Vec<String> = periods(&points, &flows)
             .iter()
             .map(|p| percent(p.rate.unwrap()).unwrap().to_string())
             .collect();
         assert_eq!(rates, ["10.00", "4.55"]);
-        let rate = rate_over(&points, true).unwrap();
+        let rate = rate_over(&points, &flows, true).unwrap();
         assert_eq!(rate.cumulative.to_string(), "15.00");
         assert_eq!(rate.annualised, None);
         assert!(rate.skipped.is_empty() && rate.causes.is_empty());
+    }
+
+    /// Modified Dietz — 10,000 on Friday 02.01, a deposit of 5,000 on Monday 05.01 (4 of the 7 days
+    /// left: weight 4/7), 15,400 on 09.01: (15,400 − 10,000 − 5,000) ÷ (10,000 + 5,000 × 4/7) =
+    /// 400 ÷ 12,857.14 = +3.11 %. A deposit on the period's first day after the start weighs 6/7.
+    #[test]
+    fn a_deposit_within_a_period_weighs_by_its_days() {
+        let points = [
+            point("2026-01-02", "10000", "10000"),
+            point("2026-01-09", "15400", "15000"),
+        ];
+        let rate = rate_over(&points, &[flow("2026-01-05", "5000")], true).unwrap();
+        assert_eq!(rate.cumulative.to_string(), "3.11");
+        // 400 ÷ (10,000 + 5,000 × 6/7) = 400 ÷ 14,285.71 = +2.80 %.
+        let rate = rate_over(&points, &[flow("2026-01-03", "5000")], true).unwrap();
+        assert_eq!(rate.cumulative.to_string(), "2.80");
+    }
+
+    /// Modified Dietz — 1 CHF left, then 10,000 paid in on Monday 05.01, worth 10,101 on Friday:
+    /// (10,101 − 1 − 10,000) ÷ (1 + 10,000 × 4/7) = 100 ÷ 5,715.29 = +1.75 %, not +10,000 %. A
+    /// withdrawal larger than the weighted value leaves no denominator: skipped and named.
+    #[test]
+    fn a_tiny_start_before_a_deposit_gives_a_sane_rate() {
+        let points = [
+            point("2026-01-02", "1", "1"),
+            point("2026-01-09", "10101", "10001"),
+        ];
+        let rate = rate_over(&points, &[flow("2026-01-05", "10000")], true).unwrap();
+        assert_eq!(rate.cumulative.to_string(), "1.75");
+        let points = [
+            point("2026-01-02", "100", "100"),
+            point("2026-01-09", "0", "-900"),
+        ];
+        assert_eq!(
+            rate_over(&points, &[flow("2026-01-03", "-1000")], true),
+            None
+        );
     }
 
     /// E05-REQ-103 — over 400 days of points a rate a year is given beside the cumulative one, over
@@ -607,11 +689,12 @@ mod tests {
             point("2025-01-08", "10000", "10000"),
             point("2026-02-05", "12100", "10000"),
         ];
+        let flows = [flow("2025-01-08", "10000")];
         points[2].causes.push(Incomplete::StalePrice {
             symbol: "NESN.SW".into(),
             session: day("2026-01-23"),
         });
-        let rate = rate_over(&points, true).unwrap();
+        let rate = rate_over(&points, &flows, true).unwrap();
         assert_eq!(rate.cumulative.to_string(), "21.00");
         assert_eq!(
             rate.skipped,
@@ -631,10 +714,10 @@ mod tests {
             point("2025-01-01", "100", "0"),
             point("2026-01-01", "110", "0"),
         ];
-        assert_eq!(rate_over(&year, true).unwrap().annualised, None);
+        assert_eq!(rate_over(&year, &[], true).unwrap().annualised, None);
         // Only a period from zero: no rate.
-        assert_eq!(rate_over(&points[..2], true), None);
-        assert_eq!(rate_over(&points[..1], true), None);
+        assert_eq!(rate_over(&points[..2], &flows, true), None);
+        assert_eq!(rate_over(&points[..1], &flows, true), None);
     }
 
     /// INV-6 — a point that waits for a split leaves the holding out of its value: the periods
@@ -650,7 +733,7 @@ mod tests {
             symbol: "NESN.SW".into(),
             why: "split_waiting",
         });
-        let rate = rate_over(&points, true).unwrap();
+        let rate = rate_over(&points, &[], true).unwrap();
         assert_eq!(rate.cumulative.to_string(), "10.00");
         assert_eq!(rate.to, day("2026-01-30"));
         assert_eq!(
@@ -789,17 +872,17 @@ mod tests {
                 symbol: "XYZ.SW".into(),
             });
         }
-        assert_eq!(rate_over(&points, true), None);
+        assert_eq!(rate_over(&points, &[], true), None);
         let year = [
             point("2025-01-01", "100", "0"),
             point("2026-01-08", "110", "0"),
         ];
-        assert!(rate_over(&year, true).unwrap().annualised.is_some());
-        assert_eq!(rate_over(&year, false).unwrap().annualised, None);
+        assert!(rate_over(&year, &[], true).unwrap().annualised.is_some());
+        assert_eq!(rate_over(&year, &[], false).unwrap().annualised, None);
     }
 
-    /// A withdrawal counts at the end of its period too: 10,000 → 9,500 after paying out 1,000 is
-    /// +5.00 %.
+    /// A withdrawal on the period's last day weighs nothing: 10,000 → 9,500 after paying out 1,000
+    /// is (9,500 − 10,000 + 1,000) ÷ 10,000 = +5.00 %.
     #[test]
     fn a_withdrawal_is_a_negative_flow() {
         let points = [
@@ -807,7 +890,10 @@ mod tests {
             point("2026-01-09", "9500", "9000"),
         ];
         assert_eq!(
-            rate_over(&points, true).unwrap().cumulative.to_string(),
+            rate_over(&points, &[flow("2026-01-09", "-1000")], true)
+                .unwrap()
+                .cumulative
+                .to_string(),
             "5.00"
         );
     }

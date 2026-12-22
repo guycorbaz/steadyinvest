@@ -44,12 +44,15 @@ the gain or loss now, all pure.
 - Contribution of an entry: deposit and opening cash `+amount`, withdrawal `−amount`, at the rate
   of its date or of the latest session at most 7 days before (E05-REQ-35), 1 in CHF, each to the
   cent; opening holding `+cost_chf`. Missing rate: left out and named.
-- Period between two consecutive points: r = (V_end − (C_end − C_start)) ÷ V_start − 1; skipped
-  (`no_value`) when V_start ≤ 0, skipped (`provisional`) when either point waits for a split,
+- Period between two consecutive points (lead decision 2026-12-22: Modified Dietz, chained):
+  r = (V_end − V_start − C) ÷ (V_start + Σ wᵢ·Cᵢ), the Cᵢ the contributions dated in
+  (start, end], C their sum, wᵢ = days from the flow's date to the end ÷ days of the period;
+  skipped (`no_value`) when the denominator ≤ 0, skipped (`provisional`) when either point waits for a split,
   skipped (`left_out`) when either point leaves an amount out (no price, close in another
   currency, no rate, not calculable, a contribution without a rate); a stale value still counts.
 - Since the first entry: the points of the rate start with the value at the end of the first
-  entry's day (not drawn when it is not a Friday).
+  entry's day (not drawn when it is not a Friday); the contributions of that day are in that
+  value, so they are no flow of the first period.
 - Return = Π(1 + r) − 1 over the periods that count, percent, two decimals, half away from zero;
   a year too when the counted periods span more than 365 days, from the first that counts to the
   last: (1 + R)^(365 / days) − 1.

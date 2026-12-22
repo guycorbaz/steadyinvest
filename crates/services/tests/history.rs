@@ -216,10 +216,13 @@ async fn the_worked_example_point_by_point() {
     assert_eq!(page["totals"]["value_chf"], last["value_chf"]);
     assert_eq!(page["incomplete"], stale);
 
-    // E05-REQ-103 — since the first entry (the value of 10,000 at the end of 05.01, a point the
-    // chart does not draw): 10,075 ÷ 10,000 × 10,084 ÷ 10,075 × (9,015 + 1,000) ÷ 10,084 × 1 − 1 =
-    // +0.15 %, like the gain of 15.00; under a year, cumulative only; marked incomplete by the
-    // point of 30.01, whose stale close is still a value; no 52 weeks yet.
+    // E05-REQ-103 — since the first entry, Modified Dietz per weekly period, chained. The rate
+    // starts from the value of 10,000 at the end of 05.01 (a point the chart does not draw), so the
+    // first week counts: 10,075 ÷ 10,000; then 10,084 ÷ 10,075; then the withdrawal of 1,000 on
+    // Tuesday 20.01, 3 of the 7 days left: (9,015 − 10,084 + 1,000) ÷ (10,084 − 1,000 × 3/7) =
+    // −0.71 %; then 9,015 → 9,015. Chained: +0.12 %, beside the gain of 15.00; under a year,
+    // cumulative only; marked incomplete by the point of 30.01, whose stale close is still a value;
+    // no 52 weeks yet.
     let rate = &page["history"]["since_start"];
     assert_eq!(
         (
@@ -231,7 +234,7 @@ async fn the_worked_example_point_by_point() {
         (
             &json!("2026-01-05"),
             &json!("2026-01-30"),
-            &json!("0.15"),
+            &json!("0.12"),
             &Value::Null
         )
     );
