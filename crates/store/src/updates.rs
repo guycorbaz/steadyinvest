@@ -389,8 +389,8 @@ impl JobStore {
         Ok(())
     }
 
-    /// Every followed or studied security, by symbol (E04-REQ-01): a study keeps its security in
-    /// the runs even when the watchlist hides it.
+    /// Every followed, studied or held security, by symbol (E04-REQ-01, E05-REQ-40): a study or a
+    /// holding keeps its security in the runs even when the watchlist hides it.
     ///
     /// `since` is the latest session stored once a run of the security has ended its price phase
     /// without failure: the sessions that a run stored, and those stored before such a run, which
@@ -416,7 +416,8 @@ impl JobStore {
                max(period) AS latest \
                FROM facts y \
                WHERE y.security_id = s.id AND y.kind = 'price' AND y.provider <> $1) f \
-             WHERE (w.kind = 'follow' OR t.id IS NOT NULL) \
+             WHERE (w.kind = 'follow' OR t.id IS NOT NULL \
+               OR EXISTS (SELECT FROM held_securities h WHERE h.security_id = s.id)) \
              ORDER BY s.symbol",
         )
         .bind(TYPED)
@@ -620,7 +621,8 @@ impl JobStore {
         Ok(true)
     }
 
-    /// The quote and statement currencies of every followed or studied security, as stored: the
+    /// The quote and statement currencies of every followed, studied or held security (E05-REQ-91),
+    /// as stored: the
     /// latest profile, else the study, and the currency of its latest statement figure, which a run
     /// stores without a profile (E04-REQ-53). Codes in hundredths stay as they are.
     pub async fn currencies_of_securities(&self) -> Result<Vec<(Uuid, String)>, StoreError> {
@@ -636,7 +638,9 @@ impl JobStore {
                ORDER BY y.period DESC, y.revision DESC LIMIT 1) l ON true \
              CROSS JOIN LATERAL (VALUES (coalesce(p.quote_currency, t.quote_currency)), \
                (coalesce(p.statement_currency, t.statement_currency)), (l.currency)) c (code) \
-             WHERE (w.kind = 'follow' OR t.id IS NOT NULL) AND c.code IS NOT NULL \
+             WHERE (w.kind = 'follow' OR t.id IS NOT NULL \
+               OR EXISTS (SELECT FROM held_securities h WHERE h.security_id = s.id)) \
+             AND c.code IS NOT NULL \
              ORDER BY s.symbol, c.code",
         )
         .bind(&STATEMENT_KINDS[..])

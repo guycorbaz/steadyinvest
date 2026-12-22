@@ -202,11 +202,11 @@ From the first value applied or declined, the review of the new data is unfinish
 
 \subsection{Prices and the daily budget}
 
-An administrator may update the prices of all followed and studied securities at once, by hand or each day at a set time; a server that was stopped at that time runs the update as soon as it starts again. The watchlist and the studies then show the new price and its date; no judgment changes. An update waits a few seconds between two requests to EODHD; a fetch of a company that you choose meanwhile goes between two of them, with its usual one-second pause, and does not wait for the end of the update. \textbf{Update} and \textbf{Refresh price} are updates themselves, and wait for the end of the update going. If a fetch is refused because the daily call budget or the limit of the EODHD account is reached, fetches work again after 00:00 universal time.
+An administrator may update the prices of all followed, studied and held securities at once, by hand or each day at a set time; a server that was stopped at that time runs the update as soon as it starts again. The watchlist and the studies then show the new price and its date; no judgment changes. An update waits a few seconds between two requests to EODHD; a fetch of a company that you choose meanwhile goes between two of them, with its usual one-second pause, and does not wait for the end of the update. \textbf{Update} and \textbf{Refresh price} are updates themselves, and wait for the end of the update going. If a fetch is refused because the daily call budget or the limit of the EODHD account is reached, fetches work again after 00:00 universal time.
 
 \section{Portfolio}\label{portfolio}
 
-\textbf{Portfolio} in the menu holds the group's one portfolio, for every member, amounts included. In this version it holds the bank accounts and their cash; buys, sells, dividends and the value of the holdings come with the next versions.
+\textbf{Portfolio} in the menu holds the group's one portfolio, for every member, amounts included. In this version it holds the bank accounts and their cash, and the buys and sells of securities with the holdings and what they cost; dividends and the value of the holdings come with the next versions.
 
 \subsection{Bank accounts}
 
@@ -220,11 +220,23 @@ The table shows the cash of each bank account in its currency and in CHF, at the
 
 The page sends each entry with a key of its own: when the network repeats a request, the entry is recorded once.
 
+\subsection{Buys and sells}
+
+\textbf{Buy} and \textbf{Sell} record a trade of a security from a bank account: its date, the security, the quantity, at most six decimals, the price in the quote currency of the security, the fees and the settled amount, the last two in the currency of the bank account. The security is one that steadyinvest knows with its quote currency: followed, studied or looked up; to trade a new one, follow it on the watchlist first. A price is typed in main units: a London price of 250 pence is 2.50 GBP. The fees are one amount for brokerage, stamp duty and exchange fees. The settled amount is what the bank took for a buy or paid for a sell, as its statement gives it: when the bank account holds the quote currency, the form proposes the quantity × the price plus the fees for a buy, minus the fees for a sell, and you may change it; otherwise, the form shows the rate of the trade that the settled amount implies, for example 0.9000 CHF for 1 USD, to check against the statement. A buy takes the settled amount from the cash of the bank account, a sell adds it.
+
+A sell takes only shares that the same bank account holds on its date: a sell of more, a sell dated before the buy, or the cancellation or correction of a buy whose shares were sold later, is refused with the quantity the bank account held that day. The entries of one day count together.
+
+For a bank account in another currency than CHF, the trade keeps the rate to CHF of that currency on the trade date: the one an update stored for that day, or for the latest session in the 7 days before. When there is none, for a trade older than the stored rates, the form asks for the rate of the bank's statement, which is kept with the entry and marked as typed. The rate is kept with the trade: a later rate does not change it.
+
+\subsection{Holdings}
+
+\emph{Holdings} lists each security held, with its symbol, its company, the quantity summed over the bank accounts and each account's quantity, the average cost per share in the quote currency, and the cost in CHF. The average cost is the weighted average of the buys, fees included: a buy of $q$ shares at the price $p$ with the fees $f$ costs $q \times p + f$ in the quote currency, the fees converted at the rate of the trade when they were paid in another currency; a sell leaves the average cost of the remaining shares unchanged. The cost in CHF is the settled amount of each buy at the rate to CHF kept with it, the same weighted average in CHF; it does not change when the exchange rate changes. The entries of one day count the buys first. A security sold out leaves the list; its entries stay. A held security joins the updates, with the rate of its quote currency, even when nobody follows or studies it; when its split awaits a decision, the holding shows it, and a member with the studies level confirms or rejects it there as on the watchlist. Until a later version, a confirmed split does not change the quantities held.
+
 \subsection{Correcting or cancelling an entry}
 
 An entry is never erased. \textbf{Correct} asks the entry again, with its values, and a reason; it adds, together, a \emph{reversal} that names the entry and its author, and the replacement entry. \textbf{Cancel} asks a reason and adds the reversal alone. The list of the entries, newest first, shows each one with its number, its kind, its date, its bank account, its amounts, its member, who recorded it and when, and the reason of a reversal, with the links between an entry, its reversal and its replacement. An entry is corrected or cancelled once; a second attempt says who did it first. The replacement can be corrected in its turn.
 
-On a phone, the page shows the bank accounts and the entries as cards, for reading only.
+On a phone, the page shows the bank accounts, the holdings and the entries as cards, for reading only.
 
 \section{Proposals}\label{proposals}
 

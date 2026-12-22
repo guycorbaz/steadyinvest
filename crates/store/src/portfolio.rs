@@ -1,16 +1,17 @@
-//! The group's portfolio (epic 5, story 1): bank accounts, their names and the entries of their
-//! cash. Everything is only added: a rename adds a name, a correction or a cancellation adds a
+//! The group's portfolio (epic 5, stories 1 and 2): bank accounts, their names, the entries of
+//! their cash, and the buys and sells of securities. Everything is only added: a rename adds a name, a correction or a cancellation adds a
 //! reversal that names the entry it reverses (INV-4, AD-9). Every change is written under one lock
 //! of the portfolio, so that the numbers of the entries follow one another and an entry is reversed
 //! once.
 
-use crate::updates::JobStore;
+use crate::updates::{JobStore, RATE_QUOTE, StoredRate};
 use crate::{Store, StoreError};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff_sqlx::ToSqlx;
 use rust_decimal::Decimal;
 use sqlx::{PgConnection, Row};
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 /// The changes of the portfolio are written one at a time.
@@ -47,6 +48,63 @@ pub struct CashEntry {
     pub member: Option<Uuid>,
 }
 
+/// A buy or a sell (E05-REQ-26, 27).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TradeKind {
+    Buy,
+    Sell,
+}
+
+impl TradeKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Buy => "buy",
+            Self::Sell => "sell",
+        }
+    }
+}
+
+/// The rate to CHF of a bank account's currency on a trade date, kept with the trade: stored, with
+/// its session, or typed by the member, without (E05-REQ-35, 36).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TradeRate {
+    pub rate: Decimal,
+    /// None when the member typed it.
+    pub session: Option<Date>,
+}
+
+/// A trade, checked: the settled amount is in the bank account's currency, the price in the quote
+/// currency; no rate for a bank account in CHF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TradeEntry {
+    pub kind: TradeKind,
+    pub date: Date,
+    pub account: Uuid,
+    pub security: Uuid,
+    pub quote_currency: String,
+    pub quantity: Decimal,
+    pub price: Decimal,
+    pub fees: Decimal,
+    pub amount: Decimal,
+    pub rate: Option<TradeRate>,
+}
+
+/// A new entry, checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PortfolioEntry {
+    Cash(CashEntry),
+    Trade(TradeEntry),
+}
+
+impl PortfolioEntry {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Cash(c) => c.kind.code(),
+            Self::Trade(t) => t.kind.code(),
+        }
+    }
+}
+
 /// A change of the portfolio, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortfolioCommand {
@@ -60,11 +118,11 @@ pub enum PortfolioCommand {
         name: String,
         name_key: String,
     },
-    Record(CashEntry),
+    Record(PortfolioEntry),
     Correct {
         entry: Uuid,
         reason: String,
-        replacement: CashEntry,
+        replacement: PortfolioEntry,
     },
     Cancel {
         entry: Uuid,
@@ -113,6 +171,12 @@ pub enum PortfolioOutcome {
     },
     /// A replacement keeps the kind of the entry it replaces.
     KindDiffers,
+    /// E05-REQ-32 — the change would leave the quantity of the security in a bank account below
+    /// zero at the end of `date`; `held` is what that account held on that day before its sells.
+    MoreThanHeld {
+        date: Date,
+        held: Decimal,
+    },
 }
 
 /// A name of a bank account, with its author.
@@ -159,6 +223,75 @@ pub struct PortfolioEntryLine {
     pub reverses: Option<Uuid>,
     /// A replacement: the entry its correction reversed.
     pub replaces: Option<Uuid>,
+    /// A trade: its security and what it says.
+    pub trade: Option<TradeLine>,
+}
+
+/// What a buy or a sell says beyond its date, bank account and settled amount.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TradeLine {
+    pub security: Uuid,
+    pub symbol: String,
+    /// The company's name, as the latest profile or the study gives it.
+    pub company: Option<String>,
+    pub quote_currency: String,
+    pub quantity: Decimal,
+    pub price: Decimal,
+    pub fees: Decimal,
+    pub rate: Option<TradeRate>,
+}
+
+/// A security that a trade may name: one with a stored quote currency (E05-REQ-28).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TradeSecurity {
+    pub id: Uuid,
+    pub symbol: String,
+    pub company: Option<String>,
+    pub quote_currency: String,
+}
+
+/// One standing trade as the check of the quantities reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Held {
+    account: Uuid,
+    security: Uuid,
+    date: Date,
+    /// Signed: a buy adds, a sell takes.
+    quantity: Decimal,
+}
+
+/// PURE (E05-REQ-32): the first day at whose end a security's quantity in a bank account is below
+/// zero, with what the account held on that day before its sells (the day's buys included); none
+/// when every day ends at zero or more. The entries of one day count together.
+fn shortfall(trades: &[Held]) -> Option<(Date, Decimal)> {
+    let mut days: BTreeMap<(Uuid, Uuid), BTreeMap<Date, (Decimal, Decimal)>> = BTreeMap::new();
+    for t in trades {
+        let day = days
+            .entry((t.account, t.security))
+            .or_default()
+            .entry(t.date)
+            .or_default();
+        if t.quantity > Decimal::ZERO {
+            day.0 += t.quantity;
+        } else {
+            day.1 -= t.quantity;
+        }
+    }
+    let mut first: Option<(Date, Decimal)> = None;
+    for by_day in days.values() {
+        let mut held = Decimal::ZERO;
+        for (date, (bought, sold)) in by_day {
+            let available = held + bought;
+            held = available - sold;
+            if held < Decimal::ZERO {
+                if first.is_none_or(|(d, _)| *date < d) {
+                    first = Some((*date, available));
+                }
+                break;
+            }
+        }
+    }
+    first
 }
 
 async fn lock(db: &mut PgConnection) -> Result<(), sqlx::Error> {
@@ -251,7 +384,56 @@ async fn next_number(db: &mut PgConnection) -> Result<i32, sqlx::Error> {
         .await
 }
 
-/// Add an entry of cash, or a replacement of `replaces`; its number.
+/// Add an entry, or a replacement of `replaces`; its number.
+async fn add_entry(
+    db: &mut PgConnection,
+    entry: &PortfolioEntry,
+    replaces: Option<Uuid>,
+    author: Uuid,
+    now: Timestamp,
+) -> Result<i32, sqlx::Error> {
+    match entry {
+        PortfolioEntry::Cash(cash) => add_cash(db, cash, replaces, author, now).await,
+        PortfolioEntry::Trade(trade) => add_trade(db, trade, replaces, author, now).await,
+    }
+}
+
+async fn add_trade(
+    db: &mut PgConnection,
+    trade: &TradeEntry,
+    replaces: Option<Uuid>,
+    author: Uuid,
+    now: Timestamp,
+) -> Result<i32, sqlx::Error> {
+    let number = next_number(db).await?;
+    sqlx::query(
+        "INSERT INTO portfolio_entries (id, number, kind, entry_date, bank_account_id, amount, \
+         security_id, quote_currency, quantity, price, fees, rate_chf, rate_session, rate_typed, \
+         replaces, author_id, recorded_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(number)
+    .bind(trade.kind.code())
+    .bind(trade.date.to_sqlx())
+    .bind(trade.account)
+    .bind(trade.amount)
+    .bind(trade.security)
+    .bind(&trade.quote_currency)
+    .bind(trade.quantity)
+    .bind(trade.price)
+    .bind(trade.fees)
+    .bind(trade.rate.map(|r| r.rate))
+    .bind(trade.rate.and_then(|r| r.session).map(|d| d.to_sqlx()))
+    .bind(trade.rate.map(|r| r.session.is_none()))
+    .bind(replaces)
+    .bind(author)
+    .bind(now.to_sqlx())
+    .execute(db)
+    .await?;
+    Ok(number)
+}
+
 async fn add_cash(
     db: &mut PgConnection,
     entry: &CashEntry,
@@ -338,14 +520,71 @@ async fn reversible(
 }
 
 /// The bank accounts that an entry names exist.
-async fn accounts_exist(db: &mut PgConnection, entry: &CashEntry) -> Result<bool, sqlx::Error> {
-    if !account_exists(db, entry.account).await? {
+async fn accounts_exist(
+    db: &mut PgConnection,
+    entry: &PortfolioEntry,
+) -> Result<bool, sqlx::Error> {
+    let (account, to) = match entry {
+        PortfolioEntry::Cash(c) => (c.account, c.to_account),
+        PortfolioEntry::Trade(t) => (t.account, None),
+    };
+    if !account_exists(db, account).await? {
         return Ok(false);
     }
-    match entry.to_account {
+    match to {
         Some(to) => account_exists(db, to).await,
         None => Ok(true),
     }
+}
+
+/// E05-REQ-32 — whether the quantities stay at zero or more on every day once `reversed` no longer
+/// counts and `added` does; read under the lock of the portfolio, in the transaction that writes.
+async fn quantities_hold(
+    db: &mut PgConnection,
+    reversed: Option<Uuid>,
+    added: Option<&TradeEntry>,
+) -> Result<Option<PortfolioOutcome>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT e.id, e.kind, e.bank_account_id, e.security_id, e.entry_date, e.quantity \
+         FROM portfolio_entries e WHERE e.kind IN ('buy', 'sell') \
+         AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id)",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let mut trades = Vec::with_capacity(rows.len() + 1);
+    let mut touched: HashSet<(Uuid, Uuid)> = HashSet::new();
+    for r in &rows {
+        let id: Uuid = r.try_get("id")?;
+        let kind: String = r.try_get("kind")?;
+        let date: jiff_sqlx::Date = r.try_get("entry_date")?;
+        let quantity: Decimal = r.try_get("quantity")?;
+        let held = Held {
+            account: r.try_get("bank_account_id")?,
+            security: r.try_get("security_id")?,
+            date: date.to_jiff(),
+            quantity: if kind == "buy" { quantity } else { -quantity },
+        };
+        if Some(id) == reversed {
+            touched.insert((held.account, held.security));
+            continue;
+        }
+        trades.push(held);
+    }
+    if let Some(t) = added {
+        touched.insert((t.account, t.security));
+        trades.push(Held {
+            account: t.account,
+            security: t.security,
+            date: t.date,
+            quantity: match t.kind {
+                TradeKind::Buy => t.quantity,
+                TradeKind::Sell => -t.quantity,
+            },
+        });
+    }
+    // Only the holdings that the change touches: the others are as they were.
+    trades.retain(|t| touched.contains(&(t.account, t.security)));
+    Ok(shortfall(&trades).map(|(date, held)| PortfolioOutcome::MoreThanHeld { date, held }))
 }
 
 impl Store {
@@ -441,7 +680,12 @@ impl Store {
                 if !accounts_exist(&mut tx, entry).await? {
                     return Ok(PortfolioOutcome::UnknownAccount);
                 }
-                let number = add_cash(&mut tx, entry, None, author, now).await?;
+                if let PortfolioEntry::Trade(trade) = entry
+                    && let Some(why) = quantities_hold(&mut tx, None, Some(trade)).await?
+                {
+                    return Ok(why);
+                }
+                let number = add_entry(&mut tx, entry, None, author, now).await?;
                 Recorded {
                     entries: vec![number],
                     bank_account: None,
@@ -456,21 +700,33 @@ impl Store {
                     Ok(kind) => kind,
                     Err(why) => return Ok(why),
                 };
-                if kind != replacement.kind.code() {
+                if kind != replacement.code() {
                     return Ok(PortfolioOutcome::KindDiffers);
                 }
                 if !accounts_exist(&mut tx, replacement).await? {
                     return Ok(PortfolioOutcome::UnknownAccount);
                 }
+                if let PortfolioEntry::Trade(trade) = replacement
+                    && let Some(why) = quantities_hold(&mut tx, Some(*entry), Some(trade)).await?
+                {
+                    return Ok(why);
+                }
                 let reversal = add_reversal(&mut tx, *entry, reason, author, now).await?;
-                let number = add_cash(&mut tx, replacement, Some(*entry), author, now).await?;
+                let number = add_entry(&mut tx, replacement, Some(*entry), author, now).await?;
                 Recorded {
                     entries: vec![reversal, number],
                     bank_account: None,
                 }
             }
             PortfolioCommand::Cancel { entry, reason } => {
-                if let Err(why) = reversible(&mut tx, *entry).await? {
+                let kind = match reversible(&mut tx, *entry).await? {
+                    Ok(kind) => kind,
+                    Err(why) => return Ok(why),
+                };
+                // Cancelling a buy whose shares were sold later is refused (E05-REQ-32).
+                if kind == "buy"
+                    && let Some(why) = quantities_hold(&mut tx, Some(*entry), None).await?
+                {
                     return Ok(why);
                 }
                 let reversal = add_reversal(&mut tx, *entry, reason, author, now).await?;
@@ -531,8 +787,14 @@ impl Store {
     /// Every entry of the portfolio, newest first (E05-REQ-21).
     pub async fn portfolio_entries(&self) -> Result<Vec<PortfolioEntryLine>, StoreError> {
         let rows = sqlx::query(
-            "SELECT e.*, m.name AS author FROM portfolio_entries e \
-             JOIN members m ON m.id = e.author_id ORDER BY e.number DESC",
+            "SELECT e.*, m.name AS author, s.symbol, \
+             coalesce(p.name, t.company_name) AS company \
+             FROM portfolio_entries e JOIN members m ON m.id = e.author_id \
+             LEFT JOIN securities s ON s.id = e.security_id \
+             LEFT JOIN studies t ON t.security_id = e.security_id \
+             LEFT JOIN LATERAL (SELECT name FROM security_profiles x \
+               WHERE x.security_id = e.security_id ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
+             ORDER BY e.number DESC",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -540,6 +802,27 @@ impl Store {
         for r in &rows {
             let date: Option<jiff_sqlx::Date> = r.try_get("entry_date")?;
             let at: jiff_sqlx::Timestamp = r.try_get("recorded_at")?;
+            let security: Option<Uuid> = r.try_get("security_id")?;
+            let trade = match security {
+                Some(security) => {
+                    let session: Option<jiff_sqlx::Date> = r.try_get("rate_session")?;
+                    let rate: Option<Decimal> = r.try_get("rate_chf")?;
+                    Some(TradeLine {
+                        security,
+                        symbol: r.try_get("symbol")?,
+                        company: r.try_get("company")?,
+                        quote_currency: r.try_get("quote_currency")?,
+                        quantity: r.try_get("quantity")?,
+                        price: r.try_get("price")?,
+                        fees: r.try_get("fees")?,
+                        rate: rate.map(|rate| TradeRate {
+                            rate,
+                            session: session.map(|d| d.to_jiff()),
+                        }),
+                    })
+                }
+                None => None,
+            };
             entries.push(PortfolioEntryLine {
                 id: r.try_get("id")?,
                 number: r.try_get("number")?,
@@ -555,9 +838,87 @@ impl Store {
                 reason: r.try_get("reason")?,
                 reverses: r.try_get("reverses")?,
                 replaces: r.try_get("replaces")?,
+                trade,
             });
         }
         Ok(entries)
+    }
+}
+
+impl Store {
+    /// E05-REQ-28 — the security of a trade, if one is stored with a quote currency: its latest
+    /// profile's, else its study's.
+    pub async fn trade_security(&self, symbol: &str) -> Result<Option<TradeSecurity>, StoreError> {
+        Ok(self
+            .tradable_securities(Some(symbol))
+            .await?
+            .into_iter()
+            .next())
+    }
+
+    /// Every security that a trade may name, by symbol: the form offers them.
+    pub async fn trade_securities(&self) -> Result<Vec<TradeSecurity>, StoreError> {
+        self.tradable_securities(None).await
+    }
+
+    async fn tradable_securities(
+        &self,
+        symbol: Option<&str>,
+    ) -> Result<Vec<TradeSecurity>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT s.id, s.symbol, coalesce(p.name, t.company_name) AS company, \
+             coalesce(p.quote_currency, t.quote_currency) AS quote_currency \
+             FROM securities s LEFT JOIN studies t ON t.security_id = s.id \
+             LEFT JOIN LATERAL (SELECT name, quote_currency FROM security_profiles x \
+               WHERE x.security_id = s.id ORDER BY seen_at DESC, id DESC LIMIT 1) p ON true \
+             WHERE coalesce(p.quote_currency, t.quote_currency) IS NOT NULL \
+             AND ($1::text IS NULL OR s.symbol = $1) ORDER BY s.symbol",
+        )
+        .bind(symbol)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(TradeSecurity {
+                    id: r.try_get("id")?,
+                    symbol: r.try_get("symbol")?,
+                    company: r.try_get("company")?,
+                    quote_currency: r.try_get("quote_currency")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(Into::into)
+    }
+
+    /// E05-REQ-35 — the stored rate to CHF of `currency` on `date`, or of the latest session at
+    /// most 7 days before it: its latest revision.
+    pub async fn rate_on(
+        &self,
+        currency: &str,
+        date: Date,
+    ) -> Result<Option<StoredRate>, StoreError> {
+        let earliest = date.checked_sub(jiff::Span::new().days(7)).unwrap_or(date);
+        let row = sqlx::query(
+            "SELECT session_date, rate FROM exchange_rates \
+             WHERE base_currency = $1 AND quote_currency = $2 \
+             AND session_date BETWEEN $3 AND $4 \
+             ORDER BY session_date DESC, revision DESC LIMIT 1",
+        )
+        .bind(currency)
+        .bind(RATE_QUOTE)
+        .bind(earliest.to_sqlx())
+        .bind(date.to_sqlx())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let session: jiff_sqlx::Date = row.try_get("session_date")?;
+        Ok(Some(StoredRate {
+            currency: currency.to_string(),
+            session: session.to_jiff(),
+            rate: row.try_get("rate")?,
+        }))
     }
 }
 
@@ -569,5 +930,48 @@ impl JobStore {
                 .fetch_all(&self.pool)
                 .await?,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(account: u128, date: &str, quantity: i64) -> Held {
+        Held {
+            account: Uuid::from_u128(account),
+            security: Uuid::from_u128(9),
+            date: date.parse().unwrap(),
+            quantity: Decimal::from(quantity),
+        }
+    }
+
+    /// E05-REQ-32 — each case of the story, with the quantity held on the day.
+    #[test]
+    fn a_sell_takes_only_what_the_account_holds_that_day() {
+        let buy = held(1, "2027-03-01", 15);
+        // Sell 20 of 15 held.
+        assert_eq!(
+            shortfall(&[buy, held(1, "2027-03-05", -20)]),
+            Some(("2027-03-05".parse().unwrap(), Decimal::from(15)))
+        );
+        // A sell dated before the buy.
+        assert_eq!(
+            shortfall(&[buy, held(1, "2027-02-20", -5)]),
+            Some(("2027-02-20".parse().unwrap(), Decimal::ZERO))
+        );
+        // From bank B, of shares held in A.
+        assert_eq!(
+            shortfall(&[buy, held(2, "2027-03-05", -5)]),
+            Some(("2027-03-05".parse().unwrap(), Decimal::ZERO))
+        );
+        // A buy and a sell of the same day count together, whatever their order.
+        assert_eq!(shortfall(&[held(1, "2027-03-01", -15), buy]), None);
+        assert_eq!(shortfall(&[buy, held(1, "2027-03-05", -15)]), None);
+        // The earliest day of all the holdings.
+        assert_eq!(
+            shortfall(&[held(2, "2027-03-09", -1), held(1, "2027-03-02", -1)]),
+            Some(("2027-03-02".parse().unwrap(), Decimal::ZERO))
+        );
     }
 }

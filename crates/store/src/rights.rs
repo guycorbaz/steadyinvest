@@ -42,7 +42,8 @@ const JOB_WRITES: [&str; 13] = [
 ];
 
 /// What the job has no reason to read. It reads the currencies of the bank accounts, whose rates
-/// every run reads (E05-REQ-41), and nothing else of the portfolio.
+/// every run reads (E05-REQ-41), and the view `held_securities`, which securities the portfolio
+/// holds (E05-REQ-40, 91, 92), and nothing else of the portfolio.
 const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_key_revocations, \
                          agent_requests, candidate_proposals, proposal_decisions, \
                          judgment_proposals, judgment_decisions, bank_account_names, \
@@ -123,6 +124,8 @@ pub(crate) async fn prepare(owner: &mut PgConnection, database: &str) -> Result<
     statements.extend([
         format!("GRANT INSERT ON ALL TABLES IN SCHEMA public TO {app}"),
         format!("REVOKE INSERT ON _sqlx_migrations FROM {app}"),
+        // A view of the portfolio for the job (E05-REQ-40): nobody writes to it.
+        format!("REVOKE INSERT ON held_securities FROM {app}"),
         format!("GRANT INSERT ON {} TO {worker}", JOB_WRITES.join(", ")),
         format!("REVOKE SELECT ON {JOB_BLIND} FROM {worker}"),
     ]);

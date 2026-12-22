@@ -376,6 +376,13 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "key": member, "reason": "typing error" }),
             studies,
         ),
+        // Epic 5, story 2 — what the trade form shows, for the level that records trades.
+        (
+            "POST",
+            app("portfolio/trade-preview"),
+            json!({ "kind": "buy", "date": "2027-03-01", "amount": "" }),
+            studies,
+        ),
         ("GET", app("mail"), json!({}), admin),
         ("PUT", app("mail"), mail, admin),
         (

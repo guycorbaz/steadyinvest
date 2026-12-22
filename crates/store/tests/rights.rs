@@ -146,9 +146,27 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         let statement = format!("INSERT INTO {table} SELECT * FROM {table}");
         if WRITABLE.contains(&table.as_str()) {
             job.run_as_job(&statement).await.expect(&statement);
+        } else if table == "held_securities" {
+            // A view that nobody writes to: PostgreSQL refuses it before it checks the rights.
+            job.run_as_job(&statement).await.expect_err(&statement);
         } else {
             refused(&statement).await;
         }
+    }
+    // E05-REQ-40, 91, 92 — of the portfolio, the job reads which securities are held, and only
+    // that: the view shows one column.
+    job.run_as_job("SELECT security_id FROM held_securities")
+        .await
+        .expect("the job reads the held securities");
+    for column in ["quantity", "amount", "price", "bank_account_id"] {
+        let statement = format!("SELECT {column} FROM held_securities");
+        job.run_as_job(&statement).await.expect_err(&statement);
+    }
+    for statement in [
+        "SELECT FROM portfolio_entries",
+        "SELECT FROM portfolio_commands",
+    ] {
+        refused(statement).await;
     }
     for statement in [
         "UPDATE studies SET company_name = 'other'",

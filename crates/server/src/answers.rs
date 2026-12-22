@@ -179,6 +179,22 @@ impl From<Refusal> for Answer {
                 }))
             }
             Refusal::EntryKindDiffers => bad("entry_kind_differs"),
+            Refusal::InvalidQuantity { decimals } => {
+                bad("invalid_quantity").with(json!({ "decimals": decimals }))
+            }
+            Refusal::InvalidPrice => bad("invalid_price"),
+            Refusal::InvalidFees { decimals } => {
+                bad("invalid_fees").with(json!({ "decimals": decimals }))
+            }
+            Refusal::InvalidRate => bad("invalid_rate"),
+            Refusal::RateNeeded { currency, date } => {
+                bad("rate_needed").with(json!({ "currency": currency, "date": date }))
+            }
+            Refusal::RateStored { rate, session } => Self::new(StatusCode::CONFLICT, "rate_stored")
+                .with(json!({ "rate": rate, "session": session })),
+            Refusal::SettledTooSmall => bad("settled_too_small"),
+            Refusal::MoreThanHeld { on, held } => Self::new(StatusCode::CONFLICT, "more_than_held")
+                .with(json!({ "on": on, "held": held })),
             Refusal::CommandKeyUsed => Self::new(StatusCode::CONFLICT, "command_key_used"),
             Refusal::InvalidCurrency => bad("invalid_currency"),
             Refusal::StudyLocked { by, since } => Self::new(StatusCode::CONFLICT, "study_locked")

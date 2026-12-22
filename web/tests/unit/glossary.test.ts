@@ -220,7 +220,12 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 		'help-portfolio-bank-account',
 		'help-portfolio-cash-chf',
 		'help-portfolio-negative',
-		'help-portfolio-reversal'
+		'help-portfolio-reversal',
+		// Epic 5, story 2 — buys and sells.
+		'help-portfolio-average',
+		'help-portfolio-cost-chf',
+		'help-portfolio-settled',
+		'help-portfolio-rate'
 	]);
 	expect(named.filter((id) => !pages.includes(`key="${id}"`))).toEqual([]);
 	// Story 3.13 — the helps of the columns of the studies list, each named in its column.

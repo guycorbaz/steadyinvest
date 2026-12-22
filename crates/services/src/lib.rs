@@ -10,6 +10,7 @@ mod clock;
 mod days;
 mod entry;
 mod form;
+mod holdings;
 mod mail;
 mod members;
 mod method_rules;
@@ -57,8 +58,9 @@ pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use portfolio::{
-    AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, NamedMember, PortfolioView,
-    REASON_MAX, portfolio_json, recorded_json,
+    AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, HoldingView, NamedMember,
+    PortfolioView, QUANTITY_DECIMALS, REASON_MAX, TradePreview, portfolio_json, recorded_json,
+    trade_preview_json,
 };
 pub use proposals::{
     COMPANY_NAME_MAX, Candidate, DecisionDone, JudgmentProposal, LINK_MAX, LINKS_MAX,
@@ -300,6 +302,32 @@ pub enum Refusal {
     /// A replacement keeps the kind of the entry it corrects.
     #[error("the replacement is of another kind")]
     EntryKindDiffers,
+    /// E05-REQ-29 — not above zero, or more decimals than a quantity has.
+    #[error("not a quantity")]
+    InvalidQuantity { decimals: u32 },
+    /// E05-REQ-29 — not above zero.
+    #[error("not a price")]
+    InvalidPrice,
+    /// E05-REQ-29 — below zero, or more decimals than cash has.
+    #[error("not an amount of fees")]
+    InvalidFees { decimals: u32 },
+    /// E05-REQ-36 — a typed rate that is not above zero.
+    #[error("not a rate")]
+    InvalidRate,
+    /// E05-REQ-36 — no stored rate to CHF of this currency on this day or the 7 before: the member
+    /// types it.
+    #[error("no stored rate for the trade date")]
+    RateNeeded { currency: String, date: String },
+    /// A typed rate, while a stored one now applies (a run brought it meanwhile).
+    #[error("a stored rate applies")]
+    RateStored { rate: String, session: String },
+    /// The settled amount leaves nothing for the shares once the fees are taken.
+    #[error("the settled amount leaves nothing for the shares")]
+    SettledTooSmall,
+    /// E05-REQ-32 — a security's quantity in a bank account would fall below zero: the day, and
+    /// what the account held on that day before its sells.
+    #[error("more than held")]
+    MoreThanHeld { on: String, held: String },
     /// The command key came before from another member, or for another command.
     #[error("the command key is used")]
     CommandKeyUsed,

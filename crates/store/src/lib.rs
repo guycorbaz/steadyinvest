@@ -30,8 +30,9 @@ pub use mail::MailSettings;
 pub use members::Change;
 pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
 pub use portfolio::{
-    BankAccountLine, BankAccountName, CashEntry, CashKind, PortfolioCommand, PortfolioEntryLine,
-    PortfolioOutcome, Recorded,
+    BankAccountLine, BankAccountName, CashEntry, CashKind, PortfolioCommand, PortfolioEntry,
+    PortfolioEntryLine, PortfolioOutcome, Recorded, TradeEntry, TradeKind, TradeLine, TradeRate,
+    TradeSecurity,
 };
 pub use proposals::{
     CandidateAdded, CandidateLine, Decided, Decision, JudgmentAdded, JudgmentDecided,
