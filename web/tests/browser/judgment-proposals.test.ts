@@ -237,7 +237,10 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 	expect((await propose('judged_avg_high_pe', '13.5', before)).status).toBe(200);
 	await anna.goto(`/studies/${study}`);
 	const high = mark(anna, 'judged_avg_high_pe');
-	await expect(high.locator('summary')).toHaveText(`Proposition d'un agent : 13.5 (clé ${KEY})`);
+	// The separator is the one of Anna's number format, which an earlier test may have chosen.
+	await expect(high.locator('summary')).toHaveText(
+		new RegExp(`^Proposition d'un agent : 13[.,]5 \\(clé ${KEY}\\)$`)
+	);
 	await high.locator('summary').click();
 	await expect(high.locator('[data-value-now]')).toHaveText('Valeur en usage : 12');
 	await expect(high.locator('[data-changed]')).toHaveText(
@@ -275,7 +278,7 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 	await anna.goto(`/studies/${study}`);
 	await high.locator('summary').click();
 	const question = answerNext(anna, true);
-	await high.getByRole('button', { name: 'Refuser 13.5 pour C/B moyen haut' }).click();
+	await high.getByRole('button', { name: /^Refuser 13[.,]5 pour C\/B moyen haut$/ }).click();
 	expect(await question).toContain('La décision est définitive');
 	await expect(high).toHaveCount(0);
 });
