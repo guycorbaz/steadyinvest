@@ -280,6 +280,9 @@ pub enum JudgmentAdded {
     TooMany,
     /// The key holds an open proposal for this judgment of this study.
     AlreadyProposed,
+    /// The study is archived (E03-REQ-192), read under its lock: an archiving that came between
+    /// the services' reading and this write is seen.
+    Archived,
 }
 
 /// A judgment proposal as members read it.
@@ -391,6 +394,17 @@ impl Store {
     ) -> Result<JudgmentAdded, StoreError> {
         let mut tx = self.pool.begin().await?;
         lock_key(&mut tx, new.key).await?;
+        // Under the lock of the study, as an archiving takes it: no proposal lands on a study
+        // archived meanwhile.
+        if crate::studies::locked_study(&mut tx, new.study)
+            .await?
+            .is_some()
+            && crate::archives::archiving(&mut tx, new.study)
+                .await?
+                .is_some()
+        {
+            return Ok(JudgmentAdded::Archived);
+        }
         let same: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM judgment_proposals p \
              LEFT JOIN judgment_decisions d ON d.proposal_id = p.id \

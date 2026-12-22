@@ -841,7 +841,7 @@ error-not-archived = Cette étude n'est pas archivée.
 error-security-held = Ce titre est détenu dans le portefeuille : son étude ne peut pas être archivée.
 error-archive-locked = { $name } modifie cette étude : elle ne peut pas être archivée maintenant.
 error-archive-reason-too-long = La raison dépasse { $max } caractères.
-error-study-archived-confirm = { $symbols } : l'étude de ce titre est archivée. L'achat la ressortira. Confirmer ?
+error-study-archived-confirm = { $symbols } : l'étude de ce titre est archivée. Cette écriture la ressortira. Confirmer ?
 error-no-lock = Vous ne tenez plus la main de modification de cette étude. Choisissez Modifier pour continuer ; une valeur non enregistrée reste dans son champ.
 error-stale-version = L'étude a changé depuis que cette page l'a lue. Rechargez la page ; une valeur non enregistrée reste dans son champ.
 error-invalid-entry = Cette saisie ne correspond pas à l'étude. Rechargez la page.
@@ -1073,7 +1073,7 @@ history-withdrawal = Réserve de { $author } retirée
 history-archived = Archivée
 history-archived-because = Archivée : { $reason }
 history-brought-back = Ressortie
-history-brought-back-by-entry = Ressortie automatiquement : titre acheté (écriture { $number } du portefeuille)
+history-brought-back-by-entry = Ressortie automatiquement : titre de nouveau détenu (écriture { $number } du portefeuille)
 history-revision-of = Révision { $number }, par { $name }, { $date }
 history-for-reading = En lecture : l'étude telle que cette révision l'a laissée, avec le cours de son époque.
 history-verdict-of = Verdict de la révision { $number }
@@ -1194,8 +1194,8 @@ help-studies-return = Le rendement total prévu, en pour cent par an, si le cour
 help-studies-price-date = Le jour du dernier cours connu du titre. Un cours de plus de 7 jours est périmé : la zone, la position et les chiffres lus à ce cours sont alors provisoires, et une horloge précède le nom de la société.
 help-studies-editor = Le membre qui modifie l'étude en ce moment. Un seul membre modifie une étude à la fois et tient la main ; les autres la lisent pendant ce temps. La main se termine après 15 minutes sans saisie, ou quand son détenteur termine la modification.
 help-show-archived = Une étude archivée est une étude que le club ne suit plus : ses révisions, ses validations, ses notes et son historique restent, et elle se lit seulement jusqu'à ce qu'un membre la ressorte. Elle quitte cette liste, et la mise à jour de la nuit sauf si son titre est suivi ou détenu. Le choix vaut jusqu'à la fermeture du navigateur.
-help-study-archive = Sort l'étude de la liste des études et, sauf si son titre est suivi ou détenu, de la mise à jour de la nuit ; rien n'est effacé. L'étude d'un titre détenu dans le portefeuille ne peut pas être archivée, ni une étude qu'un membre modifie. Un achat ultérieur du titre ressort l'étude.
-help-study-bring-back = Remet l'étude dans la liste des études, telle qu'elle était avant son archivage. Un achat de son titre, ou une position d'ouverture, la ressort aussi.
+help-study-archive = Sort l'étude de la liste des études et, sauf si son titre est suivi ou détenu, de la mise à jour de la nuit ; rien n'est effacé. L'étude d'un titre détenu dans le portefeuille ne peut pas être archivée, ni une étude qu'un membre modifie. Une écriture ultérieure qui rend le titre de nouveau détenu (position d'ouverture, correction ou annulation comprises) ressort l'étude.
+help-study-bring-back = Remet l'étude dans la liste des études, telle qu'elle était avant son archivage. Une écriture qui rend son titre de nouveau détenu (position d'ouverture, correction ou annulation comprises) la ressort aussi.
 
 abbr-eps = BPA
 abbr-eps-full = bénéfice par action
@@ -1293,7 +1293,7 @@ glossary-price-date-text = Le jour du dernier cours connu d'un titre. Un cours d
 glossary-edit-hand = Main de modification
 glossary-edit-hand-text = Le droit de modifier une étude, qu'un seul membre tient à la fois pendant que les autres la lisent. Elle se termine après 15 minutes sans saisie, ou quand son détenteur termine la modification.
 glossary-archived-study = Étude archivée
-glossary-archived-study-text = Une étude que le club ne suit plus, sortie de la liste des études par un membre, avec la date et une raison s'il en a donné une. Rien n'en est effacé, et elle se lit seulement, notes mises à part, jusqu'à ce qu'un membre la ressorte. L'étude d'un titre détenu dans le portefeuille ne peut pas être archivée, et un achat de ce titre ressort son étude.
+glossary-archived-study-text = Une étude que le club ne suit plus, sortie de la liste des études par un membre, avec la date et une raison s'il en a donné une. Rien n'en est effacé, et elle se lit seulement, notes mises à part, jusqu'à ce qu'un membre la ressorte. L'étude d'un titre détenu dans le portefeuille ne peut pas être archivée, et une écriture qui rend ce titre de nouveau détenu ressort son étude.
 
 # Le portefeuille du groupe (épopée 5, récit 1) : comptes bancaires, liquidités, et corrections qui
 # laissent l'écriture corrigée en place. « Compte bancaire » toujours en entier : « Comptes » nomme
@@ -1353,7 +1353,7 @@ portfolio-correct-title = Corriger l'écriture { $number }
 portfolio-cancel-title = Annuler l'écriture { $number }
 portfolio-cancel-what = { $kind } du { $date }, { $amount }. L'écriture reste dans la liste, avec sa contre-passation et votre raison.
 portfolio-cancel-question = Annuler l'écriture { $number } ? Elle reste dans la liste avec sa contre-passation, et son montant ne compte plus.
-portfolio-archived-question = { $symbols } : l'étude de ce titre est archivée. L'achat la ressortira. Confirmer ?
+portfolio-archived-question = { $symbols } : l'étude de ce titre est archivée. Cette écriture la ressortira. Confirmer ?
 portfolio-account-created = Le compte bancaire { $name } est créé.
 portfolio-account-renamed = Le compte bancaire s'appelle maintenant { $name }.
 portfolio-entry-recorded = L'écriture { $number } est enregistrée.

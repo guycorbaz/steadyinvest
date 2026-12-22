@@ -598,6 +598,7 @@ impl Services {
                 max: OPEN_PROPOSALS_MAX,
             }),
             JudgmentAdded::AlreadyProposed => Err(Refusal::AlreadyProposed),
+            JudgmentAdded::Archived => Err(Refusal::StudyArchived),
         }
     }
 

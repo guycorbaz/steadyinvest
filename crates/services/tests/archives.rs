@@ -150,6 +150,11 @@ async fn an_archived_study_keeps_everything_and_comes_back_as_it_was() {
     // E03-REQ-195 — neither followed nor held: out of the runs and off the watchlist.
     assert!(!in_runs(&here).await);
     assert!(!on_watchlist(&here).await);
+    // Out of the runs, its price is not refreshed either, and the refusal says why.
+    assert!(matches!(
+        here.services.refresh_price(&here.anna, id).await,
+        Err(Refusal::StudyArchived)
+    ));
     let event = last_archive_event(&here, id).await;
     assert!(event.archived);
     assert_eq!(event.by, "Anna");
