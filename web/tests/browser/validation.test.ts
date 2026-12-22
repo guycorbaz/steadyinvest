@@ -197,14 +197,16 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await expect(gina.getByRole('button', { name: 'Finish editing' })).toBeVisible();
 
 	// The list: every column filled; no note yet. The zone of the validation at the price of today,
-	// which is the price of the validation (story 3.13).
+	// which is the price of the validation (story 3.13): 70, inside the forecast range, so the place
+	// in the range, the upside/downside, the growth and the return are all positive — a sign error
+	// would show.
 	await page.getByRole('navigation').getByRole('link', { name: 'Études' }).click();
 	await expect(row.getByRole('cell')).toHaveText([
 		zone,
-		/^\s*(-?[\d\s]+,\d\s%|Sous le prix bas prévu)\s*$/,
-		/^(-?\d+,\d|∞|—)$/,
-		/^(-?\d+,\d %|—)$/,
-		/^(-?\d+,\d %|—)$/,
+		/^\s*[\d\s]+,\d\s%\s*$/,
+		/^(\d+,\d|—)$/,
+		/^(\d+,\d %|—)$/,
+		/^(\d+,\d %|—)$/,
 		/^\d\d\.\d\d\.\d{4}$/,
 		'HAND.SW',
 		'Modifiée depuis la validation',

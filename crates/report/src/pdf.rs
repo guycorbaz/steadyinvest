@@ -930,13 +930,7 @@ impl<'w> Doc<'w> {
         });
         // E01-REQ-26 (ssg-1.7.0) — a derived estimate starts where the engine starts it: the
         // trailing twelve months or the latest fiscal year in the latest usable year, or the line.
-        let projection_start = base_year.and_then(|b| match (line, growth.eps_start.as_ref()) {
-            (Some(_), Ok(start)) if start.basis != ProjectionStart::TrendLine => {
-                Some((b, start.value.to_f64()?))
-            }
-            (Some(line), _) => Some((b, line.value_in(b)?.to_f64()?)),
-            (None, _) => eps.iter().find(|p| p.0 == b).copied(),
-        });
+        let projection_start = projection_path(base_year, line, &growth.eps_start, &eps);
         let has_estimate = est_high.is_some() || est_low.is_some();
         let scale_note = chart_scale_note(
             self.say,
@@ -1258,12 +1252,15 @@ impl<'w> Doc<'w> {
             SALES_INK,
         );
         draw(&mut self.cur, &runs_of(&|cy| cy.eps), eps_b, 1.6, EPS_INK);
-        // Projection to est-high / est-low (dotted, EPS scale, the EPS line's hue): from the latest
-        // usable year (on the trend line or at its EPS) to that year + the horizon — or not drawn (see
-        // `base_year`).
-        if let (Some((lmin, lmax)), Some((by, bv))) = (eps_b, projection_start) {
-            let (ox, oy) = (px(f64::from(by)), py(bv, lmin, lmax));
-            let ex = px(f64::from(by + horizon));
+        // Projection to est-high / est-low (dotted, EPS scale, the EPS line's hue): from its start,
+        // in the start's own year (`projection_path`), to the latest usable year + the horizon — or
+        // not drawn (see `base_year`).
+        if let (Some((lmin, lmax)), Some(path)) = (eps_b, projection_start) {
+            let (ox, oy) = (
+                px(f64::from(path.start_year)),
+                py(path.start_value, lmin, lmax),
+            );
+            let ex = px(f64::from(path.base_year + horizon));
             for (est, w) in [(est_high, 1.2), (est_low, 1.0)] {
                 if let Some(v) = est {
                     polyline(
@@ -2231,6 +2228,41 @@ fn guide_end(anchor_year: i32, anchor_eps: f64, rate_pct: u32) -> (i32, f64) {
         anchor_year + horizon,
         anchor_eps * (1.0 + f64::from(rate_pct) / 100.0).powi(horizon),
     )
+}
+
+/// Where the §1 chart's dotted projection runs: from its start, drawn in the start's OWN year,
+/// to the estimates, which sit a horizon after the latest usable year (`base_year`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ProjectionPath {
+    start_year: i32,
+    start_value: f64,
+    base_year: i32,
+}
+
+/// E01-REQ-26 (ssg-1.7.0) — a derived estimate starts where the engine starts it, as the screen
+/// chart draws it (`services::form::projected`): the trailing twelve months or the latest fiscal
+/// year at the start's own year — the latest fiscal year may be an earlier year than `base_year`
+/// when the member left the later ones out of the lines — or the trend line in the latest usable
+/// year. An entered estimate starts from that year's positive EPS, else nothing is drawn.
+fn projection_path(
+    base_year: Option<i32>,
+    line: Option<&steadyinvest_core::ssg::TrendLine>,
+    start: &Result<steadyinvest_core::ssg::StartPoint, steadyinvest_core::ssg::NoStart>,
+    eps: &[(i32, f64)],
+) -> Option<ProjectionPath> {
+    let b = base_year?;
+    let (start_year, start_value) = match (line, start.as_ref()) {
+        (Some(_), Ok(start)) if start.basis != ProjectionStart::TrendLine => {
+            (start.year, start.value.to_f64()?)
+        }
+        (Some(line), _) => (b, line.value_in(b)?.to_f64()?),
+        (None, _) => eps.iter().find(|p| p.0 == b).copied()?,
+    };
+    Some(ProjectionPath {
+        start_year,
+        start_value,
+        base_year: b,
+    })
 }
 
 /// G1 F review — the §1 scale note, stating where the guides and the projection really start:
@@ -3653,6 +3685,43 @@ pub(crate) mod tests {
             "the plot fills the new page, y = {}",
             doc.y
         );
+    }
+
+    #[test]
+    fn the_projection_starts_in_the_latest_fiscal_year_it_stands_in() {
+        // E01-REQ-26 — 2025 left out of the lines and "latest fiscal year" chosen: the start is
+        // 2024's EPS, drawn AT 2024 (as on screen), not at 2025, the latest usable year; the
+        // estimates still sit a horizon after 2025.
+        let mut study = demo_study();
+        study.years = [(2019, "2"), (2020, "2.2"), (2021, "2.4"), (2022, "2.7")]
+            .into_iter()
+            .chain([(2023, "3"), (2024, "3.3"), (2025, "3.6")])
+            .map(|(y, eps)| year(y, eps))
+            .collect();
+        study.judgment.estimated_high_eps = None;
+        study.judgment.estimated_low_eps = None;
+        study.judgment.excluded_years = vec![2025];
+        study.judgment.projection_start = steadyinvest_contract::ProjectionStart::LatestFiscalYear;
+        let frame = crate::form::build_frame(&study, &demo_facts()).unwrap();
+        let growth = &frame.snapshot.outputs().growth;
+        let start = growth.eps_start.as_ref().expect("a start");
+        assert_eq!(start.basis, ProjectionStart::LatestFiscalYear);
+        let line = growth.eps_line.as_ref().ok();
+        assert!(
+            line.is_some() && growth.estimated_high_eps_source != Some(EstimateSource::Entered)
+        );
+        let path = projection_path(Some(2025), line, &growth.eps_start, &[]).unwrap();
+        assert_eq!((path.start_year, path.base_year), (2024, 2025));
+        assert!((path.start_value - 3.3).abs() < 1e-9, "{path:?}");
+
+        // The trend-line start stays in the latest usable year, on the line.
+        let mut on_line = start.clone();
+        on_line.basis = ProjectionStart::TrendLine;
+        let path = projection_path(Some(2025), line, &Ok(on_line), &[]).unwrap();
+        assert_eq!((path.start_year, path.base_year), (2025, 2025));
+        // An entered estimate starts from the latest usable year's EPS.
+        let path = projection_path(Some(2025), None, &growth.eps_start, &[(2025, 3.6)]).unwrap();
+        assert_eq!((path.start_year, path.start_value), (2025, 3.6));
     }
 
     #[test]
