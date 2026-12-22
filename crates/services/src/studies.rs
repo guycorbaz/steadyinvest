@@ -370,6 +370,23 @@ fn checked_name(name: Option<&str>) -> Result<Option<String>, Refusal> {
     }
 }
 
+/// The latest price on the shares of now: a close is stored as traded, and one older than a split
+/// in use (`splits`, oldest first) is on the old shares (story 8). The one reading of the study, the
+/// list and the Portfolio page (E05-REQ-46).
+pub(crate) fn price_on_new_shares(
+    price: Option<Fact>,
+    splits: &[steadyinvest_store::FeedSplit],
+) -> Result<Option<Fact>, Refusal> {
+    price
+        .map(|mut p| {
+            p.value = crate::rescale::after_day(splits, &p.period)
+                .and_then(|f| crate::rescale::rescale(p.value, f))
+                .ok_or_else(|| Refusal::Internal("a per-share figure does not fit".to_string()))?;
+            Ok(p)
+        })
+        .transpose()
+}
+
 /// The latest revision of the latest period of a kind: price by session date, trailing earnings
 /// by period.
 pub(crate) fn latest(facts: &[Fact], kind: &str) -> Option<Fact> {
@@ -761,7 +778,8 @@ impl Services {
 
     /// A line of the list now: its validation through the splits confirmed since, the latest price
     /// of its security, and the validation at that price (story 3.13), as the study page reads them.
-    async fn line_now(
+    /// The Portfolio page reads the zone of a held security here too (E05-REQ-53).
+    pub(crate) async fn line_now(
         &self,
         line: &steadyinvest_store::StudyLine,
         today: jiff::civil::Date,
@@ -1043,17 +1061,9 @@ impl Services {
         stored: &StoredStudy,
         now: jiff::Timestamp,
     ) -> Result<(Option<Fact>, Option<Fact>), Refusal> {
-        let mut price = latest(&stored.facts, "price");
-        let mut trailing_eps = latest(&stored.facts, "trailing_eps");
         let splits = self.store.splits_in_use(&stored.symbol, now).await?;
-        let on_new_shares = |value: Decimal, day: &str| {
-            crate::rescale::after_day(&splits, day)
-                .and_then(|f| crate::rescale::rescale(value, f))
-                .ok_or_else(|| Refusal::Internal("a per-share figure does not fit".to_string()))
-        };
-        if let Some(p) = price.as_mut() {
-            p.value = on_new_shares(p.value, &p.period)?;
-        }
+        let price = price_on_new_shares(latest(&stored.facts, "price"), &splits)?;
+        let mut trailing_eps = latest(&stored.facts, "trailing_eps");
         if let Some(t) = trailing_eps.take() {
             let decided = self.store.decided_splits(&stored.symbol, now).await?;
             let read =

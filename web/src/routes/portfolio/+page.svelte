@@ -10,7 +10,12 @@
      (AD-10), and a held security's waiting split is decided here as on the watchlist. Story 3 adds
      the opening balances of a group that starts with holdings and cash: an opening holding with
      its total cost in the quote currency and in CHF, which moves no cash, and opening cash, one
-     entry per contributor; the entries list marks both "opening balance". -->
+     entry per contributor; the entries list marks both "opening balance". Story 4 adds each
+     holding's latest close with its date, its market value and unrealised gain in CHF and in the
+     quote currency, its weight in the whole portfolio, cash included, and the zone of its study's
+     latest validation as the studies list reads it; the totals in CHF; and an incomplete total
+     that names each cause. The server calculates every one of these values; the page only orders
+     the holdings by them, by weight unless the member sorts another column. -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import Button from '#lib/Button.svelte';
@@ -18,8 +23,17 @@
 	import { typedNumber } from '#lib/decimal.ts';
 	import Help from '#lib/Help.svelte';
 	import WaitingSplits from '#lib/WaitingSplits.svelte';
+	import {
+		HOLDING_SORT_KEY,
+		nextHoldingSort,
+		readHoldingSort,
+		sortedHoldings,
+		type HoldingColumn,
+		type HoldingSort
+	} from '#lib/holdings.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { amount, numberFormat, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
+	import { amount, language, numberFormat, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
+	import { zoneNowText } from '#lib/verdict.ts';
 
 	let found = $state<server.Portfolio | null>(null);
 	/** A refusal of the reading of the page. */
@@ -88,8 +102,82 @@
 	}
 
 	onMount(() => {
+		holdingSort = readHoldingSort(sessionStorage.getItem(HOLDING_SORT_KEY));
 		void session.attempt(read).then((r) => (refusal = r));
 	});
+
+	/** E05-REQ-55 — the holdings by weight, highest first, or by the column the member chose, kept
+	 * for the browser session as on the studies list. */
+	let holdingSort = $state<HoldingSort>(readHoldingSort(null));
+	const holdings = $derived(found ? sortedHoldings(found.holdings, holdingSort, language()) : []);
+	function chooseHolding(column: HoldingColumn) {
+		holdingSort = nextHoldingSort(holdingSort, column);
+		sessionStorage.setItem(HOLDING_SORT_KEY, JSON.stringify(holdingSort));
+	}
+
+	/** A gain with its sign and its word, never by colour alone (E05-REQ-47). */
+	function gainText(value: string | null, kind: server.GainKind | null, code: string): string {
+		if (value == null || kind == null) return t('study-none');
+		const signed = kind === 'gain' ? `+${amount(value)}` : amount(value);
+		return t('portfolio-gain-of', { amount: `${signed} ${code}`, word: t(`portfolio-gain-${kind}`) });
+	}
+
+	/** The latest close with the date of its session, « (stale) » beside a stale one (E05-REQ-50). */
+	function closeDate(h: server.Holding): string {
+		if (!h.close) return '';
+		const date = shortDay(h.close.session);
+		return h.close.stale ? t('studies-price-date-stale', { date }) : date;
+	}
+
+	/** The zone of the latest validation at the latest price, as the studies list says it; « — »
+	 * without one (E05-REQ-53). */
+	const zoneText = (h: server.Holding) =>
+		h.zone?.position ? zoneNowText(h.zone.position, h.zone.provisional, h.zone.split_waiting) : t('study-none');
+
+	const percent = (value: string | null) => (value == null ? t('study-none') : t('portfolio-weight-of', { weight: amount(value) }));
+
+	/** A cause of an incomplete total, in words (E05-REQ-52). */
+	function causeText(c: server.IncompleteCause): string {
+		switch (c.cause) {
+			case 'no_price':
+				return t('portfolio-incomplete-no-price', { symbol: c.symbol });
+			case 'stale_price':
+				return t('portfolio-incomplete-stale-price', { symbol: c.symbol, date: shortDay(c.session) });
+			case 'price_currency':
+				return t('portfolio-incomplete-price-currency', { symbol: c.symbol, currency: c.currency });
+			case 'no_rate':
+				return t('portfolio-incomplete-no-rate', { currency: c.currency, of: c.of.join(', ') });
+			case 'stale_rate':
+				return t('portfolio-incomplete-stale-rate', {
+					currency: c.currency,
+					date: shortDay(c.session),
+					of: c.of.join(', ')
+				});
+			case 'split_waiting':
+				return t('portfolio-incomplete-split-waiting', { symbol: c.symbol });
+			case 'split_not_applied':
+				return t('portfolio-incomplete-split-not-applied', { symbol: c.symbol });
+		}
+	}
+
+	/** The columns of the holdings: the header's words, its help, and whether it holds numbers. */
+	const holdingColumns = $derived<{ column: HoldingColumn; label: string; help?: string; numeric?: boolean }[]>([
+		{ column: 'symbol', label: t('portfolio-col-symbol') },
+		{ column: 'company', label: t('portfolio-col-company') },
+		{ column: 'quantity', label: t('portfolio-col-quantity'), numeric: true },
+		{ column: 'average', label: t('portfolio-col-average'), help: 'help-portfolio-average', numeric: true },
+		{ column: 'cost_chf', label: t('portfolio-col-cost-chf'), help: 'help-portfolio-cost-chf', numeric: true },
+		{ column: 'close', label: t('portfolio-col-close'), help: 'help-portfolio-close', numeric: true },
+		{ column: 'value_chf', label: t('portfolio-col-value'), help: 'help-portfolio-value', numeric: true },
+		{ column: 'gain_chf', label: t('portfolio-col-gain'), help: 'help-portfolio-gain', numeric: true },
+		{
+			column: 'weight',
+			label: found?.totals.incomplete ? t('portfolio-col-weight-incomplete') : t('portfolio-col-weight'),
+			help: 'help-portfolio-weight',
+			numeric: true
+		},
+		{ column: 'zone', label: t('portfolio-col-zone'), help: 'help-portfolio-zone' }
+	]);
 
 	/** An amount with its currency, in the member's number format. */
 	const money = (value: string, code: string) => `${amount(value)} ${code}`;
@@ -450,6 +538,50 @@
 		<p class="mt-2 max-w-2xl text-sm text-muted" data-may-not-record>{t('portfolio-may-not-record')}</p>
 	{/if}
 
+	{#if found.accounts.length > 0 || found.holdings.length > 0}
+		<!-- E05-REQ-49, 52 — the totals in CHF, each a sum of what is known; an incomplete total says
+		     so in words beside its title and names each cause below, never by colour alone. -->
+		<section aria-labelledby="totals-title" class="mt-8" data-totals>
+			<h2 id="totals-title" class="text-lg font-semibold">
+				{found.totals.incomplete ? t('portfolio-totals-title-incomplete') : t('portfolio-totals-title')}
+			</h2>
+			<dl class="mt-3 grid w-fit grid-cols-[auto_auto] gap-x-6 gap-y-1 text-sm">
+				<dt class="font-medium">{t('portfolio-total-value')}</dt>
+				<dd class="text-right font-medium whitespace-nowrap" data-total-value>{money(found.totals.value_chf, 'CHF')}</dd>
+				<dt>{t('portfolio-total-holdings-value')}</dt>
+				<dd class="text-right whitespace-nowrap" data-total-holdings>{money(found.totals.holdings_value_chf, 'CHF')}</dd>
+				<dt>{t('portfolio-total-cost')}</dt>
+				<dd class="text-right whitespace-nowrap" data-total-cost>{money(found.totals.cost_chf, 'CHF')}</dd>
+				<dt>{t('portfolio-total-gain')}</dt>
+				<dd class="text-right whitespace-nowrap" data-total-gain>
+					{gainText(found.totals.gain_chf, found.totals.gain_chf_kind, 'CHF')}
+				</dd>
+				<dt>{t('portfolio-total-cash')}</dt>
+				<dd class="text-right whitespace-nowrap" data-total-cash>
+					{money(found.totals.cash_chf, 'CHF')}
+					{#if found.totals.cash_weight != null}
+						<span class="text-muted">· {t('portfolio-cash-weight', { weight: percent(found.totals.cash_weight) })}</span>
+					{/if}
+				</dd>
+			</dl>
+			{#if found.incomplete.length > 0}
+				<div class="mt-3 max-w-2xl rounded border border-line bg-white px-4 py-3 text-sm" data-incomplete>
+					<p class="flex items-center gap-1 font-medium">
+						<span aria-hidden="true">⚠</span>{t('portfolio-incomplete-intro')}<Help
+							label={t('portfolio-incomplete')}
+							key="help-portfolio-incomplete"
+						/>
+					</p>
+					<ul class="mt-1 list-disc pl-5">
+						{#each found.incomplete as c, i (i)}
+							<li data-cause={c.cause}>{causeText(c)}</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+		</section>
+	{/if}
+
 	<section aria-labelledby="cash-title" class="mt-8">
 		<h2 id="cash-title" class="text-lg font-semibold">{t('portfolio-cash-title')}</h2>
 		{#if found.accounts.length === 0}
@@ -578,50 +710,78 @@
 		{#if found.holdings.length === 0}
 			<p class="mt-2" data-no-holding>{t('portfolio-no-holding')}</p>
 		{:else}
-			<!-- On a phone, each holding is a card, to read only (screens, section 3). -->
+			<!-- On a phone, each holding is a card, to read only, in the server's order: by weight
+			     (screens, section 3; owner: no phone work beyond reading). -->
 			<ul class="mt-3 space-y-3 sm:hidden" aria-label={t('portfolio-holdings-title')}>
-				{#each found.holdings as h (h.symbol)}
+				{#each found.holdings as h (`${h.symbol} ${h.quote_currency}`)}
 					<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-holding-card={h.symbol}>
 						<p class="font-medium">{h.symbol}{h.company ? ` · ${h.company}` : ''}</p>
 						<p>{t('portfolio-col-quantity')} : {amount(h.quantity)}</p>
 						<p>{t('portfolio-col-average')} : {money(h.average, h.quote_currency)}</p>
 						<p>{t('portfolio-col-cost-chf')} : {money(h.cost_chf, 'CHF')}</p>
+						<p data-card-value>
+							{t('portfolio-col-value')} : {h.value_chf == null ? t('study-none') : money(h.value_chf, 'CHF')}
+						</p>
+						<p data-card-gain>{t('portfolio-col-gain')} : {gainText(h.gain_chf, h.gain_chf_kind, 'CHF')}</p>
+						<p data-card-weight>{t('portfolio-col-weight')} : {percent(h.weight)}</p>
+						<p data-card-zone>{t('portfolio-col-zone')} : {zoneText(h)}</p>
+						{#if h.provisional}
+							<p class="font-medium" data-provisional>
+								<span aria-hidden="true">⚠ </span>{t(`portfolio-provisional-${kindKey(h.provisional)}`)}
+							</p>
+						{/if}
 						{#if h.open_splits.length > 0}
 							<WaitingSplits splits={h.open_splits} owner={h.symbol} {read} />
 						{/if}
 					</li>
 				{/each}
 			</ul>
-			<div class="mt-3 overflow-x-auto max-sm:hidden">
-				<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
+			<div class="mt-3 overflow-x-auto max-sm:hidden lg:mx-[min(0px,calc(50%_-_min(44rem,50vw_-_1.5rem)))]">
+				<table class="w-full rounded-lg border border-line bg-white text-left text-sm" data-holdings-table>
 					<thead class="border-b border-line">
 						<tr>
-							<th scope="col" class="px-3 py-2">{t('portfolio-col-symbol')}</th>
-							<th scope="col" class="px-3 py-2">{t('portfolio-col-company')}</th>
-							<th scope="col" class="px-3 py-2 text-right">{t('portfolio-col-quantity')}</th>
-							<th scope="col" class="px-3 py-2 text-right">
-								<span class="inline-flex items-center gap-1"
-									>{t('portfolio-col-average')}<Help label={t('portfolio-col-average')} key="help-portfolio-average" /></span
+							<!-- E05-REQ-55 — a sort button inside each header and `aria-sort` on the header
+							     in force, as on the studies list; the arrow and the help on a second row. -->
+							{#each holdingColumns as c (c.column)}
+								<th
+									scope="col"
+									class={['px-1.5 py-2 align-bottom', c.numeric && 'text-right']}
+									aria-sort={holdingSort.column === c.column ? holdingSort.direction : 'none'}
+									data-column={c.column}
 								>
-							</th>
-							<th scope="col" class="px-3 py-2 text-right">
-								<span class="inline-flex items-center gap-1"
-									>{t('portfolio-col-cost-chf')}<Help label={t('portfolio-col-cost-chf')} key="help-portfolio-cost-chf" /></span
-								>
-							</th>
+									<span class={['flex flex-col gap-1', c.numeric ? 'items-end' : 'items-start']}>
+										<Button
+											class="px-1.5 py-0.5 font-semibold {c.numeric ? 'text-right' : 'text-left'}"
+											label={c.label}
+											ariaLabel={c.label}
+											onclick={() => chooseHolding(c.column)}
+										/>
+										<span
+											class={['flex h-6 items-center gap-1 [&_[data-help]]:ml-0!', c.numeric && 'flex-row-reverse']}
+										>
+											{#if holdingSort.column === c.column}<span
+													class="px-1 text-sm text-primary"
+													aria-hidden="true"
+													data-sort-arrow>{holdingSort.direction === 'ascending' ? '▲' : '▼'}</span
+												>{/if}
+											{#if c.help}<Help label={c.label} key={c.help} />{/if}
+										</span>
+									</span>
+								</th>
+							{/each}
 						</tr>
 					</thead>
 					<tbody>
-						{#each found.holdings as h (h.symbol)}
+						{#each holdings as h (`${h.symbol} ${h.quote_currency}`)}
 							<tr class="border-b border-line align-top last:border-0" data-holding={h.symbol}>
-								<th scope="row" class="px-3 py-2 font-medium">{h.symbol}</th>
-								<td class="px-3 py-2 wrap-anywhere">
+								<th scope="row" class="px-1.5 py-2 font-medium">{h.symbol}</th>
+								<td class="px-1.5 py-2 wrap-anywhere">
 									{h.company ?? '—'}
 									{#if h.open_splits.length > 0}
 										<WaitingSplits splits={h.open_splits} owner={h.symbol} {read} />
 									{/if}
 								</td>
-								<td class="px-3 py-2 text-right whitespace-nowrap" data-quantity>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-quantity>
 									{amount(h.quantity)}
 									{#if found.accounts.length > 1}
 										{#each h.accounts as a (a.id)}
@@ -631,8 +791,55 @@
 										{/each}
 									{/if}
 								</td>
-								<td class="px-3 py-2 text-right whitespace-nowrap" data-average>{money(h.average, h.quote_currency)}</td>
-								<td class="px-3 py-2 text-right whitespace-nowrap" data-cost-chf>{money(h.cost_chf, 'CHF')}</td>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-average>{money(h.average, h.quote_currency)}</td>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-cost-chf>
+									{money(h.cost_chf, 'CHF')}
+									{#if h.quote_currency !== 'CHF'}
+										<span class="block text-xs text-muted" data-cost>{money(h.cost, h.quote_currency)}</span>
+									{/if}
+								</td>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-close>
+									{#if h.close}
+										{money(h.close.close, h.quote_currency)}
+										<span class={['block text-xs', h.close.stale ? 'font-medium' : 'text-muted']} data-close-date
+											>{closeDate(h)}</span
+										>
+									{:else}
+										<span class="font-medium">{t('portfolio-no-close')}</span>
+									{/if}
+								</td>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-value>
+									{h.value_chf == null ? t('study-none') : money(h.value_chf, 'CHF')}
+									{#if h.quote_currency !== 'CHF' && h.value != null}
+										<span class="block text-xs text-muted">{money(h.value, h.quote_currency)}</span>
+									{/if}
+									{#if h.rate}
+										<span class={['block text-xs', h.rate.stale ? 'font-medium' : 'text-muted']} data-value-rate
+											>{t('portfolio-rate-of', {
+												rate: amount(h.rate.rate),
+												currency: h.quote_currency,
+												date: h.rate.stale
+													? t('studies-price-date-stale', { date: shortDay(h.rate.session) })
+													: shortDay(h.rate.session)
+											})}</span
+										>
+									{:else if h.quote_currency !== 'CHF'}
+										<span class="block text-xs font-medium">{t('portfolio-no-rate')}</span>
+									{/if}
+									{#if h.provisional}
+										<span class="block text-xs font-medium whitespace-normal" data-provisional
+											><span aria-hidden="true">⚠ </span>{t(`portfolio-provisional-${kindKey(h.provisional)}`)}</span
+										>
+									{/if}
+								</td>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-gain>
+									{gainText(h.gain_chf, h.gain_chf_kind, 'CHF')}
+									{#if h.quote_currency !== 'CHF' && h.gain != null}
+										<span class="block text-xs" data-gain-quote>{gainText(h.gain, h.gain_kind, h.quote_currency)}</span>
+									{/if}
+								</td>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-weight>{percent(h.weight)}</td>
+								<td class="px-1.5 py-2" data-zone>{zoneText(h)}</td>
 							</tr>
 						{/each}
 					</tbody>

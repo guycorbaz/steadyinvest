@@ -1092,3 +1092,76 @@ async fn a_study_that_does_not_calculate_does_not_fail_the_list() {
     assert_eq!(line.state(), StudyState::Validated);
     here.db.remove().await;
 }
+
+/// Epic 5, story 4 (E05-REQ-53) — a held security with a validated study in the buy zone shows
+/// that zone on the Portfolio page, as the studies list reads it (one computation); a held
+/// security whose study was never validated shows none. The close is the study's latest price.
+#[tokio::test]
+async fn a_holding_shows_the_zone_of_its_latest_validation() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let mut editing = complete(&here, &bob, "TODAY.SW", false).await;
+    editing
+        .enter(judgment("projected_eps_growth_pct", Some("10")))
+        .await;
+    editing.enter(price("100")).await;
+    editing.enter(rationale("Steady brand.")).await;
+    editing.validate().await.unwrap();
+    editing.enter(price("60")).await;
+    hand(&here, &bob, "NONE.SW").await;
+    let chf = here
+        .services
+        .create_bank_account(&bob, Uuid::now_v7(), "UBS CHF", "CHF")
+        .await
+        .unwrap()
+        .bank_account
+        .unwrap();
+    for symbol in ["TODAY.SW", "NONE.SW"] {
+        let opening = steadyinvest_services::CashRequest {
+            kind: "opening_holding".to_string(),
+            date: "2027-03-01".to_string(),
+            bank_account: Some(chf),
+            security: Some(symbol.to_string()),
+            quantity: Some("10".to_string()),
+            cost: Some("500".to_string()),
+            cost_chf: Some("500".to_string()),
+            ..Default::default()
+        };
+        here.services
+            .record_entry(&bob, Uuid::now_v7(), &opening)
+            .await
+            .unwrap();
+    }
+    let page = steadyinvest_services::portfolio_json(&here.services.portfolio(&bob).await.unwrap());
+    let holding = |symbol: &str| {
+        page["holdings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["symbol"] == symbol)
+            .unwrap()
+            .clone()
+    };
+    let today = holding("TODAY.SW");
+    let line = listed(&here, &bob, editing.id).await;
+    assert_eq!(line.at_price.as_ref().unwrap().position, Some("buy"));
+    assert_eq!(today["validated"], true);
+    assert_eq!(
+        today["zone"],
+        steadyinvest_services::at_price_json(line.at_price.as_ref().unwrap())
+    );
+    assert_eq!(today["zone"]["position"], "buy");
+    assert_eq!(today["zone"]["provisional"], false);
+    assert_eq!(today["close"]["close"], "60.00");
+    assert_eq!(today["value_chf"], "600.00");
+    assert_eq!(
+        (&today["gain_chf"], &today["gain_chf_kind"]),
+        (&json!("100.00"), &json!("gain"))
+    );
+    let none = holding("NONE.SW");
+    assert_eq!(
+        (&none["validated"], &none["zone"]),
+        (&json!(false), &Value::Null)
+    );
+    here.db.remove().await;
+}

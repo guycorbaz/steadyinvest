@@ -31,6 +31,7 @@ mod studies;
 mod texts;
 mod updates;
 mod validation;
+mod valuation;
 
 pub use access::{AccessLevel, Agent, Caller, Permission};
 pub use accounts::{ChartAxes, Language, Member, NumberFormat, SESSION_DAYS, Session, SetupCode};
@@ -58,9 +59,9 @@ pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use portfolio::{
-    AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, HoldingView, NamedMember,
-    PortfolioView, QUANTITY_DECIMALS, REASON_MAX, TradePreview, portfolio_json, recorded_json,
-    trade_preview_json,
+    AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, HeldClose, HoldingView,
+    Incomplete, NamedMember, PortfolioView, QUANTITY_DECIMALS, REASON_MAX, Totals, TradePreview,
+    portfolio_json, recorded_json, trade_preview_json,
 };
 pub use proposals::{
     COMPANY_NAME_MAX, Candidate, DecisionDone, JudgmentProposal, LINK_MAX, LINKS_MAX,

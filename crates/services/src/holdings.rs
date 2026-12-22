@@ -49,6 +49,9 @@ pub(crate) struct Holding {
     pub average: Decimal,
     /// Per share, in CHF, at the rate of each purchase.
     pub average_chf: Decimal,
+    /// The day of the buy that opened it, from a quantity of zero: its shares are on the basis of
+    /// that day, so that a split in use after it is not yet read into them (story 7).
+    pub since: Option<Date>,
 }
 
 /// The largest value of a trade in its quote currency, quantity × price: the largest settled
@@ -162,6 +165,9 @@ pub(crate) fn holdings(trades: &[Trade]) -> BTreeMap<(Uuid, Uuid), Holding> {
             h.average = average(h.average, cost);
             h.average_chf = average(h.average_chf, cost_chf);
             h.quantity = after;
+            if before <= Decimal::ZERO {
+                h.since = Some(t.date);
+            }
         } else {
             h.quantity -= t.quantity;
             if h.quantity <= Decimal::ZERO {
@@ -287,6 +293,10 @@ mod tests {
         all.push(trade("2027-03-05", 5, true, "1", "50", "0", "50"));
         let h = holdings(&all)[&(Uuid::from_u128(1), Uuid::from_u128(2))];
         assert_eq!((h.quantity, h.average), (dec("1"), dec("50")));
+        // Held again from the day of that buy, not from the first one (story 4).
+        assert_eq!(h.since, Some("2027-03-05".parse().unwrap()));
+        let h = holdings(&buys)[&(Uuid::from_u128(1), Uuid::from_u128(2))];
+        assert_eq!(h.since, Some("2027-03-01".parse().unwrap()));
     }
 
     /// E05-REQ-42 — an opening holding of 50 at CHF 4,000 then a buy of 50 at 100: it counts as one
