@@ -24,9 +24,9 @@ story aligns them with the SSG Handbook and, where the Handbook gives no formula
 NAIC (BetterInvesting) SSG Calculation Reference:
 
 1. **Average yield of section 5.** Today: average projected EPS over the five years × average
-   payout ÷ present price (Tutorial p. 21, paper form). Handbook p. 56-57 and the Calculation
-   Reference: average payout ÷ judged average high P/E. On the Handbook's own example the app gives
-   1.5 % where the book gives 1.0 %.
+   payout ÷ present price (Tutorial p. 21, paper form). The Calculation Reference: projected payout
+   ÷ forecast high P/E; the Handbook (p. 56-57) employs the average payout of section 3, uses
+   the high P/E, and gives 1.0 % on its own example, where the app gives 1.5 %.
 2. **Return on equity of section 2.** Today: EPS ÷ book value per share at the end of the same
    year (paper form; Handbook p. 25 says only "EPS ÷ book value per share"). Calculation
    Reference: net income ÷ the average of the equity at the start and at the end of the year.
@@ -47,6 +47,7 @@ projection is story 6.
 - **E01-REQ-20 — Trend band:** The engine shall read the trend of the pre-tax margin and of the return on equity as up WHEN the latest year exceeds the five-year average by at least 2 % of that average, down WHEN it falls short of it by at least 2 % of that average, and even otherwise (the band is 2 % of the absolute value of the average; equal values are even).
 - **E01-REQ-21 — Rules text:** The rules text for agents, the method specification, the help bubbles, the glossary and the user manual shall state these three rules with their source (Handbook page or Calculation Reference), and the rules text shall no longer mark them "steadyinvest's choice, differing from the Handbook".
 - **Local — Method version:** Each result shall state the method version `ssg-1.6.0`; the version history of the specification shall say what changed and why.
+- **Local — Appreciation-only fallback:** `ReturnOutputs::appreciation_only_potential` (issue #189) shall no longer test `avg_annual_eps`: it shows the annualised appreciation alone only when the total is withheld for a missing average payout, and stays unknown while the judged average high P/E is missing.
 - **Local — Section 5 shown:** The study page, the PDF and the agents' answers shall show the average yield as « average payout ÷ judged average high P/E » with both figures, and shall no longer show the average EPS and the average dividend of the five years (`avg_annual_eps`, `avg_annual_dividend`), which only served the old formula.
 
 ## Invariants & Boundaries
@@ -97,8 +98,8 @@ fixtures, not from the engine):
 | g10 | 3.28 → 1.67 | 23.28 → 21.67 | 20.00 → 20.95 (4) | 20.00 → 20.95 | even → even | yes → yes |
 | g11 | 3.28 → 1.67 | 23.28 → 21.67 | 20.00 → 20.95 (4) | 20.00 → 20.95 | even → even | yes → yes |
 
-- Every fixture has a payout of 30 % and a judged average high P/E of 18 (g07: 20), so the yield
-  becomes 30 ÷ 18 = 1.67 % (g07: 1.50 %); the annualised appreciation is unchanged.
+- Every fixture but g09 (payout 0) has a payout of 30 % and a judged average high P/E of 18 (g07:
+  20), so the yield becomes 30 ÷ 18 = 1.67 % (g07: 1.50 %); the annualised appreciation is unchanged.
 - The book value grows by 10 % a year with the EPS, so ROE = 0.2 × 1.1 ÷ 1.05 = 20.95 % instead of
   20 %. The fixtures hold five years (g08: four), so their first year has no year before and the
   average counts one year less; g02 holds six years.
@@ -126,6 +127,7 @@ stays validated, and re-validating records the new figures.
 - `docs/manual/glossary.tex` and the app's glossary (`locales/*/app.ftl`, `npm run glossary`): « Return on equity », « Dividend yield » (the average yield no longer divides by the present price), « Trend » if the term exists.
 - `docs/manual/user-manual.tex`: section 5 and the trend arrows of section 2.
 - Help bubbles (`locales/en/app.ftl`, `locales/fr/app.ftl`): average yield, return on equity, trend, total return (`help-studies-return`, `glossary-total-return-text` keep their wording: "plus the average dividend yield").
+- `crates/services/src/method_rules.rs`: `OWN_CHOICES` and the test that quotes the average-yield rule.
 - `crates/report` (PDF section 5) and `crates/services/src/agent_reads.rs` (answers): the two removed figures and the new line.
 - The golden fixtures g01 to g11: `method_version`, `expected` and `provenance`, re-derived by hand (golden README: never engine output).
 
@@ -141,7 +143,7 @@ stays validated, and re-validating records the new figures.
 | E01-REQ-19 | First stored year; year before with book value 0 or negative | ROE unknown; average over the other years; no year-end fallback | Negative test |
 | E01-REQ-20 | The four rows of the trend table above | The "after" column, boundary +2 % is up | Automated test |
 | E01-REQ-20, sign | Average −5 %, latest −4.8 %; average 0, latest 0 | Up (+0.2 ≥ 0.1); even | Automated test |
-| E01-REQ-21 | `method_rules.md` | No "steadyinvest's choice" on the yield, the ROE or the trend; names `ssg-1.6.0`; its existing test passes | Automated test (method_rules.rs) |
+| E01-REQ-21 | `method_rules.md` | No "steadyinvest's choice" on the yield, the ROE or the trend; names `ssg-1.6.0`; the test `no_choice_of_steadyinvest_is_given_as_the_handbooks` is updated: `OWN_CHOICES` loses these three entries (the fourth goes in story 6) | Automated test (method_rules.rs) |
 | Local, method version | Any study; a golden still at ssg-1.5.0 | Results name ssg-1.6.0; the stale golden fails | Golden gate |
 | Local, section 5 | Study page, PDF, `read_study` | « payout ÷ judged average high P/E » with both figures; no average EPS or average dividend | Browser test; PDF test; service test |
 | Already validated | Study validated under ssg-1.5.0, read after the change | Validation figures unchanged; draft and list show the new yield and return; method-version band shown; state stays validated | Service test (DB); browser test |

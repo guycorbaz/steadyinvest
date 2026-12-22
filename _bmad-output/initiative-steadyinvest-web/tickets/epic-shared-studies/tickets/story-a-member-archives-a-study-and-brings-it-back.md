@@ -45,7 +45,7 @@ epic-shared-portfolio extends to opening holdings); `list_studies` lists every s
 
 - **E03-REQ-193 — Studies list:** The studies list shall leave out archived studies by default; a checkbox « Afficher les archivées » / "Show archived" shall add them, each marked « Archivée le dd.mm.yyyy » in words in its state column, never by colour alone, sorted with the others; the choice shall be kept for the browser session, as the sort is (E03-REQ-179).
 - **E03-REQ-194 — Study page:** An archived study's page shall say « Archivée par Anna le 22.12.2026 » with the reason, offer « Ressortir » to a member with the studies level (hidden below 640 px, like every entry), and its history shall list each archiving and bringing back with its author, moment and reason.
-- **E03-REQ-195 — Runs and watchlist:** An archived study shall no longer keep its security in the runs or on the watchlist: the security stays in them only while it is followed or held (E04-REQ-01, E05-REQ-40). A followed security keeps its watchlist row, whose study link says « étude archivée ».
+- **E03-REQ-195 — Runs and watchlist:** An archived study shall no longer keep its security in the runs (it stays there only while it is followed or held, E04-REQ-01, E05-REQ-40) nor on the watchlist (it stays there only while it is followed; E03-REQ-12 becomes "every non-archived studied security"). A followed security keeps its watchlist row, whose study link says « étude archivée ».
 - **E03-REQ-196 — Agents:** `list_studies` shall leave out archived studies unless the agent asks for them with `include_archived: true`, and then mark each with its archiving record; `read_study` and `read_notes` shall answer for an archived study and say it is archived; no agent function shall archive or bring back a study (INV-13).
 
 ### A buy brings it back
@@ -58,8 +58,8 @@ epic-shared-portfolio extends to opening holdings); `list_studies` lists every s
 
 - Binding invariants: `INV-1` (archiving is not a judgment and changes none), `INV-3` (no archiving under another member's edit hand), `INV-4` (nothing erased: archiving and bringing back are added facts, never an update of the study), `INV-8` (neutral wording: « archivée », never « abandonnée » or advice), `INV-13` (agents cannot archive).
 - Must not change: the study's revisions, validations, notes, facts and fact revisions; the zone at today's price of a study that is brought back (it is computed on reading, E03-REQ-170); the Portfolio page's zone column (E05-REQ-53: a held security's study is never archived).
-- Not here: deleting a study (never); archiving several studies at once; archiving from a phone; the warnings of epic 6 (an archived study raises none, since its security leaves the runs; epic 6 reads this state).
-- Touch point: epic-shared-portfolio — the buy and opening-holding forms (stories 2 and 3, built) gain the warning and the confirmation flag; `held_securities` decides E03-REQ-188.
+- Not here: deleting a study (never); archiving several studies at once; archiving from a phone; the warnings of epic 6, which reads this state (an archived study whose security is neither followed nor held gets no new data; whether a followed security's archived study raises warnings is left to epic 6).
+- Touch point: epic-shared-portfolio — the buy form (story 2, on main) and the opening-holding form (story 3, being built, not on main when this story was written: migrations end at 0025) gain the warning and the confirmation flag; `held_securities` decides E03-REQ-188. This story is built after story 3 of epic-shared-portfolio is merged.
 - Touch point: epic-local-ai-agents — `list_studies` gains its first input, a boolean (`InputKind` has none yet), and its description says that archived studies are left out.
 
 ## Verification
@@ -75,6 +75,7 @@ epic-shared-portfolio extends to opening holdings); `list_studies` lists every s
 | E03-REQ-193 | List with one archived study, checkbox off then on, reload | Absent; present with « Archivée le … »; choice kept for the session | Browser test |
 | E03-REQ-194 | Archived study page as studies and as read-only member; 390 px | Banner with reason; « Ressortir » only for studies, not on the phone; history lists the events | Browser test |
 | E03-REQ-195 | Archived study of a security neither followed nor held; one followed | First absent from `securities_to_update` and the watchlist; second in both, link « étude archivée » | Store test (DB); browser test |
+| E03-REQ-12 amended | Watchlist with a studied, an archived and a followed security | Studied and followed shown; archived-only absent | Store test (DB) |
 | E03-REQ-196 | `list_studies` without and with `include_archived: true`; `read_study` of an archived one | Left out; included and marked; answered, marked archived | Service test; MCP test |
 | E03-REQ-197 | Buy of a security whose study is archived, without then with the flag; the form | Refused `study_archived_confirm`; recorded after confirmation; the dialog shows the words | Service test (DB); browser test |
 | E03-REQ-198 | That buy recorded; an opening holding of another archived one | Study brought back in the same transaction, by the recording member, reason « ressortie automatiquement : titre acheté »; a failed buy brings nothing back | Service test (DB) |
@@ -91,7 +92,7 @@ back in the list with « ressortie automatiquement : titre acheté » in its his
 - parent — {project-root}/_bmad-output/initiative-steadyinvest-web/tickets/epic-shared-studies/epic-shared-studies.md
 - source — owner decisions 2026-12-22 (archiving; held guard; buy warning and automatic bringing back)
 - code — {project-root}/crates/store/src/updates.rs (`securities_to_update`), {project-root}/crates/store/migrations/0025_portfolio_trades.sql (`held_securities`), {project-root}/crates/services/src/agents.rs (`AgentFunction::ListStudies`), {project-root}/crates/services/src/studies.rs (`studies`), {project-root}/crates/services/src/portfolio.rs (`record_entry`, `trade_preview`)
-- predecessors — story 13 (studies list, sort kept for the session); epic-shared-portfolio stories 2 and 3 (buy, opening holding)
+- predecessors — story 13 (studies list, sort kept for the session); epic-shared-portfolio story 2 (buy, merged) and story 3 (opening holding, must be merged first)
 
 ## Notes
 
@@ -101,7 +102,7 @@ back in the list with « ressortie automatiquement : titre acheté » in its his
 - Decision: 2026-12-22, owner decision 2026-12-22: in principle only non-archived studies that meet the criteria are bought, so the buy and opening-holding forms warn before recording and the server requires a confirmation flag; the automatic bringing back stays as the safety net.
 - Decision: 2026-12-22, planner: agents' `list_studies` leaves out archived studies by default, as the list does for members, with an explicit `include_archived`; reading one by its identifier still works (an agent may hold an old identifier).
 - Decision: 2026-12-22, planner: an archived study is read only except notes, so that a member can say why it was archived or what to watch; editing waits for « Ressortir ». Archiving under an edit hand is refused rather than ending it, so no entry in progress is lost.
-- Decision: 2026-12-22, planner: archiving does not touch the watchlist; a security that is still followed keeps its row and its runs. Removing it from the watchlist stays the member's separate act (E03-REQ-14).
+- Decision: 2026-12-22, planner: archiving does not change what members follow: a security that is still followed keeps its row and its runs, and removing it stays the member's separate act (E03-REQ-14). A row that exists only because of the study goes with the archiving (E03-REQ-195).
 - Planner's extension to check with the owner (Q-D in the epic's Notes): a correction or a cancellation that makes an archived study's security held again (cancelling a sell) is treated like a buy: warning, confirmation flag, bringing back.
 - Assumption: archived is the state given by the latest archiving or bringing-back fact of the study, in a new table of facts (one migration); `held_securities` already counts opening holdings once story 3 of epic-shared-portfolio is merged.
 - Assumption: the 500-character reason follows the note rules (trimmed, no control characters).

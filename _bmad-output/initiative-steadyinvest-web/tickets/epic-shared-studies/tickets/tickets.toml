@@ -188,14 +188,14 @@ covers = ["E03-REQ-187", "E03-REQ-188", "E03-REQ-189", "E03-REQ-190", "E03-REQ-1
 after = [13]
 hitl = false
 risk = "medium"
-references = ["source — owner decisions 2026-12-22 (archiving, held guard, buy warning, automatic bringing back)", "code — crates/store/src/updates.rs (securities_to_update); crates/store/migrations/0025_portfolio_trades.sql (held_securities); crates/services/src/agents.rs (list_studies)", "predecessor — epic-shared-portfolio stories 2 and 3 (buy and opening-holding forms, built)"]
+references = ["source — owner decisions 2026-12-22 (archiving, held guard, buy warning, automatic bringing back)", "code — crates/store/src/updates.rs (securities_to_update); crates/store/migrations/0025_portfolio_trades.sql (held_securities); crates/services/src/agents.rs (list_studies)", "predecessor — epic-shared-portfolio story 2 (buy form, merged) and story 3 (opening-holding form, to be merged before this story)"]
 refine = false
 
 [[entry]]
 id = 15
 type = "story"
 title = "A member creates the study from the watchlist"
-description = "A watchlist row without a study offers « Créer l'étude » to a studies member, on a wide screen; it creates the study from the stored facts, without a request to EODHD, and opens it. A symbol that EODHD does not know, or a row not fetched yet, disables the button with its written reason."
+description = "A watchlist row without a study offers « Créer l'étude » to a studies member, on a wide screen; it creates the study from the stored facts, without a request to EODHD (« Nouvelle étude » sends three), and opens it. A symbol that EODHD does not know, or a row not fetched yet, disables the button with its written reason."
 verify = "The owner follows a new security, waits for its data, clicks « Créer l'étude » on its row and lands on its study; the « Data provider » page shows no request for that click; a not-found row shows the button disabled with its reason."
 covers = ["E03-REQ-200", "E03-REQ-201", "E03-REQ-202", "E03-REQ-203", "E03-REQ-204"]
 after = [14]
