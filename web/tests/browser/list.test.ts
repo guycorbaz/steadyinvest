@@ -257,6 +257,63 @@ test('a typed correction counts as checked, and the list reads the validation at
 			.evaluate((t) => [t.scrollWidth - t.clientWidth, t.scrollLeft]);
 	expect(await sideways()).toEqual([0, 0]);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+	// The headers line up (owner's trial of 0.1.0-rc.4): the sort buttons end on one line, the helps
+	// stand on the next, and each button's edge is on the text of its column, at the right for a
+	// number.
+	const headers = await page.locator('[data-studies-table] table').evaluate((table) => {
+		const th = [...table.querySelectorAll('thead th')] as HTMLElement[];
+		const td = [...table.querySelectorAll('tbody tr:first-child > *')] as HTMLElement[];
+		const edge = (cell: HTMLElement, right: boolean) => {
+			const box = cell.getBoundingClientRect();
+			const style = getComputedStyle(cell);
+			return right
+				? box.right - parseFloat(style.paddingRight)
+				: box.left + parseFloat(style.paddingLeft);
+		};
+		return th.map((h, i) => {
+			const button = h.querySelector('button')!.getBoundingClientRect();
+			const right = getComputedStyle(h).textAlign === 'right';
+			return {
+				column: h.dataset.column,
+				bottom: Math.round(button.bottom),
+				help: Math.round(h.querySelector('[data-help-row]')!.getBoundingClientRect().top),
+				offset: Math.abs((right ? button.right : button.left) - edge(td[i]!, right)),
+				right
+			};
+		});
+	});
+	expect(new Set(headers.map((h) => h.bottom)).size).toBe(1);
+	expect(new Set(headers.map((h) => h.help)).size).toBe(1);
+	for (const h of headers) expect(h.offset, h.column).toBeLessThanOrEqual(1);
+	expect(headers.filter((h) => h.right).map((h) => h.column)).toEqual([
+		'ratio',
+		'return',
+		'eps_growth',
+		'notes'
+	]);
+	// Sorted by any column, in French and in English, the table still holds: the arrow of the order
+	// stands in the row of the helps, never in the button, whose words stay put.
+	const columns = await page
+		.locator('[data-studies-table] thead th')
+		.evaluateAll((all) => all.map((h) => (h as HTMLElement).dataset.column!));
+	expect(columns).toHaveLength(12);
+	for (const language of ['en', 'fr']) {
+		await page.locator('header select').selectOption(language);
+		await expect(page.locator('html')).toHaveAttribute('lang', language);
+		for (const column of columns) {
+			const words = await sortButton(page, column).innerText();
+			await sortButton(page, column).click();
+			await expect(header(page, column)).not.toHaveAttribute('aria-sort', 'none');
+			await expect(header(page, column).locator('[data-sort-arrow]')).toBeVisible();
+			await expect(page.locator('[data-sort-arrow]')).toHaveCount(1);
+			expect(await sortButton(page, column).innerText(), column).toBe(words);
+			expect(await sideways(), `${language}, ${column}`).toEqual([0, 0]);
+		}
+	}
+	// The default order back, for what follows.
+	await page.evaluate(() => sessionStorage.clear());
+	await page.reload();
+	await expect(header(page, 'return')).toHaveAttribute('aria-sort', 'descending');
 	// Narrower, the table scrolls beside the company, which stays.
 	await page.setViewportSize({ width: 800, height: 900 });
 	const companyCell = rows(page).first().getByRole('rowheader');
