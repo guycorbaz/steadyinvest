@@ -3,7 +3,7 @@ id: 9
 type: story
 title: "Members follow the portfolio's value and contributions over time"
 parent: epic-shared-portfolio
-covers: [E05-REQ-93, E05-REQ-94, E05-REQ-95, E05-REQ-96, E05-REQ-97, E05-REQ-98, E05-REQ-99, E05-REQ-100, E05-REQ-101, E05-REQ-102]
+covers: [E05-REQ-93, E05-REQ-94, E05-REQ-95, E05-REQ-96, E05-REQ-97, E05-REQ-98, E05-REQ-99, E05-REQ-100, E05-REQ-101, E05-REQ-102, E05-REQ-103, E05-REQ-104]
 invariants: [INV-5, INV-6, INV-8, INV-14]
 sources: ["owner decision 2026-12-22"]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md, _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md]
@@ -39,7 +39,9 @@ out of scope and comes later. Value minus contributions is shown as a difference
 - **E05-REQ-99 — Chart form:** The chart shall reuse the components of the study charts (axes with readable ticks, the legend under the chart, focusable points with a tooltip that hover and keyboard focus both reach) on a linear CHF axis; the two series shall differ by line style and by marker (value: solid line with round markers; contributions: dashed line with square markers) and by their legend words, never by colour alone; an incomplete point shall show a hollow marker and a provisional point a marker with its own shape, each explained in the legend.
 - **E05-REQ-100 — Table:** A button « Voir le tableau » / "Show the table" shall show the same points as a table: date, market value, contributions, difference (value − contributions) in CHF, and the causes of an incomplete or provisional point; the chart's accessible name shall give the first and the last point in words.
 - **E05-REQ-101 — Phone:** Below 640 px the chart shall be readable at the page's width, the table reachable by its button, and nothing more.
-- **E05-REQ-102 — Words:** The chart, its help and the user manual shall call the second series « Apports nets cumulés » / "Cumulative net contributions" and the difference « Écart valeur − apports » / "Value minus contributions", never "performance", "return" or "gain of the members"; the glossary shall define both terms in English and French.
+- **E05-REQ-102 — Words:** The chart, its help and the user manual shall call the second series « Apports nets cumulés » / "Cumulative net contributions", the difference « Gain ou perte du portefeuille » / "Portfolio gain or loss" (value − contributions), and the rate of E05-REQ-103 « Rendement pondéré dans le temps » / "Time-weighted return", never "performance" or "gain of the members"; the glossary shall define the three terms in English and French.
+- **E05-REQ-103 — Time-weighted return:** The Portfolio page shall show the portfolio's time-weighted return since the first entry and over the last 52 weeks, computed by the server from the chart's points: for each period between two consecutive points, r = (V_end − C) ÷ V_start − 1, where V is the point's market value and C the net contributions dated in the period (counted at the period's end), and the periods chained as Π(1 + r) − 1; over more than one year the rate is also given annualised (per year, from the exact number of days), over one year or less only as a cumulative rate, and each rate says which it is in words. A period whose V_start is zero or below is skipped and named; IF a point used is incomplete or provisional, THEN the rate shall be marked the same way and name the causes.
+- **E05-REQ-104 — Gain or loss now:** The Portfolio page shall show, at the top, the portfolio gain or loss in CHF as of the latest close used: market value (story 4's total, cash included) minus cumulative net contributions (E05-REQ-95), with its sign and the word gain / loss / neither, the date of the latest close it rests on, and the change since the previous update day (the change in that difference between the two latest days that have closes); it is marked incomplete or provisional exactly as story 4's total is.
 
 ## Invariants & Boundaries
 
@@ -84,7 +86,10 @@ One CHF bank account; quotes NESN.SW in CHF, AAPL.US in USD.
 | E05-REQ-99 | Screen in grey scale; keyboard on a point | Series told apart by style, marker and legend; tooltip by focus | Browser test |
 | E05-REQ-100 | « Voir le tableau » | One row per point with date, value, contributions, difference, causes | Browser test |
 | E05-REQ-101 | 390 px | Chart at width, no horizontal scroll, table by its button, no entry | Browser test |
-| E05-REQ-102 | Words of the page in EN and FR; glossary | No "performance" or "return"; both terms defined; glossary.tex equal to the app | Unit test (glossary, wording check) |
+| E05-REQ-102 | Words of the page in EN and FR; glossary | No "performance"; the three terms defined; glossary.tex equal to the app | Unit test (glossary, wording check) |
+| E05-REQ-103 | Points 10,000 → 11,000 (no flow) → 16,500 with a deposit of 5,000 in the second period | Periods +10.00 % and +4.55 % (11,500/11,000 − 1), chained +15.00 %; under one year shown as cumulative | Automated test |
+| E05-REQ-103 | 400 days of points; a period with V_start 0; an incomplete point | Annualised rate given with the cumulative one; the zero period skipped and named; the rate marked incomplete with the cause | Automated test; service test (DB) |
+| E05-REQ-104 | Value 16,500, contributions 15,000; previous day 16,200 | Gain CHF 1,500.00 « gain », change +300.00; date of the close shown; incomplete when story 4's total is | Service test (DB); browser test |
 
 Verify: The owner opens the Portfolio page of a test installation with the worked example and
 finds the four points, the incomplete one saying why; on his own installation, after typing his
@@ -99,6 +104,8 @@ opening balances, he sees the two lines start together and follow his deposits.
 - code — {project-root}/web/src/lib/chart.ts and {project-root}/web/src/routes/studies/[id]/GrowthChart.svelte, PeChart.svelte (chart components to reuse); {project-root}/crates/services/src/portfolio.rs (`portfolio`); {project-root}/crates/services/src/updates.rs (`store_rates`: rates are stored ten years back, as closes are)
 
 ## Notes
+
+- Owner decision 2026-12-22 (Guy): « oui, ajoute le rendement pondéré dans le temps. j'aimerais pouvoir savoir à tout moment (quand la valeur des titres a été mise à jour) ce que le portefeuille gagne/perd, en plus du rendement. » → E05-REQ-103 (time-weighted return, the NAIC unit-value equivalent, without unit accounting) and E05-REQ-104 (gain or loss now, with the change since the previous update day). E05-REQ-102 amended: « return » is now allowed for the time-weighted return only.
 
 - Decision: 2026-12-22, owner decision 2026-12-22: a chart of weekly points of the portfolio's market value in CHF and of the cumulative net contributions (deposits − withdrawals, opening cash included), rebuilt by the server from dated entries, stored closes and stored rates, with no new EODHD call; a missing close or rate carries the last known value and marks the point incomplete; a waiting split makes points provisional; the study chart components are reused; accessible without colour, with a table; no phone work beyond reading. NAIC unit-value accounting is out of scope (later).
 - Decision: 2026-12-22, planner: a carried close or rate marks the point incomplete only past the 7-day stale rule of story 4 (E04-REQ-50, E05-REQ-51, 52), so that a Friday holiday, which the Portfolio page itself would call complete, does not mark its point. Owner question Q14.
