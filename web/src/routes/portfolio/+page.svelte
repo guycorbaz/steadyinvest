@@ -131,7 +131,6 @@
 		return h.close.stale ? t('studies-price-date-stale', { date }) : date;
 	}
 
-
 	/** The zone of the latest validation at the latest price, as the studies list says it; « — »
 	 * without one (E05-REQ-53). */
 	const zoneText = (h: server.Holding) =>

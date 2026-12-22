@@ -96,10 +96,17 @@ test('a typed price names its author, or says « typed by hand » when the autho
 test('a holding left out by a split says it has no value, never that its value is provisional', () => {
 	for (const language of ['en', 'fr'] as const) {
 		useLanguage(language);
-		for (const key of ['portfolio-provisional-split-waiting', 'portfolio-provisional-split-not-applied']) {
-			expect(t(key)).not.toMatch(/provis/i);
+		for (const key of [
+			'portfolio-provisional-split-waiting',
+			'portfolio-provisional-split-not-applied',
+			'portfolio-incomplete-split-waiting',
+			'portfolio-incomplete-split-not-applied',
+			'help-portfolio-incomplete',
+			'glossary-incomplete-total-text'
+		]) {
+			expect(t(key, { symbol: 'A.SW' })).not.toMatch(/provis/i);
 		}
 	}
 	useLanguage('en');
-	expect(t('portfolio-provisional-split-waiting')).toBe('A split waits for confirmation: no value and no weight until it is decided.');
+	expect(t('portfolio-provisional-split-waiting')).toBe('A split waits for confirmation: no value, gain or weight while it waits.');
 });

@@ -1,6 +1,7 @@
 // Epic 5, story 4 — the order of the holdings of the Portfolio page (E05-REQ-55): by weight,
 // highest first, and each column sortable as on the studies list. The values come from the server
-// (E05-REQ-54); this file only orders the lines by them. No value is calculated here.
+// (E05-REQ-54); this file orders the lines by them and words the prices they rest on. No value is
+// calculated here.
 import type { Holding, Position } from './commands.ts';
 import { shortDay, t } from './text.svelte';
 
