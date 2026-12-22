@@ -589,7 +589,7 @@ study-details-no-earlier = Aucune
 study-details-earlier-value = { $value } { $currency }, { $date }, { $name }
 study-s2-a = A · % marge avant impôt
 study-s2-b = B · % rendement des c. propres
-study-s2-legend = A = bénéfice avant impôt ÷ ventes × 100 · B = BPA ÷ valeur comptable par action moyenne de l'année précédente et de l'année × 100 · tendance = dernière année face à la moyenne, stable à moins de 2 % de celle-ci
+study-s2-legend = A = bénéfice avant impôt ÷ ventes × 100 · B = BPA ÷ valeur comptable par action moyenne de l'année précédente et de l'année × 100 · tendance = dernière année face à la moyenne telles qu'affichées, stable quand l'écart est inférieur à 2 % de celle-ci
 study-average = Moyenne
 study-years = { $years ->
         [one] { $years } année

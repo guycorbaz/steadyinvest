@@ -590,7 +590,7 @@ study-details-no-earlier = None
 study-details-earlier-value = { $value } { $currency }, { $date }, { $name }
 study-s2-a = A · % pre-tax profit on sales
 study-s2-b = B · % return on equity
-study-s2-legend = A = pre-tax profit ÷ sales × 100 · B = earnings per share ÷ mean book value per share of the year before and the year × 100 · trend = latest year against the average, even within 2 % of it
+study-s2-legend = A = pre-tax profit ÷ sales × 100 · B = earnings per share ÷ mean book value per share of the year before and the year × 100 · trend = latest year against the average as shown, even when less than 2 % of it away
 study-average = Average
 study-years = { $years ->
         [one] { $years } year

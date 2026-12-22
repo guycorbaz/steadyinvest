@@ -4,7 +4,7 @@
 //! PTP arrives already canonicalized from Story 1.7 (§2 gross-up done upstream) — this module
 //! only forms the ratios. From `ssg-1.6.0` the ROE divides the EPS by the mean of the book value per
 //! share at the end of the year before and at the end of the year (SSG Calculation Reference), and a
-//! trend is even within 2 % of the average. §9 exclusions: a non-positive denominator makes the year's ratio
+//! trend is even when less than 2 % of the average away, both compared as shown (one decimal). §9 exclusions: a non-positive denominator makes the year's ratio
 //! `unknown` + `negative_or_zero_denominator`, excluded from the average/trend (the `sales ≤ 0`
 //! extension is a recorded interpretation — the spec defines the key for EPS/book-value
 //! denominators only).
@@ -13,6 +13,7 @@ use super::types::{CalcFinding, ManagementOutputs, Trend, YearRatios};
 use super::{last_usable_window, mean};
 use crate::method::{ptp_roe_bound_pct, trend_band_share};
 use crate::normalize::{CanonicalFinancials, CanonicalYear, PlausibilityKey};
+use crate::rounding::{DisplayField, round_for_display};
 use rust_decimal::Decimal;
 
 /// `numerator / denominator × 100` with the §9 denominator rule: denominator present and ≤ 0
@@ -97,10 +98,13 @@ fn roe_pct(
 /// Trend of the latest usable year's ratio vs the 5-yr average (spec §2; SSG Calculation Reference,
 /// from `ssg-1.6.0`): up when the latest year exceeds the average by at least
 /// `trend_band_share()` of |average|, down when it falls short of it by at least as much, even
-/// otherwise; equal values are even (an average of 0 has a band of 0). Either side unknown ⇒ `None`
-/// — the trend flags are never raised on an unknown metric. Exact decimals throughout (INV-5).
+/// otherwise; equal values are even (an average of 0 has a band of 0). Both sides are compared as
+/// shown, at one decimal ([`TREND_ON_SHOWN_VALUES`]), so that a member checking the figures on the
+/// form reads the same trend. Either side unknown ⇒ `None` — the trend flags are never raised on an
+/// unknown metric. Exact decimals throughout (INV-5).
 fn trend(latest: Option<Decimal>, average: Option<Decimal>) -> Option<Trend> {
-    let (latest, average) = (latest?, average?);
+    let shown = |v: Decimal| round_for_display(v, DisplayField::Percent);
+    let (latest, average) = (shown(latest?), shown(average?));
     let diff = latest - average;
     let band = average.abs().checked_mul(trend_band_share())?;
     Some(if diff == Decimal::ZERO {
@@ -198,15 +202,23 @@ mod tests {
         assert_eq!(t(d(36, 1), d(40, 1)), Some(Trend::Down));
         // ROE 40.0 % → 40.7 %: +1.75 %, even (up under the 0.5 pp band).
         assert_eq!(t(d(407, 1), d(400, 1)), Some(Trend::Even));
-        // 10.0 %: 10.2 is exactly +2 % (up), 10.19 even, 9.8 exactly −2 % (down).
+        // 10.0 %: 10.2 is exactly +2 % (up), 9.8 exactly −2 % (down).
         assert_eq!(t(d(102, 1), d(10, 0)), Some(Trend::Up));
-        assert_eq!(t(d(1019, 2), d(10, 0)), Some(Trend::Even));
-        assert_eq!(t(d(981, 2), d(10, 0)), Some(Trend::Even));
         assert_eq!(t(d(98, 1), d(10, 0)), Some(Trend::Down));
+        // Compared as shown, at one decimal: 10.19 reads 10.2 (up), 9.81 reads 9.8 (down), 10.14
+        // reads 10.1 (even); an average of 9.96 reads 10.0, so 10.2 is up against it.
+        assert_eq!(t(d(1019, 2), d(10, 0)), Some(Trend::Up));
+        assert_eq!(t(d(981, 2), d(10, 0)), Some(Trend::Down));
+        assert_eq!(t(d(1014, 2), d(10, 0)), Some(Trend::Even));
+        assert_eq!(t(d(102, 1), d(996, 2)), Some(Trend::Up));
         // The band is 2 % of |average|: −5 % → −4.8 % is up (+0.2 ≥ 0.1).
         assert_eq!(t(d(-48, 1), d(-5, 0)), Some(Trend::Up));
         assert_eq!(t(d(-52, 1), d(-5, 0)), Some(Trend::Down));
-        assert_eq!(t(d(-505, 2), d(-5, 0)), Some(Trend::Even));
+        assert_eq!(
+            t(d(-504, 2), d(-5, 0)),
+            Some(Trend::Even),
+            "−5.04 reads −5.0"
+        );
         // Equal values are even, an average of 0 included.
         assert_eq!(t(Decimal::ZERO, Decimal::ZERO), Some(Trend::Even));
         assert_eq!(t(d(1, 1), Decimal::ZERO), Some(Trend::Up));

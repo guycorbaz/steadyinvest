@@ -610,13 +610,13 @@ pub struct Section2 {
     average_pre_tax_margin_pct: Option<String>,
     /// How many of the last 5 complete years the average holds.
     pre_tax_margin_years: usize,
-    /// The latest year against the average, even within 2 % of the average. One of: `up`, `even`,
+    /// The latest year against the average, both as shown at one decimal: up or down from 2 % of the average, even when less than 2 % away. One of: `up`, `even`,
     /// `down`.
     pre_tax_margin_trend: Option<&'static str>,
     average_return_on_equity_pct: Option<String>,
     /// How many of the last 5 complete years the average holds.
     return_on_equity_years: usize,
-    /// The latest year against the average, even within 2 % of the average. One of: `up`, `even`,
+    /// The latest year against the average, both as shown at one decimal: up or down from 2 % of the average, even when less than 2 % away. One of: `up`, `even`,
     /// `down`.
     return_on_equity_trend: Option<&'static str>,
 }

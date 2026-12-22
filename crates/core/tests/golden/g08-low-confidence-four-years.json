@@ -103,6 +103,7 @@
       "latest_ptp_pct": "8",
       "latest_roe_pct": "20.9523809524",
       "ptp_trend": "down",
+      "roe_avg_years": 3,
       "roe_trend": "even",
       "per_year": [
         { "year": 2022, "ptp_pct": "11", "roe_pct": null },

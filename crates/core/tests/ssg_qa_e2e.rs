@@ -385,7 +385,7 @@ fn absent_low_eps_is_never_derived_and_degrades_the_low_side_only() {
 
 // ── The Up trend (only Even and Down are asserted elsewhere) ──
 
-/// A PTP marching 8% → 12% trends Up (latest 12 vs average 10, beyond +0.5 pp) — and an
+/// A PTP marching 8% → 12% trends Up (latest 12 vs average 10, at least 2 % of the average above it) — and an
 /// improving margin raises NO flag (only the declining trend is in the catalog).
 #[test]
 fn a_rising_ptp_trends_up_and_raises_no_flag() {

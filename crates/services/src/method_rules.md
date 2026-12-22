@@ -42,8 +42,8 @@ steadyinvest never decides for a member. Every judgment comes from a member; wha
 
 - Pre-tax margin = pre-tax profit / sales x 100.
 - Return on equity = earnings per share / book value per share x 100 (p. 25), the book value per share being the mean of the book values per share at the end of the year before and at the end of the year, both on the shares of today, as in the current NAIC SSG Calculation Reference (net income / the average of the equity at the start and at the end of the year). steadyinvest applies it to the figures per share that a study holds; it equals the Reference's when the number of shares does not change during the year. A year without a year before (the oldest year of a study), or whose year before has no book value per share, or with a book value of zero or less at either end, has no return on equity: steadyinvest never falls back on the year-end figure (`return_on_equity_pct` is null).
-- Each is averaged over the last 5 complete years, over the years that have the ratio (p. 24).
-- Trend of a ratio: the latest year compared with that average (p. 24-25). Up when the latest year exceeds the average by at least 2 % of the average, down when it falls short of it by at least 2 % of the average (of its absolute value), even otherwise, as in the current NAIC SSG Calculation Reference (the band is 2 % of the average, not 2 percentage points). The answers show `up`, `even` or `down`.
+- Each is averaged over the last 5 complete years, over the years that have the ratio.
+- Trend of a ratio: the latest year compared with that average (p. 24-25). Up when the latest year exceeds the average by at least 2 % of the average, down when it falls short of it by at least 2 % of the average (of its absolute value), even when it is less than 2 % away, as in the current NAIC SSG Calculation Reference (the band is 2 % of the average, not 2 percentage points). Both are compared as shown, rounded to one decimal. The answers show `up`, `even` or `down`.
 
 ## Section 3: price-earnings history (Handbook p. 41-46)
 

@@ -108,6 +108,11 @@ pub fn trend_band_share() -> Decimal {
     Decimal::new(2, 2)
 }
 
+/// The trend of a ratio compares the latest year and the average as shown, rounded to one decimal
+/// (the display of a percent), so that the figures on the form give the trend it shows (from
+/// `ssg-1.6.0`, second review of #363).
+pub const TREND_ON_SHOWN_VALUES: &str = "percent_rounded_to_display_scale";
+
 /// The equity that divides the EPS in the return on equity: the mean of the book value per share at
 /// the end of the year before and at the end of the year (Calculation Reference, row « % Return on
 /// Equity »; from `ssg-1.6.0`, the year-end figure before).
@@ -286,6 +291,7 @@ pub fn method_fingerprint() -> String {
     p.push(format!("trend_band_share={}", d(trend_band_share())));
     p.push(format!("roe_equity={ROE_EQUITY}"));
     p.push(format!("average_yield={AVERAGE_YIELD}"));
+    p.push(format!("trend_on_shown_values={TREND_ON_SHOWN_VALUES}"));
     p.push(format!(
         "verdict_double_appreciation_pct={}",
         d(verdict_double_appreciation_pct())
@@ -325,7 +331,7 @@ mod tests {
     /// assertion prints the new value).
     #[test]
     fn method_fingerprint_is_pinned_to_version() {
-        const EXPECTED: &str = "cca163084c8ab5899e62160ba1d17f677f5fe39fe2e71b58bb577559604ab976";
+        const EXPECTED: &str = "5338b8b360fd3e419419b0d217e37f8867eff85b507b3e672e4afe0376a0bb3b";
         assert_eq!(
             method_fingerprint(),
             EXPECTED,

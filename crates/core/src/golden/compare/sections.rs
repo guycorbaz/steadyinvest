@@ -134,6 +134,14 @@ fn compare_management(
         opt_trend(m.roe_trend),
         deviations,
     );
+    if let Some(years) = expected.roe_avg_years {
+        compare_exact(
+            "management.roe_avg_years",
+            years.to_string(),
+            m.roe_avg_years.to_string(),
+            deviations,
+        );
+    }
     if let Some(rows) = &expected.per_year {
         if rows.len() != m.per_year.len() {
             deviations.push(GoldenDeviation {

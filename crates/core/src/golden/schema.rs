@@ -498,6 +498,10 @@ pub struct ExpectedManagement {
     /// Expected `management.roe_trend`.
     #[serde(deserialize_with = "nullable")]
     pub roe_trend: Option<ExpectedTrend>,
+    /// Expected `management.roe_avg_years` (omitted = not asserted): how many years the ROE
+    /// average holds — the oldest year has no year before from `ssg-1.6.0`.
+    #[serde(default)]
+    pub roe_avg_years: Option<usize>,
     /// Optional per-year table (omitted = not asserted).
     pub per_year: Option<Vec<ExpectedYearRatios>>,
 }
