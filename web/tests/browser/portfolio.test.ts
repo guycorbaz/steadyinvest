@@ -304,7 +304,9 @@ test('E05-REQ-23 — a read-only member reads the portfolio, without an entry bu
 	await expect(rosa.locator('[data-entry]')).toHaveCount(7);
 	await expect(rosa.locator('[data-may-not-record]')).toBeVisible();
 	await expect(rosa.locator('[data-record]')).toHaveCount(0);
-	await expect(rosa.locator('main button:not(.help)')).toHaveCount(0);
+	// No button that changes anything: a help opens, « Show the table » shows the chart's points.
+	await expect(rosa.locator('main button:not(.help):not([data-show-table])')).toHaveCount(0);
+	await expect(rosa.locator('[data-show-table]')).toBeVisible();
 	const refused = await rosa.request.post('/app/portfolio/entries', {
 		headers: origin(),
 		data: {
