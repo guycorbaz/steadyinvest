@@ -152,7 +152,7 @@ async fn a_bank_account_has_a_unique_name_and_one_currency() {
         create("ubs chf", "CHF").await,
         Err(Refusal::BankAccountNameTaken)
     ));
-    for currency in ["chf", "CHFX"] {
+    for currency in ["chf", "CHFX", "CFH", "GBX", "XAU"] {
         assert!(matches!(
             create("Other", currency).await,
             Err(Refusal::InvalidBankAccountCurrency)
@@ -693,7 +693,7 @@ impl Seed {
 
 /// Epic Notes (high risk) — a replay of random deposits, withdrawals, transfers, corrections and
 /// cancellations in random date order: the cash of each account is the plain sum of the entries
-/// that stand, and its first negative day that of a plain walk through the days.
+/// that stand, and its latest period below zero that of a plain walk through the days.
 #[tokio::test]
 async fn the_cash_is_the_plain_sum_of_the_entries_that_stand() {
     let here = here().await;
@@ -832,22 +832,30 @@ async fn the_cash_is_the_plain_sum_of_the_entries_that_stand() {
             .find(|a| a.line.id == *account)
             .unwrap();
         assert_eq!(shown.cash, sum, "account {i}");
+        // The latest period below zero: its first day, and the day the cash came back, if it did.
         let mut cash = Decimal::ZERO;
-        let mut first = None;
+        let mut period: Option<(String, Option<String>)> = None;
         for d in 0..28 {
+            let before = cash;
             cash += moves
                 .iter()
                 .filter(|(x, _)| *x == d)
                 .map(|(_, a)| *a)
                 .sum::<Decimal>();
-            if cash < Decimal::ZERO {
-                first = Some(day(d));
-                break;
+            if cash < Decimal::ZERO && before >= Decimal::ZERO {
+                period = Some((day(d), None));
+            } else if cash >= Decimal::ZERO
+                && before < Decimal::ZERO
+                && let Some((_, until)) = period.as_mut()
+            {
+                *until = Some(day(d));
             }
         }
         assert_eq!(
-            shown.negative.map(|(from, _)| from.to_string()),
-            first,
+            shown
+                .negative
+                .map(|(from, until)| (from.to_string(), until.map(|u| u.to_string()))),
+            period,
             "account {i}"
         );
     }

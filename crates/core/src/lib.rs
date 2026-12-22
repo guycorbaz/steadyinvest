@@ -13,6 +13,8 @@
 //! the cross-platform **determinism probe** that the CI determinism-hash gate relies on.
 
 pub mod checklist;
+/// The currencies a bank account may hold (epic 5).
+pub mod currency;
 pub mod golden;
 pub mod method;
 pub mod method_version;

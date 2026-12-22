@@ -18,6 +18,7 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use steadyinvest_core::currency::is_active_currency;
 use steadyinvest_core::risk::convert;
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
 use steadyinvest_ingestion::subunit::subunit_major;
@@ -115,8 +116,8 @@ pub struct AccountView {
     pub cash_chf: Option<Decimal>,
     /// The latest stored rate to CHF; none for an account in CHF.
     pub rate: Option<StoredRate>,
-    /// The first day at whose end the cash was below zero, and the day it came back to zero or
-    /// more, if it did (E05-REQ-16).
+    /// The current or latest period below zero: its first day, and the day the cash came back to
+    /// zero or more, if it did (E05-REQ-16).
     pub negative: Option<(Date, Option<Date>)>,
 }
 
@@ -213,10 +214,11 @@ pub(crate) fn cash_of(account: Uuid, movements: &[Movement]) -> Decimal {
         .sum()
 }
 
-/// PURE (E05-REQ-16): the first day at whose end the cash of the account is below zero, and the
-/// last day at whose end it came back to zero or more, or none while it is below zero still: an
-/// account that recovered and fell again is never shown as recovered. The entries of one day
-/// count together, whatever the order of their recording.
+/// PURE (E05-REQ-16): the current or latest period below zero of the account: the first day at
+/// whose end its cash is below zero, and the day at whose end it came back to zero or more, or
+/// none while it is below zero still. An account that recovered and fell again shows only its
+/// latest fall, so that a period never covers days above zero. The entries of one day count
+/// together, whatever the order of their recording.
 pub(crate) fn negative_span(account: Uuid, movements: &[Movement]) -> Option<(Date, Option<Date>)> {
     let mut by_day: BTreeMap<Date, Decimal> = BTreeMap::new();
     for m in movements.iter().filter(|m| m.account == account) {
@@ -229,8 +231,10 @@ pub(crate) fn negative_span(account: Uuid, movements: &[Movement]) -> Option<(Da
         let was_negative = cash < Decimal::ZERO;
         cash += change;
         if cash < Decimal::ZERO {
-            first.get_or_insert(day);
-            until = None;
+            if !was_negative {
+                first = Some(day);
+                until = None;
+            }
         } else if was_negative {
             until = Some(day);
         }
@@ -252,12 +256,11 @@ fn checked_account_name(name: &str) -> Result<(String, String), Refusal> {
     Ok((name, key))
 }
 
-/// E05-REQ-04 — three capital letters, as typed: "chf" is refused, not turned into CHF. A unit of
+/// E05-REQ-04 — an active ISO 4217 code, as typed: "chf" is refused, not turned into CHF, and a
+/// typo such as "CFH" is refused, since the currency of a bank account never changes. A unit of
 /// hundredths such as GBX is refused too: cash is kept in the main currency, whose rate a run reads.
 fn checked_currency(currency: &str) -> Result<String, Refusal> {
-    let fine = currency.len() == 3
-        && currency.bytes().all(|b| b.is_ascii_uppercase())
-        && subunit_major(currency).is_none();
+    let fine = is_active_currency(currency) && subunit_major(currency).is_none();
     fine.then(|| currency.to_string())
         .ok_or(Refusal::InvalidBankAccountCurrency)
 }
@@ -1228,9 +1231,9 @@ mod tests {
     }
 
     #[test]
-    fn a_currency_is_three_capitals_as_typed() {
+    fn a_currency_is_an_active_iso_code_as_typed() {
         assert_eq!(checked_currency("CHF").unwrap(), "CHF");
-        for bad in ["chf", "CHFX", "CH", "C1F", "ÉUR", ""] {
+        for bad in ["chf", "CHFX", "CH", "C1F", "ÉUR", "", "CFH", "XAU", "HRK"] {
             assert!(checked_currency(bad).is_err(), "{bad}");
         }
     }
@@ -1317,13 +1320,15 @@ mod tests {
             Some((d("2027-03-01"), Some(d("2027-03-10"))))
         );
         assert_eq!(negative_span(a, &moves[1..]), Some((d("2027-03-01"), None)));
-        // Recovered, then below zero again: negative since the first day, with no end.
+        // Recovered, then below zero again: negative since the latest fall, with no end.
         let again = [
             m("2027-03-01", "-2000"),
             m("2027-03-10", "10000"),
             m("2027-04-01", "-9000"),
         ];
-        assert_eq!(negative_span(a, &again), Some((d("2027-03-01"), None)));
+        assert_eq!(negative_span(a, &again), Some((d("2027-04-01"), None)));
+        // Two periods below zero with a positive one between: only the latest, never 01.03 to
+        // 05.04, which would cover the days above zero from 10.03 to 31.03.
         let back = [
             m("2027-03-01", "-2000"),
             m("2027-03-10", "3000"),
@@ -1332,7 +1337,23 @@ mod tests {
         ];
         assert_eq!(
             negative_span(a, &back),
-            Some((d("2027-03-01"), Some(d("2027-04-05"))))
+            Some((d("2027-04-01"), Some(d("2027-04-05"))))
+        );
+        // Below zero for several days in a row: the period starts on its first day.
+        let long = [
+            m("2027-03-01", "-2000"),
+            m("2027-03-05", "-1000"),
+            m("2027-03-10", "5000"),
+        ];
+        assert_eq!(
+            negative_span(a, &long),
+            Some((d("2027-03-01"), Some(d("2027-03-10"))))
+        );
+        // Back to exactly zero on a later day counts as recovered.
+        let zero = [m("2027-03-01", "-2000"), m("2027-03-04", "2000")];
+        assert_eq!(
+            negative_span(a, &zero),
+            Some((d("2027-03-01"), Some(d("2027-03-04"))))
         );
         let same_day = [m("2027-03-01", "-2000"), m("2027-03-01", "2000")];
         assert_eq!(negative_span(a, &same_day), None);
