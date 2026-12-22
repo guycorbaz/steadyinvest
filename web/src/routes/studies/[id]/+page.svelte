@@ -16,8 +16,9 @@
      with an earlier revision; on a narrow screen only the verdict bar, the judgments and the notes
      with "Add a note" (no grid entry, no line dragging). -->
 <script lang="ts">
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
 	import { editable, typedNumber } from '#lib/decimal.ts';
@@ -246,7 +247,14 @@
 	$effect(() => {
 		if (!id) return;
 		opened = null;
-		done = null;
+		// E03-REQ-200 — opened from the watchlist on a study that another member created
+		// meanwhile: the page says that it existed. Read once, not followed, and taken out of the
+		// history entry, so that going back to the page does not say it again.
+		done = untrack(() => {
+			if (!page.state.existed) return null;
+			void tick().then(() => replaceState('', {}));
+			return t('study-existed');
+		});
 		edit.reset();
 		typing = null;
 		details = null;

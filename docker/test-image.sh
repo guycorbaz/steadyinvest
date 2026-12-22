@@ -212,6 +212,9 @@ browse "$http" agent-keys
 echo "An agent proposes candidates; members read them, and one who works on studies decides"
 browse "$http" proposals
 
+echo "A member creates the study of a security from its watchlist row"
+browse "$http" watchlist-study
+
 echo "An agent proposes judgment values; the member who holds Edit accepts one, another rejects one"
 browse "$http" judgment-proposals
 
