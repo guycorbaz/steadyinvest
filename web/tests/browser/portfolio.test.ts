@@ -19,7 +19,7 @@ const origin = () => ({ origin: process.env.STEADYINVEST_URL! });
 function shown(value: string, currency: string): RegExp {
 	const [whole = '', cents = ''] = value.split('.');
 	const groups = whole.replace(/\B(?=(\d{3})+$)/g, '|').split('|');
-	return new RegExp(`^-?${groups.join("[’' ,\\u202f\\u00a0]?")}[.,]${cents} ${currency}$`);
+	return new RegExp(`^\\s*-?${groups.join("[’' ,\\u202f\\u00a0]?")}[.,]${cents} ${currency}\\s*$`);
 }
 
 async function open(browser: Browser, name: string, password = PASSWORD): Promise<Page> {
@@ -137,14 +137,14 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	await expect(withdrawn).toHaveText('Entry 2 is recorded.');
 	await expect(account(anna, 'UBS CHF').locator('[data-cash]')).toHaveText(shown('8500.00', 'CHF'));
 	await expect(account(anna, 'UBS CHF').locator('[data-cash-chf]')).toHaveText(shown('8500.00', 'CHF'));
-	await expect(anna.locator('[data-total]')).toHaveText(/^Total cash: /);
+	await expect(anna.locator('[data-total]')).toHaveText(/^\s*Total cash: /);
 	await expect(anna.locator('[data-total]')).toContainText(/8.?500[.,]00 CHF/);
 	// Newest first, with kind, account, amount, member, author and moment.
 	const first = entry(anna, 1);
 	await expect(first.locator('[data-kind]')).toHaveText('Deposit');
 	await expect(first.locator('[data-amount]')).toHaveText(shown('10000.00', 'CHF'));
 	await expect(first).toContainText('Paid in by Anna');
-	await expect(first.locator('[data-recorded]')).toHaveText(new RegExp(`^Anna, ${MOMENT}$`));
+	await expect(first.locator('[data-recorded]')).toHaveText(new RegExp(`^\\s*Anna, ${MOMENT}\\s*$`));
 	const rows = await anna.locator('[data-entry]').evaluateAll((all) =>
 		all.map((r) => r.getAttribute('data-entry'))
 	);
@@ -201,7 +201,7 @@ test('E05-REQ-16 — a withdrawal dated before the deposit is recorded, and the 
 	});
 	await expect(done).toHaveText('Entry 6 is recorded.');
 	await expect(account(anna, 'UBS CHF').locator('[data-negative]')).toHaveText(
-		/^⚠ Negative cash from 05\.01\.2026 to \d\d\.\d\d\.\d{4}$/
+		/^\s*⚠\s*Negative cash from 05\.01\.2026 to \d\d\.\d\d\.\d{4}\s*$/
 	);
 	await expect(account(anna, 'UBS CHF').locator('[data-cash]')).toHaveText(shown('10000.00', 'CHF'));
 });
@@ -219,7 +219,7 @@ test('E05-REQ-41, 90 — a bank account in JPY has no rate until an update reads
 		await anna.getByLabel('Paid in by').selectOption({ label: 'Anna' });
 	});
 	await expect(done).toHaveText('Entry 7 is recorded.');
-	await expect(account(anna, 'Bank JPY').locator('[data-cash-chf]')).toHaveText('no rate');
+	await expect(account(anna, 'Bank JPY').locator('[data-cash-chf]')).toHaveText(/^\s*no rate\s*$/);
 	await expect(anna.locator('[data-left-out]')).toHaveText(
 		'The total leaves out Bank JPY, which has no rate to CHF yet. The next update brings it.'
 	);
@@ -243,7 +243,7 @@ test('E05-REQ-41, 90 — a bank account in JPY has no rate until an update reads
 	const chf = account(anna, 'Bank JPY').locator('[data-cash-chf]');
 	await expect(chf).toContainText(/581[.,]20 CHF/);
 	await expect(chf.locator('[data-rate]')).toHaveText(
-		new RegExp(`^at 0[.,]005812 CHF for 1 JPY of ${standInDay(1).replaceAll('.', '\\.')}$`)
+		new RegExp(`^\\s*at 0[.,]005812 CHF for 1 JPY of ${standInDay(1).replaceAll('.', '\\.')}\\s*$`)
 	);
 	await expect(anna.locator('[data-left-out]')).toHaveCount(0);
 	await expect(anna.locator('[data-total]')).toContainText(/10.?581[.,]20 CHF/);
@@ -255,7 +255,7 @@ test('E05-REQ-23 — a read-only member reads the portfolio, without an entry bu
 	await expect(rosa.locator('[data-entry]')).toHaveCount(7);
 	await expect(rosa.locator('[data-may-not-record]')).toBeVisible();
 	await expect(rosa.locator('[data-record]')).toHaveCount(0);
-	await expect(rosa.locator('main button:not([data-help])')).toHaveCount(0);
+	await expect(rosa.locator('main button:not(.help)')).toHaveCount(0);
 	const refused = await rosa.request.post('/app/portfolio/entries', {
 		headers: origin(),
 		data: {
