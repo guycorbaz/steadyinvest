@@ -291,6 +291,29 @@ test('a typed correction counts as checked, and the list reads the validation at
 		'eps_growth',
 		'notes'
 	]);
+	// Sorted by any column, in French and in English, the table still holds: the arrow of the order
+	// stands in the row of the helps, never in the button, whose words stay put.
+	const columns = await page
+		.locator('[data-studies-table] thead th')
+		.evaluateAll((all) => all.map((h) => (h as HTMLElement).dataset.column!));
+	expect(columns).toHaveLength(12);
+	for (const language of ['en', 'fr']) {
+		await page.locator('header select').selectOption(language);
+		await expect(page.locator('html')).toHaveAttribute('lang', language);
+		for (const column of columns) {
+			const words = await sortButton(page, column).innerText();
+			await sortButton(page, column).click();
+			await expect(header(page, column)).not.toHaveAttribute('aria-sort', 'none');
+			await expect(header(page, column).locator('[data-sort-arrow]')).toBeVisible();
+			await expect(page.locator('[data-sort-arrow]')).toHaveCount(1);
+			expect(await sortButton(page, column).innerText(), column).toBe(words);
+			expect(await sideways(), `${language}, ${column}`).toEqual([0, 0]);
+		}
+	}
+	// The default order back, for what follows.
+	await page.evaluate(() => sessionStorage.clear());
+	await page.reload();
+	await expect(header(page, 'return')).toHaveAttribute('aria-sort', 'descending');
 	// Narrower, the table scrolls beside the company, which stays.
 	await page.setViewportSize({ width: 800, height: 900 });
 	const companyCell = rows(page).first().getByRole('rowheader');

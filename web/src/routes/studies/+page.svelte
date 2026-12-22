@@ -209,9 +209,11 @@
 						<!-- E03-REQ-176 — a sort button inside each header (the shared Button), and
 						     `aria-sort` on the header in force. Its words wrap, after a « / » too, so that
 						     the twelve columns hold at 1280 px. Every header has two rows, its button above
-						     a row for its help, empty when it has none: the buttons stand on one line, the
-						     helps on the next, the edges of both on the text of the cells below, at the left
-						     or, for a number, at the right. -->
+						     a row for its help and the arrow of the order in force, empty when it has
+						     neither: the buttons stand on one line, the helps on the next, the edges of both
+						     on the text of the cells below, at the left or, for a number, at the right. The
+						     arrow stands in that row, at that edge, and never in the button: the room it
+						     needs there would widen the table past 1280 px, and the words would move. -->
 						{#each columns as c (c.column)}
 							<th
 								scope="col"
@@ -228,13 +230,24 @@
 								<span class={['flex flex-col gap-1', c.numeric ? 'items-end' : 'items-start']}>
 									<Button
 										class="px-1.5 py-0.5 font-semibold {c.numeric ? 'text-right' : 'text-left'}"
-										label={`${c.label.replace('/', '/\u200b')}${sort.column === c.column ? (sort.direction === 'ascending' ? '\u00a0▲' : '\u00a0▼') : ''}`}
+										label={c.label.replace('/', '/\u200b')}
 										ariaLabel={c.label}
 										onclick={() => choose(c.column)}
 									/>
-									<span class="flex h-6 [&_[data-help]]:ml-0!" data-help-row
-										>{#if c.help}<Help label={c.label} key={c.help} />{/if}</span
+									<span
+										class={[
+											'flex h-6 items-center gap-1 [&_[data-help]]:ml-0!',
+											c.numeric && 'flex-row-reverse'
+										]}
+										data-help-row
 									>
+										{#if sort.column === c.column}<span
+												class="px-1 text-sm text-primary"
+												aria-hidden="true"
+												data-sort-arrow>{sort.direction === 'ascending' ? '▲' : '▼'}</span
+											>{/if}
+										{#if c.help}<Help label={c.label} key={c.help} />{/if}
+									</span>
 								</span>
 							</th>
 						{/each}
