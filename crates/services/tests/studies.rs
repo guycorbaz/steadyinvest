@@ -546,6 +546,13 @@ async fn every_golden_case_loaded_as_a_study_gives_the_engine_figures() {
         );
         server.growth.quarterly_sales_change_pct = engine.growth.quarterly_sales_change_pct;
         server.growth.quarterly_eps_change_pct = engine.growth.quarterly_eps_change_pct;
+        // E01-REQ-26 — the stored trailing EPS names the end of its period; the fixture does not.
+        if let Ok(start) = server.growth.eps_start.as_mut()
+            && start.period_end.is_some()
+        {
+            assert_eq!(start.period_end.as_deref(), Some("2026-12-31"));
+            start.period_end = None;
+        }
         assert_eq!(server, engine, "{}", golden.meta.id);
         // And the engine still gives the golden figures.
         let report = steadyinvest_core::golden::check(&golden);

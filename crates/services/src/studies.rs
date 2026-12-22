@@ -80,6 +80,12 @@ pub struct AtPrice {
     pub provisional: bool,
     /// A split of the security waits for a member: said as the reason, beside a stale price.
     pub split_waiting: bool,
+    /// The start of the EPS projection the reading used: the one the validation recorded, on the
+    /// shares of now (E01-REQ-27); `None` when there was none.
+    pub start: Option<steadyinvest_contract::RecordedStart>,
+    /// The validation recorded no start (before `ssg-1.7.0`): the reading starts from the trend
+    /// line, the rule it was validated under, and says so (Q-C).
+    pub start_of_its_rule: bool,
 }
 
 /// PURE (E03-REQ-186): `price` in the range of `zones`, in percent of the range from its low; `None`
@@ -116,14 +122,40 @@ pub(crate) fn validated_at_price(
         .collect();
     let judgment: Judgment = serde_json::from_str(&validation.judgment)
         .map_err(|e| Refusal::Internal(format!("judgments of a validation: {e}")))?;
-    let judgment = crate::rescale::judgment_through(&judgment, &since)
+    let mut judgment = crate::rescale::judgment_through(&judgment, &since)
         .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?;
+    // E01-REQ-27 — the start the validation recorded, on the shares of now: a new trailing twelve
+    // months never moves a validated range. Without one (before ssg-1.7.0) the trend line, the
+    // rule it was validated under (Q-C).
+    let verdict: FrozenVerdict = serde_json::from_str(&validation.verdict)
+        .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
+    let start = match verdict.projection_start {
+        Some(start) => Some(
+            crate::rescale::start_through(&start, &since)
+                .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?,
+        ),
+        None => None,
+    };
+    let start_of_its_rule = start.is_none();
+    if start_of_its_rule {
+        judgment.projection_start = steadyinvest_contract::ProjectionStart::TrendLine;
+    }
     let mut at = stored.clone();
     crate::rescale::pins_in_use(&mut at, &validation.facts, &since)
         .ok_or_else(|| Refusal::Internal("a validated figure does not fit".to_string()))?;
     let years = years(&at);
-    let figures =
-        price.and_then(|p| figures(&at, &judgment, &years, Some(p), trailing, price_stale, now));
+    let figures = price.and_then(|p| {
+        figures_from(
+            &at,
+            &judgment,
+            &years,
+            Some(p),
+            trailing,
+            price_stale,
+            now,
+            start.as_ref(),
+        )
+    });
     let (position, ratio, total_return, range) = match (&figures, price) {
         (Some(f), Some(p)) => {
             let r = &f.outputs.risk_reward;
@@ -149,6 +181,8 @@ pub(crate) fn validated_at_price(
         range_pct: range,
         provisional: price_stale || waiting,
         split_waiting: waiting,
+        start,
+        start_of_its_rule,
     })
 }
 
@@ -350,6 +384,7 @@ fn empty_judgment() -> Judgment {
         present_full_year_dividend: None,
         ai_placed: Default::default(),
         excluded_years: Vec::new(),
+        projection_start: Default::default(),
     }
 }
 
@@ -571,6 +606,10 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
     );
     study.company_name = stored.company_name.clone();
     study.rationale = stored.revision.rationale.clone();
+    // E01-REQ-24 — the trailing twelve months start the projection in the statements' currency,
+    // and not before the latest fiscal year ends.
+    study.statement_currency = stored.statement_currency.clone();
+    study.fiscal_year_end_month = fiscal_year_end_month(stored);
     study.years = years
         .iter()
         .map(|y| YearData {
@@ -585,6 +624,20 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
         })
         .collect();
     study
+}
+
+/// The month the fiscal year ends, read on the interim periods the provider placed in a published
+/// fiscal year: the end of the latest such period. `None` without one.
+fn fiscal_year_end_month(stored: &StoredStudy) -> Option<u8> {
+    use jiff::civil::Date;
+    let latest: Option<(i32, Date)> = stored
+        .interims
+        .iter()
+        .filter_map(|i| Some((i.fiscal_year?, i.end)))
+        .max();
+    // The last period of that year ends with it.
+    let (_, end) = latest?;
+    u8::try_from(end.month()).ok()
 }
 
 /// The latest price and trailing earnings, described (AD-2: beside the judgments, never in them).
@@ -646,7 +699,33 @@ pub fn figures(
     price_stale: bool,
     now: jiff::Timestamp,
 ) -> Option<Figures> {
-    let study = engine_study(stored, judgment, years);
+    figures_from(
+        stored,
+        judgment,
+        years,
+        price,
+        trailing,
+        price_stale,
+        now,
+        None,
+    )
+}
+
+/// [`figures`], the EPS projection starting from `start` when a validation recorded one
+/// (E01-REQ-27).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn figures_from(
+    stored: &StoredStudy,
+    judgment: &Judgment,
+    years: &[YearView],
+    price: Option<&Fact>,
+    trailing: Option<&Fact>,
+    price_stale: bool,
+    now: jiff::Timestamp,
+    start: Option<&steadyinvest_contract::RecordedStart>,
+) -> Option<Figures> {
+    let mut study = engine_study(stored, judgment, years);
+    study.recorded_start = start.cloned();
     let facts = market_facts(price, trailing, price_stale);
     match steadyinvest_report::form::build_frame(&study, &facts) {
         Ok(frame) => {

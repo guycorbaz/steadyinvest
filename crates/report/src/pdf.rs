@@ -18,7 +18,7 @@ use rust_decimal::prelude::ToPrimitive;
 use steadyinvest_core::method::FORECAST_HORIZON_YEARS;
 use steadyinvest_core::normalize::CanonicalYear;
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
-use steadyinvest_core::ssg::{EstimateSource, Zone, ZoneBounds};
+use steadyinvest_core::ssg::{EstimateSource, ProjectionStart, Zone, ZoneBounds};
 
 use crate::words::Say;
 
@@ -928,9 +928,14 @@ impl<'w> Doc<'w> {
                 .estimated_high_eps_source
                 .is_some_and(|s| s != EstimateSource::Entered)
         });
-        let projection_start = base_year.and_then(|b| match line {
-            Some(line) => Some((b, line.value_in(b)?.to_f64()?)),
-            None => eps.iter().find(|p| p.0 == b).copied(),
+        // E01-REQ-26 (ssg-1.7.0) — a derived estimate starts where the engine starts it: the
+        // trailing twelve months or the latest fiscal year in the latest usable year, or the line.
+        let projection_start = base_year.and_then(|b| match (line, growth.eps_start.as_ref()) {
+            (Some(_), Ok(start)) if start.basis != ProjectionStart::TrendLine => {
+                Some((b, start.value.to_f64()?))
+            }
+            (Some(line), _) => Some((b, line.value_in(b)?.to_f64()?)),
+            (None, _) => eps.iter().find(|p| p.0 == b).copied(),
         });
         let has_estimate = est_high.is_some() || est_low.is_some();
         let scale_note = chart_scale_note(
@@ -947,7 +952,7 @@ impl<'w> Doc<'w> {
 
         // What goes under the plot: the year labels, the legend and the scale note (measured with
         // their wrapped lines), then the caller's gap, the growth lines — (1) and (3) side by side,
-        // (2) and (4) a line each — and the judged-value note.
+        // (2) and (4) a line each, the start of each projection — and the judged-value note.
         let small_h = |s: &str| {
             let (x, size, line_h) = ProseKind::Small.metrics();
             wrap_to_width(s, self.right() - x, size).len() as f32 * line_h
@@ -957,6 +962,8 @@ impl<'w> Doc<'w> {
             + small_h(&scale_note)
             + 2.0
             + 3.0 * LINE_H
+            // …the start of each projection, a line each (E01-REQ-26)…
+            + 2.0 * LINE_H
             // …and the judged-value note under the (2) and (4) lines (owner decision,
             // 2026-09-26: the sigil is explained on the page that carries it).
             + small_h(&judged_note)
@@ -2510,6 +2517,7 @@ pub(crate) mod tests {
             forecast_low_option: ForecastLowOption::AvgLowPeTimesEps,
             recent_severe_low: None,
             present_full_year_dividend: Some(money_of("2")),
+            projection_start: Default::default(),
         };
         let mut s = Study::new(
             Uuid::from_u128(0x5_6),
@@ -2926,14 +2934,14 @@ pub(crate) mod tests {
         let note = en("pdf-judged-note");
         let bytes = render(&demo_study(), &demo_facts(), NumberStyle::Comma);
         let pages = page_streams(&bytes);
-        let p2 = shown_text(&pages[1]);
-        assert!(shows(
-            &p2,
-            "A · Forecast high price: high P/E 18* × estimated high EPS 9* = 162"
-        ));
-        assert!(contains(&pages[1], &note));
+        let line = "A · Forecast high price: high P/E 18* × estimated high EPS 9* = 162";
+        // Section 4 starts on page 2; its first line may stand on page 3.
+        let s4 = (1..pages.len())
+            .find(|&i| shows(&shown_text(&pages[i]), line))
+            .expect("section 4");
+        assert!(contains(&pages[s4], &note));
         assert!(
-            contains(&pages[1], "0 0.16 0.52 rg"),
+            contains(&pages[s4], "0 0.16 0.52 rg"),
             "the judged colour is set"
         );
         // The demo judges no growth: page 1 shows no « * », so no note there (the note appears
@@ -2950,7 +2958,7 @@ pub(crate) mod tests {
         bare.judgment.estimated_high_eps = None;
         bare.judgment.estimated_low_eps = None;
         let bytes = render(&bare, &demo_facts(), NumberStyle::Comma);
-        assert!(!contains(&page_streams(&bytes)[1], &note));
+        assert!(!contains(&page_streams(&bytes)[s4], &note));
         let mut s = demo_study();
         s.judgment.projected_eps_growth_pct = Some(money_of("12.5"));
         let bytes = render(&s, &demo_facts(), NumberStyle::Space);
@@ -2963,7 +2971,7 @@ pub(crate) mod tests {
         // A derived high EPS (no direct entry) is a result: printed unmarked.
         s.judgment.estimated_high_eps = None;
         let bytes = render(&s, &demo_facts(), NumberStyle::Comma);
-        let p2 = shown_text(&page_streams(&bytes)[1]);
+        let p2 = shown_text(&page_streams(&bytes)[s4]);
         assert!(
             shows(&p2, "× estimated high EPS 9.01 ="),
             "derived, unmarked"
@@ -2971,10 +2979,11 @@ pub(crate) mod tests {
         // Nobody judged anything: the engine's proposal says so.
         s.judgment.projected_eps_growth_pct = None;
         let bytes = render(&s, &demo_facts(), NumberStyle::Comma);
-        let p2 = shown_text(&page_streams(&bytes)[1]);
+        let p2 = shown_text(&page_streams(&bytes)[s4]);
         assert!(shows(
             &p2,
-            &format!("× estimated high EPS 5.00 {} =", en("pdf-proposed"))
+            // From the latest fiscal year (no trailing twelve months), 5, at the line's growth, 0.
+            &format!("× estimated high EPS 5 {} =", en("pdf-proposed"))
         ));
         let pages = page_streams(&bytes);
         let shown: Vec<_> = pages.iter().flat_map(|p| shown_text(p)).collect();
@@ -3637,9 +3646,10 @@ pub(crate) mod tests {
         doc.y = PAGE_H - BOTTOM - 120.0;
         doc.growth_chart(&frame, NumberStyle::Space, false);
         assert_eq!(doc.page_index(), 1, "the plot moved to a new page");
-        // What is left under it is the caller's gap + the three growth lines + the judged note.
+        // What is left under it is the caller's gap + the three growth lines + the two starts +
+        // the judged note.
         assert!(
-            doc.y >= PAGE_H - BOTTOM - 2.0 - 3.0 * LINE_H - (LINE_H - 2.0) - 1.0,
+            doc.y >= PAGE_H - BOTTOM - 2.0 - 5.0 * LINE_H - (LINE_H - 2.0) - 1.0,
             "the plot fills the new page, y = {}",
             doc.y
         );

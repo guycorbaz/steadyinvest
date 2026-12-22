@@ -143,8 +143,11 @@ mod tests {
                     format!("among the last {TREND_YEARS} fiscal years"),
                     format!("above {} % a year", n(growth_warning_pct())),
                     format!("by more than {} %", n(spread_warning_pct())),
-                    "five years after the latest complete year, and marks it as proposed".to_string(),
-                    "value of the trend line in its latest kept year".to_string(),
+                    "The horizon is five years after the latest complete year.".to_string(),
+                    "marks the result as proposed".to_string(),
+                    "The trailing twelve months, the default".to_string(),
+                    "its value in its latest kept year".to_string(),
+                    "5.82 x 1.1^5 = 9.37".to_string(),
                     "A member may leave years out of the lines (p. 22).".to_string(),
                 ],
             ),
@@ -300,7 +303,8 @@ mod tests {
     /// What steadyinvest calculates its own way, by the words that start its rule.
     /// The average yield, the equity of the return on equity and the trend band follow the Handbook
     /// and the NAIC Calculation Reference since `ssg-1.6.0` (owner decision 2026-12-22).
-    const OWN_CHOICES: [&str; 1] = ["- Start of the projection:"];
+    /// None left since ssg-1.7.0 (E01-REQ-29); the mark stays for a later case.
+    const OWN_CHOICES: [&str; 0] = [];
     const OWN: &str = "steadyinvest's choice, differing from the Handbook";
 
     /// Whether a line cites a page of the Handbook, as "(p. 51)" or "(Handbook p. 64)".
@@ -333,11 +337,19 @@ mod tests {
         assert!(!cites_a_page(
             "- Start of the projection: every projection starts from the line."
         ));
-        // The rules aligned with the Handbook in ssg-1.6.0 cite it and are no longer choices.
+        // E01-REQ-29 — no choice is left; the paragraph no longer says they wait for the owner.
+        assert!(
+            !TEXT.lines().any(|l| l.starts_with("- ") && l.contains(OWN)),
+            "a choice is left"
+        );
+        assert!(!TEXT.contains("wait for the owner's decision"));
+        // The rules aligned with the Handbook in ssg-1.6.0 and 1.7.0 cite it and are no longer
+        // choices.
         for aligned in [
             "- Return on equity =",
             "- Trend of a ratio:",
             "- Average yield =",
+            "- Starting point of the projections:",
         ] {
             let line = TEXT.lines().find(|l| l.starts_with(aligned)).unwrap();
             assert!(!line.contains(OWN), "{line}");

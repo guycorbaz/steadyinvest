@@ -19,6 +19,7 @@ export const TERMS = [
 	'excluded-year',
 	'growth-rate',
 	'horizon',
+	'projection-start',
 	'estimated-eps',
 	'pe',
 	'high-low-pe',
@@ -82,6 +83,7 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-j-present-full-year-dividend': 'dividend-yield',
 	'help-j-forecast-low-option': 'forecast-low-options',
 	'help-j-excluded-years': 'excluded-year',
+	'help-j-projection-start': 'projection-start',
 	'help-j-rationale': 'rationale',
 	// Story 3.13 — the columns of the studies list.
 	'help-studies-zone': 'zones',

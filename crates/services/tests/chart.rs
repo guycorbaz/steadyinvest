@@ -175,18 +175,30 @@ async fn the_chart_draws_the_series_and_each_projection() {
         json!({ "sales": { "year": 2024, "value": "0.0001" }, "eps": { "year": 2024, "value": "3.05" } })
     );
     assert_eq!(chart["horizon"], 2029);
-    // E03-REQ-84 — not judged: the line itself, proposed.
+    // E03-REQ-84, E01-REQ-25 — not judged: the start grown at the line's growth, proposed. No
+    // trailing twelve months: the latest fiscal year (here on the line), and why.
     assert_eq!(
         chart["eps"],
-        json!({ "from": { "year": 2024, "value": "3.05" }, "to": { "year": 2029, "value": "9.31" },
+        json!({ "from": { "year": 2024, "value": "3.05", "basis": "latest_fiscal_year",
+            "period_end": null }, "to": { "year": 2029, "value": "9.31" },
             "growth": "25.0", "proposed": true })
+    );
+    assert_eq!(
+        typed["figures"]["s1"]["eps_start"],
+        json!({ "basis": "latest_fiscal_year", "value": "3.05", "year": 2024,
+            "period_end": null, "fallback": { "reason": "no_ttm" } })
+    );
+    assert_eq!(
+        typed["figures"]["s1"]["sales_start"]["fallback"],
+        json!({ "reason": "no_ttm_sales" })
     );
     assert_eq!(chart["sales"]["proposed"], true);
     assert_eq!(chart["sales"]["growth"], "0.0");
     // E03-REQ-144 — the sales line in millions too, from its start to the horizon.
     assert_eq!(
         chart["sales"]["from"],
-        json!({ "year": 2024, "value": "0.0001" })
+        json!({ "year": 2024, "value": "0.0001", "basis": "latest_fiscal_year",
+            "period_end": null })
     );
     assert_eq!(
         chart["sales"]["to"],
@@ -200,7 +212,8 @@ async fn the_chart_draws_the_series_and_each_projection() {
         .unwrap();
     assert_eq!(
         judged["chart"]["eps"],
-        json!({ "from": { "year": 2024, "value": "3.05" }, "to": { "year": 2029, "value": "4.91" },
+        json!({ "from": { "year": 2024, "value": "3.05", "basis": "latest_fiscal_year",
+            "period_end": null }, "to": { "year": 2029, "value": "4.91" },
             "growth": "10.0", "proposed": false })
     );
     assert_eq!(judged["figures"]["s4"]["high_eps"], "4.91");

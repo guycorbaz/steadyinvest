@@ -16,7 +16,8 @@ use steadyinvest_core::method::{FORECAST_HORIZON_YEARS, growth_warning_pct, spre
 use steadyinvest_core::normalize::YearUsability;
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
 use steadyinvest_core::ssg::{
-    EstimateSource, NoTrendLine, PricePosition, Trend, TrendLine, UpsideDownside, Zone, project,
+    EstimateSource, NoStart, NoTrendLine, PricePosition, ProjectionStart, StartPoint, Trend,
+    TrendLine, UpsideDownside, Zone, projected_from,
 };
 use steadyinvest_report::frozen::{Difference, differences, same_figure};
 use steadyinvest_store::Fact;
@@ -43,13 +44,13 @@ fn millions(value: Option<Decimal>) -> Value {
 
 /// How a value of the chart is shown: in millions (sales), or rounded as its field.
 #[derive(Clone, Copy)]
-enum Shown {
+pub(crate) enum Shown {
     Millions,
     As(DisplayField),
 }
 
 impl Shown {
-    fn of(self, value: Decimal) -> Value {
+    pub(crate) fn of(self, value: Decimal) -> Value {
         match self {
             Self::Millions => millions(Some(value)),
             Self::As(field) => json!(shown(value, field)),
@@ -210,6 +211,9 @@ fn judgment_json(view: &StudyView) -> Value {
         },
         "option": option_letter(j.forecast_low_option),
         "excluded_years": j.excluded_years,
+        // E01-REQ-23 — the starting point of the projections.
+        "projection_start": steadyinvest_report::form::to_projection_start(j.projection_start)
+            .as_str(),
         "rationale": view.stored.revision.rationale,
         "basis": basis,
     })
@@ -335,6 +339,9 @@ pub fn at_price_json(a: &crate::studies::AtPrice) -> Value {
         "range": opt(a.range_pct, DisplayField::Percent),
         "provisional": a.provisional,
         "split_waiting": a.split_waiting,
+        // E01-REQ-27 — the start the reading used; before ssg-1.7.0 the trend line, said so.
+        "start": a.start.as_ref().map_or(Value::Null, recorded_json),
+        "start_of_its_rule": a.start_of_its_rule,
     })
 }
 
@@ -536,6 +543,7 @@ fn comparison(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Value> 
             validated.appreciation_at_or_above_double,
             present.appreciation_at_or_above_double,
         ),
+        start_row(validated, present),
         row(
             "method",
             json!(validated.method_version),
@@ -543,6 +551,24 @@ fn comparison(validated: &FrozenVerdict, present: &FrozenVerdict) -> Vec<Value> 
             validated.method_version != present.method_version,
         ),
     ]
+}
+
+/// The two starts of the EPS projection (E01-REQ-27): the validation's and the present one; they
+/// differ when the basis or the value does. A validation before ssg-1.7.0 recorded none.
+fn start_row(validated: &FrozenVerdict, present: &FrozenVerdict) -> Value {
+    let (a, b) = (&validated.projection_start, &present.projection_start);
+    let differs = match (a, b) {
+        (Some(a), Some(b)) => {
+            a.basis != b.basis
+                || !same_figure(Some(a.value.as_decimal()), Some(b.value.as_decimal()))
+        }
+        (None, None) => false,
+        _ => true,
+    };
+    let json = |s: &Option<steadyinvest_contract::RecordedStart>| {
+        s.as_ref().map_or(Value::Null, recorded_json)
+    };
+    row("start", json(a), json(b), differs)
 }
 
 /// What makes the band and the rows of the comparison. Without present figures the zone is no
@@ -670,6 +696,9 @@ fn figures(view: &StudyView) -> Value {
             // E03-REQ-153 — the latest usable year's sales (in millions, as the chart) and EPS,
             // shown beside the judgments that need them.
             "latest": latest(view),
+            // E01-REQ-26, 28 — where each projection starts: value, basis, period, and why.
+            "eps_start": start_json(&g.eps_start, Shown::As(field_of("eps"))),
+            "sales_start": start_json(&g.sales_start, Shown::Millions),
         },
         "s2": {
             "rows": s2_rows,
@@ -756,40 +785,50 @@ fn latest(view: &StudyView) -> Value {
 pub(crate) struct Projection {
     pub start: i32,
     pub from: Decimal,
+    /// What the start is (E01-REQ-26).
+    pub basis: ProjectionStart,
+    /// The last day of the trailing twelve months, for that basis.
+    pub period_end: Option<String>,
     pub horizon: i32,
     pub to: Decimal,
     pub growth: Decimal,
-    /// Nobody judged the growth: the line itself, extended (AD-6).
+    /// Nobody judged the growth: the start grown at the line's rate (AD-6).
     pub proposed: bool,
 }
 
-/// The projection of a growth on the semi-log chart (E03-REQ-83, 84): from the line's value in
-/// its latest kept year to the horizon, at the judged growth, or along the line itself while the
-/// growth is not judged, then only proposed (AD-6). As the engine projects the high EPS
-/// (`ssg::growth::projected_eps`): same start, same number of years.
+/// The projection of a growth on the semi-log chart (E03-REQ-83, 84; E01-REQ-26): from its start
+/// — the trailing twelve months, the latest fiscal year or the line, as the member chose — to the
+/// horizon, at the judged growth, or at the line's while the growth is not judged, then only
+/// proposed (AD-6). As the engine projects the high EPS (`ssg::growth`): same start, same number
+/// of years. Without a line nothing is projected.
 pub(crate) fn projected(
     line: &Result<TrendLine, NoTrendLine>,
+    start: &Result<StartPoint, NoStart>,
     judged: Option<Money>,
     horizon: Option<i32>,
 ) -> Option<Projection> {
-    let (Ok(line), Some(horizon)) = (line, horizon) else {
+    let (Ok(line), Ok(start), Some(horizon)) = (line, start, horizon) else {
         return None;
     };
-    let start = line.last_year();
-    let from = line.value_in(start)?;
     let (growth, to) = match judged {
-        Some(growth) => {
-            let years = u32::try_from(horizon.checked_sub(start)?).ok()?;
-            (
-                growth.as_decimal(),
-                project(from, growth.as_decimal(), years)?,
-            )
+        Some(growth) => (
+            growth.as_decimal(),
+            projected_from(start, growth.as_decimal(), horizon)?,
+        ),
+        // The trend line extended, as the engine does for that start.
+        None if start.basis == ProjectionStart::TrendLine => {
+            (proposed_growth(line), line.value_in(horizon)?)
         }
-        None => (proposed_growth(line), line.value_in(horizon)?),
+        None => (
+            proposed_growth(line),
+            projected_from(start, line.growth_pct, horizon)?,
+        ),
     };
     Some(Projection {
-        start,
-        from,
+        start: start.year,
+        from: start.value,
+        basis: start.basis,
+        period_end: start.period_end.clone(),
         horizon,
         to,
         growth,
@@ -797,15 +836,51 @@ pub(crate) fn projected(
     })
 }
 
+/// The start of a projection as the page and the PDF say it (E01-REQ-26): its basis, value, year
+/// and period, and why the trailing twelve months did not serve; or why there is none.
+pub(crate) fn start_json(start: &Result<StartPoint, NoStart>, field: Shown) -> Value {
+    let fallback = |f: &Option<steadyinvest_core::ssg::StartFallback>| {
+        f.as_ref().map_or(Value::Null, |f| {
+            serde_json::to_value(steadyinvest_report::form::from_fallback(f)).unwrap_or(Value::Null)
+        })
+    };
+    match start {
+        Ok(s) => json!({
+            "basis": s.basis.as_str(),
+            "value": field.of(s.value),
+            "year": s.year,
+            "period_end": s.period_end,
+            "fallback": fallback(&s.fallback),
+        }),
+        Err(NoStart::NoUsableYear) => json!({ "none": "no_usable_year" }),
+        Err(NoStart::NoLine) => json!({ "none": "no_line" }),
+        Err(NoStart::LatestYearNotPositive { fallback: f }) => {
+            json!({ "none": "latest_year_not_positive", "fallback": fallback(f) })
+        }
+    }
+}
+
+/// A start a validation recorded, in the shape of [`start_json`] (E01-REQ-27).
+pub(crate) fn recorded_json(start: &steadyinvest_contract::RecordedStart) -> Value {
+    let point = steadyinvest_report::form::to_start_point(start);
+    start_json(&Ok(point), Shown::As(DisplayField::PerShare))
+}
+
 fn projection(
     line: &Result<TrendLine, NoTrendLine>,
+    start: &Result<StartPoint, NoStart>,
     judged: Option<Money>,
     horizon: Option<i32>,
     field: Shown,
 ) -> Value {
-    projected(line, judged, horizon).map_or(Value::Null, |p| {
+    projected(line, start, judged, horizon).map_or(Value::Null, |p| {
         json!({
-            "from": { "year": p.start, "value": field.of(p.from) },
+            "from": {
+                "year": p.start,
+                "value": field.of(p.from),
+                "basis": p.basis.as_str(),
+                "period_end": p.period_end,
+            },
             "to": { "year": p.horizon, "value": field.of(p.to) },
             "growth": shown(p.growth, DisplayField::Percent),
             "proposed": p.proposed,
@@ -853,8 +928,20 @@ fn chart(view: &StudyView) -> Value {
     json!({
         "series": series,
         "horizon": horizon,
-        "sales": projection(&g.sales_line, j.projected_sales_growth_pct, horizon, Shown::Millions),
-        "eps": projection(&g.eps_line, j.projected_eps_growth_pct, horizon, Shown::As(field_of("eps"))),
+        "sales": projection(
+            &g.sales_line,
+            &g.sales_start,
+            j.projected_sales_growth_pct,
+            horizon,
+            Shown::Millions,
+        ),
+        "eps": projection(
+            &g.eps_line,
+            &g.eps_start,
+            j.projected_eps_growth_pct,
+            horizon,
+            Shown::As(field_of("eps")),
+        ),
     })
 }
 
@@ -1190,6 +1277,7 @@ mod tests {
             appreciation_only_pct: None,
             zones: None,
             inputs: BTreeMap::new(),
+            projection_start: None,
         };
         let (differences, rows) = compared(&validated, None);
         assert_eq!(differences, ["zone"]);

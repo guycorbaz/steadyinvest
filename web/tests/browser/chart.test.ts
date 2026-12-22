@@ -80,6 +80,16 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 	await expect(growth.locator('path[stroke-dasharray="2 4"]')).toHaveCount(1);
 	const pe = page.getByRole('figure', { name: 'C/B haut et bas par année' });
 	await expect(pe.getByRole('table')).toContainText('C/B moyen haut : 20');
+	// E01-REQ-23, 26 — the starting point of the projections: nobody chose, so the trailing twelve
+	// months; none is kept for a study typed by hand, so the latest fiscal year, and why.
+	const start = page.locator('[data-judgment="projection_start"]');
+	await expect(start).toContainText('Douze derniers mois');
+	await expect(start.locator('[data-start="eps"]')).toHaveText(
+		/^Départ de la projection du bénéfice : Exercice 2024 : 3(,0+)? \(pas de douze derniers mois\)$/
+	);
+	await expect(start.locator('[data-start="sales"]')).toContainText(
+		'(pas de douze derniers mois pour les ventes)'
+	);
 	// Read without the lock: the lines are drawn, none can be moved.
 	await expect(page.getByRole('slider')).toHaveCount(0);
 	await expectSoundPage(page);
@@ -87,6 +97,9 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 
 	await page.getByRole('button', { name: 'Modifier' }).click();
 	await expect(page.getByRole('slider')).toHaveCount(4);
+	await expect(page.getByLabel('Point de départ des projections')).toHaveValue(
+		'trailing_twelve_months'
+	);
 	await expectSoundPage(page);
 
 	// E03-REQ-85, 87, 90 — the high P/E line dragged fast: previews one at a time, the last value

@@ -1194,3 +1194,201 @@ async fn a_holding_shows_the_zone_of_its_latest_validation() {
     );
     here.db.remove().await;
 }
+
+/// A golden case loaded as a study (its facts fetched, its judgments stored), priced, with a
+/// rationale, and validated, checking what the verdict uses.
+async fn golden_validated<'a>(here: &'a Here, file: &str, symbol: &str) -> Editing<'a> {
+    use steadyinvest_core::golden::GoldenStudy;
+    use steadyinvest_store::Profile;
+    let store = here.db.shared_store().await;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../core/tests/golden")
+        .join(file);
+    let text = std::fs::read_to_string(path).unwrap();
+    let golden: GoldenStudy = serde_json::from_str(&text).unwrap();
+    let raw: Value = serde_json::from_str(&text).unwrap();
+    let (currency, facts) = common::golden_facts(&golden);
+    let profile = Profile {
+        name: Some(golden.meta.id.clone()),
+        exchange: Some("US".to_string()),
+        quote_currency: currency.clone(),
+        statement_currency: Some(currency),
+        provider: "eodhd".to_string(),
+        listing_subunit: None,
+    };
+    store
+        .record_fetch(symbol, &profile, &facts, None, here.clock.now())
+        .await
+        .unwrap();
+    let request = StudyRequest {
+        ticker: symbol.to_string(),
+        ..StudyRequest::default()
+    };
+    let id = here.services.create_study(&here.anna, &request).await;
+    let id = id.unwrap().id;
+    let judgment = raw["input"]["judgment"].to_string();
+    let anna = here.anna.member().id;
+    store
+        .add_study_revision(id, "judgment", &judgment, None, anna, here.clock.now())
+        .await
+        .unwrap()
+        .unwrap();
+    let mut editing = Editing::start(&here.services, &here.anna, id).await;
+    let view = here.services.study(&here.anna, id).await.unwrap();
+    if let Some(p) = &view.price {
+        editing.enter(price(&p.value.to_string())).await;
+    }
+    editing.enter(rationale("Golden case.")).await;
+    editing
+}
+
+fn start_entry(basis: &str) -> Entry {
+    Entry::Start {
+        basis: basis.to_string(),
+    }
+}
+
+/// Story 6 (E01-REQ-22 to 29) — on g02, the earnings projection starts from the trailing twelve
+/// months (1.74, the sum of its four quarters): estimated high EPS 1.74 × 1.1^5 = 2.8022874 (it
+/// was 2.5937 from the trend line). The member chooses the latest fiscal year or the trend line
+/// (1.61051 × 1.1^5 = 2.5937424601); the choice is a revision of the judgments. A validation keeps
+/// its start: new trailing twelve months change the draft, not the state nor the list's reading,
+/// and the comparison shows both starts.
+#[tokio::test]
+async fn the_projection_starts_from_the_trailing_twelve_months_and_a_validation_keeps_it() {
+    use steadyinvest_core::ssg::{ProjectionStart, StartFallback};
+    let here = here().await;
+    let mut editing = golden_validated(&here, "g02-split-grossup-pipeline.json", "START.US").await;
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    let growth = &view.outputs.as_ref().unwrap().growth;
+    let start = growth.eps_start.as_ref().unwrap();
+    assert_eq!(start.basis, ProjectionStart::TrailingTwelveMonths);
+    assert_eq!(start.value, dec("1.74"));
+    assert_eq!(start.period_end.as_deref(), Some("2026-12-31"));
+    assert_eq!(start.fallback, None);
+    assert_eq!(growth.estimated_high_eps, Some(dec("2.8022874")));
+    // No trailing twelve months of sales: the latest fiscal year's sales, said so.
+    let sales = growth.sales_start.as_ref().unwrap();
+    assert_eq!(sales.basis, ProjectionStart::LatestFiscalYear);
+    assert_eq!(sales.fallback, Some(StartFallback::NoTtmSales));
+    let json = study_json(&view);
+    assert_eq!(
+        json["judgment"]["projection_start"],
+        "trailing_twelve_months"
+    );
+    assert_eq!(
+        json["figures"]["s1"]["eps_start"]["basis"],
+        "trailing_twelve_months"
+    );
+
+    // The member's choice, a revision of the study.
+    let before = view.stored.revision.number;
+    let study = editing.enter(start_entry("latest_fiscal_year")).await;
+    assert_eq!(study["judgment"]["projection_start"], "latest_fiscal_year");
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    assert!(view.stored.revision.number > before);
+    let growth = &view.outputs.as_ref().unwrap().growth;
+    let start = growth.eps_start.as_ref().unwrap();
+    assert_eq!(
+        (start.basis, start.value, start.year),
+        (ProjectionStart::LatestFiscalYear, dec("1.61051"), 2025)
+    );
+    assert_eq!(
+        growth.estimated_high_eps.unwrap().round_dp(10),
+        dec("2.5937424601")
+    );
+    editing.enter(start_entry("trend_line")).await;
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    let growth = &view.outputs.as_ref().unwrap().growth;
+    assert_eq!(
+        growth.eps_start.as_ref().unwrap().basis,
+        ProjectionStart::TrendLine
+    );
+    assert_eq!(
+        growth.estimated_high_eps.unwrap().round_dp(4),
+        dec("2.5937")
+    );
+    editing.enter(start_entry("trailing_twelve_months")).await;
+
+    // Validated from the trailing twelve months.
+    let blockers = match editing.validate().await {
+        Ok(_) => Vec::new(),
+        Err(Refusal::ValidationBlocked(b)) => b,
+        Err(e) => panic!("{e:?}"),
+    };
+    for b in &blockers {
+        if let Blocker::Suspicious { figure, year } | Blocker::ToReview { figure, year } = b {
+            editing.enter(check(figure, *year, true)).await;
+        }
+    }
+    if !blockers.is_empty() {
+        editing.validate().await.unwrap();
+    }
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Validated);
+    let kept = view
+        .validation
+        .as_ref()
+        .unwrap()
+        .verdict
+        .projection_start
+        .clone();
+    let kept = kept.expect("the validation records its start");
+    assert_eq!(kept.value.as_decimal(), dec("1.74"));
+    let listed_before = listed(&here, &here.anna, editing.id)
+        .await
+        .at_price
+        .unwrap();
+    assert_eq!(listed_before.start.as_ref(), Some(&kept));
+    assert!(!listed_before.start_of_its_rule);
+
+    // New trailing twelve months: 2.00.
+    here.clock.advance(SignedDuration::from_mins(1));
+    let seen = here.clock.now();
+    here.db
+        .run_as_owner(&format!(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at) SELECT gen_random_uuid(), id, 'trailing_eps', \
+             '2027-01-01/2027-12-31', 1, 2.00, 'USD', 'eodhd', '{seen}' FROM securities \
+             WHERE symbol = 'START.US'"
+        ))
+        .await;
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Validated, "a new fact alone");
+    let draft = view
+        .outputs
+        .as_ref()
+        .unwrap()
+        .growth
+        .eps_start
+        .clone()
+        .unwrap();
+    assert_eq!(draft.value, dec("2.00"));
+    let listed_after = listed(&here, &here.anna, editing.id)
+        .await
+        .at_price
+        .unwrap();
+    assert_eq!(listed_after.start, listed_before.start);
+    assert_eq!(listed_after.range_pct, listed_before.range_pct);
+    assert_eq!(listed_after.position, listed_before.position);
+    let json = study_json(&view);
+    let rows = json["validation"]["rows"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["key"] == "start").unwrap();
+    assert_eq!(row["differs"], true, "{row}");
+    assert_eq!(row["validated"]["value"], "1.74", "{row}");
+    assert_eq!(row["present"]["value"], "2.00", "{row}");
+
+    // A validation of ssg-1.6.0 recorded no start: read from the trend line, and said so.
+    here.db
+        .run_as_owner("UPDATE study_validations SET verdict = verdict - 'projection_start'")
+        .await;
+    let at = listed(&here, &here.anna, editing.id)
+        .await
+        .at_price
+        .unwrap();
+    assert!(at.start_of_its_rule);
+    assert_eq!(at.start, None);
+    let json = study_json(&here.services.study(&here.anna, editing.id).await.unwrap());
+    assert_eq!(json["validation"]["at_price"]["start_of_its_rule"], true);
+    here.db.remove().await;
+}

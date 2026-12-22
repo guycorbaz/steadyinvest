@@ -192,7 +192,7 @@ pub(super) fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssg::NoTrendLine;
+    use crate::ssg::{NoStart, NoTrendLine};
 
     fn d(mantissa: i64, scale: u32) -> Decimal {
         Decimal::new(mantissa, scale)
@@ -262,6 +262,8 @@ mod tests {
             quarterly_eps_change_pct: None,
             estimated_high_eps: None,
             estimated_low_eps: est_low,
+            eps_start: Err(NoStart::NoUsableYear),
+            sales_start: Err(NoStart::NoUsableYear),
         };
         let valuation_with = |yield_pct: Option<Decimal>| ValuationOutputs {
             per_year: Vec::new(),

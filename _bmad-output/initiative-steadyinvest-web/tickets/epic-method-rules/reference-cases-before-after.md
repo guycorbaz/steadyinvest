@@ -44,3 +44,15 @@ The average yield is the average payout ÷ the judged average high P/E, the retu
 - Return on equity: EPS 2.10, book values 10.00 then 11.00: 19.09 % → 20.00 %.
 - g09 changes its ROE trend only because its first year (ROE −20 % before) has no year before and leaves the average.
 - No zone, flag or candidate result changes.
+
+## Story 6 (method `ssg-1.6.0` to `ssg-1.7.0`)
+
+The earnings projection starts from the trailing twelve months by default (Handbook p. 49), the member choosing the latest fiscal year or the trend line instead. The estimated high EPS derived from a judged growth is start × (1 + growth)^5.
+
+| Case | Start | Estimated high EPS: before → after | Forecast high | Buy up to | Sell from | Upside/downside | Total return | Zone | Candidate |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| g02 | trailing twelve months 1.74 (0.42 + 0.43 + 0.44 + 0.45) | 2.5937 → 2.8023 | 46.69 → 50.44 | 22.13 → 23.07 | 38.50 → 41.32 | 7.08 → 8.01 | 22.67 → 24.55 | buy → buy | yes → yes |
+
+- The other cases do not change: their high EPS is typed (g01, g03 to g08, g10, g11). g09 derives none (its loss year leaves no EPS line); its trailing twelve months (−0.40) are not positive, so its start falls back on the latest fiscal year, 1.4641, with that reason.
+- The Handbook's example (O'Hara Cruises): 5.82 × 1.1^5 = 9.3731682 (the Handbook prints 9.37); forecast high 27.9 × 9.3731682 = 261.51 (the Handbook prints 261.30).
+- Without trailing twelve months, the latest fiscal year: 2.00 × 1.08^5 = 2.9386561536; with that year's EPS at −1, no estimate, and why.

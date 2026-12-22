@@ -17,7 +17,10 @@ use steadyinvest_contract::{
 use steadyinvest_core::method::USABLE_YEARS_FLOOR;
 use steadyinvest_core::normalize::CanonicalYear;
 use steadyinvest_core::rounding::{DisplayField, round_for_display};
-use steadyinvest_core::ssg::{EstimateSource, PricePosition, Trend, UpsideDownside, Zone};
+use steadyinvest_core::ssg::{
+    EstimateSource, NoStart, PricePosition, ProjectionStart, StartFallback, StartPoint, Trend,
+    UpsideDownside, Zone,
+};
 
 use crate::form::{StudyFrame, build_frame, integrity, verdict_record};
 use crate::pdf::{
@@ -165,6 +168,16 @@ fn option_id(option: ForecastLowOption) -> &'static str {
         ForecastLowOption::AvgLowPriceLast5y => "study-j-option-b",
         ForecastLowOption::RecentSevereLow => "study-j-option-c",
         ForecastLowOption::DividendSupported => "study-j-option-d",
+    }
+}
+
+/// The catalogue's id of a starting point's name (E01-REQ-23).
+pub(crate) fn start_id(start: steadyinvest_contract::ProjectionStart) -> &'static str {
+    use steadyinvest_contract::ProjectionStart as P;
+    match start {
+        P::TrailingTwelveMonths => "study-j-start-ttm",
+        P::LatestFiscalYear => "study-j-start-fiscal",
+        P::TrendLine => "study-j-start-line",
     }
 }
 
@@ -547,8 +560,78 @@ fn section_1(
     for line in &projected {
         doc.line(line);
     }
+    // E01-REQ-26, 28 — where each projection starts: value, basis, period, and why.
+    doc.line(&say.pair(
+        &say.t("study-start-sales"),
+        &start_text(&g.sales_start, true, nf, say),
+    ));
+    doc.line(&say.pair(
+        &say.t("study-start-eps"),
+        &start_text(&g.eps_start, false, nf, say),
+    ));
     if projected.iter().any(|s| carries_judged(s)) {
         doc.small_line(&say.t("pdf-judged-note"));
+    }
+}
+
+/// The start of a projection in words (E01-REQ-26): « Trailing twelve months to 30.09.2026:
+/// 5.82 », with why the trailing twelve months did not serve; or why there is none. The page says
+/// it with the same catalogue ids.
+pub(crate) fn start_text(
+    start: &Result<StartPoint, NoStart>,
+    sales: bool,
+    nf: NumberStyle,
+    say: Say<'_>,
+) -> String {
+    let fallback = |f: &StartFallback| match f {
+        StartFallback::NoTtm => say.t("study-start-fallback-no-ttm"),
+        StartFallback::TtmNotPositive => say.t("study-start-fallback-ttm-not-positive"),
+        StartFallback::TtmOtherCurrency { ttm, statements } => say.with(
+            "study-start-fallback-ttm-other-currency",
+            &[("ttm", ttm), ("statements", statements)],
+        ),
+        StartFallback::TtmOlderThanLatestYear { .. } => say.t("study-start-fallback-ttm-older"),
+        StartFallback::NoTtmSales => say.t("study-start-fallback-no-ttm-sales"),
+    };
+    match start {
+        Ok(s) => {
+            let value = if sales {
+                nf.millions(Some(Money::from(s.value)))
+            } else {
+                nf.fmt_dec(Some(s.value), DisplayField::PerShare)
+            };
+            let year = s.year.to_string();
+            let main = match s.basis {
+                ProjectionStart::TrailingTwelveMonths => {
+                    let date = s.period_end.as_deref().map(session_day);
+                    match date {
+                        Some(date) => {
+                            say.with("study-start-ttm", &[("date", &date), ("value", &value)])
+                        }
+                        None => say.with("study-start-ttm-undated", &[("value", &value)]),
+                    }
+                }
+                ProjectionStart::LatestFiscalYear => {
+                    say.with("study-start-fiscal", &[("year", &year), ("value", &value)])
+                }
+                ProjectionStart::TrendLine => {
+                    say.with("study-start-line", &[("year", &year), ("value", &value)])
+                }
+            };
+            match &s.fallback {
+                Some(f) => format!("{main} ({})", fallback(f)),
+                None => main,
+            }
+        }
+        Err(NoStart::NoUsableYear) => say.t("study-start-none-no-year"),
+        Err(NoStart::NoLine) => say.t("study-start-none-no-line"),
+        Err(NoStart::LatestYearNotPositive { fallback: f }) => {
+            let main = say.t("study-start-none-not-positive");
+            match f {
+                Some(f) => format!("{main} ({})", fallback(f)),
+                None => main,
+            }
+        }
     }
 }
 
@@ -1036,6 +1119,10 @@ fn judgments(doc: &mut Doc<'_>, input: &StudyPdf<'_>, say: Say<'_>) {
         &say.t("study-j-forecast-low-option"),
         &say.t(option_id(j.forecast_low_option)),
     ));
+    doc.line(&say.pair(
+        &say.t("study-j-projection-start"),
+        &say.t(start_id(j.projection_start)),
+    ));
     let excluded = if j.excluded_years.is_empty() {
         say.t("study-j-excluded-none")
     } else {
@@ -1346,6 +1433,39 @@ mod tests {
             fr.iter()
                 .any(|t| t.contains("taux de distribution moyen 40")
                     && t.contains("C/B moyen haut 18")),
+            "{fr:?}"
+        );
+    }
+
+    /// E01-REQ-26 — section 1 says where each projection starts: the demo has no trailing twelve
+    /// months, so the latest fiscal year, and why; the judgments name the choice.
+    #[test]
+    fn section_1_says_where_each_projection_starts() {
+        let en = text_of(&pdf("en", NumberStyle::Comma, &validated(), &[]));
+        let eps = en
+            .iter()
+            .find(|t| t.contains("Start of the earnings projection"))
+            .unwrap_or_else(|| panic!("{en:?}"));
+        assert!(eps.contains("Fiscal year 2025: 5 "), "{eps}");
+        assert!(eps.contains("no trailing twelve months"), "{eps}");
+        let sales = en
+            .iter()
+            .find(|t| t.contains("Start of the sales projection"))
+            .unwrap_or_else(|| panic!("{en:?}"));
+        assert!(
+            sales.contains("no trailing twelve months of sales"),
+            "{sales}"
+        );
+        assert!(
+            en.iter()
+                .any(|t| t.contains("Starting point of the projections")),
+            "{en:?}"
+        );
+        let fr = text_of(&pdf("fr", NumberStyle::Comma, &validated(), &[]));
+        assert!(
+            fr.iter()
+                .any(|t| t.contains("Départ de la projection du bénéfice")
+                    && t.contains("Exercice 2025")),
             "{fr:?}"
         );
     }

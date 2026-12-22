@@ -37,6 +37,8 @@
 		proposalText,
 		proposedSource,
 		ratioText,
+		startName,
+		startText,
 		verdictSummary,
 		warningTexts
 	} from '#lib/verdict.ts';
@@ -521,7 +523,9 @@
 				? document.querySelector<HTMLElement>('input[name="forecast-low-option"]:checked')
 				: field === 'excluded_years'
 					? document.querySelector<HTMLElement>('[data-excluded-years] input')
-					: document.getElementById(`j-${field}`);
+					: field === 'projection_start'
+						? document.getElementById('j-projection-start')
+						: document.getElementById(`j-${field}`);
 		reveal(target);
 	}
 
@@ -870,9 +874,20 @@
 				return t('study-j-forecast-low-option');
 			case 'excluded_years':
 				return t('study-j-excluded-years');
+			case 'projection_start':
+				return t('study-j-projection-start');
 			default:
 				return t('study-j-rationale');
 		}
+	}
+
+	/** E01-REQ-23 — the starting point is saved when chosen. */
+	async function chooseStart(e: Event) {
+		const select = e.currentTarget as HTMLSelectElement;
+		const basis = select.value as server.ProjectionStart;
+		if (!study || study.judgment.projection_start === basis) return;
+		const saved = await save({ kind: 'start', basis });
+		if (!saved) select.value = study.judgment.projection_start;
 	}
 
 	/** E03-REQ-147 — one axis or separate axes on the growth chart, saved for the member. */
@@ -2003,6 +2018,48 @@
 			{@render refs('forecast_low_option')}
 			{@render reviewRow('forecast_low_option', true)}
 			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
+				{#if editing}
+					<label for="j-projection-start">{judgmentName('projection_start')}</label>
+				{:else}
+					{judgmentName('projection_start')}
+				{/if}<Help
+					label={judgmentName('projection_start')}
+					key={judgmentHelp('projection_start')}
+				/>
+			</dt>
+			<dd data-judgment="projection_start">
+				{#if editing}
+					<select
+						id="j-projection-start"
+						class="field min-h-6"
+						value={study.judgment.projection_start}
+						onchange={chooseStart}
+					>
+						{#each ['trailing_twelve_months', 'latest_fiscal_year', 'trend_line'] as const as start (start)}
+							<option value={start}>{startName(start)}</option>
+						{/each}
+					</select>
+				{:else}
+					{startName(study.judgment.projection_start)}
+				{/if}
+				{#if f}
+					<span class="block text-muted" data-start="eps"
+						>{t('study-start-eps-is', { text: startText(f.s1.eps_start) })}</span
+					>
+					<span class="block text-muted" data-start="sales"
+						>{t('study-start-sales-is', { text: startText(f.s1.sales_start) })}</span
+					>
+				{/if}
+			</dd>
+			<dd>
+				<button
+					type="button"
+					class="button min-h-6 px-2 max-sm:min-h-8"
+					aria-label={t('study-j-details-of', { judgment: judgmentName('projection_start') })}
+					onclick={() => showDetails('projection_start')}>{t('study-j-details')}</button
+				>
+			</dd>
+			<dt class="max-sm:col-span-2 max-sm:mt-2 max-sm:text-muted lg:col-span-2 lg:mt-2 lg:font-medium">
 				{judgmentName('excluded_years')}<Help
 					label={judgmentName('excluded_years')}
 					key={judgmentHelp('excluded_years')}
@@ -2659,6 +2716,7 @@
 			{editing}
 			{decimal}
 			{judgmentName}
+			{startName}
 			{figureName}
 			{optionName}
 			copy={copyValue}

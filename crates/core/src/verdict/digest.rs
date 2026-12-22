@@ -5,7 +5,7 @@
 //! (review/freshness) are deliberately NOT hashed (see the module docs of [`crate::verdict`]).
 
 use crate::normalize::{CanonicalFinancials, CanonicalYear};
-use crate::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations};
+use crate::ssg::{ForecastLowOption, JudgmentInputs, MarketObservations, TtmForStart};
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
 
@@ -85,6 +85,7 @@ pub(super) fn inputs_digest(
         recent_severe_low,
         present_full_year_dividend,
         excluded_years,
+        projection_start,
     } = judgment;
     let MarketObservations {
         current_price,
@@ -93,6 +94,8 @@ pub(super) fn inputs_digest(
         latest_quarter_eps,
         year_ago_quarter_sales,
         year_ago_quarter_eps,
+        ttm_start,
+        recorded_start,
     } = observations;
     lines.push(format!(
         "judgment.estimated_high_eps={}",
@@ -138,6 +141,10 @@ pub(super) fn inputs_digest(
     excluded.dedup();
     let excluded: Vec<String> = excluded.iter().map(i32::to_string).collect();
     lines.push(format!("judgment.excluded_years={}", excluded.join(",")));
+    lines.push(format!(
+        "judgment.projection_start={}",
+        projection_start.as_str()
+    ));
     // One value since the engine receives the trailing EPS itself, no longer four quarters; the
     // line keeps its name, so an absent trailing EPS digests as before.
     lines.push(format!("observations.ttm_quarterly_eps={}", enc(*ttm_eps)));
@@ -158,9 +165,46 @@ pub(super) fn inputs_digest(
         enc(*year_ago_quarter_eps)
     ));
 
+    // From `ssg-1.7.0` (E01-REQ-22 to 27): the trailing twelve months as a start, and the start a
+    // validation recorded.
+    lines.push(format!(
+        "observations.ttm_start={}",
+        ttm_start_text(ttm_start)
+    ));
+    lines.push(format!(
+        "observations.recorded_start={}",
+        recorded_start
+            .as_ref()
+            .map_or("absent".to_string(), |s| format!(
+                "{}:{}:{}:{}",
+                s.basis.as_str(),
+                enc(Some(s.value)),
+                s.year,
+                s.period_end.as_deref().unwrap_or("absent")
+            ))
+    ));
+
     let mut hasher = Sha256::new();
     hasher.update(lines.join("\n").as_bytes());
     crate::hex_sha256(hasher)
+}
+
+/// The trailing twelve months as a start, one line of the digest.
+fn ttm_start_text(ttm: &TtmForStart) -> String {
+    match ttm {
+        TtmForStart::Usable { value, period_end } => {
+            format!(
+                "usable:{}:{}",
+                value.normalize(),
+                period_end.as_deref().unwrap_or("absent")
+            )
+        }
+        TtmForStart::Absent => "absent".to_string(),
+        TtmForStart::OtherCurrency { ttm, statements } => {
+            format!("other_currency:{ttm}:{statements}")
+        }
+        TtmForStart::OlderThanLatestYear { period_end } => format!("older:{period_end}"),
+    }
 }
 
 /// The snake_case name of a forecast-low option, for the digest encoding. NOTE: these are the

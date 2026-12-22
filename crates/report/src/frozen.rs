@@ -96,6 +96,9 @@ pub fn rounded(verdict: &FrozenVerdict) -> FrozenVerdict {
             middle_zone_top: money(z.middle_zone_top),
             forecast_high: money(z.forecast_high),
         });
+    if let Some(start) = out.projection_start.as_mut() {
+        start.value = money(start.value);
+    }
     out
 }
 
@@ -183,6 +186,7 @@ mod tests {
             appreciation_only_pct: None,
             zones: None,
             inputs: BTreeMap::new(),
+            projection_start: None,
         }
     }
 

@@ -50,6 +50,55 @@ pub enum ForecastLowOption {
     DividendSupported,
 }
 
+/// Where the projections start (method spec §1, E01-REQ-23, from `ssg-1.7.0`): a member's
+/// judgment, never an agent's. Mirrors `core::ssg::ProjectionStart` by name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectionStart {
+    /// The EPS of the trailing twelve months (Handbook p. 49): the default.
+    #[default]
+    TrailingTwelveMonths,
+    /// The latest fiscal year.
+    LatestFiscalYear,
+    /// The trend line's value in its latest kept year.
+    TrendLine,
+}
+
+impl ProjectionStart {
+    /// `true` for the default (the serialized judgment then omits the field).
+    pub fn is_default(&self) -> bool {
+        *self == ProjectionStart::default()
+    }
+}
+
+/// Why a projection starts from the latest fiscal year although the trailing twelve months were
+/// chosen (E01-REQ-24, 28). Mirrors `core::ssg::StartFallback`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum StartFallback {
+    NoTtm,
+    TtmNotPositive,
+    TtmOtherCurrency { ttm: String, statements: String },
+    TtmOlderThanLatestYear { period_end: String },
+    NoTtmSales,
+}
+
+/// The start of the EPS projection a validation recorded (E01-REQ-27): a figure of the validation,
+/// not the market fact. Mirrors `core::ssg::StartPoint`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedStart {
+    pub basis: ProjectionStart,
+    pub value: Money,
+    /// The year it stands in (the projection grows it up to five years after the latest usable year).
+    pub year: i32,
+    /// The last day of the trailing twelve months, for that basis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_end: Option<String>,
+    /// Why the chosen option did not serve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<StartFallback>,
+}
+
 /// The user's judgment snapshot — the judged inputs that gate the verdict (method spec §5
 /// "load-bearing input"). It holds **no market fact**: the latest price and the trailing EPS are
 /// [`crate::facts::MarketFacts`], given to the engine beside it. Field names mirror
@@ -100,6 +149,10 @@ pub struct Judgment {
     /// E03-REQ-47). Additive and skipped when empty, like `ai_placed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_years: Vec<i32>,
+    /// Where the projections start (E01-REQ-23, from `ssg-1.7.0`). Additive and skipped at its
+    /// default, the trailing twelve months, so a judgment written before reads the default.
+    #[serde(default, skip_serializing_if = "ProjectionStart::is_default")]
+    pub projection_start: ProjectionStart,
 }
 
 /// The "placed by AI" marks of a [`Judgment`] — exactly the nine draftable judgment fields
@@ -185,6 +238,19 @@ pub struct Study {
     /// Additive and skipped when absent (studies without it serialize exactly as before).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listing_subunit: Option<String>,
+    /// The currency of the statements when it differs from [`Self::native_currency`]'s quotes: the
+    /// trailing twelve months start the projection only in it (E01-REQ-24). Additive, skipped
+    /// when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statement_currency: Option<String>,
+    /// The month the fiscal year ends, when known: trailing twelve months ending before the latest
+    /// fiscal year do not start the projection (E01-REQ-24). Additive, skipped when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fiscal_year_end_month: Option<u8>,
+    /// Not stored: the start a validation recorded, set only to read that validation at today's
+    /// price (E01-REQ-27). Skipped when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded_start: Option<RecordedStart>,
     /// When the study was created (RFC3339 UTC).
     pub created_at: Timestamp,
     /// The [`SCHEMA_VERSION`] the study was written under.
@@ -213,6 +279,9 @@ impl Study {
             notes: Vec::new(),
             frozen_verdict: None,
             listing_subunit: None,
+            statement_currency: None,
+            fiscal_year_end_month: None,
+            recorded_start: None,
             created_at,
             schema_version: SCHEMA_VERSION,
         }
@@ -246,6 +315,7 @@ mod tests {
         Judgment {
             ai_placed: Default::default(),
             excluded_years: Vec::new(),
+            projection_start: Default::default(),
             estimated_high_eps: None,
             estimated_low_eps: None,
             projected_sales_growth_pct: None,

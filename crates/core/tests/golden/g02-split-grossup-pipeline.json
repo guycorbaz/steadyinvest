@@ -3,8 +3,8 @@
     "id": "g02-split-grossup-pipeline",
     "title": "Pipeline golden: declared 2:1 split, tax-rate PTP gross-up, currency mismatch",
     "description": "Six reported years on the exact 1.1 series. 2020 is reported in PRE-split per-share terms (2:1 split effective 2021) and reports net profit + tax rate instead of a direct pre-tax profit; the 2025 dividend is reported in EUR (flagged, passed through unconverted). Exercises normalize for real: split rebasing, the section-2 gross-up, and a normalize-side finding. Estimated high EPS is DERIVED from the judged EPS growth (no direct judgment).",
-    "provenance": "Hand-computed 2026-06-11 on paper from the spec formulas, never from engine output. Series: sales/EPS are exact powers of 1.1 from a 2020 base of 1000 / 1.00 (post-split terms), so both CAGRs over 2020->2025 are exactly 10%. 2020 raw values are the post-split targets times 2 (eps 2.00, high 40.00, low 20.00, dividend 0.60, book value 10.00); the split rebase divides by 2. Gross-up: 91 / (1 - 0.30) = 130 exactly, cross-checked as 13% of sales 1000. Derived high EPS: 1.61051 x 1.1^5 = 1.61051^2 = 2.5937424601 (= 1.1^10). Forecast high 18 x 2.5937424601 = 46.6873642818; low 9 x 1.55 = 13.95; range 32.7373642818, third 10.9124547606 (terminating, cross-checked 3 x third = range). U/D (46.6873642818 - 18) / (18 - 13.95) = 28.6873642818 / 4.05 = 7.0832998227 (cross-checked 4.05 x 7.0832998227 = 28.687364282). Current price 18 makes forecast_high/current = 1.1^10, so the annualised appreciation is exactly 21% (1.1^2 - 1); average yield 0.648933423666 / 18 x 100 = 3.6051856870 (avg annual EPS 1.61051 x (1.1+1.21+1.331+1.4641+1.61051)/5 = 2.16311141222, cross-checked via the factor sum 6.71561). Revised 2026-12-17 for ssg-1.4.0 (Handbook p. 50-52), from the forecast prices above and not from engine output: a quarter of the range is 8.1843410704, so the Buy zone ends at 22.1343410704 and the Sell zone starts at 38.5030232114 (low + 3 quarters gives the same). The highest yield of the window is 3 %, equal to the average because the yield is constant. Checked 2026-12-17 for ssg-1.5.0: sales and EPS grow by the same ratio every year, so they are on their trend line: its growth and its value in the latest year are those used above, and no figure changes. Revised 2026-12-22 for ssg-1.6.0 (owner decision 2026-12-22; Handbook p. 24-25, 56-57; SSG Calculation Reference), re-derived by hand from the inputs and not from engine output: the average yield is the average payout of section 3 divided by the judged average high P/E, 30 / 18 = 1.6666666667 % (3.6051856870 % before); the total return is the unchanged annualised appreciation plus that yield, 21 + 1.6666666667 = 22.6666666667 %. The return on equity divides the EPS by the mean of the book values per share at the end of the year before and at the end of the year: the book value grows by 10 % a year with the EPS, so each year with a year before gives 0.2 x 1.1 / 1.05 = 20.9523809524 % (2021 on today's shares: 1.10 / ((10.00 / 2 + 5.50) / 2) = 1.10 / 5.25, not 1.10 / 7.75; cross-checked as EPS / ((BV / 1.1 + BV) / 2) = 0.2 x 2.2 / 2.1); the first year 2020 has no year before and leaves the average, which is the latest year's 20.9523809524 % over five years. The trend band is 2 % of the average: the latest ROE equals its average, so the ROE trend is even; the pre-tax margin trend stays down (8 against 10, beyond 2 % of it). No flag, zone or criterion changes.",
-    "method_version": "ssg-1.6.0",
+    "provenance": "Hand-computed 2026-06-11 on paper from the spec formulas, never from engine output. Series: sales/EPS are exact powers of 1.1 from a 2020 base of 1000 / 1.00 (post-split terms), so both CAGRs over 2020->2025 are exactly 10%. 2020 raw values are the post-split targets times 2 (eps 2.00, high 40.00, low 20.00, dividend 0.60, book value 10.00); the split rebase divides by 2. Gross-up: 91 / (1 - 0.30) = 130 exactly, cross-checked as 13% of sales 1000. Derived high EPS: 1.61051 x 1.1^5 = 1.61051^2 = 2.5937424601 (= 1.1^10). Forecast high 18 x 2.5937424601 = 46.6873642818; low 9 x 1.55 = 13.95; range 32.7373642818, third 10.9124547606 (terminating, cross-checked 3 x third = range). U/D (46.6873642818 - 18) / (18 - 13.95) = 28.6873642818 / 4.05 = 7.0832998227 (cross-checked 4.05 x 7.0832998227 = 28.687364282). Current price 18 makes forecast_high/current = 1.1^10, so the annualised appreciation is exactly 21% (1.1^2 - 1); average yield 0.648933423666 / 18 x 100 = 3.6051856870 (avg annual EPS 1.61051 x (1.1+1.21+1.331+1.4641+1.61051)/5 = 2.16311141222, cross-checked via the factor sum 6.71561). Revised 2026-12-17 for ssg-1.4.0 (Handbook p. 50-52), from the forecast prices above and not from engine output: a quarter of the range is 8.1843410704, so the Buy zone ends at 22.1343410704 and the Sell zone starts at 38.5030232114 (low + 3 quarters gives the same). The highest yield of the window is 3 %, equal to the average because the yield is constant. Checked 2026-12-17 for ssg-1.5.0: sales and EPS grow by the same ratio every year, so they are on their trend line: its growth and its value in the latest year are those used above, and no figure changes. Revised 2026-12-22 for ssg-1.6.0 (owner decision 2026-12-22; Handbook p. 24-25, 56-57; SSG Calculation Reference), re-derived by hand from the inputs and not from engine output: the average yield is the average payout of section 3 divided by the judged average high P/E, 30 / 18 = 1.6666666667 % (3.6051856870 % before); the total return is the unchanged annualised appreciation plus that yield, 21 + 1.6666666667 = 22.6666666667 %. The return on equity divides the EPS by the mean of the book values per share at the end of the year before and at the end of the year: the book value grows by 10 % a year with the EPS, so each year with a year before gives 0.2 x 1.1 / 1.05 = 20.9523809524 % (2021 on today's shares: 1.10 / ((10.00 / 2 + 5.50) / 2) = 1.10 / 5.25, not 1.10 / 7.75; cross-checked as EPS / ((BV / 1.1 + BV) / 2) = 0.2 x 2.2 / 2.1); the first year 2020 has no year before and leaves the average, which is the latest year's 20.9523809524 % over five years. The trend band is 2 % of the average: the latest ROE equals its average, so the ROE trend is even; the pre-tax margin trend stays down (8 against 10, beyond 2 % of it). No flag, zone or criterion changes. Revised 2026-12-22 for ssg-1.7.0 (owner decision 2026-12-22; Handbook p. 49), re-derived by hand from the inputs and not from engine output: the EPS projection starts from the trailing twelve months, 0.42 + 0.43 + 0.44 + 0.45 = 1.74, instead of the line's value in 2025 (1.61051), so the estimated high EPS is 1.74 x 1.1^5 = 1.74 x 1.61051 = 2.8022874 (2.5937424601 before); forecast high 18 x 2.8022874 = 50.4411732; the forecast low stays 9 x 1.55 = 13.95; a quarter of the range is (50.4411732 - 13.95) / 4 = 9.1227933, so the Buy zone ends at 23.0727933 and the Sell zone starts at 41.3183799; U/D at 18 = 32.4411732 / 4.05 = 8.0101662222; appreciation (50.4411732 / 18 - 1) x 100 = 180.22874 %; a year (2.80228740)^(1/5) - 1 = 22.8860358957 % (by exp(ln(ratio) / 5) with 40-digit decimals, cross-checked by raising 1.228860358957 to the fifth power back to 2.8022874), plus the yield 1.6666666667 = 24.5527025623 %. Zone buy and candidate unchanged.",
+    "method_version": "ssg-1.7.0",
     "fixture_format_version": 1
   },
   "input": {
@@ -122,7 +122,7 @@
       "eps_cagr_pct": "10",
       "quarterly_sales_change_pct": "7.5",
       "quarterly_eps_change_pct": "12.5",
-      "estimated_high_eps": "2.5937424601",
+      "estimated_high_eps": "2.8022874",
       "estimated_low_eps": "1.55"
     },
     "management": {
@@ -162,23 +162,23 @@
       ]
     },
     "risk_reward": {
-      "forecast_high": "46.6873642818",
+      "forecast_high": "50.4411732",
       "forecast_low": "13.95",
       "zones": {
         "forecast_low": "13.95",
-        "buy_top": "22.1343410704",
-        "neutral_top": "38.5030232114",
-        "forecast_high": "46.6873642818"
+        "buy_top": "23.0727933",
+        "neutral_top": "41.3183799",
+        "forecast_high": "50.4411732"
       },
       "present_price_zone": "buy",
       "price_position": "in_range",
-      "upside_downside": { "ratio": "7.0832998227" }
+      "upside_downside": { "ratio": "8.0101662222" }
     },
     "returns": {
       "present_yield_pct": "2.7777777778",
       "avg_yield_pct": "1.6666666667",
-      "projected_appreciation_pct": "159.37424601",
-      "projected_total_annualized_return_pct": "22.6666666667"
+      "projected_appreciation_pct": "180.22874",
+      "projected_total_annualized_return_pct": "24.5527025623"
     },
     "quality_flags": ["ptp_trend_declining"],
     "findings": [],

@@ -84,7 +84,13 @@ pub(crate) fn declined(record: &ReviewRecord) -> HashSet<Uuid> {
 fn judged(target: &str) -> Option<&str> {
     match target.split_once(':') {
         Some(("confirm" | "judgment" | "accept", field)) => Some(field),
-        None if matches!(target, "forecast_low_option" | "excluded_years") => Some(target),
+        None if matches!(
+            target,
+            "forecast_low_option" | "excluded_years" | "projection_start"
+        ) =>
+        {
+            Some(target)
+        }
         _ => None,
     }
 }

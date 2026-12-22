@@ -25,13 +25,14 @@ mod trend;
 mod types;
 mod valuation;
 
-pub use growth::{endpoints_cagr_pct, project};
+pub use growth::{endpoints_cagr_pct, project, projected_from};
 pub use trend::{NoTrendLine, TrendLine, TrendWarning};
 pub use types::{
     CalcFinding, CriterionFact, EstimateSource, ForecastLowCandidates, ForecastLowOption,
-    GrowthOutputs, JudgmentInputs, ManagementOutputs, MarketObservations, PricePosition,
-    QualityFlagKey, ReturnOutputs, RiskRewardOutputs, SsgOutputs, Trend, UpsideDownside,
-    ValuationOutputs, VerdictFacts, YearRatios, YearValuation, Zone, ZoneBounds,
+    GrowthOutputs, JudgmentInputs, ManagementOutputs, MarketObservations, NoStart, PricePosition,
+    ProjectionStart, QualityFlagKey, ReturnOutputs, RiskRewardOutputs, SsgOutputs, StartFallback,
+    StartPoint, Trend, TtmForStart, UpsideDownside, ValuationOutputs, VerdictFacts, YearRatios,
+    YearValuation, Zone, ZoneBounds,
 };
 
 use crate::method::{

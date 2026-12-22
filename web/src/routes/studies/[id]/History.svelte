@@ -18,6 +18,7 @@
 		/** The decimal separator of the reader, for a copied value. */
 		decimal: '.' | ',';
 		judgmentName: (field: server.JudgmentField) => string;
+		startName: (start: server.ProjectionStart) => string;
 		figureName: (kind: string) => string;
 		optionName: (letter: server.ForecastLowOption) => string;
 		/** Put a value in the field of a judgment, unsaved. */
@@ -25,7 +26,7 @@
 		/** Changes with each revision, note or withdrawal that the page learns of. */
 		mark: string;
 	};
-	let { study, editing, decimal, judgmentName, figureName, optionName, copy, mark }: Props =
+	let { study, editing, decimal, judgmentName, startName, figureName, optionName, copy, mark }: Props =
 		$props();
 
 	let open = $state(false);
@@ -133,6 +134,7 @@
 				return t('history-judgment', { judgment: judgmentName(a as server.JudgmentField) });
 			case 'forecast_low_option':
 			case 'excluded_years':
+			case 'projection_start':
 			case 'rationale':
 				return t('history-judgment', { judgment: judgmentName(kind) });
 			case 'accept':
@@ -176,6 +178,7 @@
 			'judgment',
 			'forecast_low_option',
 			'excluded_years',
+			'projection_start',
 			'rationale',
 			'accept',
 			'confirm'
@@ -404,6 +407,8 @@
 					{/each}
 					<dt>{judgmentName('forecast_low_option')}</dt>
 					<dd class="col-span-2">{optionName(old.judgment.option)}</dd>
+					<dt>{judgmentName('projection_start')}</dt>
+					<dd class="col-span-2">{startName(old.judgment.projection_start)}</dd>
 					<dt>{judgmentName('excluded_years')}</dt>
 					<dd class="col-span-2">
 						{old.judgment.excluded_years.length === 0

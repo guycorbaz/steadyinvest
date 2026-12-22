@@ -2,6 +2,9 @@
 // comes from the server (AD-10); these functions only choose the words and the separators. A
 // zone is named as a zone, never as advice (INV-8).
 import type {
+	ProjectionStart,
+	StartFallback,
+	StartShown,
 	Blocker,
 	ComparedRow,
 	Criterion,
@@ -239,6 +242,8 @@ export function rowValue(row: ComparedRow, side: 'validated' | 'present'): strin
 			return ratioText(row[side]);
 		case 'method':
 			return row[side];
+		case 'start':
+			return startText(row[side]);
 		case 'criterion_ratio':
 		case 'criterion_relative_value':
 		case 'criterion_low_zone':
@@ -362,3 +367,58 @@ export function splitText(split: OpenSplit): string {
 	if (split.state === 'unlisted') return t('split-unlisted', names);
 	return t('split-waiting', names);
 }
+
+/** E01-REQ-23 — the name of a starting point. */
+export function startName(start: ProjectionStart): string {
+	if (start === 'latest_fiscal_year') return t('study-j-start-fiscal');
+	if (start === 'trend_line') return t('study-j-start-line');
+	return t('study-j-start-ttm');
+}
+
+/** dd.mm.yyyy of a `YYYY-MM-DD` day. */
+const dayOf = (iso: string) => iso.split('-').reverse().join('.');
+
+/** E01-REQ-26 — the start of a projection in words, with why the trailing twelve months did
+ * not serve; the server gives every figure. */
+export function startText(start: StartShown | null | undefined): string {
+	if (!start) return '—';
+	const why = (f: StartFallback | null | undefined) => {
+		if (!f) return '';
+		switch (f.reason) {
+			case 'no_ttm':
+				return t('study-start-fallback-no-ttm');
+			case 'ttm_not_positive':
+				return t('study-start-fallback-ttm-not-positive');
+			case 'ttm_other_currency':
+				return t('study-start-fallback-ttm-other-currency', {
+					ttm: f.ttm,
+					statements: f.statements
+				});
+			case 'ttm_older_than_latest_year':
+				return t('study-start-fallback-ttm-older');
+			default:
+				return t('study-start-fallback-no-ttm-sales');
+		}
+	};
+	const withWhy = (main: string, f: StartFallback | null | undefined) => {
+		const reason = why(f);
+		return reason ? `${main} (${reason})` : main;
+	};
+	if (start.none !== undefined) {
+		if (start.none === 'no_usable_year') return t('study-start-none-no-year');
+		if (start.none === 'no_line') return t('study-start-none-no-line');
+		return withWhy(t('study-start-none-not-positive'), start.fallback);
+	}
+	const value = amount(start.value ?? '');
+	const year = String(start.year);
+	const main =
+		start.basis === 'trailing_twelve_months'
+			? start.period_end
+				? t('study-start-ttm', { date: dayOf(start.period_end), value })
+				: t('study-start-ttm-undated', { value })
+			: start.basis === 'latest_fiscal_year'
+				? t('study-start-fiscal', { year, value })
+				: t('study-start-line', { year, value });
+	return withWhy(main, start.fallback);
+}
+
