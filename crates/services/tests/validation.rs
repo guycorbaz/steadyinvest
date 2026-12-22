@@ -1098,7 +1098,7 @@ async fn a_study_that_does_not_calculate_does_not_fail_the_list() {
 /// security whose study was never validated shows none. The close is the study's latest price.
 #[tokio::test]
 async fn a_holding_shows_the_zone_of_its_latest_validation() {
-    let here = here().await;
+    let here = here().await.with_key().await;
     let bob = here.member("Bob", AccessLevel::Studies).await;
     let mut editing = complete(&here, &bob, "TODAY.SW", false).await;
     editing
@@ -1158,10 +1158,39 @@ async fn a_holding_shows_the_zone_of_its_latest_validation() {
         (&today["gain_chf"], &today["gain_chf_kind"]),
         (&json!("100.00"), &json!("gain"))
     );
+    // Without a close of the provider, the typed price stands in, said with its author; the zone
+    // reads the same price.
+    assert_eq!(today["close"]["typed_by"], "Bob");
+    assert_eq!(today["zone_price"], Value::Null);
     let none = holding("NONE.SW");
     assert_eq!(
         (&none["validated"], &none["zone"]),
         (&json!(false), &Value::Null)
+    );
+
+    // A close of the provider, older than the typed price: the value takes the close, the zone
+    // stays the studies list's, at the typed price, which the page then names (lead decision
+    // 2026-12-22).
+    here.eodhd
+        .serve_prices("TODAY.SW", closes(&[("2027-03-13", "70")]));
+    here.update().await;
+    let page = steadyinvest_services::portfolio_json(&here.services.portfolio(&bob).await.unwrap());
+    let today = page["holdings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["symbol"] == "TODAY.SW")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        today["close"],
+        json!({ "close": "70.00", "session": "2027-03-13", "stale": false, "typed_by": null })
+    );
+    assert_eq!(today["value_chf"], "700.00");
+    assert_eq!(today["zone"]["position"], "buy");
+    assert_eq!(
+        today["zone_price"],
+        json!({ "session": "2027-03-14", "typed_by": "Bob" })
     );
     here.db.remove().await;
 }

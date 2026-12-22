@@ -43,17 +43,23 @@ holdings by the server's values (`web/src/lib/holdings.ts`).
   installation's zone (`session_is_stale`, the one rule of E04-REQ-50).
 - Order: weight, highest first; a holding without a value last; then symbol and currency.
 
-## Decisions taken without an owner (conservative, recorded in the PR)
+## Decisions
 
-- The close is the latest price fact, as on the studies list, so the zone and the value read the
-  same price; a price typed in a study by a member therefore counts as the latest price when it is
-  newer than the stored close.
-- Totals add what is known: a holding without a close or a rate, or a bank account without a rate,
-  is left out of the value and has no weight; a stale close or rate is used and named.
-- A bank account in a currency without a rate, or with a stale one, makes the totals incomplete even
-  when its cash is zero (E05-REQ-52 names the account, not its cash).
-- A waiting split (`suspends`) makes the holding provisional and the totals incomplete
-  (E05-REQ-81, early); so does a split in use dated after the day from which the holding has been
-  held without a break, since story 7 has not yet read the split into the quantities.
-- A close stored in another currency than the holding's quote currency (after the main unit) gives
-  no value and is named.
+Lead decisions of 2026-12-22, after the second review:
+
+- The value uses the provider's closes only. A price that a member typed in a study stands in only
+  for a holding that has no close at all, and the page says who typed it. The zone stays the
+  studies list's computation; when its price is not the close of the value, the page names it.
+- A holding with a waiting split, or with a confirmed split dated after the day from which it has
+  been held without a break, has no value, gain or weight until story 7 reads the split into the
+  quantity: it is left out of the totals like a holding without a price, its cost stays in the
+  cost of the holdings, and the reason is named.
+- A bank account without cash needs no rate: it is no cause and leaves nothing out; its line still
+  reads « no rate ».
+- A close that does not rescale, or a sum out of range, is named « not calculable », each once.
+
+Taken without an owner (conservative):
+
+- Totals add what is known; a stale close or rate is used and named.
+- A close stored in another currency than the holding's quote currency gives no value and is named.
+- Weights are rounded each on its own to one decimal and may not total exactly 100 %.

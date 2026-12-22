@@ -593,8 +593,11 @@ impl Store {
         Ok(latest_profile(&mut db, id).await?)
     }
 
-    /// The latest price of each of these securities, by security: the latest revision of its
-    /// latest session, as a study reads it (E05-REQ-46, 50). A security never priced is absent.
+    /// The latest close of each of these securities, by security: the latest revision of its
+    /// latest session that the provider brought (E05-REQ-46, 50; lead decision 2026-12-22: the
+    /// portfolio values provider closes only). A price that a member typed in a study stands in
+    /// only for a security that has no close at all; it carries its provider `member` and its
+    /// author. A security never priced is absent.
     pub async fn latest_prices(
         &self,
         securities: &[Uuid],
@@ -603,9 +606,10 @@ impl Store {
             "SELECT DISTINCT ON (f.security_id) f.*, m.name AS author FROM facts f \
              LEFT JOIN members m ON m.id = f.member_id \
              WHERE f.security_id = ANY($1) AND f.kind = 'price' \
-             ORDER BY f.security_id, f.period DESC, f.revision DESC",
+             ORDER BY f.security_id, (f.provider = $2), f.period DESC, f.revision DESC",
         )
         .bind(securities)
+        .bind(TYPED)
         .fetch_all(&self.pool)
         .await?;
         rows.iter()

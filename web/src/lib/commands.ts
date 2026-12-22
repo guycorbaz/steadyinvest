@@ -1168,7 +1168,7 @@ export type Holding = {
 	open_splits: OpenSplit[];
 	/** Story 4 — every value from the server (E05-REQ-54). The latest close, on the shares of now,
 	 * in the quote currency. */
-	close: { close: string; session: string; stale: boolean } | null;
+	close: { close: string; session: string; stale: boolean; typed_by: string | null } | null;
 	/** The latest rate to CHF of the quote currency; null for CHF. */
 	rate: { rate: string; session: string; stale: boolean } | null;
 	value: string | null;
@@ -1183,6 +1183,8 @@ export type Holding = {
 	/** Its study has a validation: the zone below is read at the latest price. */
 	validated: boolean;
 	zone: { position: Position; provisional: boolean; split_waiting: boolean } | null;
+	/** The price the zone is read at, when it is not the close of the value. */
+	zone_price: { session: string; typed_by: string | null } | null;
 };
 /** What the trade form shows while the member types: every value from the server (AD-10). */
 export type TradePreview = {

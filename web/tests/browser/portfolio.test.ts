@@ -495,12 +495,19 @@ test('E05-REQ-46 to 55 — each holding with its close, value, gain, weight and 
 	await expect(header('Symbol')).toBeVisible();
 	await anna.getByRole('button', { name: /^Weight/ }).click();
 
-	// E05-REQ-52 — a bank account in a currency that no update brings a rate for: named, and the
+	// E05-REQ-52 — cash in a currency that no update brings a rate for: named, and the
 	// totals and the weights marked incomplete, in words.
 	await record('New bank account', async () => {
 		await anna.getByLabel('Name of the bank account').fill('Bank SEK');
 		await anna.getByLabel('Currency', { exact: true }).fill('SEK');
 		answer();
+	});
+	// A bank account without cash needs no rate: only cash in SEK makes the total incomplete.
+	await expect(anna.locator('[data-incomplete] [data-cause="no_rate"]')).toHaveCount(0);
+	await record('Deposit', async () => {
+		await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'Bank SEK (SEK)' });
+		await anna.getByLabel('Amount in SEK').fill('1000');
+		await anna.getByLabel('Paid in by').selectOption({ label: 'Anna' });
 	});
 	await expect(anna.locator('[data-incomplete] [data-cause="no_rate"]')).toHaveText(
 		'No rate of SEK to CHF yet, so Bank SEK is left out'

@@ -129,6 +129,17 @@
 		return h.close.stale ? t('studies-price-date-stale', { date }) : date;
 	}
 
+	/** The price the zone is read at, when it is not the close of the value: typed in the study by
+	 * a member, or of another session. */
+	function zonePriceText(h: server.Holding): string | null {
+		const p = h.zone_price;
+		if (!p) return null;
+		const date = shortDay(p.session);
+		return p.typed_by != null
+			? t('portfolio-zone-at-typed', { name: p.typed_by, date })
+			: t('portfolio-zone-at-close', { date });
+	}
+
 	/** The zone of the latest validation at the latest price, as the studies list says it; « — »
 	 * without one (E05-REQ-53). */
 	const zoneText = (h: server.Holding) =>
@@ -813,6 +824,11 @@
 										<span class={['block text-xs', h.close.stale ? 'font-medium' : 'text-muted']} data-close-date
 											>{closeDate(h)}</span
 										>
+										{#if h.close.typed_by != null}
+											<span class="block text-xs font-medium" data-close-typed
+												>{t('portfolio-close-typed-by', { name: h.close.typed_by })}</span
+											>
+										{/if}
 									{:else}
 										<span class="font-medium">{t('portfolio-no-close')}</span>
 									{/if}
@@ -848,7 +864,12 @@
 									{/if}
 								</td>
 								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-weight>{percent(h.weight)}</td>
-								<td class="px-1.5 py-2" data-zone>{zoneText(h)}</td>
+								<td class="px-1.5 py-2" data-zone>
+									{zoneText(h)}
+									{#if zonePriceText(h)}
+										<span class="block text-xs text-muted" data-zone-price>{zonePriceText(h)}</span>
+									{/if}
+								</td>
 							</tr>
 						{/each}
 					</tbody>

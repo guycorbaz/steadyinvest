@@ -52,6 +52,8 @@ pub struct LatestPrice {
     pub session: String,
     /// Older than [`PRICE_STALE_DAYS`] in the installation's zone (E04-REQ-50).
     pub stale: bool,
+    /// A price that a member typed, by its author's name; `None` for a close of the provider.
+    pub typed_by: Option<String>,
 }
 
 /// The latest validation of a study read at the latest known price (owner decisions of
@@ -831,6 +833,7 @@ impl Services {
             None => None,
         };
         let latest = price.map(|p| LatestPrice {
+            typed_by: (p.provider == TYPED).then(|| p.author.clone().unwrap_or_default()),
             session: p.period,
             stale,
         });

@@ -32,6 +32,7 @@ function holding(symbol: string, values: Partial<Holding> = {}): Holding {
 		provisional: null,
 		validated: false,
 		zone: null,
+		zone_price: null,
 		...values
 	};
 }
