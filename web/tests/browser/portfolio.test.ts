@@ -181,12 +181,15 @@ test('E05-REQ-17, 18, 21 — a correction keeps the first entry, beside its reve
 	// A cancellation asks first, and its reversal has no replacement.
 	await anna.getByRole('button', { name: 'Cancel entry 2' }).click();
 	await anna.getByLabel('Reason', { exact: true }).fill('paid twice');
-	const question = anna.waitForEvent('dialog');
+	// The question is answered as it opens: the click returns only once it is closed.
+	let asked = '';
+	anna.once('dialog', (dialog) => {
+		asked = dialog.message();
+		void dialog.accept();
+	});
 	await anna.getByRole('button', { name: 'Cancel the entry' }).click();
-	const dialog = await question;
-	expect(dialog.message()).toContain('Cancel entry 2?');
-	await dialog.accept();
 	await expect(anna.locator('[data-done]')).toHaveText('Entry 2 is cancelled by reversal 5.');
+	expect(asked).toContain('Cancel entry 2?');
 	await expect(entry(anna, 5).locator('[data-kind]')).toHaveText('Reversal of entry 2, cancelled');
 	await expect(account(anna, 'UBS CHF').locator('[data-cash]')).toHaveText(shown('12000.00', 'CHF'));
 });
