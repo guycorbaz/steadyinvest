@@ -40,7 +40,8 @@ pub enum Permission {
     /// Updating one security from the provider, from its watchlist line or by "Refresh price" in
     /// its study (E04-REQ-103, 105).
     UpdateSecurities,
-    /// Buying, selling, deposits: the portfolio uses it.
+    /// Every change of the portfolio: its bank accounts and every entry, their corrections and
+    /// cancellations (epic 5 Notes, owner 2026-12-16 and 2026-12-22). Never a key's (INV-14).
     RecordTrades,
     ManageMembers,
     ManageMail,
@@ -65,15 +66,20 @@ pub enum Permission {
     /// Accepting or rejecting a proposal (E07-REQ-56, 60, 63): accepting a candidate follows a
     /// security, which needs the studies level. Never a key's (INV-13).
     DecideProposals,
+    /// Reading the portfolio, amounts included (epic 5 Notes): every member. Never a key's: no
+    /// key can be given portfolio access in this version (INV-14, E05-REQ-24).
+    ReadPortfolio,
 }
 
 impl Permission {
     /// The lowest level that holds this permission.
     fn needs(self) -> AccessLevel {
         match self {
-            Self::OwnSettings | Self::ReadStudies | Self::FoldSections | Self::KnowOneself => {
-                AccessLevel::ReadOnly
-            }
+            Self::OwnSettings
+            | Self::ReadStudies
+            | Self::FoldSections
+            | Self::KnowOneself
+            | Self::ReadPortfolio => AccessLevel::ReadOnly,
             Self::RecordTrades
             | Self::FollowSecurities
             | Self::EditStudies
@@ -93,7 +99,7 @@ impl Permission {
 
     /// E07-REQ-11, INV-13 — what a key may do at most, whatever its member's level: read and
     /// propose. Each permission is named here, so that a new one is decided on purpose.
-    fn open_to_agents(self) -> bool {
+    pub(crate) fn open_to_agents(self) -> bool {
         match self {
             Self::ReadStudies | Self::KnowOneself | Self::Propose => true,
             Self::OwnSettings
@@ -110,7 +116,8 @@ impl Permission {
             | Self::EndLocks
             | Self::WriteNotes
             | Self::WithdrawConcernsOfClosedAccounts
-            | Self::DecideProposals => false,
+            | Self::DecideProposals
+            | Self::ReadPortfolio => false,
         }
     }
 }
@@ -215,6 +222,7 @@ mod tests {
             (Permission::Propose, &[Studies, Administrator]),
             (Permission::DecideProposals, &[Studies, Administrator]),
             (Permission::WriteNotes, &[Studies, Administrator]),
+            (Permission::ReadPortfolio, &AccessLevel::ALL[..]),
             (
                 Permission::WithdrawConcernsOfClosedAccounts,
                 &[Administrator],
@@ -250,6 +258,7 @@ mod tests {
             KnowOneself,
             Propose,
             DecideProposals,
+            ReadPortfolio,
         ];
         let (_, body) = include_str!("access.rs")
             .split_once("pub enum Permission {")

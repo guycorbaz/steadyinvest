@@ -213,7 +213,15 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 	expect(pages).toContain('`help-j-${field.replaceAll(');
 	expect(pages).toContain('`help-figure-${kind.replaceAll(');
 	const named = Object.keys(HELP_TERMS).filter((id) => !/^help-(j|figure|studies)-/.test(id));
-	expect(named).toEqual(['help-chart-axes', 'help-add-year']);
+	expect(named).toEqual([
+		'help-chart-axes',
+		'help-add-year',
+		// Epic 5, story 1 — the Portfolio page.
+		'help-portfolio-bank-account',
+		'help-portfolio-cash-chf',
+		'help-portfolio-negative',
+		'help-portfolio-reversal'
+	]);
 	expect(named.filter((id) => !pages.includes(`key="${id}"`))).toEqual([]);
 	// Story 3.13 — the helps of the columns of the studies list, each named in its column.
 	const columns = Object.keys(HELP_TERMS).filter((id) => id.startsWith('help-studies-'));

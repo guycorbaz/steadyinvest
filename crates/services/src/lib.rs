@@ -17,6 +17,7 @@ mod new_data;
 mod notes;
 mod pdf;
 pub mod plausibility;
+mod portfolio;
 mod proposals;
 mod provider;
 mod rescale;
@@ -55,6 +56,10 @@ pub use method_rules::{MethodRules, agent_rules};
 pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
+pub use portfolio::{
+    AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, NamedMember, PortfolioView,
+    REASON_MAX, portfolio_json, recorded_json,
+};
 pub use proposals::{
     COMPANY_NAME_MAX, Candidate, DecisionDone, JudgmentProposal, LINK_MAX, LINKS_MAX,
     OPEN_PROPOSALS_MAX, ProposalDecision, ProposalLine, ProposalsAnswer, ProposalsPage,
@@ -246,6 +251,58 @@ pub enum Refusal {
     AlreadyDecided { by: String, accepted: bool },
     #[error("no such section")]
     UnknownSection,
+    /// E05-REQ-03 — empty, or longer than `max` characters.
+    #[error("not a name of a bank account")]
+    InvalidBankAccountName { max: usize },
+    /// E05-REQ-03 — another bank account uses this name now.
+    #[error("another bank account has this name")]
+    BankAccountNameTaken,
+    /// E05-REQ-04 — not three capital letters.
+    #[error("not a currency code of three capital letters")]
+    InvalidBankAccountCurrency,
+    #[error("no such bank account")]
+    UnknownBankAccount,
+    /// The portfolio holds several bank accounts, or none, and the entry names none (E05-REQ-06).
+    #[error("the entry names no bank account")]
+    BankAccountNeeded,
+    /// E05-REQ-11 — not above zero, or more decimals than cash has.
+    #[error("not an amount")]
+    InvalidAmount { decimals: u32 },
+    #[error("not a day")]
+    InvalidDate,
+    /// E05-REQ-12 — dated after today in the installation's time zone, which it names.
+    #[error("dated after today")]
+    FutureDate { today: String },
+    /// Several members are open and the entry names none (E05-REQ-10).
+    #[error("the entry names no member")]
+    MemberNeeded,
+    /// E05-REQ-09 — not a member account.
+    #[error("not a member account")]
+    UnknownContributor,
+    /// A transfer that leaves and reaches one bank account.
+    #[error("a transfer between one bank account")]
+    SameBankAccount,
+    /// E05-REQ-14
+    #[error("the amounts of a transfer in one currency differ")]
+    TransferAmountsDiffer,
+    /// E05-REQ-19 — empty, or longer than `max` characters.
+    #[error("no reason, or too long")]
+    InvalidReason { max: usize },
+    #[error("no such entry")]
+    UnknownEntry,
+    /// E05-REQ-20 — corrected or cancelled already: by whom, when, and whether it was corrected.
+    #[error("the entry is corrected or cancelled already")]
+    AlreadyReversed {
+        by: String,
+        at: String,
+        corrected: bool,
+    },
+    /// A replacement keeps the kind of the entry it corrects.
+    #[error("the replacement is of another kind")]
+    EntryKindDiffers,
+    /// The command key came before from another member, or for another command.
+    #[error("the command key is used")]
+    CommandKeyUsed,
     #[error("not a currency code")]
     InvalidCurrency,
     /// Another member holds the lock of the study (E03-REQ-31).

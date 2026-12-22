@@ -10,6 +10,7 @@ mod calls;
 mod mail;
 mod members;
 mod notes;
+mod portfolio;
 mod proposals;
 mod rights;
 mod runs;
@@ -28,6 +29,10 @@ pub use calls::{Admission, Call, DayOfCalls};
 pub use mail::MailSettings;
 pub use members::Change;
 pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
+pub use portfolio::{
+    BankAccountLine, BankAccountName, CashEntry, CashKind, PortfolioCommand, PortfolioEntryLine,
+    PortfolioOutcome, Recorded,
+};
 pub use proposals::{
     CandidateAdded, CandidateLine, Decided, Decision, JudgmentAdded, JudgmentDecided,
     JudgmentFilter, JudgmentLine, NewCandidate, NewJudgmentProposal,

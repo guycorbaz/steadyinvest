@@ -41,10 +41,12 @@ const JOB_WRITES: [&str; 13] = [
     "provider_stops",
 ];
 
-/// What the job has no reason to read.
+/// What the job has no reason to read. It reads the currencies of the bank accounts, whose rates
+/// every run reads (E05-REQ-41), and nothing else of the portfolio.
 const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_key_revocations, \
                          agent_requests, candidate_proposals, proposal_decisions, \
-                         judgment_proposals, judgment_decisions";
+                         judgment_proposals, judgment_decisions, bank_account_names, \
+                         portfolio_entries, portfolio_commands";
 
 /// A role with the password that this start gave it.
 pub(crate) struct Role {

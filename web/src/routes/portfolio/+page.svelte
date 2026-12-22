@@ -1,0 +1,715 @@
+<!-- Epic 5, story 1 — the group's one portfolio: its bank accounts, each in one currency, with their
+     cash in that currency and in CHF; deposits, withdrawals and transfers; and the correction or
+     cancellation of an entry by a reversal that keeps it, listed with the entry it reverses and its
+     replacement. Every value comes from the server, which calculates them all (AD-10); the page
+     only writes them. Every member reads the page; a member who works on studies changes it, on a
+     wide screen only (screens, section 3: no entry from a phone). A button that a level never has
+     is hidden. -->
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import Button from '#lib/Button.svelte';
+	import * as server from '#lib/commands.ts';
+	import { typedNumber } from '#lib/decimal.ts';
+	import Help from '#lib/Help.svelte';
+	import { session } from '#lib/session.svelte.ts';
+	import { amount, numberFormat, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
+
+	let found = $state<server.Portfolio | null>(null);
+	/** A refusal of the reading of the page. */
+	let refusal = $state<server.Refusal | null>(null);
+	/** What the last change did, said in the status slot. */
+	let done = $state<string | null>(null);
+
+	/** The form open now: one at a time. Its command key stays the same while the member sends it
+	 * again after a refusal or a lost answer, so that the server records it once (E05-REQ-22). */
+	type Open =
+		| { mode: 'account'; key: string }
+		| { mode: 'rename'; key: string; account: server.BankAccount }
+		| { mode: 'entry'; key: string; kind: server.CashKind }
+		| { mode: 'correct'; key: string; entry: server.PortfolioEntry }
+		| { mode: 'cancel'; key: string; entry: server.PortfolioEntry };
+	let open = $state<Open | null>(null);
+	let sending = $state(false);
+	let formRefusal = $state<server.Refusal | null>(null);
+
+	// The fields of the open form.
+	let name = $state('');
+	let currency = $state('CHF');
+	let date = $state('');
+	let account = $state('');
+	let sum = $state('');
+	let toAccount = $state('');
+	let toSum = $state('');
+	let member = $state('');
+	let reason = $state('');
+
+	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	/** The entries that move one bank account's cash. */
+	const SIMPLE: server.CashKind[] = ['deposit', 'withdrawal'];
+	const focus = (box: HTMLElement) => box.focus();
+
+	async function read() {
+		found = await server.readPortfolio();
+	}
+
+	onMount(() => {
+		void session.attempt(read).then((r) => (refusal = r));
+	});
+
+	/** An amount with its currency, in the member's number format. */
+	const money = (value: string, code: string) => `${amount(value)} ${code}`;
+
+	const accountOf = (id: string) => found?.accounts.find((a) => a.id === id) ?? null;
+
+	/** The kind of the form: that of a new entry, or of the entry corrected. */
+	const kind = $derived<server.CashKind | null>(
+		open?.mode === 'entry' ? open.kind : open?.mode === 'correct' ? (open.entry.kind as server.CashKind) : null
+	);
+	/** Between two accounts of one currency, what leaves arrives: one amount is enough (E05-REQ-14). */
+	const oneCurrency = $derived(
+		kind === 'transfer' &&
+			account !== '' &&
+			toAccount !== '' &&
+			accountOf(account)?.currency === accountOf(toAccount)?.currency
+	);
+
+	function start(next: Open) {
+		done = null;
+		formRefusal = null;
+		open = next;
+		const today = found?.today ?? '';
+		name = next.mode === 'rename' ? next.account.name : '';
+		currency = 'CHF';
+		reason = '';
+		const first = found?.accounts[0]?.id ?? '';
+		if (next.mode === 'correct') {
+			const m = next.entry.money;
+			date = m.date;
+			account = m.account.id;
+			sum = m.amount;
+			toAccount = m.to_account?.id ?? '';
+			toSum = m.to_amount ?? '';
+			member = m.member?.id ?? '';
+		} else {
+			date = today;
+			account = first;
+			sum = '';
+			toAccount = found?.accounts.find((a) => a.id !== first)?.id ?? '';
+			toSum = '';
+			member = found?.only_member ?? '';
+		}
+	}
+
+	function close() {
+		open = null;
+		formRefusal = null;
+	}
+
+	/** The amount as the server reads it; as typed when it is no number, which the server refuses. */
+	const exact = (text: string) => typedNumber(text, numberFormat() === 'comma') ?? text.trim();
+
+	function entryOfForm(k: server.CashKind): server.SentEntry {
+		const entry: server.SentEntry = { kind: k, date, amount: exact(sum) };
+		const several = (found?.accounts.length ?? 0) > 1;
+		if (k === 'transfer') {
+			entry.bank_account = account;
+			entry.to_bank_account = toAccount;
+			entry.to_amount = oneCurrency ? exact(sum) : exact(toSum);
+		} else {
+			if (several || open?.mode === 'correct') entry.bank_account = account;
+			if (member !== '') entry.member = member;
+		}
+		return entry;
+	}
+
+	/** The sentence of what a change recorded. */
+	function recordedText(o: Open, recorded: server.Recorded): string {
+		switch (o.mode) {
+			case 'account':
+				return t('portfolio-account-created', { name: name.trim() });
+			case 'rename':
+				return t('portfolio-account-renamed', { name: name.trim() });
+			case 'entry':
+				return t('portfolio-entry-recorded', { number: recorded.entries[0] ?? 0 });
+			case 'correct':
+				return t('portfolio-entry-corrected', {
+					number: o.entry.number,
+					reversal: recorded.entries[0] ?? 0,
+					replacement: recorded.entries[1] ?? 0
+				});
+			case 'cancel':
+				return t('portfolio-entry-cancelled', {
+					number: o.entry.number,
+					reversal: recorded.entries[0] ?? 0
+				});
+		}
+	}
+
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		const o = open;
+		if (!o || sending) return;
+		if (o.mode === 'cancel' && !confirm(t('portfolio-cancel-question', { number: o.entry.number })))
+			return;
+		sending = true;
+		formRefusal = null;
+		let recorded: server.Recorded | null = null;
+		formRefusal = await session.attempt(async () => {
+			switch (o.mode) {
+				case 'account':
+					recorded = await server.createBankAccount(o.key, name, currency.trim().toUpperCase());
+					break;
+				case 'rename':
+					recorded = await server.renameBankAccount(o.key, o.account.id, name);
+					break;
+				case 'entry':
+					recorded = await server.recordEntry(o.key, entryOfForm(o.kind));
+					break;
+				case 'correct':
+					recorded = await server.correctEntry(
+						o.key,
+						o.entry.id,
+						reason,
+						entryOfForm(o.entry.kind as server.CashKind)
+					);
+					break;
+				case 'cancel':
+					recorded = await server.cancelEntry(o.key, o.entry.id, reason);
+					break;
+			}
+		});
+		sending = false;
+		if (recorded) {
+			const said = recordedText(o, recorded);
+			open = null;
+			refusal = await session.attempt(read);
+			done = said;
+		}
+	}
+
+	/** The words of the kind of an entry. */
+	const kindText = (e: server.PortfolioEntry) =>
+		e.kind === 'reversal'
+			? t(e.replacement ? 'portfolio-kind-reversal-correction' : 'portfolio-kind-reversal-cancel', {
+					number: e.reverses?.number ?? 0
+				})
+			: t(`portfolio-kind-${e.kind}`);
+
+	/** What an entry moves, in words: a reversal takes back what its entry moved. */
+	function amountText(m: server.Money): string {
+		if (m.kind === 'transfer' && m.to_account && m.to_amount)
+			return t('portfolio-transfer-amounts', {
+				leaving: money(m.amount, m.account.currency),
+				arriving: money(m.to_amount, m.to_account.currency)
+			});
+		return money(m.amount, m.account.currency);
+	}
+
+	function accountText(m: server.Money): string {
+		return m.kind === 'transfer' && m.to_account
+			? t('portfolio-transfer-accounts', { from: m.account.name, to: m.to_account.name })
+			: m.account.name;
+	}
+
+	function memberText(m: server.Money): string {
+		if (!m.member) return '—';
+		return t(m.kind === 'withdrawal' ? 'portfolio-paid-to' : 'portfolio-paid-by', {
+			name: m.member.name
+		});
+	}
+
+	/** What links an entry to the others: the entry it reverses, its replacement, its reversal. */
+	function links(e: server.PortfolioEntry): string[] {
+		const said: string[] = [];
+		if (e.reverses)
+			said.push(t('portfolio-reverses', { number: e.reverses.number, name: e.reverses.author }));
+		if (e.replacement) said.push(t('portfolio-replaced-by', { number: e.replacement.number }));
+		if (e.replaces) said.push(t('portfolio-replaces', { number: e.replaces.number }));
+		if (e.reversed_by)
+			said.push(
+				t(e.reversed_by.corrected ? 'portfolio-corrected-by' : 'portfolio-cancelled-by', {
+					number: e.reversed_by.number,
+					name: e.reversed_by.author
+				})
+			);
+		return said;
+	}
+
+	/** Whether the entry can still be corrected or cancelled. */
+	const changeable = (e: server.PortfolioEntry) => e.kind !== 'reversal' && !e.reversed_by;
+
+	function negativeText(a: server.BankAccount): string {
+		if (!a.negative) return '';
+		return a.negative.until
+			? t('portfolio-negative-from-to', {
+					from: shortDay(a.negative.from),
+					until: shortDay(a.negative.until)
+				})
+			: t('portfolio-negative-since', { from: shortDay(a.negative.from) });
+	}
+
+	/** Why a button cannot act now; `null` while it can. */
+	const reason_ = () => (sending ? t('button-reason-wait') : null);
+
+	const formTitle = $derived.by(() => {
+		if (!open) return '';
+		switch (open.mode) {
+			case 'account':
+				return t('portfolio-new-account');
+			case 'rename':
+				return t('portfolio-rename-title', { name: open.account.name });
+			case 'entry':
+				return t(`portfolio-new-${open.kind}`);
+			case 'correct':
+				return t('portfolio-correct-title', { number: open.entry.number });
+			case 'cancel':
+				return t('portfolio-cancel-title', { number: open.entry.number });
+		}
+	});
+</script>
+
+<svelte:head><title>{t('portfolio-title')} · {t('app-name')}</title></svelte:head>
+
+<div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+	<h1 class="text-2xl font-semibold">{t('portfolio-title')}</h1>
+	<a href="/glossary" class="text-sm underline underline-offset-4" data-glossary>{t('glossary-link')}</a>
+</div>
+
+<div role="alert">
+	{#if refusal}
+		{#key refusal}
+			<p tabindex="-1" {@attach focus} class="mt-4 rounded bg-error-soft px-3 py-2 text-sm text-error">
+				{refusal.text()}
+			</p>
+		{/key}
+	{/if}
+</div>
+<div role="status">
+	{#if done}
+		{#key done}
+			<p
+				tabindex="-1"
+				{@attach focus}
+				class="mt-4 rounded border border-primary bg-white px-4 py-3 text-sm font-medium wrap-anywhere"
+				data-done
+			>
+				{done}
+			</p>
+		{/key}
+	{/if}
+</div>
+
+{#if found}
+	<p class="mt-4 max-w-2xl">{t('portfolio-explanation')}</p>
+	{#if !found.may_record}
+		<p class="mt-2 max-w-2xl text-sm text-muted" data-may-not-record>{t('portfolio-may-not-record')}</p>
+	{/if}
+
+	<section aria-labelledby="cash-title" class="mt-8">
+		<h2 id="cash-title" class="text-lg font-semibold">{t('portfolio-cash-title')}</h2>
+		{#if found.accounts.length === 0}
+			<p class="mt-2" data-no-account>{t('portfolio-no-account')}</p>
+		{:else}
+			<!-- On a phone, each account is a card; wider, a table (screens, section 3). -->
+			<ul class="mt-3 space-y-3 sm:hidden" aria-label={t('portfolio-cash-title')}>
+				{#each found.accounts as a (a.id)}
+					<li class="rounded-lg border border-line bg-white px-4 py-3" data-account-card={a.name}>
+						<p class="font-medium wrap-anywhere">{a.name}</p>
+						<p class="text-sm">{money(a.cash, a.currency)}</p>
+						<p class="text-sm text-muted">
+							{a.cash_chf == null ? t('portfolio-no-rate') : money(a.cash_chf, 'CHF')}
+						</p>
+						{#if a.negative}
+							<p class="text-sm font-medium" data-negative>
+								<span aria-hidden="true">⚠ </span>{negativeText(a)}
+							</p>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+			<div class="mt-3 overflow-x-auto max-sm:hidden">
+				<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
+					<thead class="border-b border-line">
+						<tr>
+							<th scope="col" class="px-3 py-2">
+								<span class="inline-flex items-center gap-1"
+									>{t('portfolio-bank-account')}<Help
+										label={t('portfolio-bank-account')}
+										key="help-portfolio-bank-account"
+									/></span
+								>
+							</th>
+							<th scope="col" class="px-3 py-2">{t('portfolio-currency')}</th>
+							<th scope="col" class="px-3 py-2 text-right">{t('portfolio-cash')}</th>
+							<th scope="col" class="px-3 py-2 text-right">
+								<span class="inline-flex items-center gap-1"
+									>{t('portfolio-cash-chf')}<Help label={t('portfolio-cash-chf')} key="help-portfolio-cash-chf" /></span
+								>
+							</th>
+							<th scope="col" class="px-3 py-2">
+								<span class="inline-flex items-center gap-1"
+									>{t('portfolio-state')}<Help label={t('portfolio-state')} key="help-portfolio-negative" /></span
+								>
+							</th>
+							{#if found.may_record}
+								<th scope="col" class="px-3 py-2"><span class="sr-only">{t('portfolio-rename')}</span></th>
+							{/if}
+						</tr>
+					</thead>
+					<tbody>
+						{#each found.accounts as a (a.id)}
+							<tr class="border-b border-line last:border-0" data-account={a.name}>
+								<th scope="row" class="px-3 py-2 font-medium wrap-anywhere">
+									{a.name}
+									{#if a.names.length > 1}
+										<details class="font-normal">
+											<summary class="w-fit cursor-pointer text-xs text-primary">{t('portfolio-names')}</summary>
+											<ul class="mt-1 text-xs text-muted" data-names>
+												{#each a.names as n, i (i)}
+													<li>{t('portfolio-named-by', { name: n.name, by: n.by, date: shortMoment(n.at) })}</li>
+												{/each}
+											</ul>
+										</details>
+									{/if}
+								</th>
+								<td class="px-3 py-2">{a.currency}</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap" data-cash>{money(a.cash, a.currency)}</td>
+								<td class="px-3 py-2 text-right" data-cash-chf>
+									{#if a.cash_chf == null}
+										<span class="font-medium">{t('portfolio-no-rate')}</span>
+									{:else}
+										<span class="whitespace-nowrap">{money(a.cash_chf, 'CHF')}</span>
+										{#if a.rate}
+											<span class="block text-xs text-muted" data-rate
+												>{t('portfolio-rate-of', {
+													rate: amount(a.rate.rate),
+													currency: a.currency,
+													date: shortDay(a.rate.session)
+												})}</span
+											>
+										{/if}
+									{/if}
+								</td>
+								<td class="px-3 py-2" data-negative>
+									{#if a.negative}
+										<span class="font-medium"><span aria-hidden="true">⚠ </span>{negativeText(a)}</span>
+									{:else}
+										<span class="text-muted">—</span>
+									{/if}
+								</td>
+								{#if found.may_record}
+									<td class="px-3 py-2 text-right">
+										<Button
+											label={t('portfolio-rename')}
+											ariaLabel={t('portfolio-rename-of', { name: a.name })}
+											reason={reason_()}
+											onclick={() => start({ mode: 'rename', key: server.commandKey(), account: a })}
+											class="px-3 py-1 text-sm"
+										/>
+									</td>
+								{/if}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			<p class="mt-3 font-medium" data-total>
+				{t('portfolio-total-chf', { total: money(found.total_chf, 'CHF') })}
+			</p>
+			{#if found.left_out.length > 0}
+				<p class="mt-1 text-sm" data-left-out>
+					{t('portfolio-total-leaves-out', {
+						names: found.left_out.join(', '),
+						count: found.left_out.length
+					})}
+				</p>
+			{/if}
+		{/if}
+	</section>
+
+	{#if found.may_record}
+		<!-- No entry from a phone (E05-REQ-25). -->
+		<section aria-labelledby="record-title" class="mt-8 max-sm:hidden" data-record>
+			<h2 id="record-title" class="text-lg font-semibold">{t('portfolio-record-title')}</h2>
+			<div class="mt-3 flex flex-wrap gap-2">
+				<Button
+					label={t('portfolio-new-account')}
+					reason={reason_()}
+					onclick={() => start({ mode: 'account', key: server.commandKey() })}
+					class="px-3 py-1.5 text-sm"
+				/>
+				{#if found.accounts.length > 0}
+					{#each SIMPLE as k (k)}
+						<Button
+							label={t(`portfolio-new-${k}`)}
+							reason={reason_()}
+							onclick={() => start({ mode: 'entry', key: server.commandKey(), kind: k })}
+							class="px-3 py-1.5 text-sm"
+						/>
+					{/each}
+					<Button
+						label={t('portfolio-new-transfer')}
+						reason={found.accounts.length < 2 ? t('portfolio-transfer-needs-two') : reason_()}
+						onclick={() => start({ mode: 'entry', key: server.commandKey(), kind: 'transfer' })}
+						class="px-3 py-1.5 text-sm"
+					/>
+				{/if}
+			</div>
+
+			{#if open}
+				<form
+					onsubmit={submit}
+					class="mt-4 max-w-xl space-y-4 rounded-lg border border-line bg-white px-4 py-4"
+					aria-labelledby="form-title"
+					data-form={open.mode}
+				>
+					<h3 id="form-title" class="font-semibold" tabindex="-1" {@attach focus}>{formTitle}</h3>
+					{#if open.mode === 'account' || open.mode === 'rename'}
+						<div class="space-y-1">
+							<label for="account-name" class="block text-sm font-medium">{t('portfolio-account-name')}</label>
+							<input
+								id="account-name"
+								bind:value={name}
+								required
+								maxlength="60"
+								class="block w-full rounded border border-field bg-white px-3 py-2"
+							/>
+						</div>
+						{#if open.mode === 'account'}
+							<div class="space-y-1">
+								<label for="account-currency" class="block text-sm font-medium">{t('portfolio-currency')}</label>
+								<input
+									id="account-currency"
+									bind:value={currency}
+									required
+									maxlength="3"
+									aria-describedby="account-currency-hint"
+									class="block w-24 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
+								/>
+								<p id="account-currency-hint" class="text-sm text-muted">{t('portfolio-currency-hint')}</p>
+							</div>
+						{/if}
+					{:else if open.mode === 'cancel'}
+						<p class="text-sm">
+							{t('portfolio-cancel-what', {
+								kind: kindText(open.entry),
+								date: shortDay(open.entry.money.date),
+								amount: amountText(open.entry.money)
+							})}
+						</p>
+					{:else if kind}
+						<div class="space-y-1">
+							<label for="entry-date" class="block text-sm font-medium">{t('portfolio-date')}</label>
+							<input
+								id="entry-date"
+								type="date"
+								bind:value={date}
+								max={found.today}
+								required
+								class="block rounded border border-field bg-white px-3 py-2"
+							/>
+						</div>
+						{#if kind === 'transfer'}
+							<div class="space-y-1">
+								<label for="entry-from" class="block text-sm font-medium">{t('portfolio-from-account')}</label>
+								<select id="entry-from" bind:value={account} class="block rounded border border-field bg-white px-3 py-2">
+									{#each found.accounts as a (a.id)}<option value={a.id}>{a.name} ({a.currency})</option>{/each}
+								</select>
+							</div>
+							<div class="space-y-1">
+								<label for="entry-to" class="block text-sm font-medium">{t('portfolio-to-account')}</label>
+								<select id="entry-to" bind:value={toAccount} class="block rounded border border-field bg-white px-3 py-2">
+									{#each found.accounts as a (a.id)}<option value={a.id}>{a.name} ({a.currency})</option>{/each}
+								</select>
+							</div>
+						{:else if found.accounts.length > 1 || open.mode === 'correct'}
+							<div class="space-y-1">
+								<label for="entry-account" class="block text-sm font-medium">{t('portfolio-bank-account')}</label>
+								<select id="entry-account" bind:value={account} class="block rounded border border-field bg-white px-3 py-2">
+									{#each found.accounts as a (a.id)}<option value={a.id}>{a.name} ({a.currency})</option>{/each}
+								</select>
+							</div>
+						{:else}
+							<p class="text-sm" data-only-account>
+								{t('portfolio-only-account', { name: found.accounts[0]?.name ?? '' })}
+							</p>
+						{/if}
+						<div class="space-y-1">
+							<label for="entry-amount" class="block text-sm font-medium">
+								{kind === 'transfer'
+									? t('portfolio-amount-leaving', { currency: accountOf(account)?.currency ?? '' })
+									: t('portfolio-amount', { currency: accountOf(account)?.currency ?? '' })}
+							</label>
+							<input
+								id="entry-amount"
+								bind:value={sum}
+								required
+								inputmode="decimal"
+								autocomplete="off"
+								class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+							/>
+						</div>
+						{#if kind === 'transfer' && !oneCurrency}
+							<div class="space-y-1">
+								<label for="entry-to-amount" class="block text-sm font-medium">
+									{t('portfolio-amount-arriving', { currency: accountOf(toAccount)?.currency ?? '' })}
+								</label>
+								<input
+									id="entry-to-amount"
+									bind:value={toSum}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+							</div>
+						{/if}
+						{#if kind !== 'transfer'}
+							{#if found.only_member && open.mode !== 'correct'}
+								<p class="text-sm" data-only-member>
+									{t(kind === 'withdrawal' ? 'portfolio-paid-to' : 'portfolio-paid-by', {
+										name: found.members.find((m) => m.id === found?.only_member)?.name ?? ''
+									})}
+								</p>
+							{:else}
+								<div class="space-y-1">
+									<label for="entry-member" class="block text-sm font-medium">
+										{t(kind === 'withdrawal' ? 'portfolio-payee' : 'portfolio-contributor')}
+									</label>
+									<select id="entry-member" bind:value={member} required class="block rounded border border-field bg-white px-3 py-2">
+										<option value="" disabled>{t('portfolio-choose-member')}</option>
+										{#each found.members as m (m.id)}
+											<option value={m.id}>{m.closed ? t('portfolio-member-closed', { name: m.name }) : m.name}</option>
+										{/each}
+									</select>
+								</div>
+							{/if}
+						{/if}
+					{/if}
+					{#if open.mode === 'correct' || open.mode === 'cancel'}
+						<div class="space-y-1">
+							<div class="flex items-center gap-1">
+								<label for="entry-reason" class="text-sm font-medium">{t('portfolio-reason')}</label>
+								<Help label={t('portfolio-reason')} key="help-portfolio-reversal" />
+							</div>
+							<textarea
+								id="entry-reason"
+								bind:value={reason}
+								required
+								maxlength="500"
+								rows="2"
+								class="block w-full rounded border border-field bg-white px-3 py-2"
+							></textarea>
+						</div>
+					{/if}
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+						<Button
+							type="submit"
+							filled
+							label={open.mode === 'cancel'
+								? t('portfolio-cancel-send')
+								: open.mode === 'correct'
+									? t('portfolio-correct-send')
+									: t('portfolio-save')}
+							working={sending}
+							workingLabel={t('button-working')}
+							class="px-4 py-2 font-medium"
+						/>
+						<Button label={t('portfolio-close')} reason={reason_()} onclick={close} class="px-4 py-2" />
+					</div>
+					<div role="alert">
+						{#if formRefusal}
+							<p class="rounded bg-error-soft px-3 py-2 text-sm wrap-anywhere text-error" data-refusal>
+								{formRefusal.text()}
+							</p>
+						{/if}
+					</div>
+				</form>
+			{/if}
+		</section>
+	{/if}
+
+	<section aria-labelledby="entries-title" class="mt-8">
+		<h2 id="entries-title" class="text-lg font-semibold">{t('portfolio-entries-title')}</h2>
+		<p class="mt-1 text-sm text-muted">{t('portfolio-zone', { zone })}</p>
+		{#if found.entries.length === 0}
+			<p class="mt-2" data-no-entry>{t('portfolio-no-entry')}</p>
+		{:else}
+			<ul class="mt-3 space-y-3 sm:hidden" aria-label={t('portfolio-entries-title')}>
+				{#each found.entries as e (e.id)}
+					<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-entry-card={e.number}>
+						<p class="font-medium">{t('portfolio-number', { number: e.number })} · {kindText(e)}</p>
+						<p>{shortDay(e.money.date)} · {accountText(e.money)}</p>
+						<p>{amountText(e.money)}</p>
+						{#if e.money.member}<p>{memberText(e.money)}</p>{/if}
+						<p class="text-muted">{t('portfolio-recorded-by', { name: e.author, date: shortMoment(e.recorded_at) })}</p>
+						{#if e.reason}<p class="whitespace-pre-wrap wrap-anywhere">{t('portfolio-reason-is', { reason: e.reason })}</p>{/if}
+						{#each links(e) as l, i (i)}<p>{l}</p>{/each}
+					</li>
+				{/each}
+			</ul>
+			<div class="mt-3 overflow-x-auto max-sm:hidden">
+				<table class="w-full rounded-lg border border-line bg-white text-left text-sm">
+					<thead class="border-b border-line">
+						<tr>
+							<th scope="col" class="px-3 py-2">{t('portfolio-col-number')}</th>
+							<th scope="col" class="px-3 py-2">{t('portfolio-col-kind')}</th>
+							<th scope="col" class="px-3 py-2">{t('portfolio-date')}</th>
+							<th scope="col" class="px-3 py-2">{t('portfolio-bank-account')}</th>
+							<th scope="col" class="px-3 py-2 text-right">{t('portfolio-col-amount')}</th>
+							<th scope="col" class="px-3 py-2">{t('portfolio-col-member')}</th>
+							<th scope="col" class="px-3 py-2">{t('portfolio-col-recorded')}</th>
+							<th scope="col" class="px-3 py-2">
+								<span class="inline-flex items-center gap-1"
+									>{t('portfolio-col-reason')}<Help label={t('portfolio-col-reason')} key="help-portfolio-reversal" /></span
+								>
+							</th>
+							{#if found.may_record}
+								<th scope="col" class="px-3 py-2"><span class="sr-only">{t('portfolio-col-actions')}</span></th>
+							{/if}
+						</tr>
+					</thead>
+					<tbody>
+						{#each found.entries as e (e.id)}
+							<tr class="border-b border-line align-top last:border-0" data-entry={e.number}>
+								<th scope="row" class="px-3 py-2 font-normal">{e.number}</th>
+								<td class="px-3 py-2" data-kind>{kindText(e)}</td>
+								<td class="px-3 py-2 whitespace-nowrap">{shortDay(e.money.date)}</td>
+								<td class="px-3 py-2 wrap-anywhere">{accountText(e.money)}</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap" data-amount>{amountText(e.money)}</td>
+								<td class="px-3 py-2 wrap-anywhere">{memberText(e.money)}</td>
+								<td class="px-3 py-2" data-recorded>
+									{t('portfolio-recorded-by', { name: e.author, date: shortMoment(e.recorded_at) })}
+								</td>
+								<td class="px-3 py-2 wrap-anywhere" data-links>
+									{#if e.reason}<p class="whitespace-pre-wrap" data-reason>{e.reason}</p>{/if}
+									{#each links(e) as l, i (i)}<p class="text-muted">{l}</p>{/each}
+								</td>
+								{#if found.may_record}
+									<td class="px-3 py-2 whitespace-nowrap">
+										{#if changeable(e)}
+											<Button
+												label={t('portfolio-correct')}
+												ariaLabel={t('portfolio-correct-of', { number: e.number })}
+												reason={reason_()}
+												onclick={() => start({ mode: 'correct', key: server.commandKey(), entry: e })}
+												class="px-2 py-1 text-sm"
+											/>
+											<Button
+												label={t('portfolio-cancel')}
+												ariaLabel={t('portfolio-cancel-of', { number: e.number })}
+												reason={reason_()}
+												onclick={() => start({ mode: 'cancel', key: server.commandKey(), entry: e })}
+												class="px-2 py-1 text-sm"
+											/>
+										{/if}
+									</td>
+								{/if}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
+{/if}

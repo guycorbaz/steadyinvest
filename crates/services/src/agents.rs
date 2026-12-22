@@ -889,6 +889,23 @@ impl Services {
 mod tests {
     use super::*;
 
+    /// E05-REQ-24, INV-14 — over the whole list of functions: none needs a permission of the
+    /// portfolio, and every permission that one needs is open to agents, which those of the
+    /// portfolio are not; so no function reads or writes bank accounts or entries.
+    #[test]
+    fn no_agent_function_reaches_the_portfolio() {
+        for function in AgentFunction::ALL {
+            let needs = function.needs();
+            assert!(
+                !matches!(needs, Permission::ReadPortfolio | Permission::RecordTrades),
+                "{function:?}"
+            );
+            assert!(needs.open_to_agents(), "{function:?}");
+        }
+        assert!(!Permission::ReadPortfolio.open_to_agents());
+        assert!(!Permission::RecordTrades.open_to_agents());
+    }
+
     /// E07-REQ-16 — never more than 60 served in any minute, whatever the start of the minute.
     #[test]
     fn sixty_requests_in_any_minute() {

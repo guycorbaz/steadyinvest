@@ -871,15 +871,17 @@ impl Work {
     }
 
     /// The currencies of this run: those of every followed or studied security, or of its
-    /// selection (E04-REQ-53). A security marked "not found" is still followed: its currencies
-    /// count.
+    /// selection (E04-REQ-53), and those of the bank accounts, whatever the run (E05-REQ-41). A
+    /// security marked "not found" is still followed: its currencies count.
     async fn currencies(&self) -> Result<Vec<String>, StoreError> {
         let codes = self.job.currencies_of_securities().await?;
+        let accounts = self.job.currencies_of_bank_accounts().await?;
         let only = self.only.as_ref();
         let codes = codes
             .iter()
             .filter(|(id, _)| only.is_none_or(|only| only.contains(id)))
-            .map(|(_, code)| code.as_str());
+            .map(|(_, code)| code.as_str())
+            .chain(accounts.iter().map(String::as_str));
         Ok(currencies_in_use(codes))
     }
 
@@ -1027,11 +1029,18 @@ impl Services {
         })
     }
 
-    /// Each currency in use with its latest stored rate (E04-REQ-53, 54).
+    /// Each currency in use with its latest stored rate (E04-REQ-53, 54), those of the bank
+    /// accounts included (E05-REQ-41).
     async fn rates_in_use(&self) -> Result<Vec<RateLine>, Refusal> {
         let codes = self.store.job().currencies_of_securities().await?;
+        let accounts = self.store.job().currencies_of_bank_accounts().await?;
         let mut stored = self.store.latest_rates().await?;
-        let currencies = currencies_in_use(codes.iter().map(|(_, code)| code.as_str()));
+        let currencies = currencies_in_use(
+            codes
+                .iter()
+                .map(|(_, code)| code.as_str())
+                .chain(accounts.iter().map(String::as_str)),
+        );
         Ok(currencies
             .into_iter()
             .map(|currency| {

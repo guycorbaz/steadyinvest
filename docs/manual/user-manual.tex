@@ -204,6 +204,28 @@ From the first value applied or declined, the review of the new data is unfinish
 
 An administrator may update the prices of all followed and studied securities at once, by hand or each day at a set time; a server that was stopped at that time runs the update as soon as it starts again. The watchlist and the studies then show the new price and its date; no judgment changes. An update waits a few seconds between two requests to EODHD; a fetch of a company that you choose meanwhile goes between two of them, with its usual one-second pause, and does not wait for the end of the update. \textbf{Update} and \textbf{Refresh price} are updates themselves, and wait for the end of the update going. If a fetch is refused because the daily call budget or the limit of the EODHD account is reached, fetches work again after 00:00 universal time.
 
+\section{Portfolio}\label{portfolio}
+
+\textbf{Portfolio} in the menu holds the group's one portfolio, for every member, amounts included. In this version it holds the bank accounts and their cash; buys, sells, dividends and the value of the holdings come with the next versions.
+
+\subsection{Bank accounts}
+
+A \emph{bank account} is an account of the group at a bank, in one currency, named in full so that it is not taken for a member's account. With the studies level or above, \textbf{New bank account} asks a name, unique and of at most 60 characters, and a currency of three capital letters, such as CHF. A bank's account in another currency is a second bank account. \textbf{Rename} gives it a new name; the earlier names stay under \emph{Earlier names}, with who named it and when.
+
+The table shows the cash of each bank account in its currency and in CHF, at the latest rate to CHF that an update brought, and the total cash in CHF. Each update reads the rate of the currency of every bank account. Until the first rate of a currency arrives, its cash in CHF reads \emph{no rate} and the page says that the total leaves that account out. When the entries take the cash of a bank account below zero at the end of some day, the account is marked \emph{Negative cash from} that first day, \emph{to} the last day it came back to zero or more, or \emph{since} that day while it is below zero still; the entry is recorded all the same, so that a history typed out of order is not blocked.
+
+\subsection{Deposits, withdrawals and transfers}
+
+\textbf{Deposit} records money paid in by a member, \textbf{Withdrawal} money paid to a member, each with its date, its amount in the currency of the bank account, at most two decimals, and the member: any account, even a closed one. With a single bank account, the form uses it without asking; with a single open member, it names that member without asking. A date after today, in the time zone of the installation, is refused. \textbf{Transfer} moves cash from one bank account to another: you type the amount leaving and the amount arriving, which serves as a currency exchange between two currencies; between two accounts of one currency, one amount is enough.
+
+The page sends each entry with a key of its own: when the network repeats a request, the entry is recorded once.
+
+\subsection{Correcting or cancelling an entry}
+
+An entry is never erased. \textbf{Correct} asks the entry again, with its values, and a reason; it adds, together, a \emph{reversal} that names the entry and its author, and the replacement entry. \textbf{Cancel} asks a reason and adds the reversal alone. The list of the entries, newest first, shows each one with its number, its kind, its date, its bank account, its amounts, its member, who recorded it and when, and the reason of a reversal, with the links between an entry, its reversal and its replacement. An entry is corrected or cancelled once; a second attempt says who did it first. The replacement can be corrected in its turn.
+
+On a phone, the page shows the bank accounts and the entries as cards, for reading only.
+
 \section{Proposals}\label{proposals}
 
 An administrator may connect an AI agent, such as Claude Code, to steadyinvest with an \emph{agent key} tied to a member. The agent then helps the club: it reads the studies, their notes and the rules of the method, and it proposes. Members decide.

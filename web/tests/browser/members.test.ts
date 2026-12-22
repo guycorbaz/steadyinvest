@@ -64,7 +64,13 @@ test('each level signs in, and only an administrator sees accounts and settings'
 		await choosePassword(page, PASSWORD);
 		const links = page.getByRole('navigation').getByRole('link');
 		const manages = level === 'administrator';
-		await expect(links).toHaveText(['Studies', 'Watchlist', 'Proposals', 'My account']);
+		await expect(links).toHaveText([
+			'Studies',
+			'Watchlist',
+			'Portfolio',
+			'Proposals',
+			'My account'
+		]);
 		// The administrator's pages are under one disclosure, used with the keyboard alone.
 		const menu = page.getByRole('button', { name: 'Administration' });
 		await expect(menu).toHaveCount(manages ? 1 : 0);
@@ -76,6 +82,7 @@ test('each level signs in, and only an administrator sees accounts and settings'
 			await expect(links).toHaveText([
 				'Studies',
 				'Watchlist',
+				'Portfolio',
 				'Proposals',
 				'Accounts',
 				'Agent keys',

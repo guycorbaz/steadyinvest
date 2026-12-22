@@ -1036,3 +1036,98 @@ export const readHistory = (id: string) =>
 /** E03-REQ-114 — an earlier revision, for reading, with its verdict. */
 export const readRevision = (id: string, number: number) =>
 	ask<Study>('GET', `studies/${encodeURIComponent(id)}/revisions/${number}`);
+
+// Epic 5, story 1 — the group's portfolio: bank accounts, the entries of their cash, and the
+// correction or cancellation of an entry by a reversal that keeps it.
+
+/** A bank account as an entry names it. */
+export type AccountRef = { id: string; name: string; currency: string };
+export type BankAccount = AccountRef & {
+	/** Oldest first: the last is in use (E05-REQ-05). */
+	names: { name: string; by: string; at: string }[];
+	/** Exact decimals in the account's currency and in CHF; `null`: no rate to CHF yet. */
+	cash: string;
+	cash_chf: string | null;
+	/** The latest rate to CHF, for an account in another currency. */
+	rate: { rate: string; session: string } | null;
+	/** The first day the cash was below zero, and the day it came back, if it did (E05-REQ-16). */
+	negative: { from: string; until: string | null } | null;
+};
+export type CashKind = 'deposit' | 'withdrawal' | 'transfer';
+/** What an entry moves; a reversal shows those of the entry it reverses. */
+export type Money = {
+	kind: CashKind;
+	date: string;
+	account: AccountRef;
+	amount: string;
+	to_account: AccountRef | null;
+	to_amount: string | null;
+	member: { id: string; name: string } | null;
+};
+export type PortfolioEntry = {
+	id: string;
+	number: number;
+	kind: CashKind | 'reversal';
+	money: Money;
+	author: string;
+	recorded_at: string;
+	reason: string | null;
+	reverses: { id: string; number: number; author: string } | null;
+	replacement: { id: string; number: number } | null;
+	reversed_by: { id: string; number: number; author: string; corrected: boolean } | null;
+	replaces: { id: string; number: number } | null;
+};
+export type Portfolio = {
+	may_record: boolean;
+	/** Today in the installation's time zone: no entry is dated later. */
+	today: string;
+	accounts: BankAccount[];
+	total_chf: string;
+	/** The names of the accounts that the total leaves out, for lack of a rate. */
+	left_out: string[];
+	members: { id: string; name: string; closed: boolean }[];
+	/** The only open member, named without asking (E05-REQ-10). */
+	only_member: string | null;
+	/** Newest first. */
+	entries: PortfolioEntry[];
+};
+/** An entry as the forms send it; a bank account or a member left out is the only one there is. */
+export type SentEntry = {
+	kind: CashKind;
+	date: string;
+	bank_account?: string;
+	amount: string;
+	to_bank_account?: string;
+	to_amount?: string;
+	member?: string;
+};
+export type Recorded = { entries: number[]; bank_account: string | null };
+
+/** A random command key (E05-REQ-22). Built from `getRandomValues`, which a page served over
+ * plain HTTP has, unlike `randomUUID`. */
+export function commandKey(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+	bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+	const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export const readPortfolio = () => ask<Portfolio>('GET', 'portfolio');
+export const createBankAccount = (key: string, name: string, currency: string) =>
+	ask<Recorded>('POST', 'portfolio/bank-accounts', { key, name, currency });
+export const renameBankAccount = (key: string, id: string, name: string) =>
+	ask<Recorded>('POST', `portfolio/bank-accounts/${encodeURIComponent(id)}/names`, { key, name });
+export const recordEntry = (key: string, entry: SentEntry) =>
+	ask<Recorded>('POST', 'portfolio/entries', { key, entry });
+export const correctEntry = (key: string, id: string, reason: string, entry: SentEntry) =>
+	ask<Recorded>('POST', `portfolio/entries/${encodeURIComponent(id)}/correction`, {
+		key,
+		reason,
+		entry
+	});
+export const cancelEntry = (key: string, id: string, reason: string) =>
+	ask<Recorded>('POST', `portfolio/entries/${encodeURIComponent(id)}/cancellation`, {
+		key,
+		reason
+	});
