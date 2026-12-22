@@ -47,6 +47,17 @@ pub(crate) struct Holding {
     pub average_chf: Decimal,
 }
 
+/// The largest value of a trade in its quote currency, quantity × price: the largest settled
+/// amount that cash holds (15 digits before the point).
+pub(crate) const GROSS_MAX: Decimal = Decimal::from_parts(2_764_472_319, 232_830, 0, false, 0);
+
+/// PURE: a rate of a trade between two currencies within 1 to a million either way; a settled
+/// amount that implies another one is a typing error (cents above the fees, a digit too many).
+pub(crate) fn plausible_rate(rate: Decimal) -> bool {
+    let bound = Decimal::from(1_000_000);
+    rate <= bound && rate * bound >= Decimal::ONE
+}
+
 /// PURE (E05-REQ-31): the rate of a trade, A per 1 Q; none when the settled amount leaves nothing
 /// for the shares (a buy whose fees reach the settled amount), or out of range.
 pub(crate) fn trade_rate(

@@ -375,6 +375,25 @@ async fn a_dollar_share_from_a_franc_account_shows_the_rate_it_implies() {
         record(&here, &bad).await,
         Err(Refusal::SettledTooSmall)
     ));
+    // A settled amount a cent above the fees implies a rate no currency has: a typing error.
+    let absurd = trade(
+        "buy",
+        chf,
+        USDCO,
+        "2027-03-02",
+        "1000",
+        "1000",
+        "500",
+        "500.01",
+    );
+    assert!(matches!(
+        record(&here, &absurd).await,
+        Err(Refusal::SettledTooSmall)
+    ));
+    // A small sell whose minimum fees exceed what the bank pays: (15 + 25) / 40 = 1 CHF per USD.
+    let small = trade("sell", chf, USDCO, "2027-03-03", "5", "8", "25", "15");
+    record(&here, &small).await.unwrap();
+    assert_eq!(page(&here).await["holdings"][0]["quantity"], "95");
     here.db.remove().await;
 }
 
@@ -406,6 +425,7 @@ async fn the_cost_in_chf_keeps_the_rate_of_the_purchase() {
     record(&here, &later).await.unwrap();
     // 9 days after: the rate is asked, then kept as typed.
     let old = trade("buy", usd, USDCO, "2027-03-10", "10", "100", "0", "1000");
+    let first = entry_id(&here, 1).await;
     let preview = trade_preview_json(&here.services.trade_preview(&here.anna, &old).await.unwrap());
     assert_eq!(preview["rate_needed"], true);
     assert!(matches!(
@@ -447,6 +467,31 @@ async fn the_cost_in_chf_keeps_the_rate_of_the_purchase() {
     let now = page(&here).await;
     assert_eq!(now["holdings"][0]["cost_chf"], "10750.00");
     assert_eq!(now["accounts"][0]["rate"]["rate"], "0.72");
+
+    // A correction on the same day and bank account keeps the rate of the entry it corrects: the
+    // stored 0.9 despite its revision, and the typed 0.85 without typing it again.
+    let typed_entry = entry_id(&here, 3).await;
+    for (id, corrected) in [
+        (
+            first,
+            trade("buy", usd, USDCO, "2027-03-01", "100", "99", "0", "10000"),
+        ),
+        (
+            typed_entry,
+            trade("buy", usd, USDCO, "2027-03-10", "10", "99", "0", "1000"),
+        ),
+    ] {
+        here.services
+            .correct_entry(&here.anna, Uuid::now_v7(), id, "price", &corrected)
+            .await
+            .unwrap();
+    }
+    let now = page(&here).await;
+    assert_eq!(now["holdings"][0]["cost_chf"], "10750.00");
+    assert_eq!(
+        now["entries"][0]["money"]["trade"]["rate"],
+        json!({ "rate": "0.85", "session": null, "typed": true })
+    );
     here.db.remove().await;
 }
 

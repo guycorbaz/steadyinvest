@@ -9,7 +9,7 @@
      for the settled amount it proposes, the rate the settled amount implies and the rate to CHF
      (AD-10), and a held security's waiting split is decided here as on the watchlist. -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import Button from '#lib/Button.svelte';
 	import * as server from '#lib/commands.ts';
 	import { typedNumber } from '#lib/decimal.ts';
@@ -141,7 +141,10 @@
 			entry.quantity = exact(quantity);
 			entry.price = exact(price);
 			entry.fees = exact(fees);
-			if (preview?.rate_needed && rateTyped.trim() !== '') entry.rate = exact(rateTyped);
+			// The typed rate goes only where no stored rate applies; without an answer of the server
+			// yet, a correction sends the rate it was prefilled with, which the server checks.
+			const needed = untrack(() => (preview ? preview.rate_needed : open?.mode === 'correct'));
+			if (needed && rateTyped.trim() !== '') entry.rate = exact(rateTyped);
 		} else if (k === 'transfer') {
 			entry.bank_account = account;
 			entry.to_bank_account = toAccount;
@@ -154,17 +157,24 @@
 	}
 
 	// While a buy or a sell is typed, the server says what the form shows (E05-REQ-30, 31, 35, 36).
+	// The effect follows the typed fields only, never the answer it writes; only the answer to the
+	// latest question is shown, so a late answer never overwrites a newer one.
+	let asked = 0;
 	$effect(() => {
 		if (!open || !isTrade(kind)) return;
 		const sent = entryOfForm(kind);
+		const question = ++asked;
 		const timer = setTimeout(async () => {
+			let seen: server.TradePreview | null = null;
 			try {
-				const seen = await server.previewTrade(sent);
-				preview = seen;
-				if (seen.proposed_amount && !settledTouched) sum = amount(seen.proposed_amount);
+				seen = await server.previewTrade(sent);
 			} catch {
-				preview = null;
+				seen = null;
 			}
+			if (question !== asked) return;
+			preview = seen;
+			if (seen?.proposed_amount && !untrack(() => settledTouched))
+				sum = amount(seen.proposed_amount);
 		}, 250);
 		return () => clearTimeout(timer);
 	});

@@ -48,3 +48,8 @@ the open splits without reading an entry.
 - A typed rate while a stored one applies is refused (`rate_stored`), never ignored in silence.
 - Empty fees are zero.
 - A sold-out security leaves the runs at once (it is no longer held).
+- A correction that keeps the day and the bank account keeps the rate to CHF of the entry it
+  corrects, stored or typed, unless the member types another (E05-REQ-37).
+- A settled amount that implies a rate of the trade beyond 1:1,000,000 either way, or a trade worth
+  more than 15 digits in its quote currency, is refused (`settled_too_small`): a typing error.
+- A security stored with a hundredths quote currency (GBX) trades in its main currency (GBP).

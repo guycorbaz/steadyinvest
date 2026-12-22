@@ -321,12 +321,12 @@ test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the 
 	await anna.getByLabel('Fees in JPY').fill('0');
 	await anna.getByLabel('Settled amount in JPY').fill('86000');
 	await expect(anna.locator('[data-implied-rate]')).toHaveText(
-		/^\s*Rate of the trade: 172[.,]0000 JPY for 1 CHF\. Check it against the bank's statement\.\s*$/
+		/^\s*Exchange rate implied: 172[.,]0000 JPY for 1 CHF\. Check it against the bank's statement\.\s*$/
 	);
 	await expect(anna.locator('[data-rate-kept]')).toContainText('Rate to CHF kept:');
 	await anna.getByRole('button', { name: 'Record', exact: true }).click();
 	await expect(anna.locator('[data-refusal]')).toHaveText(
-		/^The bank account would hold fewer than zero shares on \d\d\.\d\d\.\d{4}: it held 0 that day\.$/
+		/^The bank account would have fewer than zero shares on \d\d\.\d\d\.\d{4}: it had 0 that day\.$/
 	);
 	await anna.getByRole('button', { name: 'Close' }).click();
 

@@ -348,6 +348,23 @@ fn checked_rate(text: &str) -> Result<Decimal, Refusal> {
     positive(text, 10).ok_or(Refusal::InvalidRate)
 }
 
+/// The rate to CHF of the entry that a correction replaces, with its day and its bank account.
+#[derive(Debug, Clone, Copy)]
+struct Kept {
+    account: Uuid,
+    date: Date,
+    rate: TradeRate,
+}
+
+/// A security quoted in hundredths (GBX…) trades in its main currency (GBP): prices are kept in
+/// main units (owner, « vraies valeurs »), and a bank account in pounds holds its quote currency.
+fn main_unit(mut security: TradeSecurity) -> TradeSecurity {
+    if let Some(major) = subunit_major(&security.quote_currency) {
+        security.quote_currency = major.to_string();
+    }
+    security
+}
+
 /// A field left empty is no field.
 fn given(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|t| !t.is_empty())
@@ -504,9 +521,20 @@ fn holdings_of(
             if h.quantity <= Decimal::ZERO {
                 continue;
             }
-            quantity += h.quantity;
-            cost += h.quantity * h.average;
-            cost_chf += h.quantity * h.average_chf;
+            // Checked: a sum out of range leaves the holding out of the sums rather than fail the
+            // page; the checks of an entry keep every value far below that range.
+            let (Some(q), Some(c), Some(c_chf)) = (
+                quantity.checked_add(h.quantity),
+                h.quantity
+                    .checked_mul(h.average)
+                    .and_then(|v| cost.checked_add(v)),
+                h.quantity
+                    .checked_mul(h.average_chf)
+                    .and_then(|v| cost_chf.checked_add(v)),
+            ) else {
+                continue;
+            };
+            (quantity, cost, cost_chf) = (q, c, c_chf);
             held.push((a.id, h.quantity));
         }
         if quantity <= Decimal::ZERO {
@@ -579,10 +607,11 @@ impl Services {
         &self,
         context: &Context,
         request: &CashRequest,
+        kept: Option<Kept>,
     ) -> Result<PortfolioEntry, Refusal> {
         match request.kind.as_str() {
             "buy" | "sell" => Ok(PortfolioEntry::Trade(
-                self.checked_trade(context, request).await?,
+                self.checked_trade(context, request, kept).await?,
             )),
             _ => context.checked(request).map(PortfolioEntry::Cash),
         }
@@ -595,6 +624,7 @@ impl Services {
         self.store
             .trade_security(&symbol)
             .await?
+            .map(main_unit)
             .ok_or(Refusal::UnknownSecurity)
     }
 
@@ -603,6 +633,7 @@ impl Services {
         &self,
         context: &Context,
         request: &CashRequest,
+        kept: Option<Kept>,
     ) -> Result<TradeEntry, Refusal> {
         let kind = if request.kind == "buy" {
             TradeKind::Buy
@@ -634,17 +665,38 @@ impl Services {
             same_currency: same,
             rate_chf: Decimal::ONE,
         };
-        if holdings::trade_rate(buy, quantity, price, fees, amount, same).is_none()
-            || holdings::buy_costs(&probe).is_none()
-        {
+        let rate_of_trade = holdings::trade_rate(buy, quantity, price, fees, amount, same);
+        let plausible = rate_of_trade.is_some_and(holdings::plausible_rate)
+            && quantity
+                .checked_mul(price)
+                .is_some_and(|gross| gross <= holdings::GROSS_MAX);
+        if !plausible || (buy && holdings::buy_costs(&probe).is_none()) {
             return Err(Refusal::SettledTooSmall);
         }
         let typed = given(request.rate.as_deref());
+        // A correction that keeps the day and the bank account keeps the rate to CHF of the entry
+        // it corrects, stored or typed, unless the member types another (E05-REQ-37).
+        let kept = kept.filter(|k| k.account == account.id && k.date == date);
         let rate = if account.currency == CHF {
             if typed.is_some() {
                 return Err(Refusal::InvalidInput { name: "rate" });
             }
             None
+        } else if let Some(k) = kept {
+            match typed {
+                Some(typed) => {
+                    let typed = checked_rate(typed)?;
+                    if k.rate.session.is_none() || k.rate.rate != typed {
+                        Some(TradeRate {
+                            rate: typed,
+                            session: None,
+                        })
+                    } else {
+                        Some(k.rate)
+                    }
+                }
+                None => Some(k.rate),
+            }
         } else {
             match (self.store.rate_on(&account.currency, date).await?, typed) {
                 (Some(stored), None) => Some(TradeRate {
@@ -810,7 +862,13 @@ impl Services {
             members,
             entries,
             holdings,
-            securities: self.store.trade_securities().await?,
+            securities: self
+                .store
+                .trade_securities()
+                .await?
+                .into_iter()
+                .map(main_unit)
+                .collect(),
         })
     }
 
@@ -875,7 +933,7 @@ impl Services {
             Err(done) => return Ok(done),
         };
         let context = self.context().await?;
-        let command = PortfolioCommand::Record(self.checked_entry(&context, request).await?);
+        let command = PortfolioCommand::Record(self.checked_entry(&context, request, None).await?);
         self.portfolio_write(key, author, &command).await
     }
 
@@ -895,7 +953,20 @@ impl Services {
         };
         let reason = checked_reason(reason)?;
         let context = self.context().await?;
-        let replacement = self.checked_entry(&context, request).await?;
+        let kept = self
+            .store
+            .portfolio_entries()
+            .await?
+            .into_iter()
+            .find(|e| e.id == entry)
+            .and_then(|e| {
+                Some(Kept {
+                    account: e.account?,
+                    date: e.date?,
+                    rate: e.trade?.rate?,
+                })
+            });
+        let replacement = self.checked_entry(&context, request, kept).await?;
         let command = PortfolioCommand::Correct {
             entry,
             reason,
