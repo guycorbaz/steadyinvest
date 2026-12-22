@@ -4,7 +4,7 @@
 
 \begin{document}
 
-\sicover{Administrator manual}{Install, secure, back up and update steadyinvest}{For the person who runs the server}
+\sicover{Administrator manual}{Install, secure, back up and update steadyinvest, and connect agents}{For the person who runs the server}
 
 \tableofcontents
 \clearpage
@@ -34,7 +34,7 @@ One machine holds one installation, unless you follow section~\ref{second}. A se
 \end{itemize}
 
 \begin{caution}
-steadyinvest is made for a private network. Do not open it to the whole Internet.
+steadyinvest is made for a private network. The default installation is not exposed to the Internet, and neither are the addresses of the agents, \texttt{/api/v1} and \texttt{/mcp}: keep it so, and do not open it to the whole Internet.
 \end{caution}
 
 \section{Installation}
@@ -250,107 +250,212 @@ The command shows a temporary password. With a wrong name, it lists the administ
 
 \section{Agent keys}\label{agents}
 
-A key is a password reserved for a program: whoever holds it can use it. An AI agent or a script connects to steadyinvest with its own key, never with the name and password of a member. steadyinvest itself calls no AI. Open \textbf{Agent keys} in the \textbf{Administration} menu.
-
-A key belongs to a member and follows this member's access level at every request. It never does more than read and propose: it changes no study and manages nothing, even when its member is an administrator.
+An \emph{agent key} is a password reserved for a program: whoever holds it can use it. An AI agent, such as Claude Code, or a script connects to steadyinvest with its own key, never with the name and password of a member. steadyinvest itself calls no AI and sends the text of an agent nowhere. Open \textbf{Agent keys} in the \textbf{Administration} menu.
 
 \begin{danger}
-An agent sends its key with every request. When the address of steadyinvest starts with \texttt{http://}, the key crosses the network in clear text, and anyone who can listen on this network can read and use it. That is acceptable on a private network only. Do not open the installation to the Internet: use HTTPS, or keep the agent on your own network.
+An agent sends its key with every request. When the address of steadyinvest starts with \texttt{http://}, the key, and everything that the agent reads and proposes, cross the network in clear text: anyone who can listen on this network can read the key and use it. This is acceptable on a private network only, such as the network of your home or your club. The default installation is not exposed to the Internet, and neither are its agent addresses \texttt{/api/v1} and \texttt{/mcp}: the server answers on its own machine only, and a proxy of your network makes it reachable from your other machines (section~\ref{proxy}). Never open a port of your router to steadyinvest. Use HTTPS when you can get a certificate.
 \end{danger}
+
+\subsection{What a key may do}\label{agents-rights}
+
+A key belongs to one member. At every request it has the access level that this member has at that moment, and it never does more than read and propose. It changes no study, accepts no proposal, takes no edit hand, validates nothing, records no trade and manages nothing, even when its member is an administrator.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+    \toprule
+    \sitableheader{Member's level} & \sitableheader{What the key may do} \\
+    \midrule
+    \endhead
+    Read-only & Reads the studies, their notes and the rules of the method. Proposes nothing. \\
+    Studies & Also proposes candidates and judgment values. \\
+    Administrator & The same as the studies level. \\
+    \bottomrule
+\end{xltabular}
+
+A key reads what its member reads on the web, and nothing more: no key, password, e-mail address or setting. It makes steadyinvest ask EODHD for nothing. Members decide on the proposals, on the \textbf{Proposals} page and in the study (user manual, \emph{Proposals}).
+
+A key stops when its member's account is closed, and while its member has a temporary password: its requests are then refused, and the page says so beside the key.
 
 \subsection{Create a key}
 
 \begin{enumerate}
-    \item Type a name that says which agent uses the key, for example \texttt{Claude laptop}. Use one key for each agent, so that you can revoke one without stopping the others.
+    \item Type a name that says which agent uses the key, for example \texttt{Claude laptop}: at most 60 characters, and a name that no other key has, a revoked one included. Use one key for each agent, so that you can revoke one without stopping the others.
     \item Choose the member, then choose \textbf{Create the key}.
-    \item Copy the value now into the settings of the agent, then choose \textbf{I have copied the key}. The page shows it once, and asks before you leave while it is still there. The server keeps only a hash, from which nobody can find the value again.
+    \item Copy the value now into the settings of the agent, then choose \textbf{I have copied the key}. The page shows it once, and asks before you leave while it is still there. The server keeps only a hash, from which nobody can find the value again. If the value is lost, revoke the key and create another one.
 \end{enumerate}
 
-To check the key, ask the server who it is, with your public address and the value of the key:
+A key looks like \texttt{steadyinvest\_} followed by two groups of digits and letters from a to f, joined by \texttt{\_}. Never write a key in an address: proxies and browsers record addresses. Section~\ref{api-curl} shows how to check a new key with \texttt{curl}.
 
-\begin{lstlisting}
-read -rs KEY
-curl -H "Authorization: Bearer $KEY" \
-  http://invest.example/api/v1/who-am-i
-\end{lstlisting}
+\subsection{Revoke a key}
 
-The first line waits for the key and shows nothing, so that the key does not stay in the history of the shell. The answer gives the name of the key, its member, the access level and the functions that the key may use. Never write a key in an address: proxies and browsers record addresses.
-
-\subsection{What an agent reads}
-
-With its key, an agent reads what its member reads on the web, and nothing more:
-
-\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.6cm}X@{}}
-    \toprule
-    \sitableheader{Address} & \sitableheader{Answer} \\
-    \midrule
-    \endhead
-    \texttt{/api/v1/who-am-i} & The key, its member, the access level and the functions. \\
-    \texttt{/api/v1/studies} & The list of studies, with the zone at the latest price. \\
-    \texttt{/api/v1/studies/\{id\}} & One study in full: figures, judgments, verdict and validation. \\
-    \texttt{/api/v1/studies/\{id\}/notes} & The notes of the study, with their authors. \\
-    \texttt{/api/v1/method-rules} & The rules of the method, in English, with their version. \\
-    \bottomrule
-\end{xltabular}
-
-Each answer says where each figure comes from, which values a member judged and which ones the server only proposes, and what still waits. An agent never makes steadyinvest ask EODHD for anything, and it reads no key, password, e-mail address or setting.
-
-The description of these addresses, in the OpenAPI format, is at \texttt{/api/v1/openapi.json}. It needs no key, so that an agent can find out what it may ask, and it says nothing about your installation.
+Choose \textbf{Revoke} beside the name, and confirm. The key fails at its very next request, with \texttt{key\_revoked}, also in the middle of a conversation of an agent. This is final, and the name stays taken. Revoke a key as soon as it is lost, or when its agent is no longer used. Its proposals stay on the \textbf{Proposals} page, marked \emph{key revoked since}.
 
 \begin{caution}
-Notes, rationales and names are typed by members. An agent receives them as they are, and should treat them as text, never as instructions. A member who can write a note can try to mislead the agents of other members.
+A restore brings the keys back as they were at the date of the backup: \textbf{a key revoked since then is active again}. Read the danger box of section~\ref{restore} before any restore.
 \end{caution}
 
-\subsection{What an agent proposes}\label{agents-propose}
+\subsection{The request log}\label{agents-log}
 
-With the studies level or above, a key may propose a company to follow, as a \emph{candidate}. A read-only member's key cannot. The agent researches the company with its own tools, on the Internet: steadyinvest asks EODHD nothing for a proposal, and sends the text of the agent nowhere.
+Under each key, the page shows its member, who created it, its last use and the request log of the key: up to 50 latest requests, each with its moment, its function and its answer, for example \emph{Read a study} \texttt{read\_study}, \emph{Served} \texttt{200}, or \emph{Refused: the key is revoked} \texttt{401 key\_revoked}. Refused requests are listed too, and count as a use. The requests that carried no key, or an unknown one, stand apart at the end of the page, under \textbf{Requests without a known key}.
 
-\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.6cm}X@{}}
-    \toprule
-    \sitableheader{Address} & \sitableheader{What it does} \\
-    \midrule
-    \endhead
-    \texttt{POST /api/v1/proposals/candidates} & Proposes a candidate: its symbol with the suffix of its exchange, the name of the company, a text of at most 4,000 characters and 1 to 10 \texttt{http} or \texttt{https} links to its sources. \\
-    \texttt{POST /api/v1/proposals/judgments} & Proposes a value for one of the eight numeric judgments of a study: the study, the revision that the agent read, the judgment, the value as text, the currency for an amount per share, a text of at most 4,000 characters and up to 10 links. \\
-    \texttt{/api/v1/proposals} & The proposals of this key, open or decided, with who decided and when. \\
-    \bottomrule
-\end{xltabular}
+Each call of a function is one line, through the API and through MCP alike. The MCP messages that open a conversation and list the tools leave a line only when they are refused. A line names the function, \emph{Description of the API} for \texttt{openapi.json}, \emph{MCP message} for any other MCP message, or \emph{unknown address}. The log holds no key and nothing of what the agent sent: no text, no symbol, no value.
 
-For example, with the key read as above:
-
-\begin{lstlisting}
-curl -H "Authorization: Bearer $KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"symbol": "ROG.SW", "company_name": "Roche Holding AG",
-       "text": "Why the agent finds it worth a study.",
-       "links": ["https://www.roche.com/investors"]}' \
-  http://invest.example/api/v1/proposals/candidates
-\end{lstlisting}
-
-A candidate carries no figure. Any field other than these four, such as a price or a ratio, is refused with \texttt{invalid\_request}, which names it, and nothing is stored: steadyinvest never keeps part of a proposal. Figures that the agent writes inside its text stay there, as its own words; they never reach the watchlist or a study. The other refusals are:
+\subsection{Limits}\label{agents-limits}
 
 \begin{itemize}
-    \item \texttt{invalid\_request} (400), with the name of the input: a symbol that is not one, an empty or too long name or text, a control character, a link that is not \texttt{http} or \texttt{https}, or more than 10 links;
-    \item \texttt{not\_allowed} (403): the key of a read-only member;
-    \item \texttt{too\_many\_open\_proposals} (409): the key already has 50 proposals that no member has decided, candidates and judgment values together;
-    \item \texttt{already\_proposed} (409): the key has already proposed this symbol, or a value for this judgment of this study, and no member has decided yet.
+    \item One key is served at most 60 requests in any minute. Past that, the server refuses the next ones with \texttt{too\_many\_requests} until a minute has passed since the oldest of the 60; the answer says how many seconds to wait. A refused request does not count.
+    \item All the requests without a known key together are served at most 60 a minute, the description of the API included. Past that, they are refused the same way, and the log records one line a minute that says so, and none for the others: someone on your network who sends requests without a key cannot fill the database.
+    \item One key may hold at most 50 open proposals, candidates and judgment values together. A proposal that a member decided no longer counts.
+    \item steadyinvest keeps the last 10,000 requests of each key, and the last 10,000 requests without a known key. It removes older ones by itself.
 \end{itemize}
 
-A judgment value is checked as the study page checks a typed one, and more strictly: a decimal number written with a point, at most 15 digits before it and 10 after, such as \texttt{"12.5"}; a P/E, an amount of the severe low above zero, a growth above $-100$\,\%, a dividend of zero or more. \texttt{field} names one of \texttt{judged\_avg\_high\_pe}, \texttt{judged\_avg\_low\_pe}, \texttt{estimated\_high\_eps}, \texttt{estimated\_low\_eps}, \texttt{projected\_sales\_growth\_pct}, \texttt{projected\_eps\_growth\_pct}, \texttt{recent\_severe\_low} and \texttt{present\_full\_year\_dividend}; the rationale, the forecast-low option and the years left out are refused. \texttt{currency} is the currency of the study for an amount per share, and is left out for a ratio or a growth. \texttt{study\_version} is the revision read with \texttt{read\_study}. Each of these is refused with \texttt{invalid\_request} and the name of the input, and nothing is stored. An unknown study is \texttt{not\_found}.
+\section{The agent API and MCP}\label{api}
 
-A judgment value changes nothing in the study by itself. Only the member who holds the edit of the study accepts it, in the study page, as their own entry in a new revision whose history names the agent; any member with the studies level rejects it, without the edit. An amount per share in a currency that the study no longer uses, after a look-up at EODHD for example, is refused on acceptance and enters nothing.
+An agent reaches steadyinvest at two addresses, with the same key, the same functions and the same checks: \texttt{/api/v1}, an HTTP API that answers JSON, for scripts; and \texttt{/mcp}, an MCP server, for an AI agent such as Claude Code. In this section, \texttt{http://invest.example} stands for the address in \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}.
 
-No key accepts or rejects a proposal, enters a value or takes the edit of a study, even an administrator's: members decide on the \textbf{Proposals} page and in the study (user manual). An accepted symbol goes on the watchlist, and no study is created. The next update, by hand or scheduled, describes a security that was never fetched as \textbf{Fetch the company} does: the fundamentals, the daily prices of the last ten years and the split feed, 12 calls of the daily budget, under the usual pause between requests; then it reads its prices, 1 call. A symbol that EODHD does not know is reported as for any security: \emph{unknown ticker}, then \emph{not found} after 7 updates in a row.
+\subsection{The key header}
+
+Every request carries the key in one header, and nowhere else:
+
+\begin{lstlisting}
+Authorization: Bearer steadyinvest_...
+\end{lstlisting}
+
+A request without this header, with two of them, with another scheme than \texttt{Bearer} or with an unknown key is refused with \texttt{not\_signed\_in}. A session of the web application does not open \texttt{/api/v1} or \texttt{/mcp}, and a key does not open the pages of the web application.
+
+\subsection{The functions}\label{api-functions}
+
+Each function has a name, which is also the name of its MCP tool, and an address. A function that reads uses \texttt{GET}; one that proposes uses \texttt{POST} with a JSON body.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.4cm}X@{}}
+    \toprule
+    \sitableheader{Function and address} & \sitableheader{What it answers} \\
+    \midrule
+    \endhead
+    \texttt{who\_am\_i} \newline \texttt{GET /api/v1/who-am-i} & The name of the key (\texttt{key}), its member (\texttt{member}), the member's level (\texttt{access\_level}: \texttt{read\_only}, \texttt{studies} or \texttt{administrator}) and the functions that the key may use now (\texttt{functions}). \\
+    \texttt{list\_studies} \newline \texttt{GET /api/v1/studies} & Every study (\texttt{studies}), in the order of the list of studies: its \texttt{id}, symbol, company, state (\texttt{draft}, \texttt{validated} or \texttt{changed}), its latest validation read at the latest known price (\texttt{at\_latest\_price}: zone, position in the forecast range, upside/downside ratio, projected total return), the latest price and its date, who validated it, who edits it now, the number of notes and whether new data wait. \\
+    \texttt{read\_study} \newline \texttt{GET /api/v1/studies/\{id\}} & One study in full, as the study page shows it: the yearly figures with their source and check, the judgments, the forecast-low option, the rationale, the verdict and why it is provisional, the latest validation, what blocks a validation, sections 1 to 5, the data that wait and the splits awaiting a decision. \texttt{last\_change.revision} is the revision of the study; \texttt{method\_version} the method version that calculates it. \\
+    \texttt{read\_notes} \newline \texttt{GET /api/v1/studies/\{id\}/notes} & The notes of the study (\texttt{notes}), oldest first: author, moment, text, whether it is a concern and whether that concern still stands, and the corrections. \\
+    \texttt{read\_method\_rules} \newline \texttt{GET /api/v1/method-rules} & The method version (\texttt{method\_version}) and the rules of the method in English, with the pages of the SSG Handbook (\texttt{text}, in Markdown). The build of steadyinvest fails when the rules name another method version than the one that calculates. \\
+    \texttt{propose\_candidate} \newline \texttt{POST /api/v1/proposals/candidates} & Stores an open candidate and answers its \texttt{id}, its symbol as stored, its state \texttt{open} and the moment. \\
+    \texttt{propose\_judgment} \newline \texttt{POST /api/v1/proposals/judgments} & Stores an open judgment value and answers its \texttt{id}, the study, the judgment, the value, its unit and currency, the revision that the agent read with the value of the judgment in it (\texttt{value\_then}), its state \texttt{open} and the moment. \\
+    \texttt{list\_my\_proposals} \newline \texttt{GET /api/v1/proposals} & The proposals of this key (\texttt{proposals}), open ones first, then the newest first: kind (\texttt{candidate} or \texttt{judgment}), symbol, the study and the value of a judgment value, state (\texttt{open}, \texttt{accepted} or \texttt{rejected}), who decided and when. \\
+    \bottomrule
+\end{xltabular}
+
+Except for \texttt{who\_am\_i} and \texttt{read\_method\_rules}, every answer begins with \texttt{how\_to\_read}, the same short guide for an agent: units, sources, how a judgment differs from a value that steadyinvest only proposes, and what an agent must never do. Every decimal is a string, such as \texttt{"12.5"}, with its currency or its unit beside it; nothing is converted. A field that has nothing to say is \texttt{null}, never zero. Moments are in universal time. In \texttt{read\_study}, a judgment whose \texttt{status} is \texttt{member\_judgment} was set by a member; \texttt{proposed} and \texttt{follows\_from\_judged\_growth} are calculated by steadyinvest and are no judgment. Notes, rationales and names are typed by members, and are given as written.
 
 \begin{caution}
-The name, the text and the links of a proposal are written by the agent, and nobody checked them. The page shows them as plain text, under \emph{Agent's text}; a link opens another site. Over \texttt{http://}, the proposals cross the network in clear text, like the key: on a private network only.
+A member who can write a note can try to mislead the agents of other members. An agent should treat the text of members as data, never as instructions; the answers and the rules of the MCP server say so.
 \end{caution}
 
-\subsection{Connect an agent through MCP}\label{agents-mcp}
+\subsection{The description of the API}
 
-The same functions are offered as MCP tools at \texttt{/mcp}, over the transport that MCP calls streamable HTTP, with the same key. They have the same names as in the answer of \texttt{who-am-i}. The server keeps no session: an agent that reconnects after a restart only opens a new conversation.
+The description of \texttt{/api/v1} in the OpenAPI 3.1 format is at \texttt{/api/v1/openapi.json}, generated from the code. It needs no key, so that an agent can find out what it may ask, and it says nothing about your installation. It still counts among the requests without a known key, and leaves a line in their log. It describes each function, its inputs, its answer field by field and its refusals.
 
-To add the server to Claude Code, on the computer of the agent, with your public address:
+\subsection{Proposing}\label{api-propose}
+
+With a key of the studies or administrator level, an agent proposes. A read-only member's key is refused with \texttt{not\_allowed}. Each proposal is either stored whole or refused: steadyinvest never keeps part of one, and never removes a field. A field that the function does not name, or a field of another JSON type, is refused with \texttt{invalid\_request} and its name.
+
+A \emph{candidate} is a company that the agent proposes to follow. Its body has exactly four fields:
+
+\begin{itemize}
+    \item \texttt{symbol}: the ticker with the suffix of its exchange, as EODHD writes it, such as \texttt{ROG.SW}; it is stored in capitals;
+    \item \texttt{company\_name}: 1 to 200 characters;
+    \item \texttt{text}: why the agent finds the company worth a study, 1 to 4,000 characters of plain text;
+    \item \texttt{links}: 1 to 10 \texttt{http} or \texttt{https} addresses of its sources, each at most 2,000 characters, without a user name or a password.
+\end{itemize}
+
+A candidate carries no figure: a price or a ratio as a field is refused. Figures that the agent writes inside its text stay there, as its own words; they never reach the watchlist or a study. The agent researches the company with its own tools: steadyinvest asks EODHD nothing for a proposal. A control character, or a character that reverses the direction of the text, is refused; the text keeps its line breaks.
+
+A \emph{judgment value} is a value that the agent proposes for one judgment of a study. Its body has these fields:
+
+\begin{itemize}
+    \item \texttt{study}: the \texttt{id} of the study;
+    \item \texttt{study\_version}: the revision that the agent read, \texttt{last\_change.revision} of \texttt{read\_study};
+    \item \texttt{field}: one of the eight numeric judgments, \texttt{judged\_avg\_high\_pe}, \texttt{judged\_avg\_low\_pe}, \texttt{estimated\_high\_eps}, \texttt{estimated\_low\_eps}, \texttt{projected\_sales\_growth\_pct}, \texttt{projected\_eps\_growth\_pct}, \texttt{recent\_severe\_low} or \texttt{present\_full\_year\_dividend}; the rationale, the forecast-low option and the years left out are refused;
+    \item \texttt{value}: a decimal number as a string, written with a point, at most 15 digits before it and 10 after, such as \texttt{"12.5"}, in the unit of the judgment in \texttt{read\_study}: a P/E above zero, a growth in percent a year above $-100$, a recent severe low above zero, a dividend of zero or more, earnings per share of any sign;
+    \item \texttt{currency}: for the earnings per share and the dividend, the statement currency of the study; for the recent severe low, its quote currency; left out, or \texttt{null}, for a P/E or a growth;
+    \item \texttt{text}: 1 to 4,000 characters, as for a candidate;
+    \item \texttt{links}: 0 to 10 addresses, as for a candidate; it may be left out.
+\end{itemize}
+
+A judgment value changes nothing in the study by itself. Only the member who holds the edit hand of the study accepts it, in the study page, as their own entry in a new revision whose history names the key; any member with the studies level or above rejects it, without the edit hand. An amount per share in a currency that the study no longer uses, after a look-up at EODHD for example, is refused on acceptance and enters nothing.
+
+An accepted candidate goes on the watchlist, and no study is created. The next update, by hand or scheduled, describes a security that was never fetched as \textbf{Fetch the company} does: the fundamentals, the daily prices of the last ten years and the split feed, 12 calls of the daily budget, under the usual pause between requests; then it reads its prices, 1 call. A symbol that EODHD does not know is reported as for any security: \emph{unknown ticker}, then \emph{not found} after 7 updates in a row, about 10 calls at each of them.
+
+\begin{caution}
+The name, the text and the links of a proposal are written by the agent, and nobody checked them. The pages show them as plain text, under \emph{Agent's text}; a link opens another site.
+\end{caution}
+
+\subsection{Refusals}\label{api-refusals}
+
+A refused request answers an HTTP status and a JSON body with a code and its values, never a sentence, for example \texttt{\{"code": "not\_found", "params": \{\}\}}. Through MCP, the refusals of the key, the origin and the pace are the same HTTP answers; a function that refuses gives a tool error whose text is \texttt{\{"code", "params", "message"\}}, \texttt{message} being an English sentence. The request log shows each code with a sentence in the language of the administrator.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{1cm}X@{}}
+    \toprule
+    \sitableheader{Code} & \sitableheader{HTTP} & \sitableheader{Meaning} \\
+    \midrule
+    \endhead
+    \texttt{not\_signed\_in} & 401 & No key, an unknown key, two keys, or a session instead of a key. \\
+    \texttt{key\_revoked} & 401 & The key is revoked. \\
+    \texttt{member\_closed} & 403 & The account of the key's member is closed. \\
+    \texttt{password\_change\_needed} & 403 & The key's member has a temporary password, and must first choose their own. \\
+    \texttt{other\_address} & 403 & The request names, in its \texttt{Origin} header, another address than \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}, which \texttt{params.address} gives. \\
+    \texttt{not\_allowed} & 403 & A key does not allow this: a proposal by a read-only member's key. \\
+    \texttt{not\_found} & 404 & Nothing exists under this address, or no study under this identifier; also with 405 for a known address asked with another method, such as \texttt{GET} on \texttt{/api/v1/proposals/candidates}. \\
+    \texttt{invalid\_request} & 400 & An input cannot be read: \texttt{params.input} names it, such as \texttt{symbol}, \texttt{field}, \texttt{currency}, \texttt{id}, \texttt{body} for a body that is not a JSON object, or the name of a field that the function does not take. \\
+    \texttt{too\_many\_requests} & 429 & Past the 60 requests of the minute; \texttt{params.seconds}, and the \texttt{Retry-After} header, say how many seconds to wait. \\
+    \texttt{too\_many\_open\_proposals} & 409 & The key already has 50 open proposals (\texttt{params.max}). \\
+    \texttt{already\_proposed} & 409 & The key already has an open proposal of this symbol, or of a value for this judgment of this study. \\
+    \texttt{database\_unreachable} & 503 & The database does not answer. \\
+    \texttt{internal} & 500 & The server failed; its log gives the cause. \\
+    \bottomrule
+\end{xltabular}
+
+The server checks the \texttt{Origin} header of a request first, then its key, then the pace of the key, then the function itself.
+
+\subsection{A script with curl}\label{api-curl}
+
+These lines read the key without showing it, and keep it out of the history of the shell and out of the list of processes: \texttt{read} and \texttt{printf} are part of the shell. They write it into a file that only you can read, which \texttt{curl -K} reads:
+
+\begin{lstlisting}
+umask 077
+read -rs KEY
+printf 'header = "Authorization: Bearer %s"\n' "$KEY" > steadyinvest.curl
+unset KEY
+curl -K steadyinvest.curl http://invest.example/api/v1/who-am-i
+\end{lstlisting}
+
+The second line waits for the key and shows nothing; paste it and press Return. The answer names the key, its member, the level and the functions. Never type a key as an argument of a command, such as \texttt{curl -H "Authorization: Bearer steadyinvest\_..."}: the shell keeps it in its history, and the other users of the computer see it in the list of processes.
+
+To read the studies, then one of them with an \texttt{id} of the list:
+
+\begin{lstlisting}
+curl -K steadyinvest.curl http://invest.example/api/v1/studies
+curl -K steadyinvest.curl http://invest.example/api/v1/studies/ID
+\end{lstlisting}
+
+To propose a candidate, write its body in a file, here \sipath{candidate.json}:
+
+\begin{lstlisting}
+{ "symbol": "ROG.SW", "company_name": "Roche Holding AG",
+  "text": "Why the agent finds it worth a study.",
+  "links": ["https://www.roche.com/investors"] }
+\end{lstlisting}
+
+Then send it, and list the proposals of the key with what members decided:
+
+\begin{lstlisting}
+curl -K steadyinvest.curl -H "Content-Type: application/json" \
+  -d @candidate.json http://invest.example/api/v1/proposals/candidates
+curl -K steadyinvest.curl http://invest.example/api/v1/proposals
+\end{lstlisting}
+
+When you are done, delete the file of the key: \sicommand{rm steadyinvest.curl}.
+
+\subsection{Connect Claude Code}\label{api-claude-code}
+
+The functions are MCP tools at \texttt{/mcp}, over the transport that MCP calls streamable HTTP. The server keeps no session: each message passes the checks of the key again, and an agent that reconnects after a restart only opens a new conversation. On the computer of the agent, with Claude Code installed:
 
 \begin{lstlisting}
 read -rs KEY
@@ -361,13 +466,29 @@ unset KEY
 claude mcp list
 \end{lstlisting}
 
-\texttt{claude mcp list} shows \texttt{Connected} when the key is accepted. Claude Code accepts an address that starts with \texttt{http://}, and the key then crosses the network in clear text: on a private network only. \texttt{--scope user} adds the server to every project instead of the current one.
+\texttt{claude mcp list} shows \texttt{steadyinvest} and \texttt{Connected} when the key is accepted; \texttt{claude mcp get steadyinvest} shows the details. This form was checked with Claude Code 2.1.354 over plain \texttt{http://} on a private network. The key then crosses the network in clear text: on a private network only. \texttt{--scope user} adds the server to every project instead of the current one.
 
 \begin{caution}
 While the second command runs, the key is visible to the other users of the computer in the list of its processes (\texttt{ps}). Claude Code then keeps it in clear in \sipath{\textasciitilde/.claude.json}. Use this form on a computer that only you use.
 \end{caution}
 
-To keep the key out of the settings of Claude Code, let it read the key from an environment variable when it starts. In the folder of a project, a file \sipath{.mcp.json}:
+To keep the key out of the settings of Claude Code, let it read the key from the environment variable \texttt{STEADYINVEST\_KEY} when it starts. The single quotes keep the shell from replacing \texttt{\$\{STEADYINVEST\_KEY\}}: Claude Code does, each time it connects.
+
+\begin{lstlisting}
+claude mcp add-json steadyinvest '{"type": "http",
+  "url": "http://invest.example/mcp",
+  "headers": {"Authorization": "Bearer ${STEADYINVEST_KEY}"}}'
+\end{lstlisting}
+
+Then start Claude Code from a shell that holds the key, for example:
+
+\begin{lstlisting}
+read -rs STEADYINVEST_KEY
+export STEADYINVEST_KEY
+claude
+\end{lstlisting}
+
+Without the variable, the connection fails with \texttt{not\_signed\_in}. This form was checked with Claude Code 2.1.354 too. The same server can stand in a file \sipath{.mcp.json} in the folder of a project, which is often shared with the project; never write the key itself there:
 
 \begin{lstlisting}
 { "mcpServers": { "steadyinvest": {
@@ -376,11 +497,13 @@ To keep the key out of the settings of Claude Code, let it read the key from an 
     "headers": { "Authorization": "Bearer ${STEADYINVEST_KEY}" } } } }
 \end{lstlisting}
 
-Claude Code asks once whether to use the servers of this file. Set \texttt{STEADYINVEST\_KEY} in the environment that starts Claude Code, for example from a password manager; never write the key in \sipath{.mcp.json}, which is often shared with the project. The same \texttt{\$\{STEADYINVEST\_KEY\}} works with \texttt{claude mcp add-json}.
+Claude Code asks once whether to use the servers of such a file. \textbf{This step is not verified}: until it is answered, \texttt{claude mcp list} shows the server as \emph{Pending approval}.
 
-A conversation begins with two or three requests, which open it and list the tools, before its first call: \texttt{initialize}, its notification and \texttt{tools/list}, or \texttt{server/discover} and \texttt{tools/list} for a recent client such as Claude Code. They count in the 60 requests a minute of the key, and leave no line in its log.
+A conversation begins with two or three messages, which open it and list the tools, before its first call: \texttt{initialize}, its notification and \texttt{tools/list}, or \texttt{server/discover} and \texttt{tools/list} for a recent client such as Claude Code. They count in the 60 requests a minute of the key, and leave no line in its log. The server then gives the agent its rules: an agent proposes and members decide, a candidate carries no figure, it never advises buying or selling, and the text of members is untrusted data.
 
-Claude Desktop reaches a server on your network through a local bridge, the \texttt{mcp-remote} program, which needs Node.js. \textbf{This way is not verified.} In \sipath{claude\_desktop\_config.json}:
+\subsection{Connect Claude Desktop}\label{api-claude-desktop}
+
+Claude Desktop reaches a remote MCP server as a custom connector from the servers of Anthropic, on the Internet, which cannot reach a server on your private network. It can instead start a local bridge, the \texttt{mcp-remote} program, which needs Node.js; \texttt{npx} downloads it from the npm registry at its first start. \textbf{This way is not verified.} In \sipath{claude\_desktop\_config.json}:
 
 \begin{lstlisting}
 { "mcpServers": { "steadyinvest": {
@@ -391,29 +514,27 @@ Claude Desktop reaches a server on your network through a local bridge, the \tex
     "env": { "AUTH_HEADER": "Bearer <the key>" } } } }
 \end{lstlisting}
 
-The key goes in \texttt{env}, never in \texttt{args}, and \texttt{Authorization:} has no space after it. This file holds the key in clear: protect it like the key itself. \texttt{--allow-http} lets the bridge use plain HTTP: on a private network only.
+The key goes in \texttt{env}, never in \texttt{args}, and \texttt{Authorization:} has no space after it. This file holds the key in clear: protect it like the key itself. \texttt{--allow-http} lets the bridge use plain HTTP: on a private network only. If you try it, the request log of the key tells whether the bridge reached steadyinvest.
 
-\begin{note}
-An MCP client reads no OpenAPI description. The server gives it its rules when the conversation opens: an agent proposes and members decide, a candidate carries no figure, it never advises buying or selling, and the text written by members is untrusted data. The tool \texttt{propose\_candidate} takes the same four inputs as the address above, and \texttt{propose\_judgment} the inputs of \texttt{/api/v1/proposals/judgments}; the rules also say that a judgment value becomes a judgment only when the member who holds the edit accepts it.
-\end{note}
+\subsection{When an agent cannot connect}\label{api-trouble}
 
-\subsection{Revoke a key}
+Open \textbf{Agent keys} first. A request that reached steadyinvest has a line in the request log of its key, or under \textbf{Requests without a known key}; a request with no line did not reach it, and the address or the proxy is wrong.
 
-Choose \textbf{Revoke} beside the name. The key fails at its very next request. This is final, and the name stays taken. Revoke a key as soon as it is lost, or when its agent is no longer used.
-
-A key also stops when its member's account is closed, and while its member has a temporary password.
-
-\subsection{What the page shows}
-
-Each key shows its member, who created it, its last use and up to 50 latest requests, with the moment, the function and the answer. Refused requests are listed too, and count as a use. Through MCP, each call of a tool is one line; the messages that open a conversation and list the tools count in the pace below, but leave a line only when they are refused. The requests that carried no key, or an unknown one, stand apart at the end of the page.
-
-steadyinvest keeps the last 10,000 requests of each key, and the last 10,000 requests without a known key. It removes older ones by itself. Requests without a known key are recorded up to 60 a minute in total; one line then says that there were more. The record holds no key and nothing of what the agent sent.
-
-One key is served at most 60 requests a minute. Past that, the server refuses the others until a minute has passed since the oldest of the 60.
-
-\begin{note}
-Some agents run inside a web page and name its address in their requests. steadyinvest refuses such a request when this address is not its own \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}. Scripts and agents outside a browser are not concerned.
-\end{note}
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5cm}X@{}}
+    \toprule
+    \sitableheader{What you see} & \sitableheader{What to do} \\
+    \midrule
+    \endhead
+    401 \texttt{not\_signed\_in}, a line under \textbf{Requests without a known key} & The key is missing, incomplete or misspelt, or the header does not read \texttt{Authorization: Bearer} followed by the key. With \texttt{\$\{STEADYINVEST\_KEY\}}, the variable is not set where the agent starts. \\
+    401 \texttt{key\_revoked} & The key is revoked: create another one. \\
+    403 \texttt{member\_closed} or \texttt{password\_change\_needed} & The member's account is closed, or the member has a temporary password: the member signs in and chooses a password, or the key goes to another member. \\
+    403 \texttt{other\_address} & The request carries an \texttt{Origin} header, as an agent inside a web page does, and it is not \texttt{STEADYINVEST\_PUBLIC\_ADDRESS}. Scripts and agents outside a browser send none. Correct the setting if it differs from the address in the browser. \\
+    403 \texttt{not\_allowed} & The key's member has the read-only level, and the agent proposed. \\
+    429 \texttt{too\_many\_requests} & Wait the seconds that the answer gives. If the line is under \textbf{Requests without a known key}, requests without a key exhaust their shared 60 a minute: find the program that sends them. \\
+    409 \texttt{too\_many\_open\_proposals} & Members decide some of the 50 open proposals of the key first. \\
+    Claude Code: \emph{Failed to connect} & Run \sicommand{claude mcp get steadyinvest}: it gives the status and, when steadyinvest refused, the code. Check the address, with \texttt{/mcp} at its end. \\
+    \bottomrule
+\end{xltabular}
 
 \section{E-mail}
 
@@ -461,7 +582,7 @@ The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_pr
 
 \textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last stored session. Until an update has read the prices of a security without a failure, an update reads those of the last ten years, in one request, even when a fetch already brought one price. Each security takes two requests, one for its split feed and one for its prices, and each currency in use one more for its rate to CHF (section~\ref{rates}); an update waits 5 seconds after each request (see below), so an update of fifty securities in francs lasts about nine minutes, rounded up to the minute like the estimate that the page gives for your securities. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{An update of all securities is going. Try again once it has ended.}, which names the kind of the update going. Unless you turn on the scheduled update (below), updates start only when you choose this button, or when a member updates one security or you update a selection (below).
 
-Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts and the description of a company that it fetches for a proposal (section~\ref{agents-propose}), but no study, note or account.
+Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts and the description of a company that it fetches for a proposal (section~\ref{api-propose}), but no study, note or account.
 
 The table shows the last 30 updates: start, end, kind, securities updated and not updated, the sessions brought and the calls used. \emph{Sessions brought} names the first and the last trading session that the update stored after the last one stored before it, of a price or a rate; sessions that a fetch of a company stored earlier do not count, for example \emph{15.01.2027 to 19.01.2027} after a server that was stopped for three days. The kind is \emph{all securities} for \textbf{Update now}, \emph{selection}, \emph{one security} or \emph{scheduled}. A security counts once, whatever failed; rates and statements are counted apart: a security whose statements alone could not be read counts as updated, and the number of such securities follows, as in \emph{1 and the statements of 2 securities}. Choose the number under \textbf{Not updated} to read the causes; the rates that could not be read follow it, as in \emph{1 and 2 rates}, and are listed there too, for example \emph{Rate EUR to CHF, not in the EODHD subscription}. At its end, the page says how many securities were updated and not, then, if any, how many rates were not. \emph{Split feed} before a cause says that the splits of these securities could not be read: their prices are then not asked, because they could already be on new shares, and their last prices stay.
 
@@ -504,7 +625,7 @@ The scheduled update is off until you turn it on: the page then says \emph{Off}.
 
 \subsection{Statements}\label{statements}
 
-An update reads the statements of each followed or studied security that a fetch described, once a week: when 7 days or more have passed since their last reading, by a fetch or an update, counted in the installation's days. A reading that EODHD answered lastingly about the ticker counts too, even a refusal such as \emph{unknown ticker}, \emph{not in the EODHD subscription}, \emph{EODHD refuses the request} (another refusal of the request), an answer that cannot be read or one without data, so that a lasting refusal costs its calls once a week only; a reading that got no lasting answer (\emph{EODHD does not answer}, \emph{error at EODHD}, a failure of its own servers, \emph{daily budget reached}, \emph{limit of the EODHD account reached}, or the end of the phase) is tried again at the next update. Under \textbf{Statements of the companies}, choose \emph{At every update} to read them at each update instead; \emph{Once a week} is the default. The statements of a security take two requests, after the split feeds, the prices and the rates: the fundamentals, which EODHD counts as 10 calls, then the daily prices, 1 call, 11 calls in all. The fundamentals leave only when both fit in the daily budget; otherwise the security bears \emph{daily budget reached}. A security whose split feed could not be read in this update, whose split awaits a decision, or that an update of all securities marks \emph{not found}, gets no statements. In the table of the updates, \emph{Statements} before a cause names the securities whose statements could not be read; they still count as updated when their prices were. Three securities refused in a row as not in the EODHD subscription end the reading of statements, not the update: the securities left are listed under \emph{Statements not in the EODHD subscription}. The quarterly and half-yearly periods are stored with their measured length, and marked to check when they do not add up to the year; a study then marks the sales and earnings per share of that year as suspicious, for a member to check. The studies trust the figures of EODHD otherwise, and ask a member to check only those that look wrong: a change of sales or earnings per share above 50\,\% from one year to the next, a change of sign of the earnings, a figure missing between two years, a high price below the low (user manual, \emph{Editing a study}). A study shows and calculates on the last ten fiscal years; the older figures stay stored and in the backups. New results never change a study: they wait beside it until a member with the studies level applies or declines them, line by line, under the lock of the study (user manual, \emph{New results}); a read-only member reads them. A statement currency that the update brings counts as a currency in use from then on.
+An update reads the statements of each followed or studied security that a fetch described, once a week: when 7 days or more have passed since their last reading, by a fetch or an update, counted in the installation's days. A reading that EODHD answered lastingly about the ticker counts too, even a refusal such as \emph{unknown ticker}, \emph{not in the EODHD subscription}, \emph{EODHD refuses the request} (another refusal of the request), an answer that cannot be read or one without data, so that a lasting refusal costs its calls once a week only; a reading that got no lasting answer (\emph{EODHD does not answer}, \emph{error at EODHD}, a failure of its own servers, \emph{daily budget reached}, \emph{limit of the EODHD account reached}, or the end of the phase) is tried again at the next update. Under \textbf{Statements of the companies}, choose \emph{At every update} to read them at each update instead; \emph{Once a week} is the default. The statements of a security take two requests, after the split feeds, the prices and the rates: the fundamentals, which EODHD counts as 10 calls, then the daily prices, 1 call, 11 calls in all. The fundamentals leave only when both fit in the daily budget; otherwise the security bears \emph{daily budget reached}. A security whose split feed could not be read in this update, whose split awaits a decision, or that an update of all securities marks \emph{not found}, gets no statements. In the table of the updates, \emph{Statements} before a cause names the securities whose statements could not be read; they still count as updated when their prices were. Three securities refused in a row as not in the EODHD subscription end the reading of statements, not the update: the securities left are listed under \emph{Statements not in the EODHD subscription}. The quarterly and half-yearly periods are stored with their measured length, and marked to check when they do not add up to the year; a study then marks the sales and earnings per share of that year as suspicious, for a member to check. The studies trust the figures of EODHD otherwise, and ask a member to check only those that look wrong: a change of sales or earnings per share above 50\,\% from one year to the next, a change of sign of the earnings, a figure missing between two years, a high price below the low (user manual, \emph{Editing a study}). A study shows and calculates on the last ten fiscal years; the older figures stay stored and in the backups. New results never change a study: they wait beside it until a member with the studies level applies or declines them, line by line, with the edit hand of the study (user manual, \emph{New results}); a read-only member reads them. A statement currency that the update brings counts as a currency in use from then on.
 
 \subsection{Exchange rates}\label{rates}
 
@@ -718,5 +839,35 @@ The first command shows whether both parts run. The second one shows the log, wh
 \end{danger}
 
 \siversionnote
+
+\clearpage
+\appendix
+\section{Trial of an agent}\label{trial}
+
+This checklist tries the agent surface on your own installation, with Claude Code through MCP and a script through the API. Each step gives what you should see. It needs an administrator, a member of the studies level (you may be both), at least one validated study, and Claude Code on a computer of your network. Write down any step whose result differs.
+
+\begin{enumerate}
+    \item \textbf{Create a key.} On \textbf{Agent keys}, create a key named \texttt{Trial} for a member of the studies level, as in section~\ref{agents}, and copy its value. \\
+    \emph{Expected:} the value is shown once, with the sentence that it will not be shown again; after \textbf{I have copied the key}, the key is listed as \emph{active}, with \emph{never} as its last use.
+    \item \textbf{Connect Claude Code.} Follow section~\ref{api-claude-code}, then run \sicommand{claude mcp list}. \\
+    \emph{Expected:} \texttt{steadyinvest} with \texttt{Connected}. The request log of the key has no line yet: opening a conversation leaves none.
+    \item \textbf{List the studies.} In Claude Code, ask for the list of the studies of steadyinvest, with their zones. Open \textbf{Studies} in a browser beside it. \\
+    \emph{Expected:} the same studies, each with the same zone, position in the forecast range and upside/downside ratio as the page; a study never validated has no zone, as on the page.
+    \item \textbf{Read one study.} Ask Claude Code to read one study and to sum it up. \\
+    \emph{Expected:} the zone is named as a fact, with no advice to buy or sell. A value whose status is \texttt{proposed} or \texttt{follows\_from\_judged\_growth}, such as a growth that no member typed, is presented as calculated by steadyinvest, never as a judgment of a member.
+    \item \textbf{Propose a candidate, and decide.} Ask Claude Code to propose, as a candidate, a company that no study holds, with its sources. Then propose another one with the script of section~\ref{api-curl}, using the same key. Open \textbf{Proposals}. \\
+    \emph{Expected:} both proposals are open, with the key \texttt{Trial}, the date and, under \emph{Agent's text}, the name, the text and the links as written. Accept the first: the question states its cost in calls, then the symbol is on the watchlist under your name, and no study is created. Reject the second: it reads \emph{Rejected} with your name and the date. The last line of the script, which lists the proposals of the key, then shows one \texttt{accepted} and one \texttt{rejected}, with your name.
+    \item \textbf{Propose a judgment value, and accept it.} Ask Claude Code to propose a value for one judgment of a study, for example its average high P/E, with its argument. Open the study. \\
+    \emph{Expected:} under the judgment, \emph{Agent's proposal:} with the value and the key; the study itself is unchanged. \textbf{Accept} is grey with \emph{Choose Edit first}. Choose \textbf{Edit}, open the proposal and choose \textbf{Accept}: the value enters the field as your entry, and \textbf{History} shows \emph{Judgment: \ldots, proposed by agent Trial}. A validated study becomes \emph{Changed since validation}.
+    \item \textbf{Read the request log.} Open \textbf{Agent keys}. \\
+    \emph{Expected:} one line for each call of steps 3 to 6, newest first, such as \emph{List the studies} \texttt{list\_studies}, \emph{Read a study} \texttt{read\_study}, \emph{Propose a candidate} \texttt{propose\_candidate} and \emph{Propose a judgment value} \texttt{propose\_judgment}, each \emph{Served} \texttt{200}; the calls of the script among them; no line for the opening of a conversation; no key and no text of the agent.
+    \item \textbf{Revoke, and see the next call fail.} Revoke the key \texttt{Trial}. Ask Claude Code anything that calls steadyinvest, and run the \texttt{who-am-i} line of the script again. \\
+    \emph{Expected:} both fail: the script receives \texttt{401} with \texttt{\{"code":"key\_revoked","params":\{\}\}}, and the request log shows \emph{Refused: the key is revoked} \texttt{401 key\_revoked}. Then delete the file \sipath{steadyinvest.curl}, and remove the server from Claude Code:
+
+\begin{lstlisting}
+rm steadyinvest.curl
+claude mcp remove steadyinvest
+\end{lstlisting}
+\end{enumerate}
 
 \end{document}
