@@ -13,7 +13,8 @@ CREATE TABLE portfolio_split_rescales (
     bank_account_id  uuid NOT NULL REFERENCES bank_accounts (id),
     security_id      uuid NOT NULL REFERENCES securities (id),
     quote_currency   text NOT NULL CHECK (quote_currency ~ '^[A-Z]{3}$'),
-    -- On the shares of the eve of the split, and on the new shares.
+    -- Of the shares held on the eve of the split, on the shares of the moment of the decision,
+    -- before it and after it.
     quantity_before  numeric NOT NULL CHECK (quantity_before > 0),
     quantity_after   numeric NOT NULL CHECK (quantity_after > 0),
     -- Per share, in the quote currency, fees included; exact (no rounding).
@@ -26,22 +27,22 @@ CREATE TABLE portfolio_split_rescales (
 -- Whether the portfolio holds a security, each time it changes: a split read into the holdings
 -- may hold shares that the entries as recorded do not sum to (buy 10, split 2:1, sell 15 holds 5).
 -- Written under the lock of the portfolio by the change that moves it, an entry or a confirmed
--- split; only added.
+-- split; only added. The latest is the one of the highest id, a UUIDv7 made under the lock.
 CREATE TABLE portfolio_held (
     id          uuid PRIMARY KEY,
     security_id uuid NOT NULL REFERENCES securities (id),
     held        boolean NOT NULL,
     recorded_at timestamptz NOT NULL
 );
-CREATE INDEX ON portfolio_held (security_id, recorded_at);
+CREATE INDEX ON portfolio_held (security_id, id);
 
 -- Before this story no split moved a holding: the entries as recorded give what is held.
 INSERT INTO portfolio_held (id, security_id, held, recorded_at)
-    SELECT gen_random_uuid(), security_id, true, now() FROM held_securities;
+    SELECT uuidv7(), security_id, true, now() FROM held_securities;
 
 -- The securities that the portfolio holds now: the latest record of each says so.
 CREATE OR REPLACE VIEW held_securities AS
     SELECT h.security_id
     FROM (SELECT DISTINCT ON (security_id) security_id, held FROM portfolio_held
-          ORDER BY security_id, recorded_at DESC, id DESC) h
+          ORDER BY security_id, id DESC) h
     WHERE h.held;

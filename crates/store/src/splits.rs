@@ -229,6 +229,9 @@ pub struct SplitConfirmation<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HoldingsRescale {
     pub read_up_to: i32,
+    /// The splits in use once decided, as the lines were read with them: others, and nothing is
+    /// stored.
+    pub accepted_after: Vec<FeedSplit>,
     pub lines: Vec<RescaledHolding>,
 }
 
@@ -658,6 +661,32 @@ pub(crate) async fn accepted_splits(
         .collect())
 }
 
+/// The splits in use of a security once its splits that wait are confirmed (E05-REQ-82): those in
+/// use and those waiting or no longer listed that nothing uses yet, oldest first; `None` when
+/// nothing waits. An announced split waits from its day only.
+pub(crate) async fn splits_if_confirmed(
+    db: &mut PgConnection,
+    security: Uuid,
+    now: Timestamp,
+) -> Result<Option<Vec<FeedSplit>>, sqlx::Error> {
+    let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
+        return Ok(None);
+    };
+    let pending = |state: &SplitState, in_use: bool| {
+        matches!(state, SplitState::Waiting | SplitState::Unlisted) && !in_use
+    };
+    let judged = feed.entries.iter().zip(&feed.judged);
+    if !judged.clone().any(|(_, (s, u))| pending(s, *u)) {
+        return Ok(None);
+    }
+    let mut splits: Vec<FeedSplit> = judged
+        .filter(|(_, (s, u))| *u || pending(s, *u))
+        .map(|(e, _)| e.split.clone())
+        .collect();
+    splits.sort_by_key(|s| s.date);
+    Ok(Some(splits))
+}
+
 /// The splits in use of a security, each with the moment a member decided it (confirmed or kept),
 /// `None` for a history entry nobody decided (review of #335: the basis of a trailing EPS).
 pub(crate) async fn decided_splits(
@@ -1065,10 +1094,13 @@ impl Store {
             let origin = Origin::Member(Some(*member));
             see_trailing_again(&mut tx, security, facts, provider, origin, now, day).await?;
         }
-        if let Some(rescale) = holdings
-            && crate::portfolio::latest_number(&mut tx).await? != rescale.read_up_to
-        {
-            return Ok(Confirmation::PortfolioChanged);
+        if let Some(rescale) = holdings {
+            if rescale.accepted_after != plan.accepted_after {
+                return Ok(Confirmation::Changed);
+            }
+            if crate::portfolio::latest_number(&mut tx).await? != rescale.read_up_to {
+                return Ok(Confirmation::PortfolioChanged);
+            }
         }
         let decision = Uuid::now_v7();
         sqlx::query(

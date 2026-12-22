@@ -760,8 +760,7 @@ pub(crate) async fn note_held(
     for security in securities {
         let held = held_now(db, *security, now).await?;
         let was: Option<bool> = sqlx::query_scalar(
-            "SELECT held FROM portfolio_held WHERE security_id = $1 \
-             ORDER BY recorded_at DESC, id DESC LIMIT 1",
+            "SELECT held FROM portfolio_held WHERE security_id = $1 ORDER BY id DESC LIMIT 1",
         )
         .bind(security)
         .fetch_optional(&mut *db)
@@ -1229,22 +1228,41 @@ async fn quantities_hold(
     // Only the securities that the change touches: the others are as they were.
     trades.retain(|t| securities.contains(&t.security));
     let splits = splits_of(db, securities.iter().copied(), now).await?;
-    in_units(&mut trades, &splits);
-    if let Some((date, currencies)) = currencies_mixed(&trades) {
-        return Ok(Some(PortfolioOutcome::CurrenciesMixed { date, currencies }));
+    // While a split waits, the quantities hold in both readings, without it and with it: an entry
+    // after its day may be on the new shares, as the trade form says (E05-REQ-82), and no
+    // decision may leave a day below zero.
+    let mut readings = vec![splits.clone()];
+    let mut confirmed = splits;
+    let mut waits = false;
+    for security in &securities {
+        if let Some(if_confirmed) = crate::splits::splits_if_confirmed(db, *security, now).await? {
+            confirmed.insert(*security, if_confirmed);
+            waits = true;
+        }
     }
-    trades.retain(|t| touched.contains(&(t.account, t.security)));
-    Ok(shortfall(&trades).map(|(security, date, units)| {
-        // Back from units to the shares of that day, as the member types an entry of that day.
-        let per_share = splits
-            .get(&security)
-            .and_then(|s| units_per_share(s, Some(date)));
-        let held = per_share
-            .and_then(|u| units.checked_div(u))
-            .unwrap_or(units)
-            .normalize();
-        PortfolioOutcome::MoreThanHeld { date, held }
-    }))
+    if waits {
+        readings.push(confirmed);
+    }
+    for splits in &readings {
+        let mut read = trades.clone();
+        in_units(&mut read, splits);
+        if let Some((date, currencies)) = currencies_mixed(&read) {
+            return Ok(Some(PortfolioOutcome::CurrenciesMixed { date, currencies }));
+        }
+        read.retain(|t| touched.contains(&(t.account, t.security)));
+        if let Some((security, date, units)) = shortfall(&read) {
+            // Back from units to the shares of that day, as the member types an entry of that day.
+            let per_share = splits
+                .get(&security)
+                .and_then(|s| units_per_share(s, Some(date)));
+            let held = per_share
+                .and_then(|u| units.checked_div(u))
+                .unwrap_or(units)
+                .normalize();
+            return Ok(Some(PortfolioOutcome::MoreThanHeld { date, held }));
+        }
+    }
+    Ok(None)
 }
 
 impl Store {

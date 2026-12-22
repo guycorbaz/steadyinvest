@@ -549,7 +549,11 @@ impl Services {
             }
             None => Vec::new(),
         };
-        Ok(HoldingsRescale { read_up_to, lines })
+        Ok(HoldingsRescale {
+            read_up_to,
+            accepted_after: plan.accepted_after.clone(),
+            lines,
+        })
     }
 
     /// The statements of the split's security, fetched once on the members' paced line (fundamentals

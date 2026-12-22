@@ -525,3 +525,55 @@ async fn a_stop_prepared_on_stale_entries_is_changed() {
     assert_eq!(here.db.digest("portfolio_entries").await, entries);
     here.db.remove().await;
 }
+
+/// E05-REQ-32, 82 — while a split waits, an entry after its day must hold in both readings, without
+/// the split and with it, so that no decision leaves a day below zero: with 10 shares and a 2:1
+/// split waiting, a sale of the 20 new shares is refused until the split is confirmed, then
+/// accepted; with 100 shares and a 1:10 split waiting, a sale of 100 is refused, for once the split
+/// is confirmed the account holds 10.
+#[tokio::test]
+async fn while_a_split_waits_an_entry_holds_in_both_readings() {
+    let here = ready().await;
+    let chf = account(&here).await;
+    record(&here, &trade("buy", chf, "2027-03-02", "10", "90"))
+        .await
+        .unwrap();
+    let id = split_waits(
+        &here,
+        "2.000000/1.000000",
+        &[("2027-03-15", "90"), ("2027-03-16", "45")],
+    )
+    .await;
+    let refused = record(&here, &trade("sell", chf, "2027-03-16", "20", "45")).await;
+    assert!(
+        matches!(&refused, Err(Refusal::MoreThanHeld { held, .. }) if held == "10"),
+        "{refused:?}"
+    );
+    here.services.confirm_split(&here.anna, id).await.unwrap();
+    record(&here, &trade("sell", chf, "2027-03-16", "20", "45"))
+        .await
+        .unwrap();
+    assert_eq!(holding(&page(&here).await), Value::Null);
+    here.db.remove().await;
+
+    let here = ready().await;
+    let chf = account(&here).await;
+    record(&here, &trade("buy", chf, "2027-03-02", "100", "9"))
+        .await
+        .unwrap();
+    split_waits(
+        &here,
+        "1.000000/10.000000",
+        &[("2027-03-15", "9"), ("2027-03-16", "90")],
+    )
+    .await;
+    let refused = record(&here, &trade("sell", chf, "2027-03-16", "100", "9")).await;
+    assert!(
+        matches!(&refused, Err(Refusal::MoreThanHeld { held, .. }) if held == "10"),
+        "{refused:?}"
+    );
+    record(&here, &trade("sell", chf, "2027-03-16", "10", "90"))
+        .await
+        .unwrap();
+    here.db.remove().await;
+}

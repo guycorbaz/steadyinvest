@@ -827,8 +827,8 @@ fn standing_trades(
 }
 
 /// PURE (E05-REQ-78, 79): what a split of `security` dated `date` does to its holdings: for each
-/// bank account that held it at the end of the eve, its quantity and average cost per share through
-/// the splits in use `before` the decision, and through those in use `after` it, with its cost in
+/// bank account that held it at the end of the eve, its quantity and average cost per share, on the
+/// shares of now, through the splits in use `before` the decision, and through those in use `after` it, with its cost in
 /// CHF, which the split leaves unchanged. The same replay as the page's (`holdings`), so that the
 /// record and the numbers agree. Nothing when the decision moves no share.
 pub(crate) fn split_rescale(
@@ -846,21 +846,10 @@ pub(crate) fn split_rescale(
             by_currency.entry(currency).or_default().push(trade);
         }
     }
-    let through = |splits: &[FeedSplit], until_eve: bool| {
-        let kept = splits
-            .iter()
-            .filter(|s| {
-                if until_eve {
-                    s.date < date
-                } else {
-                    s.date <= date
-                }
-            })
-            .cloned()
-            .collect();
-        HashMap::from([(security, kept)])
-    };
-    let (before, after) = (through(before, true), through(after, false));
+    // Both on the shares of now, as the page reads them before and after the decision: a keep, a
+    // corrected ratio or a moved date then records only what moved.
+    let before = HashMap::from([(security, before.to_vec())]);
+    let after = HashMap::from([(security, after.to_vec())]);
     let mut lines = Vec::new();
     for (currency, trades) in &by_currency {
         let was = holdings::holdings(trades, &before);
@@ -2970,6 +2959,107 @@ mod tests {
 
     fn dec(text: &str) -> Decimal {
         text.parse().unwrap()
+    }
+
+    /// E05-REQ-79 — the record of a decision says only what moved: a first 2:1 split, 10 → 20 at
+    /// 600 → 300 in each bank account; a keep of a split already in use, nothing; a corrected ratio
+    /// (2:1 in use, 3:1 confirmed on the same day), 20 → 30.
+    #[test]
+    fn a_split_records_only_what_it_moves() {
+        let security = Uuid::from_u128(9);
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let accounts: Vec<BankAccountLine> = [a, b]
+            .into_iter()
+            .map(|id| BankAccountLine {
+                id,
+                currency: "CHF".to_string(),
+                names: Vec::new(),
+            })
+            .collect();
+        let buy = |account: Uuid, number: i32, date: &str, quantity: &str| PortfolioEntryLine {
+            id: Uuid::now_v7(),
+            number,
+            kind: "buy".to_string(),
+            date: Some(d(date)),
+            account: Some(account),
+            amount: Some(dec(quantity) * dec("600")),
+            to_account: None,
+            to_amount: None,
+            member: None,
+            author: "Anna".to_string(),
+            recorded_at: jiff::Timestamp::UNIX_EPOCH,
+            reason: None,
+            reverses: None,
+            replaces: None,
+            trade: Some(steadyinvest_store::TradeLine {
+                security,
+                symbol: "NESN.SW".into(),
+                company: None,
+                quote_currency: "CHF".into(),
+                quantity: dec(quantity),
+                price: Some(dec("600")),
+                fees: Some(Decimal::ZERO),
+                rate: None,
+                cost: None,
+                cost_chf: None,
+            }),
+            income: None,
+            stop: None,
+        };
+        let entries = [
+            buy(a, 1, "2027-03-02", "10"),
+            buy(b, 2, "2027-03-03", "4"),
+            // On the split's day: on the new shares, not in the record.
+            buy(a, 3, "2027-03-16", "7"),
+        ];
+        let split = |new: &str| FeedSplit {
+            date: d("2027-03-16"),
+            new_shares: dec(new),
+            old_shares: Decimal::ONE,
+        };
+        let day = d("2027-03-16");
+        let first = split_rescale(&entries, &accounts, security, day, &[], &[split("2")]);
+        let read: Vec<_> = first
+            .iter()
+            .map(|l| {
+                (
+                    l.account,
+                    l.quantity_before,
+                    l.quantity_after,
+                    l.average_before,
+                    l.average_after,
+                    l.cost_chf,
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (a, dec("10"), dec("20"), dec("600"), dec("300"), dec("6000")),
+                (b, dec("4"), dec("8"), dec("600"), dec("300"), dec("2400")),
+            ]
+        );
+        let kept = split_rescale(
+            &entries,
+            &accounts,
+            security,
+            day,
+            &[split("2")],
+            &[split("2")],
+        );
+        assert!(kept.is_empty());
+        let corrected = split_rescale(
+            &entries,
+            &accounts,
+            security,
+            day,
+            &[split("2")],
+            &[split("3")],
+        );
+        assert_eq!(
+            (corrected[0].quantity_before, corrected[0].quantity_after),
+            (dec("20"), dec("30"))
+        );
     }
 
     #[test]
