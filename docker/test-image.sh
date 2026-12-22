@@ -45,8 +45,12 @@ cp -r eodhd-stand-in "$EODHD_ANSWERS"
 # RSLT.SW too, whose statements gain a year during the test (epic 4, story 6), and RVW.SW, its
 # copy, whose new year a member reviews (story 7), and CNF.SW, another copy, whose split a member
 # confirms (story 8); and JMP.SW, whose figures of 2024 a member checks (story 3.13).
-session_2=$(date -u -d '2 days ago' +%F)
-session_1=$(date -u -d '1 day ago' +%F)
+# One reference day for the whole test, read once: the browser tests count "yesterday" from it
+# (STAND_IN_TODAY, through `standInDay` of web/tests/browser/page.ts), never from their own clock, so
+# that a test running past 00:00 UTC still agrees with the answers written here.
+export STAND_IN_TODAY=$(date -u +%F)
+session_2=$(date -u -d "$STAND_IN_TODAY - 2 days" +%F)
+session_1=$(date -u -d "$STAND_IN_TODAY - 1 day" +%F)
 for answer in eod/EXMPL.SW eod/SPLT.SW eod/FXCO.AS eod/RSLT.SW eod/RVW.SW eod/CNF.SW eod/JMP.SW \
   refresh/eod/EXMPL.SW refresh/eod/SPLT.SW refresh/eod/FXCO.AS refresh/eod/RSLT.SW refresh/eod/RVW.SW \
   refresh/eod/CNF.SW refresh/eod/JMP.SW refresh/eod/EURCHF.FOREX refresh/eod/USDCHF.FOREX; do
