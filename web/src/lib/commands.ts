@@ -1134,6 +1134,38 @@ export type TradeKind = 'buy' | 'sell';
 export type IncomeKind = 'dividend' | 'fee' | 'other_income';
 /** Epic 5, story 3 — a holding that the group already had, with its typed cost; no cash moves. */
 export type EntryKind = CashKind | TradeKind | 'opening_holding' | IncomeKind;
+/** Epic 5, story 6 — a trailing stop set or changed, and its removal: entries that move nothing. */
+export type StopKind = 'stop' | 'stop_removal';
+/** What an entry of a stop did, read in order: set where none stood, changed, removed; a removal
+ * where none stood anymore did nothing. */
+export type StopAct = 'set' | 'changed' | 'removed' | 'nothing';
+/** A trailing stop set, changed or removed (E05-REQ-77). */
+export type StopFacts = {
+	security: { symbol: string; company: string | null };
+	/** The percentage set; null for a removal. */
+	percentage: string | null;
+	act: StopAct | null;
+};
+/** A trailing stop that stands, the club's rule, not part of the NAIC method; every value from the
+ * server (E05-REQ-69, 74, 75). */
+export type HoldingStop = {
+	percentage: string;
+	/** The day it was set: its highest close counts from that day's close. */
+	since: string;
+	changed_on: string | null;
+	/** The highest close of the provider since then, on the shares of now. */
+	highest: { close: string; session: string } | null;
+	level: string | null;
+	close: { close: string; session: string } | null;
+	/** From the latest close down to the level, in percent of the close. */
+	distance: string | null;
+	/** What the holding would lose from the latest close down to the level, in CHF. */
+	fall_chf: string | null;
+	/** The latest close is at or below the level. */
+	reached: boolean;
+	/** A split waits or is not read into the holding: no level until then. */
+	provisional: boolean;
+};
 /** What a dividend, a fee or other income says beyond its date, bank account and amount. */
 export type IncomeFacts = {
 	/** A dividend: its security, the currency of its gross amount and tax withheld, the two
@@ -1170,9 +1202,10 @@ export type TradeFacts = {
 /** What an entry moves; a reversal shows those of the entry it reverses. For a trade, `amount`
  * is the settled amount; an opening holding has none. */
 export type Money = {
-	kind: EntryKind;
+	kind: EntryKind | StopKind;
 	date: string;
-	account: AccountRef;
+	/** None for a stop, which names no bank account. */
+	account: AccountRef | null;
 	amount: string | null;
 	to_account: AccountRef | null;
 	to_amount: string | null;
@@ -1183,7 +1216,7 @@ export type Money = {
 export type PortfolioEntry = {
 	id: string;
 	number: number;
-	kind: EntryKind | 'reversal';
+	kind: EntryKind | StopKind | 'reversal';
 	money: Money;
 	author: string;
 	recorded_at: string;
@@ -1192,6 +1225,8 @@ export type PortfolioEntry = {
 	replacement: { id: string; number: number } | null;
 	reversed_by: { id: string; number: number; author: string; corrected: boolean } | null;
 	replaces: { id: string; number: number } | null;
+	/** A trailing stop set, changed or removed. */
+	stop: StopFacts | null;
 };
 export type Portfolio = {
 	may_record: boolean;
@@ -1336,6 +1371,8 @@ export type Holding = {
 	zone: { position: Position; provisional: boolean; split_waiting: boolean } | null;
 	/** The price the zone is read at, when it is not the close of the value. */
 	zone_price: { session: string; typed_by: string | null } | null;
+	/** Its trailing stop; one row per security carries it (story 6). */
+	stop: HoldingStop | null;
 };
 /** What the trade form shows while the member types: every value from the server (AD-10). */
 export type TradePreview = {
@@ -1417,6 +1454,24 @@ export const correctEntry = (
 		entry,
 		confirm_archived: confirmArchived
 	});
+/** E05-REQ-67, 71 — a trailing stop of a held security set, or its percentage changed. */
+export const setStop = (key: string, security: string, percentage: string) =>
+	ask<Recorded>('POST', 'portfolio/stops', { key, security, percentage });
+/** What the stop form shows while the member types a percentage: the level it would give, from the
+ * highest close that the stop keeps, and the stop that stands; every value from the server. */
+export type StopPreview = {
+	percentage: string;
+	highest: { close: string; session: string } | null;
+	level: string | null;
+	current: { percentage: string; level: string | null } | null;
+	/** A looser percentage lowers the level of the stop that stands. */
+	lowers: boolean;
+};
+export const previewStop = (security: string, percentage: string) =>
+	ask<StopPreview>('POST', 'portfolio/stops/preview', { security, percentage });
+/** E05-REQ-72 — the trailing stop of a security removed. */
+export const removeStop = (key: string, security: string) =>
+	ask<Recorded>('POST', 'portfolio/stops/removal', { key, security });
 export const cancelEntry = (key: string, id: string, reason: string, confirmArchived = false) =>
 	ask<Recorded>('POST', `portfolio/entries/${encodeURIComponent(id)}/cancellation`, {
 		key,

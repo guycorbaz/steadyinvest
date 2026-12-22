@@ -37,6 +37,7 @@ function holding(symbol: string, values: Partial<Holding> = {}): Holding {
 		validated: false,
 		zone: null,
 		zone_price: null,
+		stop: null,
 		...values
 	};
 }
@@ -79,6 +80,25 @@ test('the zones sort along the forecast range; a sort read back from the session
 	expect(readHoldingSort(JSON.stringify(byZone))).toEqual(byZone);
 	expect(readHoldingSort('{"column":"nothing","direction":"ascending"}')).toEqual(DEFAULT_HOLDING_SORT);
 	expect(readHoldingSort(null)).toEqual(DEFAULT_HOLDING_SORT);
+});
+
+test('story 6 — the stops sort by their distance from the close, nearest first; none last', () => {
+	const stop = (distance: string) => ({
+		percentage: '15',
+		since: '2027-03-14',
+		changed_on: null,
+		highest: null,
+		level: null,
+		close: null,
+		distance,
+		fall_chf: null,
+		reached: false,
+		provisional: false
+	});
+	const lines = [holding('F.SW', { stop: stop('15.0') }), holding('N.SW'), holding('R.SW', { stop: stop('-1.1') })];
+	const byStop = nextHoldingSort(DEFAULT_HOLDING_SORT, 'stop');
+	expect(byStop).toEqual({ column: 'stop', direction: 'ascending' });
+	expect(symbols(sortedHoldings(lines, byStop, 'en'))).toEqual(['R.SW', 'F.SW', 'N.SW']);
 });
 
 test('a typed price names its author, or says « typed by hand » when the author is unknown', () => {

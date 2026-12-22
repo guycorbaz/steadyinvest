@@ -838,6 +838,7 @@ mod tests {
             replaces: None,
             trade: None,
             income: None,
+            stop: None,
         }
     }
 

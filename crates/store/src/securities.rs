@@ -633,6 +633,34 @@ impl Store {
         Ok(found)
     }
 
+    /// E05-REQ-69 — when this installation first stored a close of the provider for each session
+    /// of these securities: the moment of its first revision, by security and period. A trailing
+    /// stop starts from the latest session first stored when it was set, whichever revision gives
+    /// that close its value (lead decision 2026-12-23).
+    pub async fn closes_first_seen(
+        &self,
+        securities: &[Uuid],
+    ) -> Result<HashMap<Uuid, HashMap<String, Timestamp>>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT security_id, period, min(first_seen_at) AS first_seen_at FROM facts \
+             WHERE security_id = ANY($1) AND kind = 'price' AND provider <> $2 \
+             GROUP BY security_id, period",
+        )
+        .bind(securities)
+        .bind(TYPED)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut found: HashMap<Uuid, HashMap<String, Timestamp>> = HashMap::new();
+        for r in &rows {
+            let at: jiff_sqlx::Timestamp = r.try_get("first_seen_at")?;
+            found
+                .entry(r.try_get("security_id")?)
+                .or_default()
+                .insert(r.try_get("period")?, at.to_jiff());
+        }
+        Ok(found)
+    }
+
     /// Every revision of every fact of a security, in order.
     pub async fn facts(&self, symbol: &str) -> Result<Vec<Fact>, StoreError> {
         let mut db = self.pool.acquire().await?;

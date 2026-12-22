@@ -48,6 +48,9 @@ const WHOLE_DIGITS_MAX: u32 = 12;
 const CHF: &str = "CHF";
 /// E05-REQ-64, 65 — what a fee or other income is for.
 pub const DESCRIPTION_MAX: usize = 200;
+/// A setting or a removal of a stop reads the entries again at most so many times while others
+/// are written.
+const STOP_TRIES: usize = 3;
 
 /// E05-REQ-58 — the country of a security's exchange, from the suffix of its symbol (EODHD's
 /// exchange codes), proposed as the country that withheld a dividend's tax; none for an exchange
@@ -170,6 +173,33 @@ pub struct HoldingView {
     /// The price that zone is read at, when it is not the close of the value: a price typed in
     /// the study, or another session (E05-REQ-53, lead decision 2026-12-22).
     pub zone_price: Option<crate::studies::LatestPrice>,
+    /// Its trailing stop, the club's rule (E05-REQ-74 to 76); one row per security carries it.
+    pub stop: Option<StopView>,
+}
+
+/// A trailing stop that stands, as the page shows it (E05-REQ-69, 74, 75): the club's rule, not
+/// part of the NAIC method (INV-7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopView {
+    pub percentage: Decimal,
+    /// The day it was set: its highest close counts from that day's close.
+    pub since: Date,
+    /// The day of its latest change of percentage, if any.
+    pub changed_on: Option<Date>,
+    /// The highest close of the provider since then, on the shares of now; none without a close.
+    pub highest: Option<crate::stops::StopClose>,
+    /// The highest close times one minus the percentage, exact.
+    pub level: Option<Decimal>,
+    /// The latest close of the provider, on the shares of now.
+    pub close: Option<crate::stops::StopClose>,
+    /// From the latest close down to the level, in percent of the close.
+    pub distance: Option<Decimal>,
+    /// What the holding would lose from the latest close down to the level, in CHF.
+    pub fall_chf: Option<Decimal>,
+    /// The latest close is at or below the level (E05-REQ-75).
+    pub reached: bool,
+    /// A split waits or is not read into the holding yet (story 7): no level until then.
+    pub provisional: bool,
 }
 
 /// The latest close of a held security (E05-REQ-46, 50).
@@ -304,6 +334,69 @@ pub struct PortfolioView {
     /// The chart of the value and the contributions, the time-weighted return and the gain or
     /// loss now (story 9).
     pub history: crate::history::History,
+    /// What each entry of a trailing stop did, by its number (E05-REQ-77).
+    pub stop_acts: HashMap<i32, crate::stops::StopAct>,
+}
+
+/// What the stop form shows while the member types a percentage (E05-REQ-71): the level it would
+/// give, from the highest close that the stop keeps, or from today's for a new stop, and the stop
+/// that stands now. Nothing is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopPreview {
+    pub percentage: Decimal,
+    pub highest: Option<crate::stops::StopClose>,
+    pub level: Option<Decimal>,
+    /// The stop that stands, if any.
+    pub current: Option<StopView>,
+}
+
+/// PURE (E05-REQ-69, 70, 74, 75): the trailing stop of a holding that has one, from the closes of
+/// the provider since it was set.
+fn stop_view(h: &HoldingView, stop: &crate::stops::StandingStop, market: &Market) -> StopView {
+    let mut view = StopView {
+        percentage: stop.percentage,
+        since: stop.since,
+        changed_on: stop.changed_on,
+        highest: None,
+        level: None,
+        close: None,
+        distance: None,
+        fall_chf: None,
+        reached: false,
+        provisional: h.provisional.is_some(),
+    };
+    if view.provisional {
+        return view;
+    }
+    let facts = market
+        .closes
+        .get(&h.security.id)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let in_use = market.in_use(&h.security.symbol, None);
+    let closes = crate::stops::provider_closes(
+        facts,
+        market.first_seen.get(&h.security.id),
+        &in_use,
+        &h.security.quote_currency,
+    );
+    view.highest = crate::stops::highest_close(&closes, stop.since, stop.set_at);
+    view.close = closes.last().copied();
+    view.level = view
+        .highest
+        .and_then(|c| crate::stops::level(c.close, stop.percentage));
+    if let (Some(level), Some(close)) = (view.level, view.close) {
+        view.reached = close.close <= level;
+        view.distance = crate::stops::distance(close.close, level);
+        let rate = if h.security.quote_currency == CHF {
+            Some(Decimal::ONE)
+        } else {
+            h.rate.as_ref().map(|r| r.rate)
+        };
+        view.fall_chf =
+            rate.and_then(|r| crate::stops::fall_chf(close.close, level, h.quantity, r));
+    }
+    view
 }
 
 /// One movement of the cash of a bank account: signed, in its currency.
@@ -869,6 +962,7 @@ fn holdings_of(
             provisional: None,
             zone: None,
             zone_price: None,
+            stop: None,
         });
     }
     found
@@ -956,6 +1050,9 @@ fn weigh(
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Market {
     pub closes: HashMap<Uuid, Vec<steadyinvest_store::Fact>>,
+    /// When a close of the provider was first stored, by security and session: its first
+    /// revision (E05-REQ-69; the start of a trailing stop).
+    pub first_seen: HashMap<Uuid, HashMap<String, Timestamp>>,
     pub rates: HashMap<String, Vec<StoredRate>>,
     pub in_use: HashMap<String, Vec<FeedSplit>>,
     pub open: Vec<OpenSplit>,
@@ -1318,6 +1415,11 @@ fn outcome(found: PortfolioOutcome) -> Result<Recorded, Refusal> {
             on: date.to_string(),
         }),
         PortfolioOutcome::RefundNamesIt { number } => Err(Refusal::DividendRefunded { number }),
+        PortfolioOutcome::NotHeldNow => Err(Refusal::NotHeldNow),
+        PortfolioOutcome::StopNotReversible => Err(Refusal::StopNotReversible),
+        PortfolioOutcome::Changed => Err(Refusal::Internal(
+            "the portfolio changed during the command".to_string(),
+        )),
         PortfolioOutcome::StudyArchived { symbols } => Err(Refusal::StudyArchivedConfirm {
             symbols: symbols.join(", "),
         }),
@@ -1954,6 +2056,16 @@ impl Services {
                 h.dividends_chf = dividends.get(&h.security.id).copied();
             }
         }
+        // E05-REQ-69, 73, 74 — the stops that stand, on the first row of their security.
+        let stops = crate::stops::stops(&standing, today);
+        let mut stopped: HashSet<Uuid> = HashSet::new();
+        for h in &mut holdings {
+            if let Some(stop) = stops.standing.get(&h.security.id)
+                && stopped.insert(h.security.id)
+            {
+                h.stop = Some(stop_view(h, stop, &market));
+            }
+        }
         self.zones(&mut holdings, today, now).await?;
         let history = crate::history::history(
             &standing,
@@ -1985,6 +2097,7 @@ impl Services {
             totals,
             incomplete,
             history,
+            stop_acts: stops.acts,
         })
     }
 
@@ -2003,6 +2116,7 @@ impl Services {
         }
         let ids: Vec<Uuid> = symbols.values().copied().collect();
         let closes = self.store.price_history(&ids).await?;
+        let first_seen = self.store.closes_first_seen(&ids).await?;
         let mut rates: HashMap<String, Vec<StoredRate>> = HashMap::new();
         for r in self.store.rate_history().await? {
             rates.entry(r.currency.clone()).or_default().push(r);
@@ -2013,6 +2127,7 @@ impl Services {
         }
         Ok(Market {
             closes,
+            first_seen,
             rates,
             in_use,
             open: self.store.open_splits(None, now).await?,
@@ -2157,6 +2272,145 @@ impl Services {
         };
         self.portfolio_write(key, author, &command, request.confirm_archived)
             .await
+    }
+
+    /// E05-REQ-67, 68, 71 — a trailing stop of `percentage` set on a held security, or its
+    /// percentage changed, today; the club's rule (INV-7). A change keeps the highest close.
+    pub async fn set_stop(
+        &self,
+        caller: &Caller,
+        key: Uuid,
+        symbol: &str,
+        percentage: &str,
+    ) -> Result<Recorded, Refusal> {
+        let author = match self.before_change(caller, key, "stop").await? {
+            Ok(author) => author,
+            Err(done) => return Ok(done),
+        };
+        let percentage =
+            crate::stops::checked_percentage(percentage).ok_or(Refusal::InvalidStopPercentage {
+                decimals: crate::stops::STOP_DECIMALS,
+            })?;
+        let security = self.traded(Some(symbol)).await?;
+        for _ in 0..STOP_TRIES {
+            let today = self.today().await?;
+            let entries = self.store.portfolio_entries().await?;
+            let stops = crate::stops::stops(&standing_entries(&entries), today);
+            // M1: the entry records whether it sets a stop or changes the one standing, as the
+            // member sees it now; M4: the same percentage changes nothing.
+            let standing = stops.standing.get(&security.id);
+            if standing.is_some_and(|s| s.percentage == percentage) {
+                return Err(Refusal::NoChange);
+            }
+            let command = PortfolioCommand::Stop {
+                security: security.id,
+                date: today,
+                percentage: Some(percentage),
+                change: standing.is_some(),
+                read_up_to: Some(entries.iter().map(|e| e.number).max().unwrap_or(0)),
+            };
+            let now = self.clock.now();
+            match self
+                .store
+                .portfolio_command(key, author, &command, false, now)
+                .await?
+            {
+                PortfolioOutcome::Changed => continue,
+                found => return outcome(found),
+            }
+        }
+        Err(Refusal::Internal(
+            "the portfolio kept changing during a setting of a stop".to_string(),
+        ))
+    }
+
+    /// E05-REQ-71 — the level that a percentage would give the stop of a held security: from the
+    /// highest close that the standing stop keeps, or from today's close for a new one; a looser
+    /// percentage lowers the level, and the form says so. Nothing is written.
+    pub async fn stop_preview(
+        &self,
+        caller: &Caller,
+        symbol: &str,
+        percentage: &str,
+    ) -> Result<StopPreview, Refusal> {
+        caller.allowed(Permission::RecordTrades)?;
+        let percentage =
+            crate::stops::checked_percentage(percentage).ok_or(Refusal::InvalidStopPercentage {
+                decimals: crate::stops::STOP_DECIMALS,
+            })?;
+        let security = self.traded(Some(symbol)).await?;
+        let accounts = self.store.bank_accounts().await?;
+        let entries = self.store.portfolio_entries().await?;
+        let now = self.clock.now();
+        let today = self.today().await?;
+        let market = self.market(&entries, now).await?;
+        let standing = standing_entries(&entries);
+        let holdings = valued(&standing, &accounts, &market, today, None).holdings;
+        let h = holdings
+            .iter()
+            .find(|h| h.security.id == security.id && h.close.is_some())
+            .or_else(|| holdings.iter().find(|h| h.security.id == security.id))
+            .ok_or(Refusal::NotHeldNow)?;
+        let stops = crate::stops::stops(&standing, today);
+        let standing_stop = stops.standing.get(&security.id);
+        let current = standing_stop.map(|stop| stop_view(h, stop, &market));
+        let new = crate::stops::StandingStop {
+            percentage,
+            since: standing_stop.map_or(today, |s| s.since),
+            changed_on: None,
+            // A new stop would start from the close stored now.
+            set_at: standing_stop.map_or(now, |s| s.set_at),
+        };
+        let shown = stop_view(h, &new, &market);
+        Ok(StopPreview {
+            percentage,
+            highest: shown.highest,
+            level: shown.level,
+            current,
+        })
+    }
+
+    /// E05-REQ-72 — the trailing stop of a security removed, today; refused where none stands.
+    /// Whether one stands is read from the entries, and the removal is written only if no entry
+    /// came since, under the lock of the portfolio; else they are read again.
+    pub async fn remove_stop(
+        &self,
+        caller: &Caller,
+        key: Uuid,
+        symbol: &str,
+    ) -> Result<Recorded, Refusal> {
+        let author = match self.before_change(caller, key, "stop_removal").await? {
+            Ok(author) => author,
+            Err(done) => return Ok(done),
+        };
+        let security = self.traded(Some(symbol)).await?;
+        for _ in 0..STOP_TRIES {
+            let today = self.today().await?;
+            let entries = self.store.portfolio_entries().await?;
+            let stops = crate::stops::stops(&standing_entries(&entries), today);
+            if !stops.standing.contains_key(&security.id) {
+                return Err(Refusal::NoStop);
+            }
+            let command = PortfolioCommand::Stop {
+                security: security.id,
+                date: today,
+                percentage: None,
+                change: false,
+                read_up_to: Some(entries.iter().map(|e| e.number).max().unwrap_or(0)),
+            };
+            let now = self.clock.now();
+            match self
+                .store
+                .portfolio_command(key, author, &command, false, now)
+                .await?
+            {
+                PortfolioOutcome::Changed => continue,
+                found => return outcome(found),
+            }
+        }
+        Err(Refusal::Internal(
+            "the portfolio kept changing during a removal of a stop".to_string(),
+        ))
     }
 
     /// E05-REQ-18, 19, 20 — a reversal of the entry, without a replacement; the entry stays.
@@ -2336,6 +2590,12 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
                 "replaces": e.replaces
                     .and_then(|r| by_id.get(&r))
                     .map(|r| json!({ "id": r.id, "number": r.number })),
+                // A trailing stop set, changed or removed (E05-REQ-77).
+                "stop": e.stop.as_ref().map(|s| json!({
+                    "security": { "symbol": s.symbol, "company": s.company },
+                    "percentage": s.percentage.map(percentage_text),
+                    "act": view.stop_acts.get(&e.number).map(|a| a.code()),
+                })),
             })
         })
         .collect();
@@ -2415,6 +2675,7 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
                 "typed_by": p.typed_by,
             })),
             "dividends_chf": h.dividends_chf.map(|d| d.to_string()),
+            "stop": h.stop.as_ref().map(stop_json),
             "accounts": h.accounts.iter().map(|(id, q)| json!({
                 "id": id,
                 "name": names.get(id).copied().unwrap_or(""),
@@ -2489,6 +2750,52 @@ pub(crate) fn incomplete_json(cause: &Incomplete) -> Value {
     }
 }
 
+/// A stop's percentage as typed: « 15 », « 12.5 ».
+fn percentage_text(value: Decimal) -> String {
+    value.normalize().to_string()
+}
+
+/// A trailing stop as the page shows it (E05-REQ-74, 75, 76).
+fn stop_json(stop: &StopView) -> Value {
+    json!({
+        "percentage": percentage_text(stop.percentage),
+        "since": stop.since.to_string(),
+        "changed_on": stop.changed_on.map(|d| d.to_string()),
+        "highest": stop.highest.map(|c| json!({
+            "close": stop_close_text(c.close),
+            "session": c.session.to_string(),
+        })),
+        "level": stop.level.map(average_text),
+        "close": stop.close.map(|c| json!({
+            "close": stop_close_text(c.close),
+            "session": c.session.to_string(),
+        })),
+        "distance": stop.distance.map(|d| d.to_string()),
+        "fall_chf": stop.fall_chf.map(|f| f.to_string()),
+        "reached": stop.reached,
+        "provisional": stop.provisional,
+    })
+}
+
+/// The stop form's values as the web application reads them (E05-REQ-71).
+pub fn stop_preview_json(preview: &StopPreview) -> Value {
+    let current_level = preview.current.as_ref().and_then(|c| c.level);
+    json!({
+        "percentage": percentage_text(preview.percentage),
+        "highest": preview.highest.map(|c| json!({
+            "close": stop_close_text(c.close),
+            "session": c.session.to_string(),
+        })),
+        "level": preview.level.map(average_text),
+        "current": preview.current.as_ref().map(|c| json!({
+            "percentage": percentage_text(c.percentage),
+            "level": c.level.map(average_text),
+        })),
+        // A looser percentage lowers the level of the stop that stands (defect D6).
+        "lowers": matches!((preview.level, current_level), (Some(new), Some(now)) if new < now),
+    })
+}
+
 /// A close: as stored, with 2 decimals at least.
 fn price_text(value: Decimal) -> String {
     let mut value = value.normalize();
@@ -2496,6 +2803,12 @@ fn price_text(value: Decimal) -> String {
         value.rescale(2);
     }
     value.to_string()
+}
+
+/// A close as a trailing stop reads it, rebased through the splits in use: 2 decimals at least,
+/// 4 at most (half away from zero), as its level.
+fn stop_close_text(value: Decimal) -> String {
+    average_text(value)
 }
 
 /// An average cost per share: 2 decimals at least, 4 at most (half away from zero).

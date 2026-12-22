@@ -65,7 +65,9 @@ export const TERMS = [
 	'time-weighted-return',
 	// Epic 5, story 5 — dividends, fees and other income.
 	'withholding-tax',
-	'net-dividends'
+	'net-dividends',
+	// Epic 5, story 6 — the trailing stop, the club's rule.
+	'trailing-stop'
 ] as const;
 export type Term = (typeof TERMS)[number];
 
@@ -130,7 +132,9 @@ export const HELP_TERMS: Record<string, Term> = {
 	// Epic 5, story 5 — dividends, fees and other income.
 	'help-portfolio-dividends': 'net-dividends',
 	'help-portfolio-withheld': 'withholding-tax',
-	'help-portfolio-refund': 'withholding-tax'
+	'help-portfolio-refund': 'withholding-tax',
+	// Epic 5, story 6 — the trailing stop.
+	'help-portfolio-stop': 'trailing-stop'
 };
 
 /** The address of a term on the glossary page; without a term, the page itself (a help without one

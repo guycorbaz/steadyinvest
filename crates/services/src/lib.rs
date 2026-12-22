@@ -29,6 +29,7 @@ mod schedule;
 mod secret;
 mod secrets;
 mod splits;
+mod stops;
 mod studies;
 mod texts;
 mod updates;
@@ -65,8 +66,9 @@ pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use portfolio::{
     AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, DESCRIPTION_MAX, HeldClose,
-    HoldingView, Incomplete, NamedMember, PortfolioView, QUANTITY_DECIMALS, REASON_MAX, Totals,
-    TradePreview, portfolio_json, recorded_json, trade_preview_json,
+    HoldingView, Incomplete, NamedMember, PortfolioView, QUANTITY_DECIMALS, REASON_MAX,
+    StopPreview, StopView, Totals, TradePreview, portfolio_json, recorded_json, stop_preview_json,
+    trade_preview_json,
 };
 pub use proposals::{
     COMPANY_NAME_MAX, Candidate, DecisionDone, JudgmentProposal, LINK_MAX, LINKS_MAX,
@@ -88,6 +90,7 @@ pub use steadyinvest_store::{
     Fact, FailedRate, FailedSecurity, JudgmentLine, Kind, Price, Profile, RunLine, SplitState,
     Store, StoreError, StoredRate, StoredSplit, StoredStudy, StudyLine, WatchLine,
 };
+pub use stops::{STOP_DECIMALS, StandingStop, StopAct, StopClose};
 pub use studies::{
     AtPrice, CellView, Figures, Integrity, LatestPrice, ListedStudy, Opened, PRICE_STALE_DAYS,
     SECTIONS, StudyRequest, StudyView, YearView, figures, range_pct, session_is_stale,
@@ -388,6 +391,21 @@ pub enum Refusal {
     /// E05-REQ-66 — a withholding refund names an entry that is not a dividend.
     #[error("not a dividend")]
     UnknownDividend,
+    /// E05-REQ-68 — a stop's percentage not above 0 and below 100, or with more than `decimals`.
+    #[error("not a stop percentage")]
+    InvalidStopPercentage { decimals: u32 },
+    /// E05-REQ-67 — a trailing stop is set only on a security that the bank accounts hold now.
+    #[error("the security is not held")]
+    NotHeldNow,
+    /// E05-REQ-72 — a removal of a stop where none stands.
+    #[error("no stop stands")]
+    NoStop,
+    /// A stop is changed or removed by a new entry, never corrected or cancelled (INV-4).
+    #[error("a stop is not corrected or cancelled")]
+    StopNotReversible,
+    /// A change of a stop to the percentage that stands: nothing would change.
+    #[error("nothing would change")]
+    NoChange,
     /// The command key came before from another member, or for another command.
     #[error("the command key is used")]
     CommandKeyUsed,

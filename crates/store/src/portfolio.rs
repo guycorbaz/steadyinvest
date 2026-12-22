@@ -229,6 +229,21 @@ pub enum PortfolioCommand {
         entry: Uuid,
         reason: String,
     },
+    /// E05-REQ-67, 71, 72 — a trailing stop of a held security set, or changed, to `percentage`
+    /// on `date`; removed when `percentage` is `None`. The club's rule, not part of the NAIC method
+    /// (INV-7).
+    Stop {
+        security: Uuid,
+        date: Date,
+        percentage: Option<Decimal>,
+        /// A setting that changes the stop standing, as the services read it; `false` for a new
+        /// stop and for a removal.
+        change: bool,
+        /// The number of the latest entry that the services read when they found a
+        /// stop standing, or none, for a setting or a removal. Another entry since then, and the
+        /// command is refused as `Changed`, so that the services read again under no stale view.
+        read_up_to: Option<i32>,
+    },
 }
 
 impl PortfolioCommand {
@@ -240,6 +255,11 @@ impl PortfolioCommand {
             Self::Record(_) => "record",
             Self::Correct { .. } => "correct",
             Self::Cancel { .. } => "cancel",
+            Self::Stop {
+                percentage: Some(_),
+                ..
+            } => "stop",
+            Self::Stop { .. } => "stop_removal",
         }
     }
 }
@@ -305,6 +325,12 @@ pub enum PortfolioOutcome {
     RefundNamesIt {
         number: i32,
     },
+    /// E05-REQ-67 — a trailing stop is set only on a security that the bank accounts hold now.
+    NotHeldNow,
+    /// A stop is changed or removed by a new entry, never corrected or cancelled (INV-4).
+    StopNotReversible,
+    /// The entries changed since the services read them for a removal of a stop: read again.
+    Changed,
     /// E03-REQ-197 — the change makes held a security whose study is archived, and it came
     /// without the member's confirmation: nothing is recorded. The symbols.
     StudyArchived {
@@ -361,6 +387,21 @@ pub struct PortfolioEntryLine {
     pub trade: Option<TradeLine>,
     /// A dividend, a fee or other income: what it says beyond its amount.
     pub income: Option<IncomeLine>,
+    /// A trailing stop set, changed or removed: its security and percentage.
+    pub stop: Option<StopLine>,
+}
+
+/// What a setting or a removal of a trailing stop names (E05-REQ-77).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopLine {
+    pub security: Uuid,
+    pub symbol: String,
+    pub company: Option<String>,
+    /// The percentage set; `None` for a removal.
+    pub percentage: Option<Decimal>,
+    /// A setting that changed the stop standing when it was recorded, as the member saw it; `false`
+    /// for a new stop and for a removal.
+    pub change: bool,
 }
 
 /// What a dividend, a fee or other income says beyond its date, bank account and amount.
@@ -591,6 +632,61 @@ async fn add_name(
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Whether an entry of this kind sets, changes or removes a trailing stop.
+fn is_stop(kind: &str) -> bool {
+    matches!(kind, "stop" | "stop_removal")
+}
+
+/// E05-REQ-67 — whether the bank accounts together hold some of the security now: its standing
+/// buys and opening holdings less its standing sells, above zero. Read under the lock.
+// story 7: these quantities are not rebased by the splits confirmed since the trades; the story
+// that moves the holdings with a split brings them onto the shares of now.
+async fn held_now(db: &mut PgConnection, security: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT coalesce(sum(CASE WHEN e.kind = 'sell' THEN -e.quantity ELSE e.quantity END), 0) \
+         > 0 FROM portfolio_entries e WHERE e.security_id = $1 \
+         AND e.kind IN ('buy', 'sell', 'opening_holding') \
+         AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id)",
+    )
+    .bind(security)
+    .fetch_one(db)
+    .await
+}
+
+/// E05-REQ-67, 71, 72 — a setting, change or removal of a trailing stop; its number.
+async fn add_stop(
+    db: &mut PgConnection,
+    security: Uuid,
+    date: Date,
+    percentage: Option<Decimal>,
+    change: bool,
+    author: Uuid,
+    now: Timestamp,
+) -> Result<i32, sqlx::Error> {
+    let number = next_number(db).await?;
+    sqlx::query(
+        "INSERT INTO portfolio_entries (id, number, kind, entry_date, security_id, \
+         stop_percentage, stop_change, author_id, recorded_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(number)
+    .bind(if percentage.is_some() {
+        "stop"
+    } else {
+        "stop_removal"
+    })
+    .bind(date.to_sqlx())
+    .bind(security)
+    .bind(percentage)
+    .bind(percentage.map(|_| change))
+    .bind(author)
+    .bind(now.to_sqlx())
+    .execute(db)
+    .await?;
+    Ok(number)
 }
 
 async fn next_number(db: &mut PgConnection) -> Result<i32, sqlx::Error> {
@@ -931,6 +1027,9 @@ async fn reversible(
     let Some(kind) = kind.filter(|k| k != "reversal") else {
         return Ok(Err(PortfolioOutcome::UnknownEntry));
     };
+    if is_stop(&kind) {
+        return Ok(Err(PortfolioOutcome::StopNotReversible));
+    }
     let first = sqlx::query(
         "SELECT m.name, r.recorded_at, \
          EXISTS (SELECT FROM portfolio_entries x WHERE x.replaces = r.reverses) AS corrected \
@@ -1180,6 +1279,35 @@ impl Store {
                     bank_account: None,
                 }
             }
+            PortfolioCommand::Stop {
+                security,
+                date,
+                percentage,
+                change,
+                read_up_to,
+            } => {
+                // A removal needs no holding: the services refuse one without a stop standing, as
+                // the entries up to `read_up_to` say; any entry added since sends them back.
+                if percentage.is_some() && !held_now(&mut tx, *security).await? {
+                    return Ok(PortfolioOutcome::NotHeldNow);
+                }
+                if let Some(read) = read_up_to {
+                    let latest: i32 = sqlx::query_scalar(
+                        "SELECT coalesce(max(number), 0) FROM portfolio_entries",
+                    )
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if latest != *read {
+                        return Ok(PortfolioOutcome::Changed);
+                    }
+                }
+                let number =
+                    add_stop(&mut tx, *security, *date, *percentage, *change, author, now).await?;
+                Recorded {
+                    entries: vec![number],
+                    bank_account: None,
+                }
+            }
             PortfolioCommand::Cancel { entry, reason } => {
                 let kind = match reversible(&mut tx, *entry).await? {
                     Ok(kind) => kind,
@@ -1213,7 +1341,8 @@ impl Store {
                 }
             }
         };
-        if !recorded.entries.is_empty() {
+        // A stop makes nothing held: the archived studies are not its business.
+        if !recorded.entries.is_empty() && !matches!(command, PortfolioCommand::Stop { .. }) {
             // A held security's study is never archived (E03-REQ-188): those found now are made
             // held by this command.
             let bought = crate::archives::held_and_archived(&mut tx, &recorded.entries).await?;
@@ -1327,7 +1456,19 @@ impl Store {
                 }
                 _ => None,
             };
-            let trade = match security.filter(|_| income.is_none()) {
+            let stop = match (kind.as_str(), security) {
+                ("stop" | "stop_removal", Some(security)) => Some(StopLine {
+                    security,
+                    symbol: r.try_get("symbol")?,
+                    company: r.try_get("company")?,
+                    percentage: r.try_get("stop_percentage")?,
+                    change: r
+                        .try_get::<Option<bool>, _>("stop_change")?
+                        .unwrap_or(false),
+                }),
+                _ => None,
+            };
+            let trade = match security.filter(|_| income.is_none() && stop.is_none()) {
                 Some(security) => Some(TradeLine {
                     security,
                     symbol: r.try_get("symbol")?,
@@ -1359,6 +1500,7 @@ impl Store {
                 replaces: r.try_get("replaces")?,
                 trade,
                 income,
+                stop,
             });
         }
         Ok(entries)
