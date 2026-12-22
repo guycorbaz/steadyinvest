@@ -62,6 +62,9 @@
 	let settledTouched = $state(false);
 	/** What the server says of the trade being typed. */
 	let preview = $state<server.TradePreview | null>(null);
+	/** The quote currency of the security last named, as the server last told it: a failed
+	 * preview leaves it as it was, so the form keeps its fields. */
+	let quoted = $state<{ security: string; currency: string } | null>(null);
 
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	/** The entries that move one bank account's cash. */
@@ -115,6 +118,7 @@
 		reason = '';
 		const first = found?.accounts[0]?.id ?? '';
 		preview = null;
+		quoted = null;
 		const trade = next.mode === 'correct' ? next.entry.money.trade : null;
 		security = trade?.security.symbol ?? '';
 		quantity = trade?.quantity ?? '';
@@ -150,8 +154,12 @@
 	/** The amount as the server reads it; as typed when it is no number, which the server refuses. */
 	const exact = (text: string) => typedNumber(text, numberFormat() === 'comma') ?? text.trim();
 
+	/** The quote currency of the security typed, when the server has told it. */
+	const quoteCurrency = $derived(
+		quoted?.security === security.trim().toUpperCase() ? quoted.currency : null
+	);
 	/** An opening holding quoted in CHF has one cost: the form asks it once. */
-	const oneCost = $derived(kind === 'opening_holding' && preview?.quote_currency === 'CHF');
+	const oneCost = $derived(kind === 'opening_holding' && quoteCurrency === 'CHF');
 
 	function entryOfForm(k: server.EntryKind): server.SentEntry {
 		const entry: server.SentEntry = { kind: k, date, amount: exact(sum) };
@@ -163,8 +171,10 @@
 			entry.security = security.trim().toUpperCase();
 			entry.quantity = exact(quantity);
 			entry.cost = exact(cost);
-			// Quoted in CHF, the cost is sent once and the server takes it as the cost in CHF too;
-			// from a stale preview, the server refuses a missing cost in CHF rather than guess it.
+			// Quoted in CHF, the cost is sent once: the server, which reads the quote currency
+			// itself, takes it as the cost in CHF. Otherwise the cost in CHF goes too. Should the
+			// form be wrong about the currency, the server refuses: a missing cost in CHF for a
+			// security quoted elsewhere, two different costs for one quoted in CHF.
 			if (!untrack(() => oneCost)) entry.cost_chf = exact(costChf);
 		} else if (isTrade(k)) {
 			if (several || open?.mode === 'correct') entry.bank_account = account;
@@ -198,13 +208,19 @@
 		const question = ++asked;
 		const timer = setTimeout(async () => {
 			let seen: server.TradePreview | null = null;
+			let answered = false;
 			try {
 				seen = await server.previewTrade(sent);
+				answered = true;
 			} catch {
 				seen = null;
 			}
 			if (question !== asked) return;
 			preview = seen;
+			if (answered)
+				quoted = seen?.quote_currency
+					? { security: sent.security ?? '', currency: seen.quote_currency }
+					: null;
 			if (seen?.proposed_amount && !untrack(() => settledTouched))
 				sum = amount(seen.proposed_amount);
 		}, 250);
@@ -810,8 +826,8 @@
 							{#if kind === 'opening_holding'}
 							<div class="space-y-1">
 								<label for="opening-cost" class="block text-sm font-medium"
-									>{preview?.quote_currency
-										? t('portfolio-opening-cost', { currency: preview.quote_currency })
+									>{quoteCurrency
+										? t('portfolio-opening-cost', { currency: quoteCurrency })
 										: t('portfolio-opening-cost-quote')}</label
 								>
 								<input

@@ -12,7 +12,7 @@ import {
 	type Request
 } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn, speak } from './page';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -183,7 +183,7 @@ test('E07-REQ-63 — a read-only member reads the proposals and decides nothing'
 });
 
 test('E07-REQ-56, 60, 61 — a member rejects one, accepts another, and each names its author', async () => {
-	await anna.locator('header select').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto('/proposals');
 	const rejected = card(anna, REJECTED);
 	// Declined, nothing is sent.
@@ -256,7 +256,7 @@ test('a decision taken elsewhere first is named, and a revoked key keeps its pro
 	// The page still shows it open; another window decides first: the page says who.
 	const again = await propose(ACCEPTED);
 	expect(again.status).toBe(200);
-	await anna.locator('header select').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto('/proposals');
 	const open = card(anna, ACCEPTED);
 	await expect(open.locator('[data-listed]')).toHaveText('Already on the watchlist');
@@ -276,7 +276,7 @@ test('a decision taken elsewhere first is named, and a revoked key keeps its pro
 		headers: origin()
 	});
 	expect(revoked.status()).toBe(204);
-	await anna.locator('header select').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto('/proposals');
 	await expect(card(anna, REJECTED).locator('[data-proposed]')).toHaveText(
 		new RegExp(`^Proposed ${MOMENT} by the key Candidates \\(key revoked since\\)$`)
@@ -294,7 +294,7 @@ test('the page and the bar read in both languages at 1280 px and on a phone', as
 		['en', 'Proposals', "Agent's text"],
 		['fr', 'Propositions', "Texte de l'agent"]
 	] as const) {
-		await anna.locator('header select').selectOption(language);
+		await speak(anna, language);
 		await anna.goto('/proposals');
 		await expect(anna.getByRole('heading', { level: 1 })).toHaveText(title);
 		// Decided, the agent's text is folded: open them all for the picture. The list arrives

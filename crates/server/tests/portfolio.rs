@@ -382,7 +382,8 @@ async fn members_record_opening_balances_over_http() {
         )
         .await;
     assert_eq!(made.status, 200, "{}", made.body);
-    let opening = json!({ "kind": "opening_holding", "date": "2027-01-01", "amount": "",
+    // No amount: an opening holding moves no cash, and an API client may leave it out.
+    let opening = json!({ "kind": "opening_holding", "date": "2027-01-01",
         "security": "NESN.SW", "quantity": "50", "cost": "4000", "cost_chf": "4000" });
     for (change, code, params) in [
         (
@@ -419,6 +420,18 @@ async fn members_record_opening_balances_over_http() {
         }
     }
     let anna = here.anna.member().id;
+    // Opening cash without its amount is refused as an amount, not as a body.
+    let got = here
+        .send(
+            "POST",
+            "/app/portfolio/entries",
+            &origin,
+            &json!({ "key": key(), "entry": { "kind": "opening_cash",
+                "date": "2027-01-01", "member": anna } }),
+        )
+        .await;
+    assert_eq!(got.refusal(), (422, "invalid_amount"));
+    assert_eq!(got.body["params"], json!({ "decimals": 2 }));
     for entry in [
         opening,
         json!({ "kind": "opening_cash", "date": "2027-01-01", "amount": "2345.60",

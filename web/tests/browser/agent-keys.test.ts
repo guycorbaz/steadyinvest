@@ -17,7 +17,8 @@ import {
 	failOnErrors,
 	openAdministration,
 	PASSWORD,
-	signIn
+	signIn,
+	speak
 } from './page';
 
 test.describe.configure({ mode: 'serial' });
@@ -198,7 +199,7 @@ test('E07-REQ-06, 07, 17, 18 — the agent is served, then refused, and each req
 	const web = await agent.get('/app/studies', { headers: { authorization: `Bearer ${value}` } });
 	expect((await web.json()).code).toBe('not_signed_in');
 
-	await anna.getByLabel('Langue').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto('/agent-keys');
 	const line = key('Claude laptop');
 	await expect(line).toContainText(new RegExp(`Last use ${MOMENT}`));
@@ -237,7 +238,7 @@ test('the page reads in both languages at 1280 px and on a phone', async () => {
 		['en', 'Agent keys', 'Up to 50 latest requests'],
 		['fr', 'Clés des agents', "Jusqu'à 50 dernières demandes"]
 	] as const) {
-		await anna.locator('header select').selectOption(language);
+		await speak(anna, language);
 		await anna.goto('/agent-keys');
 		await expect(anna.getByRole('heading', { level: 1 })).toHaveText(title);
 		// The list arrives after the heading: wait for it, as all() does not.
@@ -333,7 +334,7 @@ test('E07-REQ-10 — an active key says that its member is closed or has a tempo
 	const listed = await (await anna.request.get('/app/members')).json();
 	const irma = listed.members.find((m: { name: string }) => m.name === 'Irma').id;
 	const made = await (await post('agent-keys', { name: 'Key of Irma', member: irma })).json();
-	await anna.locator('header select').selectOption('fr');
+	await speak(anna, 'fr');
 	await anna.goto('/agent-keys');
 	const line = key('Key of Irma');
 	await expect(line).toContainText('Ce membre a un mot de passe provisoire');

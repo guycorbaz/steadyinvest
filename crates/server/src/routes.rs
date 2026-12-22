@@ -796,6 +796,9 @@ struct SentEntry {
     kind: String,
     date: String,
     bank_account: Option<Uuid>,
+    /// Absent for an opening holding, which moves no cash; a missing amount elsewhere is refused
+    /// as an amount, not as a body.
+    #[serde(default)]
     amount: String,
     to_bank_account: Option<Uuid>,
     to_amount: Option<String>,
