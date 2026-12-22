@@ -4,10 +4,13 @@ import { expect, test } from 'vitest';
 import type { Holding } from '../../src/lib/commands.ts';
 import {
 	DEFAULT_HOLDING_SORT,
+	closeTypedText,
 	nextHoldingSort,
 	readHoldingSort,
-	sortedHoldings
+	sortedHoldings,
+	zonePriceText
 } from '../../src/lib/holdings.ts';
+import { t, useLanguage } from '../../src/lib/text.svelte';
 
 function holding(symbol: string, values: Partial<Holding> = {}): Holding {
 	return {
@@ -75,4 +78,28 @@ test('the zones sort along the forecast range; a sort read back from the session
 	expect(readHoldingSort(JSON.stringify(byZone))).toEqual(byZone);
 	expect(readHoldingSort('{"column":"nothing","direction":"ascending"}')).toEqual(DEFAULT_HOLDING_SORT);
 	expect(readHoldingSort(null)).toEqual(DEFAULT_HOLDING_SORT);
+});
+
+test('a typed price names its author, or says « typed by hand » when the author is unknown', () => {
+	useLanguage('fr');
+	expect(closeTypedText('Bob')).toBe('saisi par Bob, pas encore de clôture du fournisseur');
+	expect(closeTypedText('')).toBe('saisi à la main, pas encore de clôture du fournisseur');
+	const at = (typed_by: string | null) => zonePriceText(holding('A.SW', { zone_price: { session: '2027-03-14', typed_by } }));
+	expect(at('')).toBe('au cours saisi à la main le 14.03.2027');
+	expect(at('Bob')).toBe('au cours saisi par Bob le 14.03.2027');
+	expect(at(null)).toBe('à la clôture du 14.03.2027');
+	expect(zonePriceText(holding('A.SW'))).toBeNull();
+	useLanguage('en');
+	expect(closeTypedText('')).toBe('typed by hand, no close of the provider yet');
+});
+
+test('a holding left out by a split says it has no value, never that its value is provisional', () => {
+	for (const language of ['en', 'fr'] as const) {
+		useLanguage(language);
+		for (const key of ['portfolio-provisional-split-waiting', 'portfolio-provisional-split-not-applied']) {
+			expect(t(key)).not.toMatch(/provis/i);
+		}
+	}
+	useLanguage('en');
+	expect(t('portfolio-provisional-split-waiting')).toBe('A split waits for confirmation: no value and no weight until it is decided.');
 });

@@ -128,7 +128,8 @@ pub struct HeldClose {
     /// More than 7 calendar days before today (E04-REQ-50).
     pub stale: bool,
     /// A price that a member typed in a study, by its author's name, which stands in only while
-    /// the security has no close of the provider; `None` for a close.
+    /// the security has no close of the provider, empty when the author is no longer known (the
+    /// page then says « typed by hand »); `None` for a close.
     pub typed_by: Option<String>,
 }
 
