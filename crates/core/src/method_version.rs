@@ -4,7 +4,10 @@
 //! which EPS; see `docs/method/ssg-method-spec-v1.md` "Change control"). By the Foundational
 //! Invariant, a `method_version` change re-addresses (invalidates) every derived verdict.
 
-/// Semver-like identifier of the SSG method this build implements. `ssg-1.5.0`: the historical
+/// Semver-like identifier of the SSG method this build implements. `ssg-1.6.0`: the average yield
+/// is the average payout ÷ the judged average high P/E, the return on equity divides by the mean of
+/// the book values at the start and at the end of the year, and the trend band is 2 % of the average
+/// (owner decision 2026-12-22, Handbook p. 24-25 and 56-57, SSG Calculation Reference). `ssg-1.5.0`: the historical
 /// growth, the default projection and the start of every projection come from the least-squares line
 /// on logarithms (owner decisions 2026-12-16 and 17). `ssg-1.4.0`: zones of 25 / 50 /
 /// 25 % of the forecast range, no favourable criterion outside that range, and the highest yield for
@@ -13,7 +16,7 @@
 /// before (spec §9; owner decision, Guy 2026-10-03). `ssg-1.2.0`: the historical inputs are the
 /// company's fiscal years, their high/low the fiscal year's, their EPS the reported diluted one
 /// (spec §0).
-pub const METHOD_VERSION: &str = "ssg-1.5.0";
+pub const METHOD_VERSION: &str = "ssg-1.6.0";
 
 /// The method version that last changed what a historical input IS (spec §0 — the period a figure
 /// covers, which EPS). A provider figure fetched under an EARLIER version may differ from what a

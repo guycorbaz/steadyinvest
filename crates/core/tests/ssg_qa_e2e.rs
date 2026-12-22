@@ -203,30 +203,31 @@ fn eps_lags_sales_fires_when_eps_cagr_is_strictly_below_sales_cagr() {
     );
 }
 
-/// `roe_low` and `roe_trend_declining` fire together on an ROE marching 25 → 8:
-/// average (25+20+16+10+8)/5 = 15.8, latest 8 ⇒ Down (8 − 15.8 < −0.5 pp) and 8 < 10.
+/// `roe_low` and `roe_trend_declining` fire together on an ROE marching 20 → 8 (ssg-1.6.0: EPS ÷
+/// the mean of the book values of the year before and of the year): average (20+16+10+8)/4 = 13.5,
+/// latest 8 ⇒ Down (8 − 13.5 falls short by more than 2 % of 13.5) and 8 < 10.
 #[test]
 fn roe_low_and_roe_trend_declining_fire_on_a_collapsing_roe() {
-    // bvps = eps × 100 / target-ROE, targets picked so every quotient terminates.
+    // bvps(y) = 2 × eps(y) ÷ target-ROE − bvps(y − 1), targets picked so every quotient terminates.
     let financials = canonical(vec![
         full_year(
-            2021, "1000", "1.00", "20.00", "10.00", "0.30", "120", "4.00",
-        ), // ROE 25
+            2021, "1000", "1.00", "20.00", "10.00", "0.30", "120", "5.00",
+        ), // no year before
         full_year(
-            2022, "1100", "1.10", "22.00", "11.00", "0.33", "121", "5.50",
-        ), // ROE 20
+            2022, "1100", "1.10", "22.00", "11.00", "0.33", "121", "6.00",
+        ), // ROE 1.1 / 5.5 = 20
         full_year(
-            2023, "1210", "1.21", "24.20", "12.10", "0.363", "121", "7.5625",
-        ), // ROE 16
+            2023, "1210", "1.21", "24.20", "12.10", "0.363", "121", "9.125",
+        ), // ROE 1.21 / 7.5625 = 16
         full_year(
-            2024, "1331", "1.331", "26.62", "13.31", "0.3993", "119.79", "13.31",
-        ), // ROE 10
+            2024, "1331", "1.331", "26.62", "13.31", "0.3993", "119.79", "17.495",
+        ), // ROE 1.331 / 13.31 = 10
         full_year(
-            2025, "1464.1", "1.4641", "29.282", "14.641", "0.43923", "117.128", "18.30125",
-        ), // ROE 8
+            2025, "1464.1", "1.4641", "29.282", "14.641", "0.43923", "117.128", "19.1075",
+        ), // ROE 1.4641 / 18.30125 = 8
     ]);
     let out = compute(&financials, &tutorial_judgment(), &tutorial_observations());
-    assert_eq!(out.management.avg_roe_pct, Some(d("15.8")), "79 / 5");
+    assert_eq!(out.management.avg_roe_pct, Some(d("13.5")), "54 / 4");
     assert_eq!(out.management.latest_roe_pct, Some(d("8")));
     assert_eq!(out.management.roe_trend, Some(Trend::Down));
     assert_eq!(
@@ -384,7 +385,7 @@ fn absent_low_eps_is_never_derived_and_degrades_the_low_side_only() {
 
 // ── The Up trend (only Even and Down are asserted elsewhere) ──
 
-/// A PTP marching 8% → 12% trends Up (latest 12 vs average 10, beyond +0.5 pp) — and an
+/// A PTP marching 8% → 12% trends Up (latest 12 vs average 10, at least 2 % of the average above it) — and an
 /// improving margin raises NO flag (only the declining trend is in the catalog).
 #[test]
 fn a_rising_ptp_trends_up_and_raises_no_flag() {

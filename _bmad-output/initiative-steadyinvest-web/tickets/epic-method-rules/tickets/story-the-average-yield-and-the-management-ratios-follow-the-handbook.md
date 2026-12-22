@@ -44,7 +44,7 @@ projection is story 6.
 - **E01-REQ-17 — Average yield:** The engine shall compute the average yield of section 5 as the average payout of section 3 divided by the judged average high P/E, in percent; IF either is absent or the P/E is not above zero, THEN the average yield shall be unknown.
 - **E01-REQ-18 — Return on equity:** The engine shall compute each year's return on equity as the year's EPS divided by the mean of the book value per share at the end of the year before and at the end of the year, both on today's shares, in percent.
 - **E01-REQ-19 — No year before:** IF the book value per share of the year before is absent, or that mean is zero or below, THEN the engine shall leave the year's return on equity unknown, never fall back on the year-end figure, and average the five-year window over the years that have one, as it does today for any unknown year.
-- **E01-REQ-20 — Trend band:** The engine shall read the trend of the pre-tax margin and of the return on equity as up WHEN the latest year exceeds the five-year average by at least 2 % of that average, down WHEN it falls short of it by at least 2 % of that average, and even otherwise (the band is 2 % of the absolute value of the average; equal values are even).
+- **E01-REQ-20 — Trend band:** The engine shall read the trend of the pre-tax margin and of the return on equity as up WHEN the latest year exceeds the five-year average by at least 2 % of that average, down WHEN it falls short of it by at least 2 % of that average, and even otherwise (the band is 2 % of the absolute value of the average; equal values are even; both values are compared as shown, rounded to one decimal).
 - **E01-REQ-21 — Rules text:** The rules text for agents, the method specification, the help bubbles, the glossary and the user manual shall state these three rules with their source (Handbook page or Calculation Reference), and the rules text shall no longer mark them "steadyinvest's choice, differing from the Handbook".
 - **Local — Method version:** Each result shall state the method version `ssg-1.6.0`; the version history of the specification shall say what changed and why.
 - **Local — Appreciation-only fallback:** `ReturnOutputs::appreciation_only_potential` (issue #189) shall no longer test `avg_annual_eps`: it shows the annualised appreciation alone only when the total is withheld for a missing average payout, and stays unknown while the judged average high P/E is missing.
@@ -79,7 +79,11 @@ at the end of the year: before 2.10 ÷ 11.00 = **19.09 %**; after 2.10 ÷ 10.50 
 | ROE 20.0 % | 20.45 % | even (+0.45 pp) | up (+2.25 %) |
 | Margin 4.0 % | 3.6 % | even (−0.4 pp) | down (−10 %) |
 | ROE 40.0 % | 40.7 % | up (+0.7 pp) | even (+1.75 %) |
-| 10.0 % | 10.2 % / 10.19 % / 9.8 % | even / even / even | up (exactly +2 %) / even / down |
+| 10.0 % | 10.2 % / 10.19 % / 9.8 % | even / even / even | up (exactly +2 %) / up (shown 10.2) / down |
+
+Both sides are compared as shown, rounded to one decimal, so that the figures on the form give the
+trend it shows (second review of #363, 2026-12-22): 10.19 % reads 10.2 % and is up, 10.14 % reads
+10.1 % and is even.
 
 **The eleven reference cases** (`crates/core/tests/golden`, figures re-derived by hand from the
 fixtures, not from the engine):

@@ -99,10 +99,29 @@ pub fn high_pe_implausible() -> Decimal {
 pub fn roe_low_pct() -> Decimal {
     Decimal::new(10, 0)
 }
-/// Trend "even" band (percentage points): |recent − 5yr avg| ≤ this ⇒ trend is even (0.5).
-pub fn trend_even_band_pp() -> Decimal {
-    Decimal::new(5, 1)
+/// Trend "even" band, as a share of the five-year average (0.02 = 2 %): the latest year is up when it
+/// exceeds the average by at least this share of |average|, down when it falls short of it by at
+/// least as much, even otherwise (SSG Calculation Reference, rows « Pre-Tax Profit Margin Trend » and
+/// « %Earned on Equity Trend »; owner decision 2026-12-22, from `ssg-1.6.0`). Until `ssg-1.5.0`: even
+/// within ±0.5 percentage point.
+pub fn trend_band_share() -> Decimal {
+    Decimal::new(2, 2)
 }
+
+/// The trend of a ratio compares the latest year and the average as shown, rounded to one decimal
+/// (the display of a percent), so that the figures on the form give the trend it shows (from
+/// `ssg-1.6.0`, second review of #363).
+pub const TREND_ON_SHOWN_VALUES: &str = "percent_rounded_to_display_scale";
+
+/// The equity that divides the EPS in the return on equity: the mean of the book value per share at
+/// the end of the year before and at the end of the year (Calculation Reference, row « % Return on
+/// Equity »; from `ssg-1.6.0`, the year-end figure before).
+pub const ROE_EQUITY: &str = "mean_of_year_before_and_year_end";
+
+/// The average yield of section 5: the average payout of section 3 divided by the judged average
+/// high P/E (Handbook p. 56-57; Calculation Reference, row « Projected Yield (using Forecast High
+/// P/E) »; from `ssg-1.6.0`). Until `ssg-1.5.0`: average projected EPS × average payout ÷ price.
+pub const AVERAGE_YIELD: &str = "avg_payout_over_judged_high_pe";
 
 /// Verdict appreciation target (%): present price → forecast high should imply roughly doubling over
 /// the forecast horizon (≈ 15%/yr over 5 years). Spec §1 verdict.
@@ -269,7 +288,10 @@ pub fn method_fingerprint() -> String {
     p.push(format!("high_pe_aggressive={}", d(high_pe_aggressive())));
     p.push(format!("high_pe_implausible={}", d(high_pe_implausible())));
     p.push(format!("roe_low_pct={}", d(roe_low_pct())));
-    p.push(format!("trend_even_band_pp={}", d(trend_even_band_pp())));
+    p.push(format!("trend_band_share={}", d(trend_band_share())));
+    p.push(format!("roe_equity={ROE_EQUITY}"));
+    p.push(format!("average_yield={AVERAGE_YIELD}"));
+    p.push(format!("trend_on_shown_values={TREND_ON_SHOWN_VALUES}"));
     p.push(format!(
         "verdict_double_appreciation_pct={}",
         d(verdict_double_appreciation_pct())
@@ -309,7 +331,7 @@ mod tests {
     /// assertion prints the new value).
     #[test]
     fn method_fingerprint_is_pinned_to_version() {
-        const EXPECTED: &str = "a99aa0eb3e069ce736f131411ac95b79996af98fb4142bcaac9d0d54c741c62a";
+        const EXPECTED: &str = "5338b8b360fd3e419419b0d217e37f8867eff85b507b3e672e4afe0376a0bb3b";
         assert_eq!(
             method_fingerprint(),
             EXPECTED,

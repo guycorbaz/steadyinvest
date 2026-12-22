@@ -134,6 +134,14 @@ fn compare_management(
         opt_trend(m.roe_trend),
         deviations,
     );
+    if let Some(years) = expected.roe_avg_years {
+        compare_exact(
+            "management.roe_avg_years",
+            years.to_string(),
+            m.roe_avg_years.to_string(),
+            deviations,
+        );
+    }
     if let Some(rows) = &expected.per_year {
         if rows.len() != m.per_year.len() {
             deviations.push(GoldenDeviation {
@@ -390,18 +398,6 @@ fn compare_returns(
         "returns.present_yield_pct",
         expected.present_yield_pct,
         r.present_yield_pct,
-        deviations,
-    );
-    compare_numeric(
-        "returns.avg_annual_eps",
-        expected.avg_annual_eps,
-        r.avg_annual_eps,
-        deviations,
-    );
-    compare_numeric(
-        "returns.avg_annual_dividend",
-        expected.avg_annual_dividend,
-        r.avg_annual_dividend,
         deviations,
     );
     compare_numeric(

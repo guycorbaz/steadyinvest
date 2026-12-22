@@ -1,6 +1,6 @@
 # The rules of the NAIC method that steadyinvest applies
 
-Method version: ssg-1.5.0
+Method version: ssg-1.6.0
 
 steadyinvest calculates the Stock Selection Guide (SSG) of the NAIC method, as the SSG Handbook describes it. The page numbers below are those printed in the SSG Handbook. A few rules are the owner's additions, not the Handbook's; they say so. steadyinvest is an independent project, not affiliated with NAIC or BetterInvesting.
 
@@ -41,10 +41,9 @@ steadyinvest never decides for a member. Every judgment comes from a member; wha
 ## Section 2: management (Handbook p. 24-25)
 
 - Pre-tax margin = pre-tax profit / sales x 100.
-- Return on equity = earnings per share / book value per share x 100.
-- Equity of the return on equity: the book value per share at the end of the same year, as on the paper form. steadyinvest's choice, differing from the Handbook: the current NAIC calculation reference uses the average of the equity at the start and at the end of the year. The answers show the year-end figure (`return_on_equity_pct`).
-- Each is averaged over the last 5 complete years.
-- Trend of a ratio: it compares the latest year with that average: even within 0.5 percentage points, otherwise up or down. steadyinvest's choice, differing from the Handbook: the Handbook reads the trend from the yearly figures by eye. The answers show `up`, `even` or `down`.
+- Return on equity = earnings per share / book value per share x 100 (p. 25), the book value per share being the mean of the book values per share at the end of the year before and at the end of the year, both on the shares of today, as in the current NAIC SSG Calculation Reference (net income / the average of the equity at the start and at the end of the year). steadyinvest applies it to the figures per share that a study holds; it equals the Reference's when the number of shares does not change during the year. A year without a year before (the oldest year of a study), or whose year before has no book value per share, or with a book value of zero or less at either end, has no return on equity: steadyinvest never falls back on the year-end figure (`return_on_equity_pct` is null).
+- Each is averaged over the last 5 complete years, over the years that have the ratio.
+- Trend of a ratio: the latest year compared with that average (p. 24-25). Up when the latest year exceeds the average by at least 2 % of the average, down when it falls short of it by at least 2 % of the average (of its absolute value), even when it is less than 2 % away, as in the current NAIC SSG Calculation Reference (the band is 2 % of the average, not 2 percentage points). Both are compared as shown, rounded to one decimal. The answers show `up`, `even` or `down`.
 
 ## Section 3: price-earnings history (Handbook p. 41-46)
 
@@ -71,9 +70,7 @@ steadyinvest never decides for a member. Every judgment comes from a member; wha
 ## Section 5: five-year potential (Handbook p. 56-58)
 
 - Present yield = present full-year dividend / price x 100 (p. 56).
-- Average earnings per share = the mean of the projected earnings of the five years to come.
-- Average dividend = average earnings per share x average payout.
-- Average yield = average dividend / price x 100. steadyinvest's choice, differing from the Handbook: the Handbook and the current NAIC tools take the average payout / the judged average high P/E, which gives a lower yield (on the Handbook's own example, 1.0 % where steadyinvest's way gives 1.5 %). The answers show steadyinvest's way (`average_yield_pct`, and the total return built on it).
+- Average yield = average payout of section 3 / judged average high P/E, in percent (p. 56-57; the current NAIC SSG Calculation Reference, "Projected Yield (using Forecast High P/E)"). On the Handbook's example: 28.9 / 27.9 = 1.0 %. It is unknown when either is missing or when the P/E is not above zero. The answers show both figures (`average_payout_pct`, `judged_average_high_pe`) beside `average_yield_pct`.
 - Projected total return a year = annualised price appreciation from the price to the forecast high over five years + average yield, with the gross dividend (p. 57-58). It is unknown when either part is unknown.
 - steadyinvest does not show the second, prudent return that the current NAIC tools calculate on the average P/E.
 

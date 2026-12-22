@@ -409,7 +409,7 @@ proptest! {
         // significant digits and every §5 product stays inside Decimal's 28 (see module doc).
         eps_growth_pct in 0i64..=50,
         // Terminating payout: dividend = eps × p with a 2-decimal p makes every payout %
-        // exact, keeping avg_annual_dividend's product chain inside 28 digits too.
+        // exact, keeping the average yield's chain inside 28 digits too.
         payout_fraction in prop::sample::select(vec![
             Decimal::ZERO,
             Decimal::new(10, 2),
@@ -522,8 +522,5 @@ proptest! {
             (None, None) => {}
             (s, b) => prop_assert!(false, "zones presence diverged under scaling: {s:?} vs {b:?}"),
         }
-        prop_assert!(close(scaled.returns.avg_annual_eps, times_k(base.returns.avg_annual_eps)),
-            "projected EPS mean is monetary, up to the precision of ln and exp (k = {})", k);
-        prop_assert!(close(scaled.returns.avg_annual_dividend, times_k(base.returns.avg_annual_dividend)));
     }
 }

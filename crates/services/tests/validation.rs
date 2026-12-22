@@ -1008,6 +1008,65 @@ async fn the_list_reads_the_validation_at_the_latest_price() {
     here.db.remove().await;
 }
 
+/// Story 5 of the method epic (E01-REQ-17, owner decision 2026-12-22) — a study validated under
+/// ssg-1.5.0, read after the change: the validation keeps its own figures, the draft and the list
+/// show the new yield and return, the band names the method, and the study stays validated.
+#[tokio::test]
+async fn a_validation_under_the_former_method_keeps_its_figures() {
+    let here = here().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let mut editing = complete(&here, &bob, "FORMER.SW", false).await;
+    for (year, value) in YEARS.iter().zip(["1", "1.1", "1.2", "1.3", "1.4"]) {
+        editing
+            .enter(Entry::Figure {
+                figure: "dividend_per_share".to_string(),
+                year: *year,
+                value: Some(value.to_string()),
+            })
+            .await;
+    }
+    editing.enter(price("100")).await;
+    editing.enter(rationale("Steady brand.")).await;
+    editing.validate().await.unwrap();
+    // As a validation of ssg-1.5.0 recorded it: its method, and the total return of its formula.
+    here.db
+        .run_as_owner(
+            r#"UPDATE study_validations SET verdict = verdict
+               || '{"method_version": "ssg-1.5.0", "total_return_pct": "9.123456"}'::jsonb"#,
+        )
+        .await;
+
+    let view = here.services.study(&bob, editing.id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Validated);
+    let kept = &view.validation.as_ref().unwrap().verdict;
+    assert_eq!(kept.method_version, "ssg-1.5.0");
+    assert_eq!(kept.total_return_pct.unwrap().to_string(), "9.123456");
+    let engine = view.outputs.as_ref().unwrap();
+    let r = &engine.returns;
+    assert_eq!(
+        r.avg_yield_pct,
+        Some(r.yield_payout_pct.unwrap() / r.yield_high_pe.unwrap()),
+        "average payout ÷ judged average high P/E"
+    );
+    assert_eq!(r.yield_high_pe, Some(dec("20")));
+    let json = study_json(&view);
+    assert!(
+        json["validation"]["differences"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("method")),
+        "{}",
+        json["validation"]
+    );
+    assert_eq!(json["state"], "validated");
+    // The list and the draft read the validation with the present engine.
+    let at = listed(&here, &bob, editing.id).await.at_price.unwrap();
+    assert!(at.total_return.is_some());
+    assert_eq!(at.total_return, r.projected_total_annualized_return_pct);
+    assert_ne!(at.total_return, Some(dec("9.123456")));
+    here.db.remove().await;
+}
+
 /// Story 3.13 (review of #342) — a study that cannot be calculated leaves its own cells empty: the
 /// rest of the list is read as before.
 #[tokio::test]

@@ -2519,11 +2519,15 @@
 							<dt>{t('study-s5-present-yield')}</dt>
 							<dd>{pct(f.s5.present_yield)}</dd>
 							<dt>{t('study-s5-average-yield')}</dt>
-							<dd>{pct(f.s5.avg_yield)}</dd>
-							<dt>{t('study-s5-average-eps')}</dt>
-							<dd>{n(f.s5.avg_eps)}</dd>
-							<dt>{t('study-s5-average-dividend')}</dt>
-							<dd>{n(f.s5.avg_dividend)}</dd>
+							<!-- E01-REQ-17 — average payout ÷ judged average high P/E, with both figures. -->
+							<dd>
+								{pct(f.s5.avg_yield)} · <Terms
+									text={t('study-s5-yield-basis', {
+										payout: pct(f.s5.yield_payout),
+										pe: n(f.s5.yield_high_pe)
+									})}
+								/>
+							</dd>
 							<dt>{t('study-s5-appreciation')}</dt>
 							<dd>{pct(f.s5.appreciation)}</dd>
 							<dt>{t('study-s5-annual-appreciation')}</dt>

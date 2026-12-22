@@ -59,14 +59,7 @@ pub fn compute(
     let valuation = valuation::compute(financials, observations, &mut findings);
     let risk_reward =
         risk_reward::compute(&growth, &valuation, judgment, observations, &mut findings);
-    let returns = return_proj::compute(
-        financials,
-        &growth,
-        &valuation,
-        &risk_reward,
-        judgment,
-        observations,
-    );
+    let returns = return_proj::compute(&valuation, &risk_reward, judgment, observations);
     let quality_flags = quality_flags(&growth, &management, &valuation, &risk_reward, judgment);
     let verdict_facts = verdict_facts(&valuation, &risk_reward, &returns);
     SsgOutputs {

@@ -3395,15 +3395,26 @@ pub(crate) mod tests {
         let five = en("pdf-average-five");
         let first = winansi(five.split(' ').next().unwrap());
         let heads = |bytes: &[u8]| shown_text(bytes).contains(&first);
-        let bytes = render(&demo_study(), &demo_facts(), NumberStyle::Comma);
+        // Six years: the oldest gives the return on equity of the next its year before (ssg-1.6.0),
+        // so both averages hold five years.
+        let mut six = demo_study();
+        six.years.insert(0, year(2020, "5"));
+        let bytes = render(&six, &demo_facts(), NumberStyle::Comma);
         assert!(heads(&bytes));
+        // Five years: the oldest has no year before, so the return on equity averages four.
+        let bytes = render(&demo_study(), &demo_facts(), NumberStyle::Comma);
+        assert!(!heads(&bytes), "never a 5-year average over four years");
+        assert!(contains(
+            &bytes,
+            &en_with("pdf-average-fewer", &[("a", "5 years"), ("b", "4 years")])
+        ));
         let mut s = demo_study();
         s.years.truncate(3);
         let bytes = render(&s, &demo_facts(), NumberStyle::Comma);
         assert!(!heads(&bytes), "never a 5-year average over three years");
         assert!(contains(
             &bytes,
-            &en_with("pdf-average-fewer", &[("a", "3 years"), ("b", "3 years")])
+            &en_with("pdf-average-fewer", &[("a", "3 years"), ("b", "2 years")])
         ));
     }
 

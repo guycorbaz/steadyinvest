@@ -610,12 +610,14 @@ pub struct Section2 {
     average_pre_tax_margin_pct: Option<String>,
     /// How many of the last 5 complete years the average holds.
     pre_tax_margin_years: usize,
-    /// The latest year against the average. One of: `up`, `even`, `down`.
+    /// The latest year against the average, both as shown at one decimal: up or down from 2 % of the average, even when less than 2 % away. One of: `up`, `even`,
+    /// `down`.
     pre_tax_margin_trend: Option<&'static str>,
     average_return_on_equity_pct: Option<String>,
     /// How many of the last 5 complete years the average holds.
     return_on_equity_years: usize,
-    /// The latest year against the average. One of: `up`, `even`, `down`.
+    /// The latest year against the average, both as shown at one decimal: up or down from 2 % of the average, even when less than 2 % away. One of: `up`, `even`,
+    /// `down`.
     return_on_equity_trend: Option<&'static str>,
 }
 
@@ -625,7 +627,8 @@ pub struct ManagementYear {
     fiscal_year: i32,
     /// Pre-tax profit in percent of the sales.
     pre_tax_margin_pct: Option<String>,
-    /// Earnings per share in percent of the book value per share.
+    /// Earnings per share in percent of the mean of the book values per share at the end of the
+    /// year before and at the end of the year; null without the year before.
     return_on_equity_pct: Option<String>,
 }
 
@@ -696,11 +699,11 @@ pub struct ForecastLowCandidates {
 pub struct Section5 {
     /// Present full-year dividend in percent of the price.
     present_yield_pct: Option<String>,
-    /// Mean of the projected earnings per share of the 5 years.
-    average_eps: Option<String>,
-    /// Average earnings x average payout.
-    average_dividend: Option<String>,
-    /// Average dividend in percent of the price.
+    /// The average payout of section 3, in percent, that the average yield divides.
+    average_payout_pct: Option<String>,
+    /// The judged average high P/E that divides it.
+    judged_average_high_pe: Option<String>,
+    /// Average payout / judged average high P/E (Handbook p. 56-57), in percent.
     average_yield_pct: Option<String>,
     projected_appreciation_pct: Option<String>,
     annualised_appreciation_pct: Option<String>,
@@ -1239,8 +1242,8 @@ fn sections(view: &StudyView) -> Option<Sections> {
         },
         section_5_five_year_potential: Section5 {
             present_yield_pct: rounded(ret.present_yield_pct, Percent),
-            average_eps: rounded(ret.avg_annual_eps, PerShare),
-            average_dividend: rounded(ret.avg_annual_dividend, PerShare),
+            average_payout_pct: rounded(ret.yield_payout_pct, Percent),
+            judged_average_high_pe: rounded(ret.yield_high_pe, PeRatio),
             average_yield_pct: rounded(ret.avg_yield_pct, Percent),
             projected_appreciation_pct: rounded(ret.projected_appreciation_pct, Percent),
             annualised_appreciation_pct: rounded(

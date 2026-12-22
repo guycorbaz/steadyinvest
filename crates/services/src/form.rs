@@ -717,9 +717,10 @@ fn figures(view: &StudyView) -> Value {
         },
         "s5": {
             "present_yield": opt(ret.present_yield_pct, Percent),
+            // E01-REQ-17 — average payout ÷ judged average high P/E, with both figures.
             "avg_yield": opt(ret.avg_yield_pct, Percent),
-            "avg_eps": opt(ret.avg_annual_eps, PerShare),
-            "avg_dividend": opt(ret.avg_annual_dividend, PerShare),
+            "yield_payout": opt(ret.yield_payout_pct, Percent),
+            "yield_high_pe": opt(ret.yield_high_pe, PeRatio),
             "appreciation": opt(ret.projected_appreciation_pct, Percent),
             "annual_appreciation": opt(ret.projected_annualized_appreciation_pct, Percent),
             "total_return": opt(ret.projected_total_annualized_return_pct, Percent),

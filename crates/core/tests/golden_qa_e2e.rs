@@ -84,7 +84,7 @@ fn check_all_over_the_real_bundle_reports_in_input_order_and_isolates_failures()
     // Mixed bundle: a stale-method study appended at the end fails alone.
     let stale = tampered(
         G01,
-        "\"method_version\": \"ssg-1.5.0\"",
+        "\"method_version\": \"ssg-1.6.0\"",
         "\"method_version\": \"ssg-0.9.9\"",
     );
     studies.push(serde_json::from_str(&stale).expect("stale variant parses"));
@@ -293,8 +293,8 @@ fn omitted_optional_blocks_are_not_asserted() {
 fn present_per_year_tables_are_asserted_by_row_and_by_count() {
     let json = tampered(
         G01,
-        "{ \"year\": 2023, \"ptp_pct\": \"10\", \"roe_pct\": \"20\" }",
-        "{ \"year\": 2023, \"ptp_pct\": \"10.2\", \"roe_pct\": \"20\" }",
+        "{ \"year\": 2023, \"ptp_pct\": \"10\", \"roe_pct\": \"20.9523809524\" }",
+        "{ \"year\": 2023, \"ptp_pct\": \"10.2\", \"roe_pct\": \"20.9523809524\" }",
     );
     let report = check_str(&json);
     assert!(!report.passed);
