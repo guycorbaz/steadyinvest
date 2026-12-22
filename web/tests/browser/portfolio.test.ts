@@ -135,7 +135,7 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	await anna.getByRole('button', { name: 'Record', exact: true }).click();
 	expect(declined.asked).toBe('Create the bank account UBS CHF in CHF? Its currency cannot be changed later.');
 	await expect(anna.locator('[data-form="account"]')).toBeVisible();
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(anna.locator('[data-no-account]')).toBeVisible();
 	// A typo of a currency is no ISO 4217 code: refused, since it could never be changed.
 	await anna.getByRole('button', { name: 'New bank account' }).click();
@@ -146,7 +146,7 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	await expect(anna.locator('[data-refusal]')).toHaveText(
 		'Type the ISO 4217 code of a currency in use, as three capital letters, such as CHF, EUR or USD.'
 	);
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 	const created = await record('New bank account', async () => {
 		await anna.getByLabel('Name of the bank account').fill('UBS CHF');
 		await expect(anna.getByLabel('Currency', { exact: true })).toHaveValue('CHF');
@@ -160,7 +160,7 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 	answer();
 	await anna.getByRole('button', { name: 'Record', exact: true }).click();
 	await expect(anna.locator('[data-refusal]')).toHaveText('Another bank account already has this name.');
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(anna.locator('[data-account]')).toHaveCount(1);
 
 	// One bank account: the form names it and asks for none. Several members are open: it asks
@@ -374,7 +374,7 @@ test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the 
 	await expect(anna.locator('[data-refusal]')).toHaveText(
 		/^The bank account would have fewer than zero shares on \d\d\.\d\d\.\d{4}: it had 0 that day\.$/
 	);
-	await anna.getByRole('button', { name: 'Close' }).click();
+	await anna.getByRole('button', { name: 'Close', exact: true }).click();
 
 	// E05-REQ-36 — dated before any stored rate of JPY: the rate is asked and kept as typed.
 	await anna.locator('header select').selectOption('fr');
@@ -547,5 +547,5 @@ test('the page reads in both languages at 1280 px and on a phone', async () => {
 	await anna.getByRole('button', { name: 'Virement', exact: true }).click();
 	await expect(anna.getByLabel('Compte bancaire de départ')).toBeVisible();
 	await expectSoundPage(anna);
-	await anna.getByRole('button', { name: 'Fermer' }).click();
+	await anna.getByRole('button', { name: 'Fermer', exact: true }).click();
 });
