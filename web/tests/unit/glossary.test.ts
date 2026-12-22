@@ -225,7 +225,9 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 		'help-portfolio-average',
 		'help-portfolio-cost-chf',
 		'help-portfolio-settled',
-		'help-portfolio-rate'
+		'help-portfolio-rate',
+		// Epic 5, story 3 — opening balances.
+		'help-portfolio-opening'
 	]);
 	expect(named.filter((id) => !pages.includes(`key="${id}"`))).toEqual([]);
 	// Story 3.13 — the helps of the columns of the studies list, each named in its column.

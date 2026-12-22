@@ -1399,3 +1399,24 @@ glossary-settled-amount = Settled amount
 glossary-settled-amount-text = The amount a bank takes or pays when shares are bought or sold, fees included, in the bank account's currency.
 glossary-typed-rate = Typed rate
 glossary-typed-rate-text = A rate to CHF that a member typed for an entry older than the stored rates. It is kept with the entry and marked as typed.
+# Opening balances (epic 5, story 3): the holdings and the cash that a group already has when it
+# starts, typed once, without inventing a deposit or a trade.
+portfolio-new-opening-holding = Opening holding
+portfolio-new-opening-cash = Opening cash
+portfolio-kind-opening-holding = Opening holding
+portfolio-kind-opening-cash = Opening cash
+portfolio-opening-mark = opening balance
+portfolio-opening-hint = An opening balance records what the group already had when it started using the portfolio: a holding with what it cost, or the cash of a bank account, one entry for each member who paid it in, without a deposit.
+portfolio-opening-cost = Total cost in { $currency }
+portfolio-opening-cost-quote = Total cost in the quote currency
+portfolio-opening-cost-chf = Total cost in CHF
+portfolio-opening-cost-hint = What all these shares cost, fees included, as the group's records give it.
+portfolio-opening-cost-chf-hint = What these shares cost in Swiss francs, at the rates of their purchases, as the group's records give it. It is kept as typed: no rate changes it.
+portfolio-opening-costs = Cost { $cost }, in CHF { $chf }
+portfolio-opening-line = { $quantity } { $symbol }, no cash moved
+portfolio-opening-cash-contributor = One entry for each member who paid in part of this cash.
+error-invalid-cost = Type a total cost above zero, with at most { $decimals } decimals.
+error-opening-costs-differ = The security is quoted in CHF: its total cost in CHF is its cost in the quote currency.
+help-portfolio-opening = What the group already held when it started using the portfolio: a holding with its quantity and its total cost in the quote currency and in CHF, or the cash of a bank account with the member who paid it in. It adds its shares or its cash from its date on, and can be corrected or cancelled like any entry.
+glossary-opening-balance = Opening balance
+glossary-opening-balance-text = A holding or an amount of cash that the group already had when it started using the portfolio, typed once with its date. A holding keeps the total cost typed in the quote currency and in CHF; cash names the member who paid it in, one entry for each.

@@ -5,7 +5,7 @@
 // values; the key is revoked at the end, and no proposal stays open.
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { expectSoundPage, failOnErrors, PASSWORD, signIn } from './page';
+import { expectSoundPage, failOnErrors, PASSWORD, signIn, speak } from './page';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -151,7 +151,7 @@ test('E07-REQ-65, 66, 70 — a proposal stands under its judgment, its text as p
 		{ input: 'field' }
 	]);
 
-	await anna.locator('header select').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto(`/studies/${study}`);
 	const high = mark(anna, 'judged_avg_high_pe');
 	await expect(high.locator('summary')).toHaveText(`Agent's proposal: 12 (key ${KEY})`);
@@ -193,7 +193,7 @@ test('E07-REQ-65, 66, 70 — a proposal stands under its judgment, its text as p
 });
 
 test('E07-REQ-72, 73 — the member who holds the edit hand accepts: their entry, proposed by the agent', async () => {
-	await anna.locator('header select').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto(`/studies/${study}`);
 	await anna.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(anna.getByRole('button', { name: 'Finish editing' })).toBeVisible();
@@ -220,7 +220,7 @@ test('E07-REQ-72, 73 — the member who holds the edit hand accepts: their entry
 });
 
 test('E07-REQ-69, 75 — the Proposals page shows the study and the values; a member rejects there', async () => {
-	await anna.locator('header select').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto('/proposals');
 	const card = anna.locator('[data-judgment-proposal="judged_avg_low_pe"]').first();
 	await expect(card.locator('h2')).toHaveText(`${SYMBOL} · Average low P/E`);
@@ -310,7 +310,7 @@ test('E07-REQ-72 — a value changed since the proposal is shown beside it, in F
 
 test('after a decision, a field that the screen hides leaves the focus to the sentence', async () => {
 	expect((await propose('judged_avg_low_pe', '9')).status).toBe(200);
-	await anna.locator('header select').selectOption('en');
+	await speak(anna, 'en');
 	await anna.goto(`/studies/${study}`);
 	await anna.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(anna.getByRole('button', { name: 'Finish editing' })).toBeVisible();

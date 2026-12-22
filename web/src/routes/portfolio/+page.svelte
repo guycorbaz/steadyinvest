@@ -7,7 +7,10 @@
      is hidden. Story 2 adds buys and sells and the holdings, with their average cost in the quote
      currency and their cost in CHF at the rate of each purchase; the trade form asks the server
      for the settled amount it proposes, the rate the settled amount implies and the rate to CHF
-     (AD-10), and a held security's waiting split is decided here as on the watchlist. -->
+     (AD-10), and a held security's waiting split is decided here as on the watchlist. Story 3 adds
+     the opening balances of a group that starts with holdings and cash: an opening holding with
+     its total cost in the quote currency and in CHF, which moves no cash, and opening cash, one
+     entry per contributor; the entries list marks both "opening balance". -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import Button from '#lib/Button.svelte';
@@ -52,16 +55,29 @@
 	let price = $state('');
 	let fees = $state('');
 	let rateTyped = $state('');
+	// The fields of an opening holding (story 3).
+	let cost = $state('');
+	let costChf = $state('');
 	/** The member changed the settled amount: the proposal no longer replaces it (E05-REQ-30). */
 	let settledTouched = $state(false);
 	/** What the server says of the trade being typed. */
 	let preview = $state<server.TradePreview | null>(null);
+	/** The quote currency of the security last named, as the server last told it: a failed
+	 * preview leaves it as it was, so the form keeps its fields. */
+	let quoted = $state<{ security: string; currency: string } | null>(null);
 
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	/** The entries that move one bank account's cash. */
 	const SIMPLE: server.CashKind[] = ['deposit', 'withdrawal'];
 	const TRADES: server.TradeKind[] = ['buy', 'sell'];
 	const isTrade = (k: string | null | undefined): k is server.TradeKind => k === 'buy' || k === 'sell';
+	/** The entries that name a security: a buy, a sell, an opening holding. */
+	const namesSecurity = (k: string | null | undefined) => isTrade(k) || k === 'opening_holding';
+	/** The opening balances (story 3). */
+	const OPENINGS = ['opening_holding', 'opening_cash'] as const;
+	const isOpening = (k: string) => k === 'opening_holding' || k === 'opening_cash';
+	/** The key of a kind in the texts: `opening_cash` is `opening-cash`. */
+	const kindKey = (k: string) => k.replaceAll('_', '-');
 	/** The currencies offered as the currency of a new bank account; the server takes any active
 	 * ISO 4217 code (E05-REQ-04). */
 	const COMMON_CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP', 'JPY', 'CAD', 'AUD', 'SEK', 'NOK', 'DKK', 'HKD', 'SGD'];
@@ -102,18 +118,21 @@
 		reason = '';
 		const first = found?.accounts[0]?.id ?? '';
 		preview = null;
+		quoted = null;
 		const trade = next.mode === 'correct' ? next.entry.money.trade : null;
 		security = trade?.security.symbol ?? '';
 		quantity = trade?.quantity ?? '';
 		price = trade?.price ?? '';
 		fees = trade?.fees ?? '';
 		rateTyped = trade?.rate?.typed ? trade.rate.rate : '';
+		cost = trade?.cost ?? '';
+		costChf = trade?.cost_chf ?? '';
 		settledTouched = next.mode === 'correct';
 		if (next.mode === 'correct') {
 			const m = next.entry.money;
 			date = m.date;
 			account = m.account.id;
-			sum = m.amount;
+			sum = m.amount ?? '';
 			toAccount = m.to_account?.id ?? '';
 			toSum = m.to_amount ?? '';
 			member = m.member?.id ?? '';
@@ -135,10 +154,29 @@
 	/** The amount as the server reads it; as typed when it is no number, which the server refuses. */
 	const exact = (text: string) => typedNumber(text, numberFormat() === 'comma') ?? text.trim();
 
+	/** The quote currency of the security typed, when the server has told it. */
+	const quoteCurrency = $derived(
+		quoted?.security === security.trim().toUpperCase() ? quoted.currency : null
+	);
+	/** An opening holding quoted in CHF has one cost: the form asks it once. */
+	const oneCost = $derived(kind === 'opening_holding' && quoteCurrency === 'CHF');
+
 	function entryOfForm(k: server.EntryKind): server.SentEntry {
 		const entry: server.SentEntry = { kind: k, date, amount: exact(sum) };
 		const several = (found?.accounts.length ?? 0) > 1;
-		if (isTrade(k)) {
+		if (k === 'opening_holding') {
+			// No cash moves: no amount, fees or rate (E05-REQ-42).
+			entry.amount = '';
+			if (several || open?.mode === 'correct') entry.bank_account = account;
+			entry.security = security.trim().toUpperCase();
+			entry.quantity = exact(quantity);
+			entry.cost = exact(cost);
+			// Quoted in CHF, the cost is sent once: the server, which reads the quote currency
+			// itself, takes it as the cost in CHF. Otherwise the cost in CHF goes too. Should the
+			// form be wrong about the currency, the server refuses: a missing cost in CHF for a
+			// security quoted elsewhere, two different costs for one quoted in CHF.
+			if (!untrack(() => oneCost)) entry.cost_chf = exact(costChf);
+		} else if (isTrade(k)) {
 			if (several || open?.mode === 'correct') entry.bank_account = account;
 			entry.security = security.trim().toUpperCase();
 			entry.quantity = exact(quantity);
@@ -164,19 +202,25 @@
 	// latest question is shown, so a late answer never overwrites a newer one.
 	let asked = 0;
 	$effect(() => {
-		if (!open || !isTrade(kind)) return;
+		if (!open || !namesSecurity(kind)) return;
 		const sent = entryOfForm(kind);
 		if (open.mode === 'correct') sent.corrects = open.entry.id;
 		const question = ++asked;
 		const timer = setTimeout(async () => {
 			let seen: server.TradePreview | null = null;
+			let answered = false;
 			try {
 				seen = await server.previewTrade(sent);
+				answered = true;
 			} catch {
 				seen = null;
 			}
 			if (question !== asked) return;
 			preview = seen;
+			if (answered)
+				quoted = seen?.quote_currency
+					? { security: sent.security ?? '', currency: seen.quote_currency }
+					: null;
 			if (seen?.proposed_amount && !untrack(() => settledTouched))
 				sum = amount(seen.proposed_amount);
 		}, 250);
@@ -258,7 +302,7 @@
 			? t(e.replacement ? 'portfolio-kind-reversal-correction' : 'portfolio-kind-reversal-cancel', {
 					number: e.reverses?.number ?? 0
 				})
-			: t(`portfolio-kind-${e.kind}`);
+			: t(`portfolio-kind-${kindKey(e.kind)}`);
 
 	/** What an entry moves, in words: a reversal says that it takes back what its entry moved, so
 	 * that its row is not read as a second movement. */
@@ -266,6 +310,13 @@
 		e.kind === 'reversal' ? t('portfolio-taken-back', { amount: amountText(e.money) }) : amountText(e.money);
 
 	function amountText(m: server.Money): string {
+		// An opening holding moves no cash: its typed costs stand in its amount's place.
+		if (m.kind === 'opening_holding' && m.trade?.cost && m.trade.cost_chf)
+			return t('portfolio-opening-costs', {
+				cost: money(m.trade.cost, m.trade.quote_currency),
+				chf: money(m.trade.cost_chf, 'CHF')
+			});
+		if (m.amount == null) return '—';
 		if (m.kind === 'transfer' && m.to_account && m.to_amount)
 			return t('portfolio-transfer-amounts', {
 				leaving: money(m.amount, m.account.currency),
@@ -279,6 +330,8 @@
 	function tradeText(m: server.Money): string[] {
 		const tr = m.trade;
 		if (!tr) return [];
+		if (tr.price == null || tr.fees == null)
+			return [t('portfolio-opening-line', { quantity: amount(tr.quantity), symbol: tr.security.symbol })];
 		const said = [
 			t('portfolio-trade-line', {
 				quantity: amount(tr.quantity),
@@ -351,7 +404,7 @@
 			case 'rename':
 				return t('portfolio-rename-title', { name: open.account.name });
 			case 'entry':
-				return t(`portfolio-new-${open.kind}`);
+				return t(`portfolio-new-${kindKey(open.kind)}`);
 			case 'correct':
 				return t('portfolio-correct-title', { number: open.entry.number });
 			case 'cancel':
@@ -626,6 +679,16 @@
 							class="px-3 py-1.5 text-sm"
 						/>
 					{/each}
+					{#each OPENINGS as k (k)}
+						<Button
+							label={t(`portfolio-new-${kindKey(k)}`)}
+							reason={k === 'opening_holding' && found.securities.length === 0
+								? t('portfolio-trade-needs-security')
+								: reason_()}
+							onclick={() => start({ mode: 'entry', key: server.commandKey(), kind: k })}
+							class="px-3 py-1.5 text-sm"
+						/>
+					{/each}
 				{/if}
 			</div>
 
@@ -676,6 +739,14 @@
 							})}
 						</p>
 					{:else if kind}
+						{#if isOpening(kind)}
+							<p class="text-sm text-muted" data-opening-hint>
+								<span class="inline-flex items-center gap-1"
+									>{t('portfolio-opening-mark')}<Help label={t('portfolio-opening-mark')} key="help-portfolio-opening" /></span
+								>
+								{t('portfolio-opening-hint')}
+							</p>
+						{/if}
 						<div class="space-y-1">
 							<label for="entry-date" class="block text-sm font-medium">{t('portfolio-date')}</label>
 							<input
@@ -712,7 +783,7 @@
 								{t('portfolio-only-account', { name: found.accounts[0]?.name ?? '' })}
 							</p>
 						{/if}
-						{#if isTrade(kind)}
+						{#if namesSecurity(kind)}
 							<datalist id="trade-securities">
 								{#each found.securities as sec (sec.symbol)}<option value={sec.symbol}>{sec.company ?? ''}</option>{/each}
 							</datalist>
@@ -752,6 +823,40 @@
 									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
 								/>
 							</div>
+							{#if kind === 'opening_holding'}
+							<div class="space-y-1">
+								<label for="opening-cost" class="block text-sm font-medium"
+									>{quoteCurrency
+										? t('portfolio-opening-cost', { currency: quoteCurrency })
+										: t('portfolio-opening-cost-quote')}</label
+								>
+								<input
+									id="opening-cost"
+									bind:value={cost}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									aria-describedby="opening-cost-hint"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+								<p id="opening-cost-hint" class="text-sm text-muted">{t('portfolio-opening-cost-hint')}</p>
+							</div>
+							{#if !oneCost}
+								<div class="space-y-1">
+									<label for="opening-cost-chf" class="block text-sm font-medium">{t('portfolio-opening-cost-chf')}</label>
+									<input
+										id="opening-cost-chf"
+										bind:value={costChf}
+										required
+										inputmode="decimal"
+										autocomplete="off"
+										aria-describedby="opening-cost-chf-hint"
+										class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+									/>
+									<p id="opening-cost-chf-hint" class="text-sm text-muted">{t('portfolio-opening-cost-chf-hint')}</p>
+								</div>
+							{/if}
+							{:else}
 							<div class="space-y-1">
 								<label for="trade-price" class="block text-sm font-medium"
 									>{t('portfolio-price', { currency: preview?.quote_currency ?? '' })}</label
@@ -848,6 +953,7 @@
 									<p id="trade-rate-hint" class="text-sm text-muted">{t('portfolio-rate-typed-hint')}</p>
 								</div>
 							{/if}
+							{/if}
 						{:else}
 							<div class="space-y-1">
 								<label for="entry-amount" class="block text-sm font-medium">
@@ -880,6 +986,9 @@
 								</div>
 							{/if}
 							{#if kind !== 'transfer'}
+								{#if kind === 'opening_cash'}
+									<p class="text-sm text-muted" data-opening-contributor>{t('portfolio-opening-cash-contributor')}</p>
+								{/if}
 								{#if found.only_member && open.mode !== 'correct'}
 									<p class="text-sm" data-only-member>
 										{t(kind === 'withdrawal' ? 'portfolio-paid-to' : 'portfolio-paid-by', {
@@ -954,7 +1063,10 @@
 			<ul class="mt-3 space-y-3 sm:hidden" aria-label={t('portfolio-entries-title')}>
 				{#each found.entries as e (e.id)}
 					<li class="rounded-lg border border-line bg-white px-4 py-3 text-sm" data-entry-card={e.number}>
-						<p class="font-medium">{t('portfolio-number', { number: e.number })} · {kindText(e)}</p>
+						<p class="font-medium">
+							{t('portfolio-number', { number: e.number })} · {kindText(e)}
+							{#if isOpening(e.kind)}<span class="text-muted" data-opening>({t('portfolio-opening-mark')})</span>{/if}
+						</p>
 						<p>{shortDay(e.money.date)} · {accountText(e.money)}</p>
 						<p>{entryAmountText(e)}</p>
 						{#each tradeText(e.money) as l, i (i)}<p class="text-muted">{l}</p>{/each}
@@ -990,7 +1102,14 @@
 						{#each found.entries as e (e.id)}
 							<tr class="border-b border-line align-top last:border-0" data-entry={e.number}>
 								<th scope="row" class="px-3 py-2 font-normal">{e.number}</th>
-								<td class="px-3 py-2" data-kind>{kindText(e)}</td>
+								<td class="px-3 py-2" data-kind>
+									{kindText(e)}
+									{#if isOpening(e.kind)}
+										<span class="mt-1 block w-fit rounded border border-line px-1 text-xs" data-opening
+											>{t('portfolio-opening-mark')}</span
+										>
+									{/if}
+								</td>
 								<td class="px-3 py-2 whitespace-nowrap">{shortDay(e.money.date)}</td>
 								<td class="px-3 py-2 wrap-anywhere">{accountText(e.money)}</td>
 								<td class="px-3 py-2 text-right whitespace-nowrap" data-amount

@@ -48,3 +48,12 @@ export function standInDay(daysBefore: number): string {
 	const day = new Date(Date.parse(`${reference}T00:00:00Z`) - daysBefore * 86_400_000);
 	return day.toISOString().slice(0, 10).split('-').reverse().join('.');
 }
+
+/** Choose the language of the top bar and wait until the page speaks it. The choice is saved
+ * with the account before the page changes language: a page opened sooner would still read in
+ * the language before. */
+export async function speak(page: Page, language: 'en' | 'fr') {
+	await page.locator('header select').selectOption(language);
+	const signOut = language === 'en' ? 'Sign out' : 'Se déconnecter';
+	await expect(page.getByRole('button', { name: signOut, exact: true })).toBeVisible();
+}

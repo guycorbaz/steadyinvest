@@ -187,6 +187,10 @@ impl From<Refusal> for Answer {
                 bad("invalid_fees").with(json!({ "decimals": decimals }))
             }
             Refusal::InvalidRate => bad("invalid_rate"),
+            Refusal::InvalidCost { decimals } => {
+                bad("invalid_cost").with(json!({ "decimals": decimals }))
+            }
+            Refusal::OpeningCostsDiffer => bad("opening_costs_differ"),
             Refusal::RateNeeded { currency, date } => {
                 bad("rate_needed").with(json!({ "currency": currency, "date": date }))
             }

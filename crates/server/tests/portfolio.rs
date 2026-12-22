@@ -305,5 +305,160 @@ async fn members_record_trades_over_http() {
         .await;
     assert_eq!(got.refusal(), (409, "quote_currency_changed"));
     assert_eq!(got.body["params"], json!({ "currency": "CHF" }));
+    // The francs are sold, then euros bought: cancelling the sale would leave both currencies
+    // held on the day of the euro buy, refused with the day and the currencies (E05-REQ-33).
+    let mut sell = settled.clone();
+    sell["kind"] = json!("sell");
+    sell["date"] = json!("2027-03-06");
+    sell["amount"] = json!("885.00");
+    let mut euro = settled.clone();
+    euro["date"] = json!("2027-03-06");
+    euro["amount"] = json!("900.00");
+    for entry in [sell, euro] {
+        let done = here
+            .send(
+                "POST",
+                "/app/portfolio/entries",
+                &origin,
+                &json!({ "key": key(), "entry": entry }),
+            )
+            .await;
+        assert_eq!(done.status, 200, "{}", done.body);
+    }
+    let page = here
+        .ask(
+            "GET",
+            "/app/portfolio",
+            &[("cookie", here.session.as_str())],
+        )
+        .await;
+    let sold = page.body["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["number"] == 2)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let got = here
+        .send(
+            "POST",
+            &format!("/app/portfolio/entries/{sold}/cancellation"),
+            &origin,
+            &json!({ "key": key(), "reason": "typing error" }),
+        )
+        .await;
+    assert_eq!(got.refusal(), (409, "quote_currencies_mixed"));
+    assert_eq!(
+        got.body["params"],
+        json!({ "on": "2027-03-06", "currencies": "CHF, EUR" })
+    );
+    here.db.remove().await;
+}
+
+/// E05-REQ-42, 43, 45 (story 3) — opening balances over HTTP: an opening holding moves no cash,
+/// opening cash names its contributor, and the refusals come as codes with their values.
+#[tokio::test]
+async fn members_record_opening_balances_over_http() {
+    let here = Here::new().await;
+    let origin = [("cookie", here.session.as_str()), ("origin", HOME)];
+    let request = StudyRequest {
+        ticker: "NESN.SW".to_string(),
+        empty: true,
+        currency: Some("CHF".to_string()),
+        company_name: Some("Example Foods SA".to_string()),
+    };
+    here.services
+        .create_study(&here.anna, &request)
+        .await
+        .unwrap();
+    let made = here
+        .send(
+            "POST",
+            "/app/portfolio/bank-accounts",
+            &origin,
+            &json!({ "key": key(), "name": "UBS CHF", "currency": "CHF" }),
+        )
+        .await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    // No amount: an opening holding moves no cash, and an API client may leave it out.
+    let opening = json!({ "kind": "opening_holding", "date": "2027-01-01",
+        "security": "NESN.SW", "quantity": "50", "cost": "4000", "cost_chf": "4000" });
+    for (change, code, params) in [
+        (
+            json!({ "quantity": "0" }),
+            (422, "invalid_quantity"),
+            json!({ "decimals": 6 }),
+        ),
+        (
+            json!({ "cost": "-1" }),
+            (422, "invalid_cost"),
+            json!({ "decimals": 2 }),
+        ),
+        (
+            json!({ "cost_chf": "3999" }),
+            (422, "opening_costs_differ"),
+            Value::Null,
+        ),
+    ] {
+        let mut entry = opening.clone();
+        for (k, v) in change.as_object().unwrap() {
+            entry[k] = v.clone();
+        }
+        let got = here
+            .send(
+                "POST",
+                "/app/portfolio/entries",
+                &origin,
+                &json!({ "key": key(), "entry": entry }),
+            )
+            .await;
+        assert_eq!(got.refusal(), code, "{change}");
+        if !params.is_null() {
+            assert_eq!(got.body["params"], params, "{change}");
+        }
+    }
+    let anna = here.anna.member().id;
+    // Opening cash without its amount is refused as an amount, not as a body.
+    let got = here
+        .send(
+            "POST",
+            "/app/portfolio/entries",
+            &origin,
+            &json!({ "key": key(), "entry": { "kind": "opening_cash",
+                "date": "2027-01-01", "member": anna } }),
+        )
+        .await;
+    assert_eq!(got.refusal(), (422, "invalid_amount"));
+    assert_eq!(got.body["params"], json!({ "decimals": 2 }));
+    for entry in [
+        opening,
+        json!({ "kind": "opening_cash", "date": "2027-01-01", "amount": "2345.60",
+            "member": anna }),
+    ] {
+        let done = here
+            .send(
+                "POST",
+                "/app/portfolio/entries",
+                &origin,
+                &json!({ "key": key(), "entry": entry }),
+            )
+            .await;
+        assert_eq!(done.status, 200, "{}", done.body);
+    }
+    let page = here
+        .ask(
+            "GET",
+            "/app/portfolio",
+            &[("cookie", here.session.as_str())],
+        )
+        .await;
+    assert_eq!(page.body["accounts"][0]["cash"], "2345.60");
+    assert_eq!(page.body["holdings"][0]["average"], "80.00");
+    assert_eq!(page.body["holdings"][0]["cost_chf"], "4000.00");
+    assert_eq!(page.body["entries"][0]["kind"], "opening_cash");
+    assert_eq!(page.body["entries"][1]["kind"], "opening_holding");
+    assert_eq!(page.body["entries"][1]["money"]["trade"]["cost"], "4000.00");
     here.db.remove().await;
 }

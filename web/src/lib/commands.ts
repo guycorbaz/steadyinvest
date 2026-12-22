@@ -1060,28 +1060,33 @@ export type BankAccount = AccountRef & {
 	/** The first day the cash was below zero, and the day it came back, if it did (E05-REQ-16). */
 	negative: { from: string; until: string | null } | null;
 };
-export type CashKind = 'deposit' | 'withdrawal' | 'transfer';
+/** Story 3 adds opening cash: a deposit's twin, marked as an opening balance. */
+export type CashKind = 'deposit' | 'withdrawal' | 'transfer' | 'opening_cash';
 /** Epic 5, story 2 — a buy or a sell of a security. */
 export type TradeKind = 'buy' | 'sell';
-export type EntryKind = CashKind | TradeKind;
-/** What a buy or a sell says beyond its date, bank account and settled amount. */
+/** Epic 5, story 3 — a holding that the group already had, with its typed cost; no cash moves. */
+export type EntryKind = CashKind | TradeKind | 'opening_holding';
+/** What a buy, a sell or an opening holding says beyond its date and bank account. */
 export type TradeFacts = {
 	security: { symbol: string; company: string | null };
 	quote_currency: string;
 	quantity: string;
-	price: string;
-	/** In the bank account's currency. */
-	fees: string;
+	/** A buy or a sell: the price, and the fees in the bank account's currency. */
+	price: string | null;
+	fees: string | null;
 	/** The rate to CHF kept with the trade: stored (with its session) or typed; none in CHF. */
 	rate: { rate: string; session: string | null; typed: boolean } | null;
+	/** An opening holding: its total cost in the quote currency and in CHF. */
+	cost: string | null;
+	cost_chf: string | null;
 };
 /** What an entry moves; a reversal shows those of the entry it reverses. For a trade, `amount`
- * is the settled amount. */
+ * is the settled amount; an opening holding has none. */
 export type Money = {
 	kind: EntryKind;
 	date: string;
 	account: AccountRef;
-	amount: string;
+	amount: string | null;
 	to_account: AccountRef | null;
 	to_amount: string | null;
 	member: { id: string; name: string } | null;
@@ -1159,6 +1164,9 @@ export type SentEntry = {
 	rate?: string;
 	/** The trade preview of a correction: the entry it replaces, whose rate to CHF it keeps. */
 	corrects?: string;
+	/** An opening holding: its total cost in the quote currency and in CHF. */
+	cost?: string;
+	cost_chf?: string;
 };
 export type Recorded = { entries: number[]; bank_account: string | null };
 

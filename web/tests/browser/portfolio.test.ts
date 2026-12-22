@@ -4,7 +4,7 @@
 // security that reads the rates of the bank accounts too (E05-REQ-41).
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn, standInDay } from './page';
+import { choosePassword, expectSoundPage, failOnErrors, PASSWORD, signIn, speak, standInDay } from './page';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -20,6 +20,14 @@ function shown(value: string, currency: string): RegExp {
 	const [whole = '', cents = ''] = value.split('.');
 	const groups = whole.replace(/\B(?=(\d{3})+$)/g, '|').split('|');
 	return new RegExp(`^\\s*-?${groups.join("[’' ,\\u202f\\u00a0]?")}[.,]${cents} ${currency}\\s*$`);
+}
+
+/** An amount the page wrote (two decimals, never below zero) plus an exact amount, as `shown` takes it. */
+function plus(written: string, added: string): string {
+	const digits = written.replace(/[^\d-]/g, '');
+	expect(digits, written).toMatch(/^\d{3,}$/);
+	const cents = (BigInt(digits) + BigInt(added.replace('.', ''))).toString().padStart(3, '0');
+	return `${cents.slice(0, -2)}.${cents.slice(-2)}`;
 }
 
 async function open(browser: Browser, name: string, password = PASSWORD): Promise<Page> {
@@ -69,6 +77,9 @@ function answer(accept = true): { asked: string } {
 	return said;
 }
 
+/** Anna's page in English, the choice saved before any page opens. */
+const english = () => speak(anna, 'en');
+
 const account = (page: Page, name: string) => page.locator(`[data-account="${name}"]`);
 const entry = (page: Page, number: number) => page.locator(`[data-entry="${number}"]`);
 
@@ -112,7 +123,7 @@ test('E05-REQ-01 — "Portfolio" is in the bar of every level, which holds on on
 });
 
 test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a withdrawal', async () => {
-	await anna.locator('header select').selectOption('en');
+	await english();
 	await anna.goto('/portfolio');
 	await expect(anna.getByRole('heading', { level: 1 })).toHaveText('Portfolio');
 	await expect(anna.locator('[data-no-account]')).toHaveText('No bank account yet.');
@@ -184,7 +195,7 @@ test('E05-REQ-02, 03, 06, 07, 08, 10, 15, 21 — a bank account, a deposit and a
 });
 
 test('E05-REQ-17, 18, 21 — a correction keeps the first entry, beside its reversal and its replacement', async () => {
-	await anna.locator('header select').selectOption('en');
+	await english();
 	await anna.goto('/portfolio');
 	await anna.getByRole('button', { name: 'Correct entry 1' }).click();
 	await expect(anna.getByRole('heading', { name: 'Correct entry 1' })).toBeFocused();
@@ -229,7 +240,7 @@ test('E05-REQ-17, 18, 21 — a correction keeps the first entry, beside its reve
 });
 
 test('E05-REQ-16 — a withdrawal dated before the deposit is recorded, and the account says so', async () => {
-	await anna.locator('header select').selectOption('en');
+	await english();
 	await anna.goto('/portfolio');
 	const done = await record('Withdrawal', async () => {
 		await anna.getByLabel('Date').fill('2026-01-05');
@@ -244,7 +255,7 @@ test('E05-REQ-16 — a withdrawal dated before the deposit is recorded, and the 
 });
 
 test('E05-REQ-41, 90 — a bank account in JPY has no rate until an update reads it', async () => {
-	await anna.locator('header select').selectOption('en');
+	await english();
 	await anna.goto('/portfolio');
 	await record('New bank account', async () => {
 		await anna.getByLabel('Name of the bank account').fill('Bank JPY');
@@ -308,7 +319,7 @@ test('E05-REQ-23 — a read-only member reads the portfolio, without an entry bu
 });
 
 test('E05-REQ-25 — on a phone the page reads as cards, with no form and no entry button', async () => {
-	await anna.locator('header select').selectOption('en');
+	await english();
 	await anna.setViewportSize({ width: 390, height: 900 });
 	await anna.goto('/portfolio');
 	await expect(anna.locator('[data-account-card="UBS CHF"]')).toBeVisible();
@@ -324,7 +335,7 @@ test('E05-REQ-25 — on a phone the page reads as cards, with no form and no ent
 });
 
 test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the holdings with their cost', async () => {
-	await anna.locator('header select').selectOption('en');
+	await english();
 	await anna.setViewportSize({ width: 1280, height: 900 });
 	await anna.goto('/portfolio');
 	await expect(anna.locator('[data-no-holding]')).toHaveText('No holding yet.');
@@ -404,6 +415,59 @@ test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the 
 	await expectNoSidewaysScroll(anna);
 });
 
+test('E05-REQ-42, 43, 44 — opening balances: a holding at its typed cost and cash from two contributors', async () => {
+	await english();
+	await anna.setViewportSize({ width: 1280, height: 900 });
+	await anna.goto('/portfolio');
+	const holding = anna.locator('[data-holding="EXMPL.SW"]');
+	const cash = account(anna, 'UBS CHF').locator('[data-cash]');
+	const before = (await cash.textContent())?.trim() ?? '';
+	// E05-REQ-42 — 50 shares at CHF 4,000: the quote currency is CHF, so the cost is asked once.
+	await anna.getByRole('button', { name: 'Opening holding', exact: true }).click();
+	await expect(anna.locator('[data-opening-hint]')).toContainText('An opening balance records');
+	await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'UBS CHF (CHF)' });
+	await anna.getByLabel('Date').fill('2026-01-01');
+	await anna.getByLabel('Security', { exact: true }).fill('EXMPL.SW');
+	await expect(anna.locator('[data-security-of]')).toHaveText(/Example Foods SA, quoted in CHF/);
+	await expect(anna.getByRole('textbox', { name: /^Total cost in/ })).toHaveCount(1);
+	await anna.getByLabel('Quantity', { exact: true }).fill('50');
+	await anna.getByRole('textbox', { name: 'Total cost in CHF', exact: true }).fill('4000');
+	await anna.getByRole('button', { name: 'Record', exact: true }).click();
+	await expect(anna.locator('[data-done]')).toHaveText('Entry 12 is recorded.');
+	// E05-REQ-44 — marked as an opening balance; no cash moved.
+	await expect(entry(anna, 12).locator('[data-kind]')).toContainText('Opening holding');
+	await expect(entry(anna, 12).locator('[data-opening]')).toHaveText('opening balance');
+	await expect(entry(anna, 12).locator('[data-trade]')).toHaveText('50 EXMPL.SW, no cash moved');
+	await expect(holding.locator('[data-quantity]')).toContainText('65');
+	// 915 + 500 + 4,000.
+	await expect(holding.locator('[data-cost-chf]')).toHaveText(shown('5415.00', 'CHF'));
+	await expect(cash).toHaveText(before);
+
+	// E05-REQ-43 — three open members: opening cash names its contributor, one entry each.
+	for (const [sum, name, number] of [
+		['1345.60', 'Anna', 13],
+		['1000.00', 'Paulo', 14]
+	] as const) {
+		await anna.getByRole('button', { name: 'Opening cash', exact: true }).click();
+		await expect(anna.locator('[data-opening-contributor]')).toBeVisible();
+		await anna.getByLabel('Bank account', { exact: true }).selectOption({ label: 'UBS CHF (CHF)' });
+		await anna.getByLabel('Amount in CHF').fill(sum);
+		await anna.getByLabel('Paid in by', { exact: true }).selectOption({ label: name });
+		await anna.getByRole('button', { name: 'Record', exact: true }).click();
+		await expect(anna.locator('[data-done]')).toHaveText(`Entry ${number} is recorded.`);
+		await expect(entry(anna, number).locator('[data-kind]')).toContainText('Opening cash');
+		await expect(entry(anna, number).locator('[data-opening]')).toHaveText('opening balance');
+		await expect(entry(anna, number).locator('[data-amount]')).toHaveText(shown(sum, 'CHF'));
+		await expect(entry(anna, number)).toContainText(`Paid in by ${name}`);
+	}
+	// 1,345.60 + 1,000.00 more than before, to the centime.
+	await expect(cash).toHaveText(shown(plus(before, '2345.60'), 'CHF'));
+	// In French, the mark reads « solde d'ouverture ».
+	await anna.locator('header select').selectOption('fr');
+	await expect(entry(anna, 12).locator('[data-opening]')).toHaveText("solde d'ouverture");
+	await expect(entry(anna, 12).locator('[data-kind]')).toContainText("Position d'ouverture");
+});
+
 test('the page reads in both languages at 1280 px and on a phone', async () => {
 	const shots = process.env.SCREENSHOT_DIR;
 	if (shots) mkdirSync(shots, { recursive: true });
@@ -411,7 +475,7 @@ test('the page reads in both languages at 1280 px and on a phone', async () => {
 		['en', 'Portfolio'],
 		['fr', 'Portefeuille']
 	] as const) {
-		await anna.locator('header select').selectOption(language);
+		await speak(anna, language);
 		await anna.goto('/portfolio');
 		await expect(anna.getByRole('heading', { level: 1 })).toHaveText(title);
 		await expect(anna.locator('[data-account]').first()).toBeAttached();

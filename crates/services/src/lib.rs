@@ -336,6 +336,13 @@ pub enum Refusal {
     /// security in two quote currencies at the end of a day: the day and the currencies.
     #[error("shares in two quote currencies")]
     QuoteCurrenciesMixed { on: String, currencies: String },
+    /// E05-REQ-45 — a total cost of an opening holding not above zero, or with more decimals than
+    /// cash has.
+    #[error("not a cost")]
+    InvalidCost { decimals: u32 },
+    /// E05-REQ-42 — an opening holding quoted in CHF whose two costs differ: they are one amount.
+    #[error("the costs in the quote currency and in CHF differ")]
+    OpeningCostsDiffer,
     /// E05-REQ-32 — a security's quantity in a bank account would fall below zero: the day, and
     /// what the account held on that day before its sells.
     #[error("more than held")]
