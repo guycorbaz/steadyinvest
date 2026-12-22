@@ -1222,8 +1222,10 @@ export type PortfolioHistory = {
 	/** Oldest first: each Friday from the first entry, and today (E05-REQ-93). */
 	points: HistoryPoint[];
 	since_start: TimeWeightedReturn | null;
-	/** Null while the history is shorter than 52 weeks. */
+	/** Null while the history is shorter than 52 weeks, or when no period of them counts. */
 	last_52_weeks: TimeWeightedReturn | null;
+	/** Why there is no rate of 52 weeks: the history is shorter, or every period of it is left out. */
+	last_52_weeks_none: 'too_short' | 'no_period' | null;
 	/** Null without an entry. */
 	gain: GainNow | null;
 	/** The causes of the points the return since the first entry rests on, even without a rate. */
@@ -1264,6 +1266,10 @@ export type GainNow = {
 	previous: string | null;
 	change_chf: string | null;
 	change_kind: GainKind | null;
+	/** Why the change is not given although there is a day before: a split waits on either day,
+	 * the value of either day leaves an amount out, or a contribution between them has no rate
+	 * (the change is then null). */
+	change_withheld: 'provisional' | 'left_out' | 'contribution' | null;
 	incomplete: boolean;
 	provisional: boolean;
 	previous_incomplete: boolean;

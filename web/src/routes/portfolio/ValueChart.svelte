@@ -232,7 +232,7 @@
 									{#if p.causes.length === 0}
 										{t('portfolio-chart-complete')}
 									{:else}
-										{[...marks(p), ...p.causes.map(causeText)].join(' ; ')}
+										{[...marks(p), ...p.causes.map(causeText)].join('; ')}
 									{/if}
 								</td>
 							</tr>
@@ -274,7 +274,7 @@
 		stroke: var(--color-muted);
 	}
 	.mark.hollow {
-		fill: white;
+		fill: var(--color-surface);
 	}
 	.target {
 		fill: transparent;

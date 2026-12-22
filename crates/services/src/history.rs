@@ -49,9 +49,11 @@ impl Point {
             .any(|c| matches!(c, Incomplete::Provisional { .. }))
     }
 
-    /// Its value or its contributions leave an amount out: a holding without a price, or whose
-    /// close is in another currency or out of range, cash or a holding without any rate, a
-    /// contribution without a rate. A stale close or rate is still a value, and counts.
+    /// Its value leaves an amount out: a holding without a price, or whose close is in another
+    /// currency or out of range, cash or a holding without any rate. A stale close or rate is still
+    /// a value, and counts. A contribution without a rate leaves the cumulative contributions short
+    /// from its date on, but a period's rate reads only its own flows: `periods` leaves out the
+    /// period whose flows hold it, not every later one.
     pub fn leaves_out(&self) -> bool {
         self.causes.iter().any(|c| {
             matches!(
@@ -60,10 +62,29 @@ impl Point {
                     | Incomplete::PriceCurrency { .. }
                     | Incomplete::NoRate { .. }
                     | Incomplete::NotCalculated { .. }
-                    | Incomplete::NoContributionRate { .. }
             )
         })
     }
+}
+
+/// The causes of the points that a rate over `points` rests on, each once: a contribution without
+/// a rate only when it is dated within a period of theirs (after the first point, on or before the
+/// last), for one dated earlier is in no flow that the rate reads.
+fn rate_causes(points: &[Point]) -> Vec<Incomplete> {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return Vec::new();
+    };
+    let mut causes: Vec<Incomplete> = Vec::new();
+    for c in points.iter().flat_map(|p| &p.causes) {
+        let read = match c {
+            Incomplete::NoContributionRate { date, .. } => *date > first.date && *date <= last.date,
+            _ => true,
+        };
+        if read && !causes.contains(c) {
+            causes.push(c.clone());
+        }
+    }
+    causes
 }
 
 /// A time-weighted return (E05-REQ-103).
@@ -102,9 +123,15 @@ pub struct GainNow {
     pub gain_chf: Decimal,
     /// The latest close that the total rests on; none without a valued holding.
     pub session: Option<Date>,
-    /// The day before it with a close, and the change in the gain or loss since then.
+    /// The day before it with a close, and the change in the gain or loss since then: none when it
+    /// is withheld.
     pub previous: Option<Date>,
     pub change_chf: Option<Decimal>,
+    /// Why the change is not given although there is a day before: `provisional` when a split
+    /// waits on either day, `left_out` when the value of either day leaves an amount out,
+    /// `contribution` when a contribution between them has no rate: the change would read the
+    /// amount left out as a fall or a rise that is none (INV-6).
+    pub change_withheld: Option<&'static str>,
     /// The causes of the page's total, and the contributions that no rate converts.
     pub causes: Vec<Incomplete>,
     /// The causes of the previous day's value, which the change rests on too.
@@ -117,8 +144,11 @@ pub struct History {
     /// Oldest first; empty without an entry.
     pub points: Vec<Point>,
     pub since_start: Option<Rate>,
-    /// None while the history is shorter than 52 weeks.
+    /// None while the history is shorter than 52 weeks, or when no period of them counts.
     pub last_52_weeks: Option<Rate>,
+    /// Why there is no rate of 52 weeks: `too_short` while the history is shorter, `no_period`
+    /// when it is long enough but every period of the last 52 weeks is left out.
+    pub last_52_weeks_none: Option<&'static str>,
     pub gain: Option<GainNow>,
     /// The causes of the points that the return since the first entry rests on, each once: said
     /// also when no period counts, so that « no return yet » says why.
@@ -277,24 +307,24 @@ pub(crate) fn history(
         from_start.push(point(first));
     }
     from_start.extend(points.iter().cloned());
-    let weighed = flows(&all);
-    let since_start = rate_over(&from_start, &weighed, true);
-    let mut rate_causes: Vec<Incomplete> = Vec::new();
-    for c in from_start.iter().flat_map(|p| &p.causes) {
-        if !rate_causes.contains(c) {
-            rate_causes.push(c.clone());
-        }
-    }
+    let since_start = rate_over(&from_start, &all, true);
+    let rate_causes = rate_causes(&from_start);
     // The last 52 weeks: from the last point on or before today − 364 days, so that the span is
     // never shorter; a rate of 52 weeks is cumulative only.
-    let last_52_weeks = today
+    let weeks_from = today
         .checked_sub(jiff::Span::new().days(WEEKS_52_DAYS))
         .ok()
         .and_then(|start| {
-            let end = from_start.partition_point(|p| p.date <= start);
-            end.checked_sub(1)
-                .and_then(|from| rate_over(&from_start[from..], &weighed, false))
+            from_start
+                .partition_point(|p| p.date <= start)
+                .checked_sub(1)
         });
+    let last_52_weeks = weeks_from.and_then(|from| rate_over(&from_start[from..], &all, false));
+    let last_52_weeks_none = match (weeks_from, &last_52_weeks) {
+        (None, _) => Some("too_short"),
+        (Some(_), None) => Some("no_period"),
+        (Some(_), Some(_)) => None,
+    };
     let gain = gain_now(
         standing, accounts, market, &all, first, today, totals, incomplete, holdings,
     );
@@ -302,13 +332,17 @@ pub(crate) fn history(
         points,
         since_start,
         last_52_weeks,
+        last_52_weeks_none,
         gain: Some(gain),
         rate_causes,
     }
 }
 
 /// PURE (E05-REQ-104): the page's total market value minus the contributions, as of the latest
-/// close it rests on, and the change since the previous day that has a close.
+/// close it rests on, and the change since the previous day that has a close. The change is
+/// withheld when either day is provisional or leaves an amount out, as a period of the return is
+/// (`periods`): a holding left out today but valued the day before would read as a fall. A stale
+/// close or rate is still a value: the change is given, and marked by the causes.
 #[allow(clippy::too_many_arguments)]
 fn gain_now(
     standing: &[PortfolioEntryLine],
@@ -345,14 +379,28 @@ fn gain_now(
             .max()
             .and_then(|p| Date::strptime("%Y-%m-%d", p).ok())
     });
-    let (change_chf, previous_causes) = match previous {
+    let (change_chf, change_withheld, previous_causes) = match previous {
         Some(day) => {
-            let (value, mut causes) = value_on(standing, accounts, market, day);
+            let (value, mut previous_causes) = value_on(standing, accounts, market, day);
             let (contributed, missing) = contributions_until(all, day);
-            causes.extend(missing);
-            (Some(gain_chf - (value - contributed)), causes)
+            previous_causes.extend(missing);
+            let now = Point {
+                date: today,
+                value_chf,
+                contributions_chf,
+                causes: value_causes(incomplete),
+            };
+            let then = Point {
+                date: day,
+                value_chf: value,
+                contributions_chf: contributed,
+                causes: previous_causes.clone(),
+            };
+            let withheld = change_withheld(&now, &then, all);
+            let change = withheld.is_none().then(|| gain_chf - (value - contributed));
+            (change, withheld, previous_causes)
         }
-        None => (None, Vec::new()),
+        None => (None, None, Vec::new()),
     };
     GainNow {
         value_chf,
@@ -361,8 +409,26 @@ fn gain_now(
         session,
         previous,
         change_chf,
+        change_withheld,
         causes,
         previous_causes,
+    }
+}
+
+/// PURE (E05-REQ-104, INV-6): why the change from `then` to `now` is not given: `provisional`
+/// when either day waits for a split, `left_out` when either value leaves an amount out,
+/// `contribution` when a contribution dated after `then` and on or before `now` has no rate: in
+/// neither sum, the change would read it as a rise or a fall. One dated on `then` or before is
+/// missing from both and cancels. A stale close or rate is still a value: the change is given.
+fn change_withheld(now: &Point, then: &Point, all: &[Contribution]) -> Option<&'static str> {
+    if now.provisional() || then.provisional() {
+        Some("provisional")
+    } else if now.leaves_out() || then.leaves_out() {
+        Some("left_out")
+    } else if unrated_within(all, then.date, now.date) {
+        Some("contribution")
+    } else {
+        None
     }
 }
 
@@ -383,15 +449,15 @@ pub(crate) struct Period {
 }
 
 /// A dated net contribution in CHF, signed: a deposit, opening cash or an opening holding adds, a
-/// withdrawal takes off (E05-REQ-95).
-pub(crate) type Flow = (Date, Decimal);
+/// withdrawal takes off (E05-REQ-95); or the cause that leaves it out, when no rate converts it:
+/// the period whose flows hold it is skipped, and only that one.
+pub(crate) type Flow = Contribution;
 
-/// PURE: the contributions that a rate weighs: those converted to CHF (one without a rate makes its
-/// points leave an amount out, and their periods are skipped).
-pub(crate) fn flows(all: &[Contribution]) -> Vec<Flow> {
-    all.iter()
-        .filter_map(|(date, c)| c.as_ref().ok().map(|a| (*date, *a)))
-        .collect()
+/// PURE: whether a flow without a rate is dated after `start` and on or before `end`.
+fn unrated_within(flows: &[Flow], start: Date, end: Date) -> bool {
+    flows
+        .iter()
+        .any(|(d, c)| c.is_err() && *d > start && *d <= end)
 }
 
 /// PURE: the days from `from` to `to`.
@@ -416,6 +482,7 @@ fn dietz(start: &Point, end: &Point, flows: &[Flow]) -> Option<Decimal> {
         .iter()
         .filter(|(d, _)| *d > start.date && *d <= end.date)
     {
+        let amount = amount.as_ref().ok()?;
         sum = sum.checked_add(*amount)?;
         let left = Decimal::from(days_between(*date, end.date)?);
         weighted = weighted.checked_add(amount.checked_mul(left)?.checked_div(span)?)?;
@@ -433,9 +500,10 @@ fn dietz(start: &Point, end: &Point, flows: &[Flow]) -> Option<Decimal> {
 /// PURE (E05-REQ-103): the rate of each period between two consecutive points, by Modified Dietz
 /// (`dietz`). None when its denominator is zero or below (`no_value`), or out of range; none either
 /// when a point of the period waits for a split (`provisional`): its value leaves the holding out,
-/// and the rate shows no fall that the split did not make (INV-6); nor when a point leaves an amount
-/// out (`left_out`): a holding first priced, or a deposit without a rate, would read as a gain or a
-/// loss that is none.
+/// and the rate shows no fall that the split did not make (INV-6); nor when a point's value leaves an
+/// amount out, or a flow of the period has no rate (`left_out`): a holding first priced, or a
+/// deposit without a rate, would read as a gain or a loss that is none. A flow without a rate dated
+/// in another period leaves this one alone: Modified Dietz reads only the period's own flows.
 pub(crate) fn periods(points: &[Point], flows: &[Flow]) -> Vec<Period> {
     points
         .windows(2)
@@ -443,7 +511,10 @@ pub(crate) fn periods(points: &[Point], flows: &[Flow]) -> Vec<Period> {
             let (start, end) = (&w[0], &w[1]);
             let rate = if start.provisional() || end.provisional() {
                 Err("provisional")
-            } else if start.leaves_out() || end.leaves_out() {
+            } else if start.leaves_out()
+                || end.leaves_out()
+                || unrated_within(flows, start.date, end.date)
+            {
                 Err("left_out")
             } else {
                 dietz(start, end, flows).ok_or("no_value")
@@ -502,12 +573,7 @@ pub(crate) fn rate_over(points: &[Point], flows: &[Flow], annualise: bool) -> Op
     } else {
         None
     };
-    let mut causes: Vec<Incomplete> = Vec::new();
-    for c in points.iter().flat_map(|p| &p.causes) {
-        if !causes.contains(c) {
-            causes.push(c.clone());
-        }
-    }
+    let causes = rate_causes(points);
     Some(Rate {
         from,
         to,
@@ -555,6 +621,7 @@ pub(crate) fn history_json(history: &History) -> Value {
         })).collect::<Vec<_>>(),
         "since_start": history.since_start.as_ref().map(rate_json),
         "last_52_weeks": history.last_52_weeks.as_ref().map(rate_json),
+        "last_52_weeks_none": history.last_52_weeks_none,
         "rate_causes": history.rate_causes.iter().map(crate::portfolio::incomplete_json).collect::<Vec<_>>(),
         "gain": history.gain.as_ref().map(|g| json!({
             "value_chf": g.value_chf.to_string(),
@@ -565,6 +632,7 @@ pub(crate) fn history_json(history: &History) -> Value {
             "previous": g.previous.map(|d| d.to_string()),
             "change_chf": g.change_chf.map(|c| c.to_string()),
             "change_kind": g.change_chf.map(kind),
+            "change_withheld": g.change_withheld,
             "incomplete": !g.causes.is_empty(),
             "provisional": g.causes.iter().any(|c| matches!(c, Incomplete::Provisional { .. })),
             "previous_incomplete": !g.previous_causes.is_empty(),
@@ -617,7 +685,7 @@ mod tests {
     }
 
     fn flow(date: &str, amount: &str) -> Flow {
-        (day(date), dec(amount))
+        (day(date), Ok(dec(amount)))
     }
 
     /// E05-REQ-103 — 10,000 → 11,000 with no flow, then → 16,500 with a deposit of 5,000 dated on
@@ -896,6 +964,107 @@ mod tests {
                 .cumulative
                 .to_string(),
             "5.00"
+        );
+    }
+
+    /// A contribution without a rate leaves out the period whose flows hold it, and only that one:
+    /// every later point still carries it in its cumulative contributions, marked, but the later
+    /// periods read their own flows and count (Modified Dietz). One dated on the first point, in no
+    /// period's flows, leaves every period alone and marks no rate.
+    #[test]
+    fn a_contribution_without_a_rate_leaves_out_its_own_period_only() {
+        let missing = Incomplete::NoContributionRate {
+            currency: "EUR".into(),
+            date: day("2026-01-05"),
+        };
+        let mut points = vec![
+            point("2026-01-02", "10000", "10000"),
+            point("2026-01-09", "21000", "10000"),
+            point("2026-01-16", "23100", "10000"),
+            point("2026-01-23", "23100", "10000"),
+        ];
+        for p in &mut points[1..] {
+            p.causes.push(missing.clone());
+        }
+        let flows = [
+            flow("2026-01-02", "10000"),
+            (day("2026-01-05"), Err(missing.clone())),
+        ];
+        let rate = rate_over(&points, &flows, true).unwrap();
+        assert_eq!(
+            rate.skipped,
+            [Skipped {
+                from: day("2026-01-02"),
+                to: day("2026-01-09"),
+                why: "left_out"
+            }]
+        );
+        // 21,000 → 23,100 is +10.00 %, then 0.
+        assert_eq!(rate.cumulative.to_string(), "10.00");
+        assert_eq!((rate.from, rate.to), (day("2026-01-09"), day("2026-01-23")));
+        assert_eq!(rate.causes, std::slice::from_ref(&missing));
+
+        // Dated on the first point: no period reads it, every period counts, and the rate is not
+        // marked by it.
+        let early = Incomplete::NoContributionRate {
+            currency: "EUR".into(),
+            date: day("2026-01-02"),
+        };
+        let mut points = vec![
+            point("2026-01-02", "10000", "0"),
+            point("2026-01-09", "11000", "0"),
+        ];
+        for p in &mut points {
+            p.causes.push(early.clone());
+        }
+        let rate = rate_over(&points, &[(day("2026-01-02"), Err(early))], true).unwrap();
+        assert_eq!(rate.cumulative.to_string(), "10.00");
+        assert!(rate.skipped.is_empty() && rate.causes.is_empty());
+    }
+
+    /// E05-REQ-104, INV-6 — the change is withheld when either day is provisional or leaves an
+    /// amount out, or a contribution between them has no rate; one on the day before or earlier is
+    /// missing from both and cancels; a stale close is still a value.
+    #[test]
+    fn when_the_change_since_the_day_before_is_withheld() {
+        let then = point("2026-01-12", "10000", "10000");
+        let now = point("2026-01-13", "10100", "10000");
+        let unrated = |date: &str| {
+            (
+                day(date),
+                Err(Incomplete::NoContributionRate {
+                    currency: "EUR".into(),
+                    date: day(date),
+                }),
+            )
+        };
+        assert_eq!(change_withheld(&now, &then, &[]), None);
+        // On the day before or earlier: in neither sum, it cancels.
+        assert_eq!(change_withheld(&now, &then, &[unrated("2026-01-12")]), None);
+        assert_eq!(
+            change_withheld(&now, &then, &[unrated("2026-01-13")]),
+            Some("contribution")
+        );
+        assert_eq!(change_withheld(&now, &then, &[unrated("2026-01-14")]), None);
+        let mut stale = now.clone();
+        stale.causes.push(Incomplete::StalePrice {
+            symbol: "NESN.SW".into(),
+            session: day("2026-01-02"),
+        });
+        assert_eq!(change_withheld(&stale, &then, &[]), None);
+        let mut unpriced = then.clone();
+        unpriced.causes.push(Incomplete::NoPrice {
+            symbol: "XYZ.SW".into(),
+        });
+        assert_eq!(change_withheld(&now, &unpriced, &[]), Some("left_out"));
+        let mut waiting = now.clone();
+        waiting.causes.push(Incomplete::Provisional {
+            symbol: "NESN.SW".into(),
+            why: "split_waiting",
+        });
+        assert_eq!(
+            change_withheld(&waiting, &unpriced, &[unrated("2026-01-13")]),
+            Some("provisional")
         );
     }
 }
