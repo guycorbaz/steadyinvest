@@ -244,10 +244,15 @@ pub fn ttm_for_start(study: &Study, facts: &MarketFacts) -> TtmForStart {
             statements: statements.to_string(),
         };
     }
+    // The latest usable year, as the engine counts it: the four load-bearing figures present.
     let latest = study
         .years
         .iter()
-        .filter(|y| y.eps.value.is_some())
+        .filter(|y| {
+            [&y.sales, &y.eps, &y.high_price, &y.low_price]
+                .iter()
+                .all(|c| c.value.is_some())
+        })
         .map(|y| y.year)
         .max();
     if let Some(year) = latest {

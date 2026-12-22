@@ -1378,9 +1378,21 @@ async fn the_projection_starts_from_the_trailing_twelve_months_and_a_validation_
     assert_eq!(row["validated"]["value"], "1.74", "{row}");
     assert_eq!(row["present"]["value"], "2.00", "{row}");
 
-    // A validation of ssg-1.6.0 recorded no start: read from the trend line, and said so.
+    // A validation of ssg-1.7.0 without a start (none could serve) is not said to follow an
+    // earlier rule.
     here.db
         .run_as_owner("UPDATE study_validations SET verdict = verdict - 'projection_start'")
+        .await;
+    let at = listed(&here, &here.anna, editing.id)
+        .await
+        .at_price
+        .unwrap();
+    assert!(!at.start_of_its_rule);
+    // A validation of ssg-1.6.0 recorded no start: read from the trend line, and said so.
+    here.db
+        .run_as_owner(
+            r#"UPDATE study_validations SET verdict = verdict || '{"method_version": "ssg-1.6.0"}'::jsonb"#,
+        )
         .await;
     let at = listed(&here, &here.anna, editing.id)
         .await

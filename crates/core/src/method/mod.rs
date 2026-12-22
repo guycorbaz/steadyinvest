@@ -334,6 +334,15 @@ pub fn method_fingerprint() -> String {
 mod tests {
     use super::*;
 
+    /// The fingerprinted default is the engine's default start.
+    #[test]
+    fn the_default_start_is_the_engines() {
+        assert_eq!(
+            PROJECTION_START_DEFAULT,
+            crate::ssg::ProjectionStart::default().as_str()
+        );
+    }
+
     /// Change-detection gate: editing ANY method constant changes this fingerprint. When that is an
     /// intentional method change, bump `METHOD_VERSION` and regenerate `EXPECTED` below (the failing
     /// assertion prints the new value).

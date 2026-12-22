@@ -104,6 +104,23 @@ pub fn range_pct(zones: &steadyinvest_core::ssg::ZoneBounds, price: Decimal) -> 
 /// pinned facts, through each split revision after the validation (`steps`, every split revision
 /// of the study, oldest first), calculated by the engine as the study page calculates its own
 /// verdict. `waiting`: a split of the security awaits a member.
+/// PURE (Q-C): whether a validation of `method_version` came before the validations recorded their
+/// start (`ssg-1.7.0`). An unreadable version counts as earlier.
+fn before_recorded_starts(method_version: &str) -> bool {
+    let numbers: Option<Vec<u32>> = method_version
+        .strip_prefix("ssg-")
+        .map(|v| {
+            v.split('.')
+                .map(|n| n.parse().ok())
+                .collect::<Option<Vec<u32>>>()
+        })
+        .unwrap_or(None);
+    match numbers.as_deref() {
+        Some([major, minor, ..]) => (*major, *minor) < (1, 7),
+        _ => true,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn validated_at_price(
     stored: &StoredStudy,
@@ -136,7 +153,9 @@ pub(crate) fn validated_at_price(
         ),
         None => None,
     };
-    let start_of_its_rule = start.is_none();
+    // Only a validation of an earlier method: one of ssg-1.7.0 without a start (a typed high EPS,
+    // no usable start) keeps its own rule.
+    let start_of_its_rule = start.is_none() && before_recorded_starts(&verdict.method_version);
     if start_of_its_rule {
         judgment.projection_start = steadyinvest_contract::ProjectionStart::TrendLine;
     }
@@ -1223,6 +1242,16 @@ impl Services {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_validation_before_ssg_1_7_0_reads_from_the_trend_line_of_its_rule() {
+        assert!(super::before_recorded_starts("ssg-1.6.0"));
+        assert!(super::before_recorded_starts("ssg-1.3.2"));
+        assert!(super::before_recorded_starts("unknown"));
+        assert!(!super::before_recorded_starts("ssg-1.7.0"));
+        assert!(!super::before_recorded_starts("ssg-1.10.0"));
+        assert!(!super::before_recorded_starts("ssg-2.0.0"));
+    }
+
     use super::*;
     use jiff::civil::date;
 
