@@ -25,9 +25,11 @@
 	import WaitingSplits from '#lib/WaitingSplits.svelte';
 	import {
 		HOLDING_SORT_KEY,
+		closeTypedText,
 		nextHoldingSort,
 		readHoldingSort,
 		sortedHoldings,
+		zonePriceText,
 		type HoldingColumn,
 		type HoldingSort
 	} from '#lib/holdings.ts';
@@ -127,17 +129,6 @@
 		if (!h.close) return '';
 		const date = shortDay(h.close.session);
 		return h.close.stale ? t('studies-price-date-stale', { date }) : date;
-	}
-
-	/** The price the zone is read at, when it is not the close of the value: typed in the study by
-	 * a member, or of another session. */
-	function zonePriceText(h: server.Holding): string | null {
-		const p = h.zone_price;
-		if (!p) return null;
-		const date = shortDay(p.session);
-		return p.typed_by != null
-			? t('portfolio-zone-at-typed', { name: p.typed_by, date })
-			: t('portfolio-zone-at-close', { date });
 	}
 
 	/** The zone of the latest validation at the latest price, as the studies list says it; « — »
@@ -745,7 +736,14 @@
 						</p>
 						<p data-card-gain>{t('portfolio-col-gain')} : {gainText(h.gain_chf, h.gain_chf_kind, 'CHF')}</p>
 						<p data-card-weight>{t('portfolio-col-weight')} : {percent(h.weight)}</p>
-						<p data-card-zone>{t('portfolio-col-zone')} : {zoneText(h)}</p>
+						{#if h.close && h.close.typed_by != null}
+							<p class="font-medium" data-card-close-typed>
+								{t('portfolio-col-close')} : {money(h.close.close, h.quote_currency)}, {closeTypedText(h.close.typed_by)}
+							</p>
+						{/if}
+						<p data-card-zone>
+							{t('portfolio-col-zone')} : {zoneText(h)}{#if zonePriceText(h)}, {zonePriceText(h)}{/if}
+						</p>
 						{#if h.provisional}
 							<p class="font-medium" data-provisional>
 								<span aria-hidden="true">⚠ </span>{t(`portfolio-provisional-${kindKey(h.provisional)}`)}
@@ -826,7 +824,7 @@
 										>
 										{#if h.close.typed_by != null}
 											<span class="block text-xs font-medium" data-close-typed
-												>{t('portfolio-close-typed-by', { name: h.close.typed_by })}</span
+												>{closeTypedText(h.close.typed_by)}</span
 											>
 										{/if}
 									{:else}

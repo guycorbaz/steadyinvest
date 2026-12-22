@@ -52,7 +52,8 @@ pub struct LatestPrice {
     pub session: String,
     /// Older than [`PRICE_STALE_DAYS`] in the installation's zone (E04-REQ-50).
     pub stale: bool,
-    /// A price that a member typed, by its author's name; `None` for a close of the provider.
+    /// A price that a member typed, by its author's name, empty when the author is no longer
+    /// known (the page then says « typed by hand »); `None` for a close of the provider.
     pub typed_by: Option<String>,
 }
 

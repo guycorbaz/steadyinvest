@@ -1,7 +1,9 @@
 // Epic 5, story 4 — the order of the holdings of the Portfolio page (E05-REQ-55): by weight,
 // highest first, and each column sortable as on the studies list. The values come from the server
-// (E05-REQ-54); this file only orders the lines by them. No value is calculated here.
+// (E05-REQ-54); this file orders the lines by them and words the prices they rest on. No value is
+// calculated here.
 import type { Holding, Position } from './commands.ts';
+import { shortDay, t } from './text.svelte';
 
 /** The sortable columns, in the order of the table. */
 export const HOLDING_COLUMNS = [
@@ -115,3 +117,20 @@ export function sortedHoldings(lines: readonly Holding[], sort: HoldingSort, lan
 		return sign * compare(va, vb) || tie(a, b);
 	});
 }
+
+/** The price the zone is read at, when it is not the close of the value: typed in the study by a
+ * member, or of another session; `null` when it is that close. */
+export function zonePriceText(h: Holding): string | null {
+	const p = h.zone_price;
+	if (!p) return null;
+	const date = shortDay(p.session);
+	if (p.typed_by == null) return t('portfolio-zone-at-close', { date });
+	return p.typed_by === ''
+		? t('portfolio-zone-at-typed-unknown', { date })
+		: t('portfolio-zone-at-typed', { name: p.typed_by, date });
+}
+
+/** Who typed the price that stands in for a close; the server sends an empty name when the author
+ * is no longer known, which reads in neutral words. */
+export const closeTypedText = (name: string) =>
+	name === '' ? t('portfolio-close-typed-unknown') : t('portfolio-close-typed-by', { name });
