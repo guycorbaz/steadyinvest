@@ -75,6 +75,8 @@ pub enum InputKind {
     Revision,
     /// A currency code of three capital letters.
     Currency,
+    /// `true` or `false`; in the address of a function that reads, as a query parameter.
+    Boolean,
 }
 
 /// A value that a function needs. A function that only reads takes its inputs in the address; one
@@ -112,6 +114,7 @@ impl AgentInput {
             }),
             InputKind::Revision => json!({ "type": "integer", "minimum": 1 }),
             InputKind::Currency => json!({ "type": ["string", "null"], "pattern": "^[A-Z]{3}$" }),
+            InputKind::Boolean => json!({ "type": "boolean" }),
             InputKind::Links { min } => json!({
                 "type": "array",
                 "minItems": min,
@@ -134,6 +137,13 @@ const STUDY_ID: AgentInput = AgentInput {
     description: "The identifier of a study, as list_studies gives it.",
     kind: InputKind::Uuid,
     optional: false,
+};
+
+const INCLUDE_ARCHIVED: AgentInput = AgentInput {
+    name: "include_archived",
+    description: "true to list the archived studies too, each with its archiving. Left out: archived studies are left out, as the members' list leaves them out.",
+    kind: InputKind::Boolean,
+    optional: true,
 };
 
 const CANDIDATE: [AgentInput; 4] = [
@@ -214,7 +224,8 @@ const JUDGMENT: [AgentInput; 7] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentCall {
     WhoAmI,
-    ListStudies,
+    /// `true`: the archived studies too (E03-REQ-196).
+    ListStudies(bool),
     ReadStudy(Uuid),
     ReadNotes(Uuid),
     ReadMethodRules,
@@ -333,7 +344,7 @@ impl AgentFunction {
                 "Tells which key this is, for which member it reads, and the functions it may use."
             }
             Self::ListStudies => {
-                "Lists every study with its state, its zone and upside/downside ratio at the latest known price, its latest validation and who is editing it. Start here to find a study."
+                "Lists every study with its state, its zone and upside/downside ratio at the latest known price, its latest validation and who is editing it. Start here to find a study. Archived studies, which the club no longer follows, are left out unless include_archived is true."
             }
             Self::ReadStudy => {
                 "Gives one study in full: yearly figures with their source, the judgments of the members and what is only proposed, the verdict and why it is provisional, the latest validation, sections 1 to 5, and the data that wait."
@@ -373,9 +384,10 @@ impl AgentFunction {
     pub fn inputs(self) -> &'static [AgentInput] {
         match self {
             Self::ReadStudy | Self::ReadNotes => &[STUDY_ID],
+            Self::ListStudies => &[INCLUDE_ARCHIVED],
             Self::ProposeCandidate => &CANDIDATE,
             Self::ProposeJudgment => &JUDGMENT,
-            Self::WhoAmI | Self::ListStudies | Self::ReadMethodRules | Self::ListMyProposals => &[],
+            Self::WhoAmI | Self::ReadMethodRules | Self::ListMyProposals => &[],
         }
     }
 
@@ -454,7 +466,22 @@ impl AgentFunction {
         };
         Ok(match self {
             Self::WhoAmI => AgentCall::WhoAmI,
-            Self::ListStudies => AgentCall::ListStudies,
+            Self::ListStudies => {
+                // Left out, or null: false. In the address it comes as text.
+                let given = given.get(INCLUDE_ARCHIVED.name).filter(|v| !v.is_null());
+                let include = match given {
+                    None => false,
+                    Some(serde_json::Value::Bool(b)) => *b,
+                    Some(serde_json::Value::String(s)) if s == "true" => true,
+                    Some(serde_json::Value::String(s)) if s == "false" => false,
+                    Some(_) => {
+                        return Err(Refusal::InvalidInput {
+                            name: INCLUDE_ARCHIVED.name,
+                        });
+                    }
+                };
+                AgentCall::ListStudies(include)
+            }
             Self::ReadStudy => AgentCall::ReadStudy(study()?),
             Self::ReadNotes => AgentCall::ReadNotes(study()?),
             Self::ReadMethodRules => AgentCall::ReadMethodRules,
@@ -835,18 +862,28 @@ impl Services {
     ) -> Result<AgentReading, Refusal> {
         let read = match call {
             AgentCall::WhoAmI => self.who_am_i(caller).map(AgentReading::WhoAmI),
-            AgentCall::ListStudies => self
-                .studies(caller)
-                .await
-                .map(|s| AgentReading::Studies(s.into())),
+            AgentCall::ListStudies(include_archived) => self.studies(caller).await.map(|mut s| {
+                // E03-REQ-196 — as the members' list: archived ones only when asked for.
+                if !include_archived {
+                    s.retain(|l| l.line.archived.is_none());
+                }
+                AgentReading::Studies(s.into())
+            }),
             AgentCall::ReadStudy(id) => self
                 .study(caller, id)
                 .await
                 .map(|s| AgentReading::Study(Box::new((&s).into()))),
-            AgentCall::ReadNotes(id) => self
-                .notes(caller, id)
-                .await
-                .map(|n| AgentReading::Notes(NotesAnswer::of(id, n))),
+            AgentCall::ReadNotes(id) => match self.notes(caller, id).await {
+                Ok(n) => match self.store.archiving(id).await {
+                    Ok(archived) => Ok(AgentReading::Notes(NotesAnswer::of(
+                        id,
+                        archived.as_ref(),
+                        n,
+                    ))),
+                    Err(e) => Err(e.into()),
+                },
+                Err(e) => Err(e),
+            },
             AgentCall::ReadMethodRules => self.method_rules(caller).map(AgentReading::MethodRules),
             AgentCall::ProposeCandidate(candidate) => self
                 .propose_candidate(caller, &candidate)

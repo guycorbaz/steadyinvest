@@ -553,6 +553,8 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "token": member, "version": 1 }),
             studies,
         ),
+        ("POST", study("/archive"), json!({}), studies),
+        ("POST", study("/bring-back"), json!({}), studies),
     ]
 }
 

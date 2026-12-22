@@ -94,6 +94,8 @@ pub struct StudyLine {
     pub editor: Option<Editor>,
     /// The number of notes, corrections included (E03-REQ-20).
     pub notes: i64,
+    /// The archiving in force, if the study is archived (E03-REQ-193).
+    pub archived: Option<crate::Archiving>,
 }
 
 /// The latest validation of a study (E03-REQ-98): who validated it, when, the verdict kept then
@@ -158,6 +160,8 @@ pub struct StoredStudy {
     /// The latest revision of each interim period of the security, oldest first: the check of
     /// periods that do not add up to their year reads them (E03-REQ-129).
     pub interims: Vec<crate::StoredInterim>,
+    /// The archiving in force, if the study is archived (E03-REQ-194).
+    pub archived: Option<crate::Archiving>,
 }
 
 /// An open editing session: who holds the lock, since when.
@@ -241,6 +245,8 @@ pub enum LockTaking {
         by: String,
         since: Timestamp,
     },
+    /// The study is archived: it is read only until it is brought back (E03-REQ-192).
+    Archived,
     UnknownStudy,
 }
 
@@ -346,6 +352,8 @@ pub enum Written {
     Stale(i32),
     /// The proposal that the entry accepts was decided first, by this decision.
     AlreadyDecided(crate::Decision),
+    /// The study is archived (E03-REQ-192).
+    Archived,
 }
 
 /// An editing session, open or ended (E03-REQ-34).
@@ -522,7 +530,7 @@ async fn open_editors(db: &mut PgConnection) -> Result<HashMap<Uuid, Editor>, sq
 /// End the open session of a study when it had no input for the idle time (E03-REQ-57). It ends
 /// at its last input plus that time, by nobody: the record is the same whenever it is written, so
 /// no timer is needed. Called under the security's lock.
-async fn release_if_idle(
+pub(crate) async fn release_if_idle(
     db: &mut PgConnection,
     study: Uuid,
     at: LockTime,
@@ -539,7 +547,10 @@ async fn release_if_idle(
 }
 
 /// The symbol of a study's security, under the lock of that security: one write at a time.
-async fn locked_study(db: &mut PgConnection, study: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+pub(crate) async fn locked_study(
+    db: &mut PgConnection,
+    study: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
     let row: Option<(String, Uuid)> = sqlx::query_as(
         "SELECT s.symbol, s.id FROM studies t JOIN securities s ON s.id = t.security_id \
          WHERE t.id = $1",
@@ -602,6 +613,10 @@ pub(crate) async fn add_split_revision(
 ) -> Result<Result<i32, Confirmation>, sqlx::Error> {
     let now = at.now;
     let study = rescale.study;
+    // An archived study is read only (E03-REQ-192): its split waits until it is brought back.
+    if crate::archives::archiving(db, study).await?.is_some() {
+        return Ok(Err(Confirmation::StudyArchived));
+    }
     let open = release_if_idle(db, study, at).await?;
     if let Some(open) = open.as_ref().filter(|o| o.member != member) {
         return Ok(Err(Confirmation::Locked {
@@ -768,6 +783,9 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         if locked_study(&mut tx, study).await?.is_none() {
             return Ok(LockTaking::UnknownStudy);
+        }
+        if crate::archives::archiving(&mut tx, study).await?.is_some() {
+            return Ok(LockTaking::Archived);
         }
         if let Some(open) = release_if_idle(&mut tx, study, at).await? {
             if open.member != member {
@@ -988,6 +1006,9 @@ impl Store {
         let Some(security) = locked_study(&mut tx, study).await? else {
             return Ok(Written::NoLock);
         };
+        if crate::archives::archiving(&mut tx, study).await?.is_some() {
+            return Ok(Written::Archived);
+        }
         // An entry after the idle time finds the lock ended, never kept alive (E03-REQ-57).
         release_if_idle(&mut tx, study, at).await?;
         let Some(session) = self.holding(&mut tx, study, member, token).await? else {
@@ -1524,6 +1545,26 @@ impl Store {
                 .await?
                 .into_iter()
                 .collect();
+        let archived = sqlx::query(
+            "SELECT a.study_id, m.name, a.happened_at, a.reason FROM archived_studies a \
+             JOIN members m ON m.id = a.member_id",
+        )
+        .fetch_all(&mut *db)
+        .await?;
+        let mut archived: HashMap<Uuid, crate::Archiving> = archived
+            .iter()
+            .map(|r| {
+                let at: jiff_sqlx::Timestamp = r.try_get("happened_at")?;
+                Ok::<_, sqlx::Error>((
+                    r.try_get("study_id")?,
+                    crate::Archiving {
+                        by: r.try_get("name")?,
+                        at: at.to_jiff(),
+                        reason: r.try_get("reason")?,
+                    },
+                ))
+            })
+            .collect::<Result<_, _>>()?;
         let mut lines = Vec::with_capacity(rows.len());
         for r in &rows {
             let id: Uuid = r.try_get("id")?;
@@ -1541,6 +1582,7 @@ impl Store {
                 validation: validated.remove(&id),
                 editor: editors.remove(&id),
                 notes: notes.get(&id).copied().unwrap_or(0),
+                archived: archived.remove(&id),
             });
         }
         Ok(lines)
@@ -1677,6 +1719,7 @@ impl Store {
         // figure of the study suspicious, and an earlier revision reads them as they were.
         let interims = crate::updates::interims_of(&mut db, security, Some(at)).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
+        let archived = crate::archives::archiving(&mut db, id).await?;
         Ok(Some(StoredStudy {
             id,
             symbol: row.try_get("symbol")?,
@@ -1707,6 +1750,7 @@ impl Store {
             editor,
             validation,
             interims,
+            archived,
         }))
     }
 

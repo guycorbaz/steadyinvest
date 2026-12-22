@@ -27,7 +27,7 @@
 	import Terms from '#lib/Terms.svelte';
 	import TermsScope from '#lib/TermsScope.svelte';
 	import { asRefusal, session } from '#lib/session.svelte.ts';
-	import { amount, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
+	import { amount, momentDay, numberFormat, shortDay, shortMoment, shortTime, t } from '#lib/text.svelte.ts';
 	import {
 		blockerItems,
 		CRITERIA,
@@ -230,6 +230,39 @@
 		});
 		proposing = null;
 		await afterDecision(p, said);
+	}
+
+	/** E03-REQ-187 — « Archive » opened: the reason, optional, before the member confirms. */
+	let archiving = $state(false);
+	let archiveReason = $state('');
+	let archiveBusy = $state(false);
+
+	async function archive(event: SubmitEvent) {
+		event.preventDefault();
+		if (archiveBusy) return;
+		archiveBusy = true;
+		done = null;
+		refusal = await edit.attempt(async () => {
+			await server.archiveStudy(id, archiveReason);
+			await read();
+			archiving = false;
+			archiveReason = '';
+			done = t('study-archived-now');
+		});
+		archiveBusy = false;
+	}
+
+	/** E03-REQ-190 — « Bring back »: the study is as it was before its archiving. */
+	async function bringBack() {
+		if (archiveBusy) return;
+		archiveBusy = true;
+		done = null;
+		refusal = await edit.attempt(async () => {
+			await server.bringBackStudy(id);
+			await read();
+			done = t('study-brought-back-now');
+		});
+		archiveBusy = false;
 	}
 
 	async function read() {
@@ -1252,6 +1285,18 @@
 				</p>
 			</div>
 		</div>
+		{#if study.archived}
+			<!-- E03-REQ-194 — archived, in words, on a phone too; its reason as the member wrote it. -->
+			<div class="mt-3 rounded border-2 border-ink px-3 py-2 text-sm" data-archived-banner>
+				<p class="font-medium">
+					{t('study-archived-by', { name: study.archived.by, date: momentDay(study.archived.at) })}
+				</p>
+				{#if study.archived.reason}
+					<p class="mt-1 whitespace-pre-line">{t('study-archived-reason', { reason: study.archived.reason })}</p>
+				{/if}
+				<p class="mt-1">{t('study-archived-read-only')}</p>
+			</div>
+		{/if}
 		<!-- E03-REQ-116 — a narrow screen keeps the name of the study, not its details. -->
 		<dl
 			class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm max-sm:hidden sm:grid-cols-[auto_1fr_auto_1fr]"
@@ -1308,7 +1353,19 @@
 				{t('study-typed-currency', { quote: study.quote_currency, typed: study.typed_currency })}
 			</p>
 		{/if}
-		{#if changes}
+		{#if changes && study.archived}
+			<!-- E03-REQ-190, 194 — « Bring back », not on a phone, like every entry. -->
+			<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:hidden">
+				<Button
+					class="px-3 py-1 text-sm"
+					label={t('study-bring-back')}
+					working={archiveBusy}
+					workingLabel={t('button-working')}
+					onclick={bringBack}
+				/>
+				<Help label={t('study-bring-back')} key="help-study-bring-back" />
+			</div>
+		{:else if changes}
 			<!-- E03-REQ-116 — no entry on a narrow screen: no "Edit", no typed price. -->
 			<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:hidden">
 				<!-- `aria-disabled`, not disabled, during the wait: the focus stays on the button, as on
@@ -1354,7 +1411,42 @@
 						{edit.ended ? t('study-edit-again') : t('study-edit')}
 					</button>
 				{/if}
+				<!-- E03-REQ-187 to 189 — « Archive », with its reason; not while a member holds the
+				     edit hand, whose band says who; refused for a held security, or when someone took
+				     the hand meanwhile, with the server's words. -->
+				{#if !editing && !archiving && !study.editor}
+					<span class="flex items-center">
+						<Button
+							class="px-3 py-1 text-sm"
+							label={t('study-archive')}
+							onclick={() => (archiving = true)}
+						/>
+						<Help label={t('study-archive')} key="help-study-archive" />
+					</span>
+				{/if}
 			</div>
+			{#if archiving}
+				<form class="mt-3 max-w-xl space-y-2 text-sm max-sm:hidden" onsubmit={archive} data-archive-form>
+					<label class="block" for="archive-reason">{t('study-archive-reason')}</label>
+					<textarea
+						id="archive-reason"
+						class="h-20 w-full rounded border border-field px-2 py-1"
+						maxlength="500"
+						bind:value={archiveReason}
+					></textarea>
+					<p class="text-muted">{t('study-archive-keeps')}</p>
+					<div class="flex gap-2">
+						<Button
+							type="submit"
+							class="button-filled px-3 py-1"
+							label={t('study-archive-confirm')}
+							working={archiveBusy}
+							workingLabel={t('button-working')}
+						/>
+						<Button class="px-3 py-1" label={t('notes-cancel')} onclick={() => (archiving = false)} />
+					</div>
+				</form>
+			{/if}
 			{@render refreshRefused('header')}
 		{/if}
 		<!-- E03-REQ-141 — the figures typed by hand, each leading to its cell. -->

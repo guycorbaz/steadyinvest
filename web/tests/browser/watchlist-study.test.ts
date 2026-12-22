@@ -3,7 +3,8 @@
 // creates the study of WLA.SW from its row, which sends no fetch, and lands on it; the study of
 // WLB.SW is created in another window first, so that her click opens it and says that it existed.
 // A phone shows no such button. Both rows leave the watchlist at the end; their studies stay. The
-// rows never fetched or unknown to EODHD are checked in `proposals.test.ts`.
+// rows never fetched or unknown to EODHD are checked in `proposals.test.ts`. The study of WLB.SW,
+// archived for a moment, keeps its row and says so.
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { expectSoundPage, failOnErrors, PASSWORD, signIn, speak } from './page';
 
@@ -83,4 +84,22 @@ test('a member creates the study from its watchlist row', async ({ page }) => {
 		"Cette étude existait déjà : elle s'ouvre telle quelle."
 	);
 	await expectSoundPage(page);
+
+	// E03-REQ-195, 203 — its study archived, the followed row stays and keeps its study link, which
+	// says that the study is archived.
+	const archived = await page.request.post(`/app/studies/${made}/archive`, {
+		headers: origin(),
+		data: {}
+	});
+	expect(archived.ok()).toBe(true);
+	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
+	const rowB = page.locator('tbody').filter({ hasText: 'WLB.SW' });
+	await expect(rowB.getByRole('link', { name: 'WLB.SW' })).toHaveAttribute('href', `/studies/${made}`);
+	await expect(rowB.getByRole('link', { name: 'étude archivée' })).toHaveAttribute('href', `/studies/${made}`);
+	await expect(rowA.getByRole('link', { name: 'étude archivée' })).toHaveCount(0);
+	const back = await page.request.post(`/app/studies/${made}/bring-back`, {
+		headers: origin(),
+		data: {}
+	});
+	expect(back.ok()).toBe(true);
 });

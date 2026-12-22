@@ -371,7 +371,11 @@
 						<a
 							href="/studies/{line.study}"
 							class="font-medium text-primary underline-offset-4 hover:underline">{line.symbol}</a
-						>
+						>{#if line.study_archived}<a
+								href="/studies/{line.study}"
+								class="ml-2 text-xs text-primary underline underline-offset-4"
+								data-study-archived>{t('watchlist-study-archived')}</a
+							>{/if}
 					{:else}
 						<span class="font-medium">{line.symbol}</span>
 					{/if}
@@ -457,7 +461,11 @@
 									<a
 										href="/studies/{line.study}"
 										class="font-medium text-primary underline-offset-4 hover:underline">{line.symbol}</a
-									>
+									>{#if line.study_archived}<a
+											href="/studies/{line.study}"
+											class="block text-xs text-primary underline underline-offset-4"
+											data-study-archived>{t('watchlist-study-archived')}</a
+										>{/if}
 								{:else}
 									<span class="font-medium">{line.symbol}</span>
 								{/if}

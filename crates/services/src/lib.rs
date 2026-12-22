@@ -4,6 +4,7 @@ mod access;
 mod accounts;
 mod agent_reads;
 mod agents;
+mod archives;
 mod backups;
 mod calls;
 mod clock;
@@ -41,6 +42,7 @@ pub use agents::{
     InputKind, KEY_MARK, ListedKey, NewKey, REQUESTS_A_MINUTE, REQUESTS_KEPT, REQUESTS_SHOWN,
     Schemas, WhoAmI,
 };
+pub use archives::ARCHIVE_REASON_MAX;
 pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};
@@ -50,7 +52,8 @@ pub use entry::{
     SIGNAL_GAP, lock_json,
 };
 pub use form::{
-    at_price_json, history_json, notes_json, study_json, verdict_position, verdict_ratio,
+    archiving_json, at_price_json, history_json, notes_json, study_json, verdict_position,
+    verdict_ratio,
 };
 pub use mail::{MailSettings, MailState};
 pub use members::{ListedMember, NewAccount};
@@ -412,6 +415,24 @@ pub enum Refusal {
     NoOpenConcern,
     #[error("no such revision")]
     UnknownRevision,
+    /// The study is archived: read only, notes aside, until it is brought back (E03-REQ-192).
+    #[error("the study is archived")]
+    StudyArchived,
+    /// Not archived: there is nothing to bring back.
+    #[error("the study is not archived")]
+    NotArchived,
+    /// The portfolio holds the study's security (E03-REQ-188).
+    #[error("the portfolio holds the security")]
+    SecurityHeld,
+    /// A member holds the edit lock of the study (E03-REQ-189): their name.
+    #[error("a member edits the study")]
+    ArchiveLocked { by: String },
+    #[error("the reason is too long")]
+    ArchiveReasonTooLong { max: usize },
+    /// E03-REQ-197 — the entry makes held a security whose study is archived: it is recorded only
+    /// with the member's confirmation. The symbols.
+    #[error("the study of the security is archived")]
+    StudyArchivedConfirm { symbols: String },
     #[error("something blocks the validation")]
     ValidationBlocked(Vec<Blocker>),
     /// The request carries a key that an administrator revoked (E07-REQ-07).

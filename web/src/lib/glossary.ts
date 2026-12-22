@@ -39,6 +39,8 @@ export const TERMS = [
 	'typed-figure',
 	'rationale',
 	'edit-hand',
+	// Shared studies, story 14 — archiving a study.
+	'archived-study',
 	// Epic 5, story 1 — the portfolio.
 	'bank-account',
 	'cash-in-chf',
@@ -89,6 +91,10 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-studies-return': 'total-return',
 	'help-studies-price-date': 'price-date',
 	'help-studies-editor': 'edit-hand',
+	// Shared studies, story 14 — archiving a study and bringing it back.
+	'help-show-archived': 'archived-study',
+	'help-study-archive': 'archived-study',
+	'help-study-bring-back': 'archived-study',
 	// Epic 5, story 1 — the Portfolio page.
 	'help-portfolio-bank-account': 'bank-account',
 	'help-portfolio-cash-chf': 'cash-in-chf',

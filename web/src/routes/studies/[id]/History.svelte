@@ -106,6 +106,14 @@
 			return item.concern ? t('history-concern') : t('history-note');
 		}
 		if (item.type === 'withdrawal') return t('history-withdrawal', { author: item.author });
+		// E03-REQ-194, 198 — an archiving with its reason; a bringing back, by hand or by a buy.
+		if (item.type === 'archive') {
+			if (item.archived)
+				return item.reason ? t('history-archived-because', { reason: item.reason }) : t('history-archived');
+			return item.entry == null
+				? t('history-brought-back')
+				: t('history-brought-back-by-entry', { number: item.entry });
+		}
 		switch (item.kind) {
 			case 'created':
 				return t('history-created');
@@ -148,7 +156,8 @@
 		}
 	}
 
-	const who = (item: server.HistoryItem) => (item.type === 'withdrawal' ? item.by : item.author);
+	const who = (item: server.HistoryItem) =>
+		item.type === 'withdrawal' || item.type === 'archive' ? item.by : item.author;
 	const isCheck = (item: server.HistoryItem) =>
 		item.type === 'revision' && item.kind === 'entry' && (item.target ?? '').startsWith('tag:');
 	const isValidation = (item: server.HistoryItem) =>
@@ -158,7 +167,7 @@
 	 * corrections and withdrawn concerns), validations. */
 	function shows(item: server.HistoryItem, chosen: Filter): boolean {
 		if (chosen === 'all') return true;
-		if (chosen === 'notes') return item.type !== 'revision';
+		if (chosen === 'notes') return item.type === 'note' || item.type === 'withdrawal';
 		if (chosen === 'validations') return isValidation(item);
 		// An undo keeps the target of what it undoes: the undo of a judgment is a judgment line.
 		if (item.type !== 'revision' || (item.kind !== 'entry' && item.kind !== 'undo')) return false;
@@ -217,7 +226,11 @@
 		return t('history-filter-all');
 	}
 	const key = (item: server.HistoryItem) =>
-		item.type === 'revision' ? `r${item.number}` : `${item.type}-${item.note}`;
+		item.type === 'revision'
+			? `r${item.number}`
+			: item.type === 'archive'
+				? `archive-${item.id}`
+				: `${item.type}-${item.note}`;
 </script>
 
 {#snippet line(item: server.HistoryItem)}
@@ -243,7 +256,7 @@
 				>
 					{t('history-open-revision', { number: item.number })}
 				</button>
-			{:else}
+			{:else if item.type !== 'archive'}
 				<a class="underline underline-offset-4" href="#note-{item.note}">{t('history-see-note')}</a>
 			{/if}
 		</td>

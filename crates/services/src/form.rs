@@ -928,6 +928,16 @@ pub fn history_json(items: &[crate::HistoryItem]) -> Value {
                 "at": at.to_string(),
                 "author": author,
             }),
+            HistoryItem::Archive(a) => json!({
+                "type": "archive",
+                "id": a.id,
+                "archived": a.archived,
+                "by": a.by,
+                "at": a.at.to_string(),
+                "reason": a.reason,
+                // A bringing back by this portfolio entry (E03-REQ-198).
+                "entry": a.entry,
+            }),
         })
         .collect();
     json!(items)
@@ -1033,6 +1043,14 @@ fn typed_json(view: &StudyView) -> Value {
     json!(all)
 }
 
+/// The archiving in force of a study, or `null` (E03-REQ-193, 194).
+pub fn archiving_json(archived: Option<&steadyinvest_store::Archiving>) -> Value {
+    archived.map_or(
+        Value::Null,
+        |a| json!({ "by": a.by, "at": a.at.to_string(), "reason": a.reason }),
+    )
+}
+
 /// The whole study as the page reads it.
 pub fn study_json(view: &StudyView) -> Value {
     let s = &view.stored;
@@ -1091,6 +1109,8 @@ pub fn study_json(view: &StudyView) -> Value {
         "quote_currency": s.quote_currency,
         "statement_currency": s.statement_currency,
         "created_by": s.created_by,
+        // E03-REQ-194 — archived: by whom, when, and why if they said.
+        "archived": archiving_json(s.archived.as_ref()),
         "created_at": s.created_at.to_string(),
         "revision": {
             "number": s.revision.number,

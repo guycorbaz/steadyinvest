@@ -67,8 +67,11 @@ pub struct WatchLine {
     /// created its study, and when.
     pub followed_by: String,
     pub followed_at: Timestamp,
-    /// Its study, when it has one.
+    /// Its study, when it has one, archived or not: a followed security keeps its row and its
+    /// link (E03-REQ-195, 203).
     pub study: Option<Uuid>,
+    /// That study is archived (E03-REQ-195).
+    pub study_archived: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,19 +138,21 @@ pub(crate) async fn security(
         .await
 }
 
-/// Whether the security of `$id` (an SQL expression) is on the watchlist: followed, or studied and
-/// not removed there since its study (E03-REQ-12).
+/// Whether the security of `$id` (an SQL expression) is on the watchlist: followed, or studied by a
+/// study that is not archived and not removed there since its study (E03-REQ-12, as amended by
+/// E03-REQ-195).
 macro_rules! listed_sql {
     ($id:literal) => {
         concat!(
-            "coalesce((SELECT kind = 'follow' OR t.created_at > e.happened_at \
+            "coalesce((SELECT kind = 'follow' OR (t.created_at > e.happened_at \
+             AND NOT EXISTS (SELECT FROM archived_studies a WHERE a.study_id = t.id)) \
              FROM watchlist_events e LEFT JOIN studies t ON t.security_id = e.security_id \
              WHERE e.security_id = ",
             $id,
             " ORDER BY e.happened_at DESC, e.id DESC LIMIT 1), \
-             EXISTS (SELECT FROM studies WHERE security_id = ",
+             EXISTS (SELECT FROM studies t WHERE t.security_id = ",
             $id,
-            "))"
+            " AND NOT EXISTS (SELECT FROM archived_studies a WHERE a.study_id = t.id)))"
         )
     };
 }
@@ -680,6 +685,7 @@ impl Store {
             "SELECT s.symbol, \
              CASE WHEN w.kind = 'follow' THEN w.happened_at ELSE t.created_at END AS happened_at, \
              m.name AS member_name, t.id AS study_id, \
+             EXISTS (SELECT FROM archived_studies a WHERE a.study_id = t.id) AS study_archived, \
              p.name, p.exchange, p.quote_currency, p.statement_currency, p.provider, \
              p.listing_subunit, f.value, f.currency, f.period \
              FROM securities s \
@@ -693,6 +699,7 @@ impl Store {
              LEFT JOIN LATERAL (SELECT * FROM facts y WHERE y.security_id = s.id \
                AND y.kind = 'price' ORDER BY period DESC, revision DESC LIMIT 1) f ON true \
              WHERE w.kind = 'follow' OR (t.id IS NOT NULL \
+               AND NOT EXISTS (SELECT FROM archived_studies a WHERE a.study_id = t.id) \
                AND (w.kind IS NULL OR t.created_at > w.happened_at)) \
              ORDER BY s.symbol",
         )
@@ -729,6 +736,7 @@ impl Store {
                     followed_by: r.try_get("member_name")?,
                     followed_at: at.to_jiff(),
                     study: r.try_get("study_id")?,
+                    study_archived: r.try_get("study_archived")?,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()

@@ -72,6 +72,9 @@ pub struct CashRequest {
     /// An opening holding: its total cost in the quote currency and in CHF (E05-REQ-42).
     pub cost: Option<String>,
     pub cost_chf: Option<String>,
+    /// E03-REQ-197 — the member confirmed that the entry brings back the archived study of its
+    /// security.
+    pub confirm_archived: bool,
 }
 
 /// A security held, summed over the bank accounts (E05-REQ-38), with its market value (story 4).
@@ -812,6 +815,9 @@ fn outcome(found: PortfolioOutcome) -> Result<Recorded, Refusal> {
                 currencies: currencies.join(", "),
             })
         }
+        PortfolioOutcome::StudyArchived { symbols } => Err(Refusal::StudyArchivedConfirm {
+            symbols: symbols.join(", "),
+        }),
     }
 }
 
@@ -1228,11 +1234,12 @@ impl Services {
         key: Uuid,
         author: Uuid,
         command: &PortfolioCommand,
+        confirm_archived: bool,
     ) -> Result<Recorded, Refusal> {
         let now = self.clock.now();
         outcome(
             self.store
-                .portfolio_command(key, author, command, now)
+                .portfolio_command(key, author, command, confirm_archived, now)
                 .await?,
         )
     }
@@ -1524,7 +1531,7 @@ impl Services {
             name_key,
             currency,
         };
-        self.portfolio_write(key, author, &command).await
+        self.portfolio_write(key, author, &command, false).await
     }
 
     /// E05-REQ-05 — a new name, with its author; the earlier ones stay.
@@ -1548,7 +1555,7 @@ impl Services {
             name,
             name_key,
         };
-        self.portfolio_write(key, author, &command).await
+        self.portfolio_write(key, author, &command, false).await
     }
 
     /// E05-REQ-07 to 14, 26 to 36 — a deposit, a withdrawal, a transfer, a buy or a sell.
@@ -1564,7 +1571,8 @@ impl Services {
         };
         let context = self.context().await?;
         let command = PortfolioCommand::Record(self.checked_entry(&context, request, None).await?);
-        self.portfolio_write(key, author, &command).await
+        self.portfolio_write(key, author, &command, request.confirm_archived)
+            .await
     }
 
     /// E05-REQ-17, 19, 20 — a reversal of the entry and its replacement, in one transaction; the
@@ -1590,7 +1598,8 @@ impl Services {
             reason,
             replacement,
         };
-        self.portfolio_write(key, author, &command).await
+        self.portfolio_write(key, author, &command, request.confirm_archived)
+            .await
     }
 
     /// E05-REQ-18, 19, 20 — a reversal of the entry, without a replacement; the entry stays.
@@ -1601,6 +1610,21 @@ impl Services {
         entry: Uuid,
         reason: &str,
     ) -> Result<Recorded, Refusal> {
+        self.cancel_entry_confirmed(caller, key, entry, reason, false)
+            .await
+    }
+
+    /// A cancellation with the member's confirmation that it brings back the archived study of a
+    /// security whose shares it makes held again, such as the cancellation of a sell (E03-REQ-197,
+    /// owner default Q-D).
+    pub async fn cancel_entry_confirmed(
+        &self,
+        caller: &Caller,
+        key: Uuid,
+        entry: Uuid,
+        reason: &str,
+        confirm_archived: bool,
+    ) -> Result<Recorded, Refusal> {
         let author = match self.before_change(caller, key, "cancel").await? {
             Ok(author) => author,
             Err(done) => return Ok(done),
@@ -1609,7 +1633,8 @@ impl Services {
             entry,
             reason: checked_reason(reason)?,
         };
-        self.portfolio_write(key, author, &command).await
+        self.portfolio_write(key, author, &command, confirm_archived)
+            .await
     }
 }
 

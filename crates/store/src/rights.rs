@@ -47,7 +47,7 @@ const JOB_WRITES: [&str; 13] = [
 const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_key_revocations, \
                          agent_requests, candidate_proposals, proposal_decisions, \
                          judgment_proposals, judgment_decisions, bank_account_names, \
-                         portfolio_entries, portfolio_commands";
+                         portfolio_entries, portfolio_commands, study_archive_events";
 
 /// A role with the password that this start gave it.
 pub(crate) struct Role {
@@ -126,6 +126,8 @@ pub(crate) async fn prepare(owner: &mut PgConnection, database: &str) -> Result<
         format!("REVOKE INSERT ON _sqlx_migrations FROM {app}"),
         // A view of the portfolio for the job (E05-REQ-40): nobody writes to it.
         format!("REVOKE INSERT ON held_securities FROM {app}"),
+        // The studies archived now (E03-REQ-193): a view, read only.
+        format!("REVOKE INSERT ON archived_studies FROM {app}"),
         format!("GRANT INSERT ON {} TO {worker}", JOB_WRITES.join(", ")),
         format!("REVOKE SELECT ON {JOB_BLIND} FROM {worker}"),
     ]);

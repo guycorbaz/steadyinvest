@@ -357,30 +357,39 @@
 		sending = true;
 		formRefusal = null;
 		let recorded: server.Recorded | null = null;
-		formRefusal = await session.attempt(async () => {
-			switch (o.mode) {
-				case 'account':
-					recorded = await server.createBankAccount(o.key, name, code);
-					break;
-				case 'rename':
-					recorded = await server.renameBankAccount(o.key, o.account.id, name);
-					break;
-				case 'entry':
-					recorded = await server.recordEntry(o.key, entryOfForm(o.kind));
-					break;
-				case 'correct':
-					recorded = await server.correctEntry(
-						o.key,
-						o.entry.id,
-						reason,
-						entryOfForm(o.entry.kind as server.EntryKind)
-					);
-					break;
-				case 'cancel':
-					recorded = await server.cancelEntry(o.key, o.entry.id, reason);
-					break;
-			}
-		});
+		const send = (confirmArchived: boolean) =>
+			session.attempt(async () => {
+				switch (o.mode) {
+					case 'account':
+						recorded = await server.createBankAccount(o.key, name, code);
+						break;
+					case 'rename':
+						recorded = await server.renameBankAccount(o.key, o.account.id, name);
+						break;
+					case 'entry':
+						recorded = await server.recordEntry(o.key, entryOfForm(o.kind), confirmArchived);
+						break;
+					case 'correct':
+						recorded = await server.correctEntry(
+							o.key,
+							o.entry.id,
+							reason,
+							entryOfForm(o.entry.kind as server.EntryKind),
+							confirmArchived
+						);
+						break;
+					case 'cancel':
+						recorded = await server.cancelEntry(o.key, o.entry.id, reason, confirmArchived);
+						break;
+				}
+			});
+		formRefusal = await send(false);
+		// E03-REQ-197 — the entry makes held a security whose study is archived: nothing is recorded
+		// before the member confirms that it brings the study back; the same command key goes again.
+		if (formRefusal?.code === 'study_archived_confirm') {
+			const symbols = String(formRefusal.params.symbols ?? '');
+			formRefusal = confirm(t('portfolio-archived-question', { symbols })) ? await send(true) : null;
+		}
 		sending = false;
 		if (recorded) {
 			const said = recordedText(o, recorded);

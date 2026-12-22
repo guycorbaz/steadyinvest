@@ -28,6 +28,9 @@ export const DEFAULT_SORT: Sort = { column: 'return', direction: 'descending' };
 /** Where the member's last sort is kept for the browser session (E03-REQ-179). */
 export const SORT_KEY = 'studies-sort';
 
+/** Where « Show archived » is kept for the browser session (E03-REQ-193). */
+export const ARCHIVED_KEY = 'studies-archived';
+
 /** A sort read back from the session; anything else gives the default. */
 export function readSort(stored: string | null): Sort {
 	try {

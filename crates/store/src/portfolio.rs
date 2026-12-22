@@ -228,6 +228,11 @@ pub enum PortfolioOutcome {
         date: Date,
         currencies: Vec<String>,
     },
+    /// E03-REQ-197 — the change makes held a security whose study is archived, and it came
+    /// without the member's confirmation: nothing is recorded. The symbols.
+    StudyArchived {
+        symbols: Vec<String>,
+    },
 }
 
 /// A name of a bank account, with its author.
@@ -404,7 +409,7 @@ fn currencies_mixed(trades: &[Held]) -> Option<(Date, Vec<String>)> {
     first
 }
 
-async fn lock(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+pub(crate) async fn lock(db: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(LOCK_PORTFOLIO)
         .execute(db)
@@ -753,12 +758,16 @@ impl Store {
 
     /// Record a change of the portfolio with its command key, in one transaction under the lock of
     /// the portfolio (AD-9): a correction adds its reversal and its replacement together, or
-    /// neither.
+    /// neither. A change that makes held a security whose study is archived — a buy, an opening
+    /// holding, or a correction or cancellation that brings shares back (owner default Q-D) — needs
+    /// `confirm_archived` (E03-REQ-197), and brings the study back in the same transaction, with
+    /// the author and the entry (E03-REQ-198).
     pub async fn portfolio_command(
         &self,
         key: Uuid,
         author: Uuid,
         command: &PortfolioCommand,
+        confirm_archived: bool,
         now: Timestamp,
     ) -> Result<PortfolioOutcome, StoreError> {
         let mut tx = self.pool.begin().await?;
@@ -883,6 +892,25 @@ impl Store {
                 }
             }
         };
+        if !recorded.entries.is_empty() {
+            // A held security's study is never archived (E03-REQ-188): those found now are made
+            // held by this command.
+            let bought = crate::archives::held_and_archived(&mut tx, &recorded.entries).await?;
+            if !bought.is_empty() {
+                if !confirm_archived {
+                    let symbols = bought.into_iter().map(|(_, _, symbol)| symbol).collect();
+                    return Ok(PortfolioOutcome::StudyArchived { symbols });
+                }
+                crate::archives::bring_back_bought(
+                    &mut tx,
+                    &bought,
+                    &recorded.entries,
+                    author,
+                    now,
+                )
+                .await?;
+            }
+        }
         sqlx::query(
             "INSERT INTO portfolio_commands \
              (key, member_id, command, entry_numbers, bank_account_id, done_at) \

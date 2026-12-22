@@ -52,6 +52,9 @@ pub enum HistoryItem {
         at: Timestamp,
         author: String,
     },
+    /// An archiving or a bringing back (E03-REQ-194); a bringing back by a portfolio entry names
+    /// it (E03-REQ-198).
+    Archive(steadyinvest_store::ArchiveEvent),
 }
 
 impl HistoryItem {
@@ -59,6 +62,7 @@ impl HistoryItem {
         match self {
             HistoryItem::Revision(r) => r.at,
             HistoryItem::Note { at, .. } | HistoryItem::Withdrawal { at, .. } => *at,
+            HistoryItem::Archive(a) => a.at,
         }
     }
 }
@@ -215,8 +219,9 @@ impl Services {
         self.notes_of(member, id).await
     }
 
-    /// The history of a study, newest first (E03-REQ-113): its revisions, its notes and the
-    /// withdrawals of concerns, each with who and when.
+    /// The history of a study, newest first (E03-REQ-113): its revisions, its notes, the
+    /// withdrawals of concerns and its archivings and bringings back (E03-REQ-194), each with who
+    /// and when.
     pub async fn history(&self, caller: &Caller, id: Uuid) -> Result<Vec<HistoryItem>, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
         self.known_study(id).await?;
@@ -244,6 +249,13 @@ impl Services {
                 corrects: note.corrects,
             });
         }
+        items.extend(
+            self.store
+                .archive_events(id)
+                .await?
+                .into_iter()
+                .map(HistoryItem::Archive),
+        );
         // Newest first; at the same moment, the one added last first.
         let mut items: Vec<(usize, HistoryItem)> = items.into_iter().enumerate().collect();
         items.sort_by(|(i, a), (j, b)| b.at().cmp(&a.at()).then(j.cmp(i)));

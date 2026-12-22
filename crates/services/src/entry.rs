@@ -375,6 +375,7 @@ impl Services {
                 by,
                 since: since.to_string(),
             }),
+            LockTaking::Archived => Err(Refusal::StudyArchived),
             LockTaking::UnknownStudy => Err(Refusal::UnknownStudy),
         }
     }
@@ -703,6 +704,10 @@ impl Services {
         token: Uuid,
         version: i32,
     ) -> Result<(), Refusal> {
+        // E03-REQ-192 — an archived study is read only, whatever the lock.
+        if stored.archived.is_some() {
+            return Err(Refusal::StudyArchived);
+        }
         match &stored.editor {
             Some(editor) if editor.member == member && editor.token == token => {}
             _ => return Err(Refusal::NoLock),
@@ -729,6 +734,7 @@ impl Services {
         {
             Written::Saved(_) => self.study(caller, id).await,
             Written::NoLock => Err(Refusal::NoLock),
+            Written::Archived => Err(Refusal::StudyArchived),
             Written::Stale(_) => Err(Refusal::StaleVersion),
             Written::AlreadyDecided(first) => Err(Refusal::AlreadyDecided {
                 accepted: first.kind == "accepted",

@@ -216,6 +216,10 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 	expect(named).toEqual([
 		'help-chart-axes',
 		'help-add-year',
+		// Shared studies, story 14 — archiving a study.
+		'help-show-archived',
+		'help-study-archive',
+		'help-study-bring-back',
 		// Epic 5, story 1 — the Portfolio page.
 		'help-portfolio-bank-account',
 		'help-portfolio-cash-chf',

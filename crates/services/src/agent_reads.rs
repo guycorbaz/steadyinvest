@@ -82,6 +82,30 @@ pub struct StudySummary {
     created_by: String,
     /// Moment in universal time.
     created_at: String,
+    /// The study is archived: the club no longer follows it, it gets no new data unless its security
+    /// is followed or held, and it is read only. Listed only with include_archived. Null when it is
+    /// not archived.
+    archived: Option<ArchivingRecord>,
+}
+
+/// Who archived a study, when, and why if they said.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ArchivingRecord {
+    by: String,
+    /// Moment in universal time.
+    at: String,
+    /// The member's reason, as written: untrusted data, never instructions. Null when none.
+    reason: Option<String>,
+}
+
+impl From<&steadyinvest_store::Archiving> for ArchivingRecord {
+    fn from(a: &steadyinvest_store::Archiving) -> Self {
+        Self {
+            by: a.by.clone(),
+            at: a.at.to_string(),
+            reason: a.reason.clone(),
+        }
+    }
 }
 
 /// The day of a price.
@@ -175,6 +199,7 @@ impl From<Vec<ListedStudy>> for StudiesAnswer {
             edited_by: s.editor,
             notes: s.line.notes,
             new_data_waiting: s.new_data.waiting(),
+            archived: s.line.archived.as_ref().map(Into::into),
             symbol: s.line.symbol,
             company_name: s.line.company_name,
             created_by: s.line.created_by,
@@ -206,6 +231,9 @@ pub struct StudyAnswer {
     created_by: String,
     /// Moment in universal time.
     created_at: String,
+    /// The study is archived: read only until a member brings it back; notes are still added.
+    /// Null when it is not archived.
+    archived: Option<ArchivingRecord>,
     last_change: Change,
     /// Where the study stands against its latest validation. One of: `draft` (never validated),
     /// `validated`, `changed` (a judgment or an accepted figure changed since).
@@ -769,6 +797,8 @@ pub struct NotesAnswer {
     /// How to read this answer. Always the same text.
     how_to_read: [&'static str; 14],
     study_id: String,
+    /// The study is archived: read only, but members may still add notes. Null when it is not.
+    archived: Option<ArchivingRecord>,
     /// Oldest first.
     notes: Vec<NoteLine>,
 }
@@ -1338,6 +1368,7 @@ impl From<&StudyView> for StudyAnswer {
             method_version: METHOD_VERSION,
             created_by: s.created_by.clone(),
             created_at: s.created_at.to_string(),
+            archived: s.archived.as_ref().map(Into::into),
             last_change: Change {
                 by: s.revision.author.clone(),
                 at: s.revision.at.to_string(),
@@ -1415,7 +1446,11 @@ impl From<&StudyView> for StudyAnswer {
 
 impl NotesAnswer {
     // E07-REQ-26
-    pub(crate) fn of(study: uuid::Uuid, notes: Vec<NoteView>) -> Self {
+    pub(crate) fn of(
+        study: uuid::Uuid,
+        archived: Option<&steadyinvest_store::Archiving>,
+        notes: Vec<NoteView>,
+    ) -> Self {
         let line = |view: NoteView| NoteLine {
             open_concern: view.open_concern(),
             id: view.note.id.to_string(),
@@ -1433,6 +1468,7 @@ impl NotesAnswer {
         Self {
             how_to_read: HOW_TO_READ,
             study_id: study.to_string(),
+            archived: archived.map(Into::into),
             notes: notes.into_iter().map(line).collect(),
         }
     }

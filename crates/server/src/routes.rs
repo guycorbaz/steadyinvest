@@ -117,6 +117,8 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}/preview", post(preview))
         .route("/studies/{id}/judgments/{field}", get(judgment_details))
         .route("/studies/{id}/notes", post(add_note))
+        .route("/studies/{id}/archive", post(archive_study))
+        .route("/studies/{id}/bring-back", post(bring_back_study))
         .route(
             "/studies/{id}/notes/{note}/withdrawal",
             post(withdraw_concern),
@@ -841,6 +843,7 @@ impl From<SentEntry> for CashRequest {
             corrects: e.corrects,
             cost: e.cost,
             cost_chf: e.cost_chf,
+            confirm_archived: false,
         }
     }
 }
@@ -861,6 +864,9 @@ async fn trade_preview(
 struct NewEntry {
     key: Uuid,
     entry: SentEntry,
+    /// E03-REQ-197 — the member confirmed that the entry brings back an archived study.
+    #[serde(default)]
+    confirm_archived: bool,
 }
 
 /// E05-REQ-07 to 14
@@ -871,9 +877,13 @@ async fn record_entry(
 ) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
     let sent = body(sent)?;
+    let request = CashRequest {
+        confirm_archived: sent.confirm_archived,
+        ..sent.entry.into()
+    };
     let done = shared
         .services
-        .record_entry(&caller, sent.key, &sent.entry.into())
+        .record_entry(&caller, sent.key, &request)
         .await?;
     Ok(Json(steadyinvest_services::recorded_json(&done)))
 }
@@ -883,6 +893,8 @@ struct Correction {
     key: Uuid,
     reason: String,
     entry: SentEntry,
+    #[serde(default)]
+    confirm_archived: bool,
 }
 
 /// E05-REQ-17, 19, 20
@@ -895,9 +907,13 @@ async fn correct_entry(
     let caller = caller(&shared, &headers).await?;
     let entry = id(entry)?;
     let sent = body(sent)?;
+    let request = CashRequest {
+        confirm_archived: sent.confirm_archived,
+        ..sent.entry.into()
+    };
     let done = shared
         .services
-        .correct_entry(&caller, sent.key, entry, &sent.reason, &sent.entry.into())
+        .correct_entry(&caller, sent.key, entry, &sent.reason, &request)
         .await?;
     Ok(Json(steadyinvest_services::recorded_json(&done)))
 }
@@ -906,6 +922,8 @@ async fn correct_entry(
 struct Cancellation {
     key: Uuid,
     reason: String,
+    #[serde(default)]
+    confirm_archived: bool,
 }
 
 /// E05-REQ-18, 19, 20
@@ -920,7 +938,13 @@ async fn cancel_entry(
     let sent = body(sent)?;
     let done = shared
         .services
-        .cancel_entry(&caller, sent.key, entry, &sent.reason)
+        .cancel_entry_confirmed(
+            &caller,
+            sent.key,
+            entry,
+            &sent.reason,
+            sent.confirm_archived,
+        )
         .await?;
     Ok(Json(steadyinvest_services::recorded_json(&done)))
 }
@@ -1327,6 +1351,8 @@ async fn watchlist(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
                 "followed_by": line.followed_by,
                 "followed_at": line.followed_at.to_string(),
                 "study": line.study,
+                // E03-REQ-195, 203 — a followed security keeps the link of its archived study.
+                "study_archived": line.study_archived,
                 // E04-REQ-68 — its study has new data waiting.
                 "new_data": new_data,
                 "open_splits":
@@ -1498,6 +1524,8 @@ async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
                 "new_data": listed.new_data.waiting(),
                 "created_by": listed.line.created_by,
                 "created_at": listed.line.created_at.to_string(),
+                // E03-REQ-193 — the page leaves it out unless « Show archived » is ticked.
+                "archived": steadyinvest_services::archiving_json(listed.line.archived.as_ref()),
             })
         })
         .collect();
@@ -1834,6 +1862,43 @@ async fn add_note(
     Ok(Json(
         json!({ "notes": steadyinvest_services::notes_json(&notes) }),
     ))
+}
+
+#[derive(Deserialize)]
+struct Archiving {
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// E03-REQ-187 to 189 — archive a study, with an optional reason. The answer is the study.
+async fn archive_study(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Archiving>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let id = id(study)?;
+    let sent = body(sent)?;
+    shared
+        .services
+        .archive_study(&caller, id, sent.reason.as_deref())
+        .await?;
+    let view = shared.services.study(&caller, id).await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+/// E03-REQ-190 — bring an archived study back. The answer is the study.
+async fn bring_back_study(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let id = id(study)?;
+    shared.services.bring_back_study(&caller, id).await?;
+    let view = shared.services.study(&caller, id).await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
 }
 
 /// E03-REQ-110, 111 — withdraw a concern; the note stays. The answer is the notes of the study.

@@ -4,7 +4,9 @@
      the server at the latest known price: zone, position in the forecast range, upside/downside,
      judged EPS growth and projected total return, with the date of that price; a stale price says
      so in words and by a clock, never by a row colour. Every column sorts by its header; the list
-     orders the server's values and calculates none. -->
+     orders the server's values and calculates none. E03-REQ-193 — archived studies are left out
+     unless « Show archived » is ticked, a choice kept for the browser session; each then says
+     « Archived on » with its date in its state column. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Button from '#lib/Button.svelte';
@@ -14,6 +16,7 @@
 	import * as server from '#lib/commands.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import {
+		ARCHIVED_KEY,
 		nextSort,
 		readSort,
 		SORT_KEY,
@@ -27,9 +30,17 @@
 	let studies = $state<server.StudyLine[] | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
 	let sort = $state<Sort>(readSort(null));
+	/** E03-REQ-193 — the archived studies are shown too. */
+	let showArchived = $state(false);
 	const changes = $derived(session.installation?.member?.access_level !== 'read_only');
 
 	function stateOf(line: server.StudyLine): string {
+		const state = stateOnly(line);
+		const archived = archivedText(line);
+		return archived ? `${state} · ${archived}` : state;
+	}
+
+	function stateOnly(line: server.StudyLine): string {
 		if (line.state === null) return t('study-none');
 		if (line.state === 'validated') return t('study-state-validated');
 		if (line.state === 'changed') return t('study-state-changed');
@@ -45,7 +56,17 @@
 		return name(line);
 	}
 
-	const lines = $derived(studies ? sorted(studies, sort, language(), text) : []);
+	const shown = $derived((studies ?? []).filter((line) => showArchived || !line.archived));
+	const lines = $derived(sorted(shown, sort, language(), text));
+
+	function chooseArchived() {
+		// Kept for the browser session, as the sort is (E03-REQ-179).
+		sessionStorage.setItem(ARCHIVED_KEY, JSON.stringify(showArchived));
+	}
+
+	/** « Archived on » with its day, in words, never by colour alone (E03-REQ-193). */
+	const archivedText = (line: server.StudyLine) =>
+		line.archived ? t('studies-archived-on', { date: momentDay(line.archived.at) }) : null;
 
 	function choose(column: Column) {
 		sort = nextSort(sort, column);
@@ -81,6 +102,7 @@
 
 	onMount(async () => {
 		sort = readSort(sessionStorage.getItem(SORT_KEY));
+		showArchived = sessionStorage.getItem(ARCHIVED_KEY) === 'true';
 		refusal = await session.attempt(async () => {
 			studies = (await server.readStudies()).studies;
 		});
@@ -132,6 +154,11 @@
 	{:else}{zoneText(line)}{/if}
 {/snippet}
 
+<!-- The state, and « Archived on » on a line of its own, in words (E03-REQ-193). -->
+{#snippet stateCell(line: server.StudyLine)}
+	{stateOnly(line)}{#if line.archived}<span class="block font-medium" data-archived>{archivedText(line)}</span>{/if}
+{/snippet}
+
 {#snippet company(line: server.StudyLine)}
 	{#if line.price_stale && line.price_date}<StaleClock text={staleText(line)} />{/if}<a
 		href="/studies/{line.id}"
@@ -160,8 +187,20 @@
 </div>
 
 {#if studies}
+	{#if studies.some((line) => line.archived)}
+		<!-- E03-REQ-193 — the archived studies, on request; the help says what archiving keeps. -->
+		<p class="mt-6 flex items-center gap-2 text-sm">
+			<label class="flex min-h-6 items-center gap-2">
+				<input type="checkbox" class="size-4" bind:checked={showArchived} onchange={chooseArchived} data-show-archived />
+				{t('studies-show-archived')}
+			</label>
+			<Help label={t('studies-show-archived')} key="help-show-archived" />
+		</p>
+	{/if}
 	{#if studies.length === 0}
 		<p class="mt-8">{t('studies-empty')}</p>
+	{:else if lines.length === 0}
+		<p class="mt-8" data-all-archived>{t('studies-all-archived')}</p>
 	{:else}
 		<!-- Below 640 px, each study is a card: no column is cut (UX review, item 3). The cards
 		     follow the order of the table. -->
@@ -184,7 +223,7 @@
 						<dt class="text-muted">{t('studies-price-date')}</dt>
 						<dd>{priceDate(line)}</dd>
 						<dt class="text-muted">{t('studies-state')}</dt>
-						<dd>{stateOf(line)}{@render waiting(line)}</dd>
+						<dd>{@render stateCell(line)}{@render waiting(line)}</dd>
 						<dt class="text-muted">{t('studies-validated')}</dt>
 						<dd>{validatedText(line)}</dd>
 						{#if line.editor}
@@ -271,7 +310,7 @@
 							<td class="px-1.5 py-2 text-right whitespace-nowrap tabular-nums">{percent(line.eps_growth)}</td>
 							<td class="py-2 pr-1.5 pl-3">{priceDate(line)}</td>
 							<td class="px-1.5 py-2 whitespace-nowrap">{line.symbol}</td>
-							<td class="px-1.5 py-2">{stateOf(line)}{@render waiting(line, true)}</td>
+							<td class="px-1.5 py-2">{@render stateCell(line)}{@render waiting(line, true)}</td>
 							<td class="px-1.5 py-2">{validatedText(line)}</td>
 							<td class="px-1.5 py-2">{line.editor ?? t('study-none')}</td>
 							<td class="px-1.5 py-2 text-right tabular-nums">{line.notes}</td>
