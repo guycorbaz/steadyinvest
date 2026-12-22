@@ -1105,6 +1105,12 @@ async fn the_answers_and_the_description_hold_the_same_fields() {
     let doc = steadyinvest_server::openapi();
     let schemas = doc["components"]["schemas"].as_object().unwrap();
     let mut met = HashSet::new();
+    // An archived study, so that its archiving is met with values (E03-REQ-196).
+    f.here
+        .services
+        .archive_study(&f.ben, f.draft, Some("Plus suivi"))
+        .await
+        .unwrap();
     for (path, answer) in f.every_answer(&f.here.key).await {
         let template = if path.ends_with("/notes") {
             "/api/v1/studies/{id}/notes".to_string()
@@ -1273,4 +1279,80 @@ fn walk(
         }
         _ => {}
     }
+}
+
+/// E03-REQ-187, 190, 191, 196 — the web application archives and brings back a study; the agents'
+/// list leaves it out unless asked in the query, which the description names as an optional query
+/// parameter; no route deletes a study.
+#[tokio::test]
+async fn an_archived_study_leaves_the_agents_list_unless_asked() {
+    let f = Fixture::new().await;
+    let id = f.draft;
+    let signed = [("cookie", f.ben_session.as_str()), ("origin", HOME)];
+    let archived = f
+        .here
+        .send(
+            "POST",
+            &format!("/app/studies/{id}/archive"),
+            &signed,
+            &json!({ "reason": "Plus suivi" }),
+        )
+        .await;
+    assert_eq!(archived.status.as_u16(), 200, "{}", archived.body);
+    assert_eq!(archived.body["archived"]["by"], "Ben");
+    assert_eq!(archived.body["archived"]["reason"], "Plus suivi");
+    let web = f.web(&f.ben_session, "/app/studies").await;
+    assert_eq!(
+        find(&web["studies"], "id", &id.to_string())["archived"]["by"],
+        "Ben"
+    );
+
+    let list = f.api(&f.here.key, "/api/v1/studies").await;
+    assert_eq!(list["studies"].as_array().unwrap().len(), 2);
+    let all = f
+        .api(&f.here.key, "/api/v1/studies?include_archived=true")
+        .await;
+    let line = find(&all["studies"], "id", &id.to_string());
+    assert_eq!(line["archived"]["reason"], "Plus suivi");
+    let bad = f
+        .here
+        .ask(
+            "GET",
+            "/api/v1/studies?include_archived=maybe",
+            &[("authorization", &f.here.bearer())],
+        )
+        .await;
+    assert_eq!(bad.refusal(), (400, "invalid_request"));
+    let study = f.api(&f.here.key, &format!("/api/v1/studies/{id}")).await;
+    assert_eq!(study["archived"]["by"], "Ben");
+
+    let description = steadyinvest_server::openapi();
+    let parameters = &description["paths"]["/api/v1/studies"]["get"]["parameters"];
+    assert_eq!(parameters[0]["name"], "include_archived");
+    assert_eq!(parameters[0]["in"], "query");
+    assert_eq!(parameters[0]["required"], false);
+
+    // E03-REQ-191 — no route deletes a study.
+    for path in [
+        format!("/app/studies/{id}"),
+        format!("/api/v1/studies/{id}"),
+    ] {
+        let deleted = f.here.ask("DELETE", &path, &signed).await;
+        assert_ne!(deleted.status.as_u16(), 200, "{path}");
+        assert_ne!(deleted.status.as_u16(), 204, "{path}");
+    }
+    let back = f
+        .here
+        .send(
+            "POST",
+            &format!("/app/studies/{id}/bring-back"),
+            &signed,
+            &json!({}),
+        )
+        .await;
+    assert_eq!(back.status.as_u16(), 200, "{}", back.body);
+    assert_eq!(back.body["archived"], Value::Null);
+    let list = f.api(&f.here.key, "/api/v1/studies").await;
+    assert_eq!(list["studies"].as_array().unwrap().len(), 3);
+    f.here.db.remove().await;
 }

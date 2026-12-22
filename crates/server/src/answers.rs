@@ -235,6 +235,19 @@ impl From<Refusal> for Answer {
             Refusal::NoteCorrected => Self::new(StatusCode::CONFLICT, "note_corrected"),
             Refusal::NoOpenConcern => Self::new(StatusCode::CONFLICT, "no_open_concern"),
             Refusal::UnknownRevision => Self::new(StatusCode::NOT_FOUND, "unknown_revision"),
+            Refusal::StudyArchived => Self::new(StatusCode::CONFLICT, "study_archived"),
+            Refusal::NotArchived => Self::new(StatusCode::CONFLICT, "not_archived"),
+            Refusal::SecurityHeld => Self::new(StatusCode::CONFLICT, "security_held"),
+            Refusal::ArchiveLocked { by } => {
+                Self::new(StatusCode::CONFLICT, "archive_locked").with(json!({ "name": by }))
+            }
+            Refusal::ArchiveReasonTooLong { max } => {
+                bad("archive_reason_too_long").with(json!({ "max": max }))
+            }
+            Refusal::StudyArchivedConfirm { symbols } => {
+                Self::new(StatusCode::CONFLICT, "study_archived_confirm")
+                    .with(json!({ "symbols": symbols }))
+            }
             Refusal::ValidationBlocked(blockers) => {
                 let blockers: Vec<Value> = blockers.iter().map(|b| b.json()).collect();
                 Self::new(StatusCode::CONFLICT, "validation_blocked")

@@ -5,6 +5,7 @@
 
 mod accounts;
 mod agents;
+mod archives;
 mod backup;
 mod calls;
 mod mail;
@@ -24,6 +25,7 @@ mod updates;
 
 pub use accounts::{Member, NewMember};
 pub use agents::{AgentRequest, FoundKey, KeyChange, KeyLine, NewAgentKey};
+pub use archives::{ArchiveEvent, Archived, Archiving, BroughtBack};
 pub use backup::{BackupError, BackupFile, Backups, Content, Kind};
 pub use calls::{Admission, Call, DayOfCalls};
 pub use mail::MailSettings;

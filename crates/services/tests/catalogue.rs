@@ -67,12 +67,14 @@ const ZONES_FR: [&str; 3] = ["zone d'achat", "zone de conservation", "zone de ve
 /// The names of the kinds of entry that a member records in the portfolio, and of the buttons that
 /// record them (epic 5, story 2): « Achat » / "Buy", « Vente » / "Sell" name a trade of the past, as
 /// the bank's statement does, never advice. Only these labels are set aside; the same words in any
-/// other text still count.
-const ENTRY_KINDS: [&str; 4] = [
+/// other text still count. So does the line of a study's history that a recorded trade wrote
+/// (shared studies, story 14): « titre acheté » says what the entry did.
+const ENTRY_KINDS: [&str; 5] = [
     "portfolio-new-buy",
     "portfolio-new-sell",
     "portfolio-kind-buy",
     "portfolio-kind-sell",
+    "history-brought-back-by-entry",
 ];
 
 /// The words of a text in lower case, each zone name replaced by a space.

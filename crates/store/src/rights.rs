@@ -126,6 +126,8 @@ pub(crate) async fn prepare(owner: &mut PgConnection, database: &str) -> Result<
         format!("REVOKE INSERT ON _sqlx_migrations FROM {app}"),
         // A view of the portfolio for the job (E05-REQ-40): nobody writes to it.
         format!("REVOKE INSERT ON held_securities FROM {app}"),
+        // The studies archived now (E03-REQ-193): a view, read only.
+        format!("REVOKE INSERT ON archived_studies FROM {app}"),
         format!("GRANT INSERT ON {} TO {worker}", JOB_WRITES.join(", ")),
         format!("REVOKE SELECT ON {JOB_BLIND} FROM {worker}"),
     ]);

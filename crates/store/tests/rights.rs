@@ -37,6 +37,8 @@ async fn the_application_cannot_change_or_delete_history() {
         "DELETE FROM study_notes",
         "UPDATE study_concern_withdrawals SET withdrawn_at = now()",
         "DELETE FROM study_concern_withdrawals",
+        "UPDATE study_archive_events SET archived = false",
+        "DELETE FROM study_archive_events",
         "UPDATE securities SET symbol = 'other'",
         "UPDATE provider_calls SET calls = 1",
         "DELETE FROM provider_stops",
@@ -146,7 +148,7 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         let statement = format!("INSERT INTO {table} SELECT * FROM {table}");
         if WRITABLE.contains(&table.as_str()) {
             job.run_as_job(&statement).await.expect(&statement);
-        } else if table == "held_securities" {
+        } else if table == "held_securities" || table == "archived_studies" {
             // A view that nobody writes to: PostgreSQL refuses it before it checks the rights.
             job.run_as_job(&statement).await.expect_err(&statement);
         } else {

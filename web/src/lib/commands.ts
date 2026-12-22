@@ -386,6 +386,8 @@ export type WatchedSecurity = {
 	followed_by: string;
 	followed_at: string;
 	study: string | null;
+	/** That study is archived: the row says so beside its link (E03-REQ-195, 203). */
+	study_archived: boolean;
 	/** Its study has new data waiting (E04-REQ-68). */
 	new_data: boolean;
 	open_splits: OpenSplit[];
@@ -457,7 +459,11 @@ export type StudyLine = {
 	new_data: boolean;
 	created_by: string;
 	created_at: string;
+	/** Archived: left out of the list unless « Show archived » is ticked (E03-REQ-193). */
+	archived: Archiving | null;
 };
+/** Who archived a study, when, and why if they said (E03-REQ-187). */
+export type Archiving = { by: string; at: string; reason: string | null };
 export const readStudies = () => ask<{ studies: StudyLine[] }>('GET', 'studies');
 export type NewStudy = {
 	ticker: string;
@@ -789,6 +795,8 @@ export type Study = {
 	statement_currency: string | null;
 	created_by: string;
 	created_at: string;
+	/** Archived: read only, notes aside, until it is brought back (E03-REQ-192, 194). */
+	archived: Archiving | null;
 	revision: { number: number; author: string; at: string };
 	/** The version that an entry names (E03-REQ-33). */
 	version: number;
@@ -1015,6 +1023,12 @@ export const addNote = (id: string, text: string, concern: boolean, corrects: st
 		concern,
 		corrects
 	});
+/** E03-REQ-187 — archive a study, with an optional reason; the answer is the study. */
+export const archiveStudy = (id: string, reason: string) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/archive`, { reason: reason.trim() || null });
+/** E03-REQ-190 — bring an archived study back. */
+export const bringBackStudy = (id: string) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/bring-back`);
 /** E03-REQ-110, 111 — withdraw a concern; the note stays. */
 export const withdrawConcern = (id: string, note: string) =>
 	ask<{ notes: Note[] }>(
@@ -1037,7 +1051,17 @@ export type HistoryItem =
 			proposed_by: string | null;
 	  }
 	| { type: 'note'; note: string; author: string; at: string; concern: boolean; corrects: boolean }
-	| { type: 'withdrawal'; note: string; by: string; at: string; author: string };
+	| { type: 'withdrawal'; note: string; by: string; at: string; author: string }
+	| {
+			/** An archiving, or a bringing back; by a portfolio entry, its number (E03-REQ-194, 198). */
+			type: 'archive';
+			id: string;
+			archived: boolean;
+			by: string;
+			at: string;
+			reason: string | null;
+			entry: number | null;
+	  };
 export const readHistory = (id: string) =>
 	ask<{ items: HistoryItem[] }>('GET', `studies/${encodeURIComponent(id)}/history`);
 /** E03-REQ-114 — an earlier revision, for reading, with its verdict. */
@@ -1237,16 +1261,26 @@ export const renameBankAccount = (key: string, id: string, name: string) =>
 	ask<Recorded>('POST', `portfolio/bank-accounts/${encodeURIComponent(id)}/names`, { key, name });
 export const previewTrade = (entry: SentEntry) =>
 	ask<TradePreview>('POST', 'portfolio/trade-preview', entry);
-export const recordEntry = (key: string, entry: SentEntry) =>
-	ask<Recorded>('POST', 'portfolio/entries', { key, entry });
-export const correctEntry = (key: string, id: string, reason: string, entry: SentEntry) =>
+/** `confirmArchived`: the member confirmed that the entry brings back the archived study of its
+ * security (E03-REQ-197); without it, such an entry is refused with `study_archived_confirm`. */
+export const recordEntry = (key: string, entry: SentEntry, confirmArchived = false) =>
+	ask<Recorded>('POST', 'portfolio/entries', { key, entry, confirm_archived: confirmArchived });
+export const correctEntry = (
+	key: string,
+	id: string,
+	reason: string,
+	entry: SentEntry,
+	confirmArchived = false
+) =>
 	ask<Recorded>('POST', `portfolio/entries/${encodeURIComponent(id)}/correction`, {
 		key,
 		reason,
-		entry
+		entry,
+		confirm_archived: confirmArchived
 	});
-export const cancelEntry = (key: string, id: string, reason: string) =>
+export const cancelEntry = (key: string, id: string, reason: string, confirmArchived = false) =>
 	ask<Recorded>('POST', `portfolio/entries/${encodeURIComponent(id)}/cancellation`, {
 		key,
-		reason
+		reason,
+		confirm_archived: confirmArchived
 	});

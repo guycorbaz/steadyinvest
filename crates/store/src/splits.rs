@@ -116,6 +116,9 @@ pub enum Confirmation {
     /// days) carries a member's decision that stands, confirmed while listed or kept while not,
     /// and is in use: the member undoes nothing by mistake (lead, 2026-12-21).
     BesideAnother(FeedSplit),
+    /// The study of the security is archived: it is read only until it is brought back
+    /// (E03-REQ-192).
+    StudyArchived,
 }
 
 /// What a split does to per-share figures: each one becomes `value × old ÷ new` (E04-REQ-89).
@@ -801,7 +804,8 @@ impl Store {
             "SELECT s.id FROM securities s \
              LEFT JOIN LATERAL (SELECT kind FROM watchlist_events v WHERE v.security_id = s.id \
                ORDER BY happened_at DESC, id DESC LIMIT 1) w ON true \
-             WHERE w.kind = 'follow' OR EXISTS (SELECT FROM studies t WHERE t.security_id = s.id) \
+             WHERE w.kind = 'follow' OR EXISTS (SELECT FROM studies t WHERE t.security_id = s.id \
+               AND NOT EXISTS (SELECT FROM archived_studies a WHERE a.study_id = t.id)) \
              OR EXISTS (SELECT FROM held_securities h WHERE h.security_id = s.id)",
         )
         .fetch_all(&mut *db)

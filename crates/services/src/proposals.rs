@@ -525,6 +525,10 @@ impl Services {
         };
         let (field, value, text, links) = checked_judgment(proposal)?;
         let (stored, _) = self.study_untouched(proposal.study).await?;
+        // E03-REQ-192 — no new proposal on an archived study.
+        if stored.archived.is_some() {
+            return Err(Refusal::StudyArchived);
+        }
         let unit = Unit::of(field);
         let expected = currency_of(&stored, unit);
         let given = proposal.currency.as_deref().map(str::trim);
@@ -650,6 +654,10 @@ impl Services {
         // The study may have changed its currency since the proposal, as a look-up at the provider
         // can: an amount in the old one is refused, never entered as if it were in the new one.
         let (stored, _) = self.study_untouched(study).await?;
+        // E03-REQ-192 — no acceptance on an archived study.
+        if stored.archived.is_some() {
+            return Err(Refusal::StudyArchived);
+        }
         let unit = Unit::of(&line.field);
         if line.currency != currency_of(&stored, unit) {
             return Err(Refusal::InvalidInput { name: "currency" });

@@ -74,7 +74,8 @@ fn refusal_schema() -> Value {
 
 fn operation(function: AgentFunction, schemas: &mut Schemas) -> Value {
     let answer = function.answer_schema(schemas);
-    // A function that reads takes its inputs in the path; one that writes, in a JSON body.
+    // A function that reads takes its required inputs in the path and an optional one in the query;
+    // one that writes, in a JSON body.
     let parameters: Vec<Value> = if function.writes() {
         Vec::new()
     } else {
@@ -88,8 +89,8 @@ fn operation(function: AgentFunction, schemas: &mut Schemas) -> Value {
                 }
                 json!({
                     "name": input.name,
-                    "in": "path",
-                    "required": true,
+                    "in": if input.optional { "query" } else { "path" },
+                    "required": !input.optional,
                     "description": input.description,
                     "schema": schema,
                 })

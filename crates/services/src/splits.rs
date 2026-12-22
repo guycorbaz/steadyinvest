@@ -272,6 +272,7 @@ fn refused(confirmation: Confirmation) -> Refusal {
             since: since.to_string(),
         },
         Confirmation::Stale => Refusal::StaleVersion,
+        Confirmation::StudyArchived => Refusal::StudyArchived,
         Confirmation::Changed => Refusal::SplitChanged,
     }
 }

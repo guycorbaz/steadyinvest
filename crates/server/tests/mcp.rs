@@ -214,9 +214,11 @@ async fn an_mcp_client_reads_what_the_api_reads() {
                 continue;
             }
             assert_eq!(method, "get", "{path}");
+            // An optional input, such as `include_archived`, stands in the query (E03-REQ-196).
+            let required = inputs.iter().filter(|i| i["required"] == true).count();
             assert_eq!(
                 schema["required"].as_array().unwrap().len(),
-                inputs.len(),
+                required,
                 "{path}"
             );
             for input in inputs {

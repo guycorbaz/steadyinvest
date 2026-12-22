@@ -27,6 +27,7 @@ function line(symbol: string, values: Partial<StudyLine> = {}): StudyLine {
 		split_waiting: null,
 		price_date: null,
 		price_stale: false,
+		archived: null,
 		validated_at: null,
 		validated_by: null,
 		editor: null,

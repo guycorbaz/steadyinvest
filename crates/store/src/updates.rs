@@ -416,7 +416,8 @@ impl JobStore {
                max(period) AS latest \
                FROM facts y \
                WHERE y.security_id = s.id AND y.kind = 'price' AND y.provider <> $1) f \
-             WHERE (w.kind = 'follow' OR t.id IS NOT NULL \
+             WHERE (w.kind = 'follow' \
+               OR (t.id IS NOT NULL AND NOT EXISTS (SELECT FROM archived_studies a WHERE a.study_id = t.id)) \
                OR EXISTS (SELECT FROM held_securities h WHERE h.security_id = s.id)) \
              ORDER BY s.symbol",
         )
@@ -638,7 +639,8 @@ impl JobStore {
                ORDER BY y.period DESC, y.revision DESC LIMIT 1) l ON true \
              CROSS JOIN LATERAL (VALUES (coalesce(p.quote_currency, t.quote_currency)), \
                (coalesce(p.statement_currency, t.statement_currency)), (l.currency)) c (code) \
-             WHERE (w.kind = 'follow' OR t.id IS NOT NULL \
+             WHERE (w.kind = 'follow' \
+               OR (t.id IS NOT NULL AND NOT EXISTS (SELECT FROM archived_studies a WHERE a.study_id = t.id)) \
                OR EXISTS (SELECT FROM held_securities h WHERE h.security_id = s.id)) \
              AND c.code IS NOT NULL \
              ORDER BY s.symbol, c.code",
