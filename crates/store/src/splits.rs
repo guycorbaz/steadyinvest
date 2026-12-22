@@ -30,6 +30,24 @@ impl FeedSplit {
     }
 }
 
+/// PURE (E05-REQ-78, 84): how many units one share of the day `on` counts, `None` for a share of
+/// now, through the splits in use `splits`. A unit is the share of now divided by the old shares of
+/// every split, so that a quantity of any day is a whole multiple of it and the quantities of two
+/// days add exactly: through a 2:1 split, a share bought before it is 2 units and one bought after
+/// it 1. `None` when the product does not fit.
+pub fn units_per_share(splits: &[FeedSplit], on: Option<Date>) -> Option<Decimal> {
+    let mut units = Decimal::ONE;
+    for split in splits {
+        let part = if on.is_some_and(|day| split.date > day) {
+            split.new_shares
+        } else {
+            split.old_shares
+        };
+        units = units.checked_mul(part)?;
+    }
+    Some(units)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitState {
     /// In the first feed of its security, dated before its first figure.
@@ -119,6 +137,9 @@ pub enum Confirmation {
     /// The study of the security is archived: it is read only until it is brought back
     /// (E03-REQ-192).
     StudyArchived,
+    /// An entry of the portfolio came after the one the rescale of the holdings was prepared up
+    /// to: the services prepare it again.
+    PortfolioChanged,
 }
 
 /// What a split does to per-share figures: each one becomes `value × old ÷ new` (E04-REQ-89).
@@ -199,6 +220,30 @@ pub struct SplitConfirmation<'a> {
     /// The statements fetched for it, and their provider: stored only with the decision.
     pub statements: Option<(&'a [NewFact], &'a str)>,
     pub study: Option<StudyRescale<'a>>,
+    /// What it does to the holdings of the portfolio (E05-REQ-79); `None` records nothing of them.
+    pub holdings: Option<HoldingsRescale>,
+}
+
+/// What a confirmation does to the holdings of its security (E05-REQ-78, 79), as the services
+/// read it from the entries up to `read_up_to`: another entry since, and nothing is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoldingsRescale {
+    pub read_up_to: i32,
+    pub lines: Vec<RescaledHolding>,
+}
+
+/// One bank account's holding of the split's security on the eve of the split, before and after:
+/// the quantity times the ratio, the average cost per share divided by it, exact; the cost in CHF
+/// unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RescaledHolding {
+    pub account: Uuid,
+    pub quote_currency: String,
+    pub quantity_before: Decimal,
+    pub quantity_after: Decimal,
+    pub average_before: Decimal,
+    pub average_after: Decimal,
+    pub cost_chf: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -937,6 +982,7 @@ impl Store {
             factor: None,
             statements: None,
             study: None,
+            holdings: None,
         })
         .await
     }
@@ -956,9 +1002,13 @@ impl Store {
             factor,
             statements,
             study,
+            holdings,
         } = confirmation;
         let now = at.now;
         let mut tx = self.pool.begin().await?;
+        // The lock of the portfolio before the lock of the security, as a portfolio change takes
+        // them: no entry comes between the rescale of the holdings and the decision (E05-REQ-79).
+        crate::portfolio::lock(&mut tx).await?;
         let Some((security, symbol)) = security_of_split(&mut tx, *split).await? else {
             return Ok(Confirmation::NotWaiting);
         };
@@ -1015,17 +1065,44 @@ impl Store {
             let origin = Origin::Member(Some(*member));
             see_trailing_again(&mut tx, security, facts, provider, origin, now, day).await?;
         }
+        if let Some(rescale) = holdings
+            && crate::portfolio::latest_number(&mut tx).await? != rescale.read_up_to
+        {
+            return Ok(Confirmation::PortfolioChanged);
+        }
+        let decision = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \
              VALUES ($1, $2, 'confirmed', $3, $4, $5)",
         )
-        .bind(Uuid::now_v7())
+        .bind(decision)
         .bind(split)
         .bind(plan.listed)
         .bind(member)
         .bind(now.to_sqlx())
         .execute(&mut *tx)
         .await?;
+        for line in holdings.iter().flat_map(|h| &h.lines) {
+            sqlx::query(
+                "INSERT INTO portfolio_split_rescales (id, decision_id, bank_account_id, \
+                 security_id, quote_currency, quantity_before, quantity_after, average_before, \
+                 average_after, cost_chf) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(decision)
+            .bind(line.account)
+            .bind(security)
+            .bind(&line.quote_currency)
+            .bind(line.quantity_before)
+            .bind(line.quantity_after)
+            .bind(line.average_before)
+            .bind(line.average_after)
+            .bind(line.cost_chf)
+            .execute(&mut *tx)
+            .await?;
+        }
+        // The splits in use changed: whether the portfolio holds the security may have too.
+        crate::portfolio::note_held(&mut tx, &[security], now).await?;
         tx.commit().await?;
         Ok(Confirmation::Done)
     }

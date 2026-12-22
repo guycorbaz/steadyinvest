@@ -395,8 +395,8 @@ async fn the_gain_or_loss_now_and_its_change() {
 
 /// E05-REQ-97 — a 10:1 split of NESN.SW dated 02.02.2026 that waits marks the points of that day
 /// and after provisional, never a fall, and names it; the points before stay as they were. Once
-/// confirmed, the points before the split still read the old shares; from it on, the holding waits
-/// for story 7 to read the split into its quantity, and says so.
+/// confirmed (story 7), the points before the split still read the old shares and closes, and from
+/// it on 500 new shares at a close of 10: 5,000 before and after, no jump (E05-REQ-84).
 #[tokio::test]
 async fn a_waiting_split_makes_the_points_after_it_provisional() {
     let here = ready(
@@ -457,15 +457,11 @@ async fn a_waiting_split_makes_the_points_after_it_provisional() {
         [
             row("2026-01-23", "5000.00", "5000.00", "0.00", json!([])),
             row("2026-01-30", "5000.00", "5000.00", "0.00", json!([])),
-            row(
-                "2026-02-06",
-                "0.00",
-                "5000.00",
-                "-5000.00",
-                json!([{ "cause": "split_not_applied", "symbol": NESN }])
-            ),
+            row("2026-02-06", "5000.00", "5000.00", "0.00", json!([])),
         ]
     );
+    assert_eq!(confirmed["holdings"][0]["quantity"], "500");
+    assert_eq!(confirmed["history"]["gain"]["provisional"], false);
     here.db.remove().await;
 }
 

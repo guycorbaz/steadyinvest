@@ -2450,6 +2450,7 @@ dependencies = [
  "fluent-syntax",
  "getrandom 0.4.4",
  "jiff",
+ "proptest",
  "rust_decimal",
  "serde",
  "serde_json",

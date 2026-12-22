@@ -325,12 +325,12 @@ async fn without_a_rate_the_value_reads_in_the_quote_currency_only() {
     here.db.remove().await;
 }
 
-/// E05-REQ-81 (lead decision 2026-12-22) — 100 shares bought at 200, then a 2:1 split confirmed
-/// and a close of 100 on the new shares: until story 7 reads the split into the quantity, the
-/// holding has no value, gain or weight, never « 10,000, loss −10,000 »; the totals leave it out
-/// and keep its cost, and the cause is named.
+/// E05-REQ-78, 81 (lead decision 2026-12-22) — 100 shares bought at 200, then a 2:1 split and a
+/// close of 100 on the new shares: while the split waits, the holding has no value, gain or weight,
+/// never « 10,000, loss −10,000 »; the totals leave it out and keep its cost, and the cause is
+/// named. Once confirmed, the holding reads 200 shares at 100, worth 20,000, even.
 #[tokio::test]
-async fn a_split_not_yet_read_into_the_holding_leaves_its_value_out() {
+async fn a_waiting_split_leaves_the_value_out_and_a_confirmed_one_moves_the_shares() {
     let here = ready().await;
     let chf = account(&here, "UBS CHF", "CHF").await;
     record(&here, &deposit(chf, "2027-03-01", "20000"))
@@ -351,17 +351,6 @@ async fn a_split_not_yet_read_into_the_holding_leaves_its_value_out() {
     let waiting = page(&here).await;
     let h = holding(&waiting, NESN);
     assert_eq!(h["provisional"], "split_waiting");
-    assert_eq!(
-        (&h["value_chf"], &h["gain_chf"], &h["weight"]),
-        (&Value::Null, &Value::Null, &Value::Null)
-    );
-    let id: Uuid = h["open_splits"][0]["id"].as_str().unwrap().parse().unwrap();
-    here.services.confirm_split(&here.anna, id).await.unwrap();
-
-    let page = page(&here).await;
-    let h = holding(&page, NESN);
-    assert_eq!(h["close"]["close"], "100.00");
-    assert_eq!(h["provisional"], "split_not_applied");
     for field in [
         "value",
         "value_chf",
@@ -372,18 +361,37 @@ async fn a_split_not_yet_read_into_the_holding_leaves_its_value_out() {
     ] {
         assert_eq!(h[field], Value::Null, "{field}");
     }
-    assert_eq!(page["totals"]["cost_chf"], "20000.00");
-    assert_eq!(page["totals"]["valued_cost_chf"], "0.00");
-    assert_eq!(page["totals"]["holdings_value_chf"], "0.00");
-    assert_eq!(page["totals"]["gain_chf"], "0.00");
+    assert_eq!(waiting["totals"]["cost_chf"], "20000.00");
+    assert_eq!(waiting["totals"]["valued_cost_chf"], "0.00");
+    assert_eq!(waiting["totals"]["holdings_value_chf"], "0.00");
     assert_eq!(
-        page["totals"]["cash_weight"],
+        waiting["totals"]["cash_weight"],
         Value::Null,
         "no cash, no value: no weight"
     );
     assert_eq!(
-        page["incomplete"],
-        json!([{ "cause": "split_not_applied", "symbol": NESN }])
+        waiting["incomplete"],
+        json!([{ "cause": "split_waiting", "symbol": NESN }])
     );
+    let id: Uuid = h["open_splits"][0]["id"].as_str().unwrap().parse().unwrap();
+    here.services.confirm_split(&here.anna, id).await.unwrap();
+
+    let page = page(&here).await;
+    let h = holding(&page, NESN);
+    assert_eq!(h["close"]["close"], "100.00");
+    assert_eq!(h["provisional"], Value::Null);
+    assert_eq!(
+        (&h["quantity"], &h["average"]),
+        (&json!("200"), &json!("100.00"))
+    );
+    assert_eq!(h["cost_chf"], "20000.00");
+    assert_eq!(
+        (&h["value_chf"], &h["gain_chf"]),
+        (&json!("20000.00"), &json!("0.00"))
+    );
+    assert_eq!(h["gain_kind"], "even");
+    assert_eq!(h["weight"], "100.0");
+    assert_eq!(page["totals"]["holdings_value_chf"], "20000.00");
+    assert_eq!(page["incomplete"], json!([]));
     here.db.remove().await;
 }

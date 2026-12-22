@@ -36,7 +36,7 @@
 	} from '#lib/holdings.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { amount, language, numberFormat, shortDay, shortMoment, t } from '#lib/text.svelte.ts';
-	import { zoneNowText } from '#lib/verdict.ts';
+	import { splitNames, zoneNowText } from '#lib/verdict.ts';
 
 	let found = $state<server.Portfolio | null>(null);
 	/** A refusal of the reading of the page. */
@@ -179,8 +179,6 @@
 				});
 			case 'split_waiting':
 				return t('portfolio-incomplete-split-waiting', { symbol: c.symbol });
-			case 'split_not_applied':
-				return t('portfolio-incomplete-split-not-applied', { symbol: c.symbol });
 			case 'not_calculated':
 				return t('portfolio-incomplete-not-calculated', { symbol: c.symbol });
 			case 'no_weight':
@@ -1498,6 +1496,11 @@
 										{t('portfolio-currency-held', { currency: preview.currency_held })}
 									</p>
 								{/if}
+								{#each preview?.open_splits ?? [] as split (split.id)}
+									<p class="text-sm" data-split-new-shares>
+										{t('portfolio-trade-split-waiting', splitNames(split))}
+									</p>
+								{/each}
 							</div>
 							<div class="space-y-1">
 								<label for="trade-quantity" class="block text-sm font-medium">{t('portfolio-quantity')}</label>
@@ -2057,6 +2060,30 @@
 					</tbody>
 				</table>
 			</div>
+		{/if}
+		{#if found.split_rescales.length > 0}
+			<!-- E05-REQ-79 — what each confirmed split did to the holdings, with who and when. -->
+			<h3 class="mt-6 font-semibold" id="split-rescales-title">{t('portfolio-split-rescales-title')}</h3>
+			<ul class="mt-2 space-y-1 text-sm" aria-labelledby="split-rescales-title">
+				{#each found.split_rescales as r, i (i)}
+					<li data-split-rescale>
+						{t('portfolio-split-rescale', {
+							symbol: r.symbol,
+							ratio: `${amount(r.new_shares)}:${amount(r.old_shares)}`,
+							date: shortDay(r.date),
+							account: r.account.name,
+							before: amount(r.quantity_before),
+							after: amount(r.quantity_after),
+							averageBefore: amount(r.average_before),
+							averageAfter: amount(r.average_after),
+							currency: r.quote_currency,
+							cost: amount(r.cost_chf),
+							name: r.by,
+							at: shortMoment(r.at)
+						})}
+					</li>
+				{/each}
+			</ul>
 		{/if}
 	</section>
 {/if}

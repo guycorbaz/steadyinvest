@@ -119,9 +119,7 @@ test('a holding left out by a split says it has no value, never that its value i
 		useLanguage(language);
 		for (const key of [
 			'portfolio-provisional-split-waiting',
-			'portfolio-provisional-split-not-applied',
 			'portfolio-incomplete-split-waiting',
-			'portfolio-incomplete-split-not-applied',
 			'help-portfolio-incomplete',
 			'glossary-incomplete-total-text'
 		]) {

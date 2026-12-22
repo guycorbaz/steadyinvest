@@ -6,8 +6,13 @@
 // it; each setting, change and removal is an entry with its author. A phone reads the stop; Rosa
 // (read-only) reads it and has no button. A stop is never cancelled: the end removes the one that
 // stands, so that the portfolio holds no stop after the test. No portfolio test runs after this one.
+// Epic 5, story 7 — a split of EXMPL.SW, served by the stand-in (`EODHD_ANSWERS`) and read by an
+// update, waits: the holding names it and is provisional, the totals are incomplete, and the trade
+// form says that an entry dated from the split's day is on the new shares (E05-REQ-81, 82). The end
+// rejects it and serves an empty feed again, so that the holding is as it was.
+import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { expectSoundPage, failOnErrors, PASSWORD, signIn, speak } from './page';
+import { expectSoundPage, failOnErrors, PASSWORD, signIn, speak, standInDay } from './page';
 
 const entry = (page: Page, number: number) => page.locator(`[data-entry="${number}"]`);
 const holding = (page: Page) => page.locator('[data-holding="EXMPL.SW"]');
@@ -134,5 +139,73 @@ test('a member sets, changes and removes a trailing stop, the club’s rule', as
 		).toBeVisible();
 	} finally {
 		await removeStanding(page).catch((e) => expect.soft(String(e)).toBe(''));
+	}
+});
+
+/** The split feed of EXMPL.SW that the next request of the server reads. */
+const serveSplits = (entries: { date: string; split: string }[]) =>
+	writeFileSync(`${process.env.EODHD_ANSWERS}/splits/EXMPL.SW`, JSON.stringify(entries));
+
+/** Reject the splits of EXMPL.SW that wait; a failure here never hides the failure of the test. */
+async function rejectWaiting(page: Page) {
+	const answer = await page.request.get('/app/portfolio');
+	if (!answer.ok()) return;
+	const holdings = (await answer.json()).holdings as { symbol: string; open_splits: { id: string; state: string }[] }[];
+	for (const split of holdings.find((h) => h.symbol === 'EXMPL.SW')?.open_splits ?? []) {
+		if (split.state === 'announced') continue;
+		const done = await page.request.post(`/app/splits/${split.id}/rejection`, {
+			headers: { origin: process.env.STEADYINVEST_URL! }
+		});
+		expect.soft(done.ok(), 'rejection of the split').toBe(true);
+	}
+}
+
+test('a waiting split makes the holding provisional, and the trade form names it', async ({ page }) => {
+	test.skip(
+		!process.env.EODHD_ANSWERS,
+		'EODHD_ANSWERS names the copy of docker/eodhd-stand-in that this test changes: run it with docker/test-image.sh'
+	);
+	test.setTimeout(180_000);
+	failOnErrors(page);
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.goto('/');
+	await signIn(page, 'Anna', PASSWORD);
+	await speak(page, 'fr');
+	// Yesterday in universal time, as the stand-in counts it: the split waits from that day.
+	const shown = standInDay(1);
+	const day = shown.split('.').reverse().join('-');
+	try {
+		serveSplits([{ date: day, split: '2.000000/1.000000' }]);
+		await page.goto('/provider');
+		await page.getByRole('button', { name: 'Mettre à jour maintenant' }).click();
+		await expect(page.getByText(/^La mise à jour est terminée/)).toBeVisible({ timeout: 30_000 });
+		await page.goto('/portfolio');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Portefeuille');
+
+		// E05-REQ-81 — the split named on the holding, its value provisional, the totals incomplete.
+		await expect(holding(page)).toContainText(`Split 2:1 du ${shown} en attente de décision.`);
+		await expect(holding(page).locator('[data-provisional]')).toHaveText(
+			"⚠ Un split attend sa confirmation : ni valeur, ni gain, ni poids tant qu'il attend."
+		);
+		await expect(
+			page.getByText("EXMPL.SW : un split attend sa confirmation, sa valeur est laissée de côté tant qu'il attend")
+		).toBeVisible();
+
+		// E05-REQ-82 — the trade form of EXMPL.SW says that an entry from that day is on the new shares.
+		await page.getByRole('button', { name: 'Achat', exact: true }).click();
+		await page.getByLabel('Titre', { exact: true }).fill('EXMPL.SW');
+		await expect(page.locator('[data-split-new-shares]')).toHaveText(
+			`Split 2:1 du ${shown} en attente de décision : une écriture datée du ${shown} ou après porte sur le nouveau nombre de titres.`
+		);
+		await expectSoundPage(page);
+		await speak(page, 'en');
+		await expect(page.locator('[data-split-new-shares]')).toHaveText(
+			`Split 2:1 of ${shown} awaiting a decision: an entry dated on or after ${shown} is on the new number of shares.`
+		);
+		await speak(page, 'fr');
+		await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+	} finally {
+		if (process.env.EODHD_ANSWERS) serveSplits([]);
+		await rejectWaiting(page).catch((e) => expect.soft(String(e)).toBe(''));
 	}
 });

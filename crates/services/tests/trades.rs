@@ -657,15 +657,16 @@ async fn a_waiting_split_of_a_held_security_can_be_decided() {
     here.services.confirm_split(&paulo, id).await.unwrap();
     let after = portfolio_json(&here.services.portfolio(&here.anna).await.unwrap());
     assert_eq!(after["holdings"][0]["open_splits"], json!([]));
-    // Until story 7, a confirmed split does not move the holdings: their value reads 10 shares
-    // at a close on the new shares, provisional and named.
-    assert_eq!(after["holdings"][0]["quantity"], "10");
-    assert_eq!(after["holdings"][0]["provisional"], "split_not_applied");
-    assert!(
-        after["incomplete"]
-            .as_array()
-            .unwrap()
-            .contains(&json!({ "cause": "split_not_applied", "symbol": NESN })),
+    // Story 7 (E05-REQ-78) — the confirmed split moves the holding to the new shares: 20 at 45,
+    // its value read at the close on the new shares, no longer provisional.
+    assert_eq!(after["holdings"][0]["quantity"], "20");
+    assert_eq!(after["holdings"][0]["average"], "45.00");
+    assert_eq!(after["holdings"][0]["provisional"], Value::Null);
+    assert_eq!(after["holdings"][0]["value"], "840.00");
+    // The cash below zero leaves no weight; nothing else is incomplete.
+    assert_eq!(
+        after["incomplete"],
+        json!([{ "cause": "no_weight" }]),
         "{after}"
     );
     here.db.remove().await;

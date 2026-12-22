@@ -662,6 +662,7 @@ async fn the_factor_of_a_decision_follows_what_comes_into_use() {
         factor: Some(factor),
         statements: None,
         study: None,
+        holdings: None,
     };
     let decisions = here.db.digest("split_decisions").await;
     let refused = here

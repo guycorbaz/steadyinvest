@@ -5,6 +5,7 @@
 //! of the portfolio, so that the numbers of the entries follow one another and an entry is reversed
 //! once.
 
+use crate::splits::{FeedSplit, units_per_share};
 use crate::updates::{JobStore, RATE_QUOTE, StoredRate};
 use crate::{Store, StoreError};
 use jiff::Timestamp;
@@ -444,6 +445,23 @@ pub struct TradeLine {
     pub cost_chf: Option<Decimal>,
 }
 
+/// What a confirmed split did to one bank account's holding (E05-REQ-79), with the member who
+/// confirmed it and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitRescaleLine {
+    pub account: Uuid,
+    pub symbol: String,
+    pub quote_currency: String,
+    pub split: FeedSplit,
+    pub by: String,
+    pub at: Timestamp,
+    pub quantity_before: Decimal,
+    pub quantity_after: Decimal,
+    pub average_before: Decimal,
+    pub average_after: Decimal,
+    pub cost_chf: Decimal,
+}
+
 /// A security that a trade may name: one with a stored quote currency (E05-REQ-28).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TradeSecurity {
@@ -468,7 +486,7 @@ struct Held {
 /// PURE (E05-REQ-32): the first day at whose end a security's quantity in a bank account is below
 /// zero, with what the account held on that day before its sells (the day's buys included); none
 /// when every day ends at zero or more. The entries of one day count together.
-fn shortfall(trades: &[Held]) -> Option<(Date, Decimal)> {
+fn shortfall(trades: &[Held]) -> Option<(Uuid, Date, Decimal)> {
     let mut days: BTreeMap<(Uuid, Uuid), BTreeMap<Date, (Decimal, Decimal)>> = BTreeMap::new();
     for t in trades {
         let day = days
@@ -482,15 +500,15 @@ fn shortfall(trades: &[Held]) -> Option<(Date, Decimal)> {
             day.1 -= t.quantity;
         }
     }
-    let mut first: Option<(Date, Decimal)> = None;
-    for by_day in days.values() {
+    let mut first: Option<(Uuid, Date, Decimal)> = None;
+    for ((_, security), by_day) in &days {
         let mut held = Decimal::ZERO;
         for (date, (bought, sold)) in by_day {
             let available = held + bought;
             held = available - sold;
             if held < Decimal::ZERO {
-                if first.is_none_or(|(d, _)| *date < d) {
-                    first = Some((*date, available));
+                if first.is_none_or(|(_, d, _)| *date < d) {
+                    first = Some((*security, *date, available));
                 }
                 break;
             }
@@ -639,20 +657,130 @@ fn is_stop(kind: &str) -> bool {
     matches!(kind, "stop" | "stop_removal")
 }
 
-/// E05-REQ-67 — whether the bank accounts together hold some of the security now: its standing
-/// buys and opening holdings less its standing sells, above zero. Read under the lock.
-// story 7: these quantities are not rebased by the splits confirmed since the trades; the story
-// that moves the holdings with a split brings them onto the shares of now.
-async fn held_now(db: &mut PgConnection, security: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT coalesce(sum(CASE WHEN e.kind = 'sell' THEN -e.quantity ELSE e.quantity END), 0) \
-         > 0 FROM portfolio_entries e WHERE e.security_id = $1 \
-         AND e.kind IN ('buy', 'sell', 'opening_holding') \
+/// The number of the latest entry, 0 before the first.
+pub(crate) async fn latest_number(db: &mut PgConnection) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT coalesce(max(number), 0) FROM portfolio_entries")
+        .fetch_one(db)
+        .await
+}
+
+/// The standing trades and opening holdings of the securities `securities`, all of them for
+/// `None`, as the checks of the quantities read them, with the id of each entry.
+async fn standing_held(
+    db: &mut PgConnection,
+    securities: Option<&[Uuid]>,
+) -> Result<Vec<(Uuid, Held)>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT e.id, e.kind, e.bank_account_id, e.security_id, e.quote_currency, e.entry_date, \
+         e.quantity \
+         FROM portfolio_entries e WHERE e.kind IN ('buy', 'sell', 'opening_holding') \
+         AND ($1::uuid[] IS NULL OR e.security_id = ANY($1)) \
          AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id)",
     )
-    .bind(security)
-    .fetch_one(db)
-    .await
+    .bind(securities)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut found = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let kind: String = r.try_get("kind")?;
+        let date: jiff_sqlx::Date = r.try_get("entry_date")?;
+        let quantity: Decimal = r.try_get("quantity")?;
+        found.push((
+            r.try_get("id")?,
+            Held {
+                account: r.try_get("bank_account_id")?,
+                security: r.try_get("security_id")?,
+                currency: r.try_get("quote_currency")?,
+                date: date.to_jiff(),
+                quantity: if kind == "sell" { -quantity } else { quantity },
+            },
+        ));
+    }
+    Ok(found)
+}
+
+/// The splits in use of each security, oldest first (E05-REQ-84).
+async fn splits_of(
+    db: &mut PgConnection,
+    securities: impl IntoIterator<Item = Uuid>,
+    now: Timestamp,
+) -> Result<HashMap<Uuid, Vec<FeedSplit>>, sqlx::Error> {
+    let mut found = HashMap::new();
+    for security in securities {
+        let splits = crate::splits::accepted_splits(db, security, now).await?;
+        found.insert(security, splits);
+    }
+    Ok(found)
+}
+
+/// PURE (E05-REQ-78, 84): each quantity in units of the splits in use of its security
+/// ([`units_per_share`]), so that the quantities of a security dated on both sides of a split add
+/// on one basis of shares. A quantity whose units do not fit stays as typed; the checks of an entry
+/// keep the values far below that range.
+fn in_units(trades: &mut [Held], splits: &HashMap<Uuid, Vec<FeedSplit>>) {
+    for t in trades {
+        let units = splits
+            .get(&t.security)
+            .and_then(|s| units_per_share(s, Some(t.date)));
+        if let Some(q) = units.and_then(|u| t.quantity.checked_mul(u)) {
+            t.quantity = q;
+        }
+    }
+}
+
+/// E05-REQ-67 — whether the bank accounts together hold some of the security now: its standing
+/// buys and opening holdings less its standing sells, on the shares of now through the splits in
+/// use (buy 10, split 2:1, sell 15 holds 5), above zero. Read under the lock.
+async fn held_now(
+    db: &mut PgConnection,
+    security: Uuid,
+    now: Timestamp,
+) -> Result<bool, sqlx::Error> {
+    let mut trades: Vec<Held> = standing_held(db, Some(&[security]))
+        .await?
+        .into_iter()
+        .map(|(_, h)| h)
+        .collect();
+    let splits = splits_of(db, [security], now).await?;
+    in_units(&mut trades, &splits);
+    let units = trades
+        .iter()
+        .fold(Decimal::ZERO, |sum, t| sum.saturating_add(t.quantity));
+    Ok(units > Decimal::ZERO)
+}
+
+/// Record whether the portfolio holds each of the securities now, where that changed (the view
+/// `held_securities` reads the latest record): after an entry that moves a quantity and after a
+/// confirmed split, under the lock of the portfolio, in the transaction that writes.
+pub(crate) async fn note_held(
+    db: &mut PgConnection,
+    securities: &[Uuid],
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    for security in securities {
+        let held = held_now(db, *security, now).await?;
+        let was: Option<bool> = sqlx::query_scalar(
+            "SELECT held FROM portfolio_held WHERE security_id = $1 \
+             ORDER BY recorded_at DESC, id DESC LIMIT 1",
+        )
+        .bind(security)
+        .fetch_optional(&mut *db)
+        .await?;
+        if was.unwrap_or(false) == held {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO portfolio_held (id, security_id, held, recorded_at) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(security)
+        .bind(held)
+        .bind(now.to_sqlx())
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
 }
 
 /// E05-REQ-67, 71, 72 — a setting, change or removal of a trailing stop; its number.
@@ -1069,38 +1197,23 @@ async fn accounts_exist(
     }
 }
 
-/// E05-REQ-32, 33 — whether the quantities stay at zero or more on every day once `reversed` no
-/// longer counts and `added` does, and the shares of each security in one quote currency at the
+/// E05-REQ-32, 33, 84 — whether the quantities stay at zero or more on every day once `reversed`
+/// no longer counts and `added` does, and the shares of each security in one quote currency at the
 /// end of every day; read under the lock of the portfolio, in the transaction that writes. An
-/// opening holding adds its shares as a buy does.
+/// opening holding adds its shares as a buy does. Each quantity counts on one basis of shares
+/// through the splits in use, so that a sale after a split takes new shares (buy 10, split 2:1,
+/// sell 20); a refusal gives what was held on the shares of its day.
 async fn quantities_hold(
     db: &mut PgConnection,
     reversed: Option<Uuid>,
     added: Option<Held>,
+    now: Timestamp,
 ) -> Result<Option<PortfolioOutcome>, sqlx::Error> {
-    let rows = sqlx::query(
-        "SELECT e.id, e.kind, e.bank_account_id, e.security_id, e.quote_currency, e.entry_date, \
-         e.quantity \
-         FROM portfolio_entries e WHERE e.kind IN ('buy', 'sell', 'opening_holding') \
-         AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id)",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = standing_held(db, None).await?;
     let mut trades = Vec::with_capacity(rows.len() + 1);
     let mut touched: HashSet<(Uuid, Uuid)> = HashSet::new();
     let mut securities: HashSet<Uuid> = HashSet::new();
-    for r in &rows {
-        let id: Uuid = r.try_get("id")?;
-        let kind: String = r.try_get("kind")?;
-        let date: jiff_sqlx::Date = r.try_get("entry_date")?;
-        let quantity: Decimal = r.try_get("quantity")?;
-        let held = Held {
-            account: r.try_get("bank_account_id")?,
-            security: r.try_get("security_id")?,
-            currency: r.try_get("quote_currency")?,
-            date: date.to_jiff(),
-            quantity: if kind == "sell" { -quantity } else { quantity },
-        };
+    for (id, held) in rows {
         if Some(id) == reversed {
             touched.insert((held.account, held.security));
             securities.insert(held.security);
@@ -1115,11 +1228,23 @@ async fn quantities_hold(
     }
     // Only the securities that the change touches: the others are as they were.
     trades.retain(|t| securities.contains(&t.security));
+    let splits = splits_of(db, securities.iter().copied(), now).await?;
+    in_units(&mut trades, &splits);
     if let Some((date, currencies)) = currencies_mixed(&trades) {
         return Ok(Some(PortfolioOutcome::CurrenciesMixed { date, currencies }));
     }
     trades.retain(|t| touched.contains(&(t.account, t.security)));
-    Ok(shortfall(&trades).map(|(date, held)| PortfolioOutcome::MoreThanHeld { date, held }))
+    Ok(shortfall(&trades).map(|(security, date, units)| {
+        // Back from units to the shares of that day, as the member types an entry of that day.
+        let per_share = splits
+            .get(&security)
+            .and_then(|s| units_per_share(s, Some(date)));
+        let held = per_share
+            .and_then(|u| units.checked_div(u))
+            .unwrap_or(units)
+            .normalize();
+        PortfolioOutcome::MoreThanHeld { date, held }
+    }))
 }
 
 impl Store {
@@ -1220,7 +1345,7 @@ impl Store {
                     return Ok(PortfolioOutcome::UnknownAccount);
                 }
                 if let Some(held) = entry.held()
-                    && let Some(why) = quantities_hold(&mut tx, None, Some(held)).await?
+                    && let Some(why) = quantities_hold(&mut tx, None, Some(held), now).await?
                 {
                     return Ok(why);
                 }
@@ -1255,7 +1380,8 @@ impl Store {
                     return Ok(PortfolioOutcome::UnknownAccount);
                 }
                 if let Some(held) = replacement.held()
-                    && let Some(why) = quantities_hold(&mut tx, Some(*entry), Some(held)).await?
+                    && let Some(why) =
+                        quantities_hold(&mut tx, Some(*entry), Some(held), now).await?
                 {
                     return Ok(why);
                 }
@@ -1288,18 +1414,13 @@ impl Store {
             } => {
                 // A removal needs no holding: the services refuse one without a stop standing, as
                 // the entries up to `read_up_to` say; any entry added since sends them back.
-                if percentage.is_some() && !held_now(&mut tx, *security).await? {
+                if percentage.is_some() && !held_now(&mut tx, *security, now).await? {
                     return Ok(PortfolioOutcome::NotHeldNow);
                 }
-                if let Some(read) = read_up_to {
-                    let latest: i32 = sqlx::query_scalar(
-                        "SELECT coalesce(max(number), 0) FROM portfolio_entries",
-                    )
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    if latest != *read {
-                        return Ok(PortfolioOutcome::Changed);
-                    }
+                if let Some(read) = read_up_to
+                    && latest_number(&mut tx).await? != *read
+                {
+                    return Ok(PortfolioOutcome::Changed);
                 }
                 let number =
                     add_stop(&mut tx, *security, *date, *percentage, *change, author, now).await?;
@@ -1317,7 +1438,7 @@ impl Store {
                 // (E05-REQ-32), and so is cancelling one that would leave shares in two quote
                 // currencies (E05-REQ-33).
                 if matches!(kind.as_str(), "buy" | "sell" | "opening_holding")
-                    && let Some(why) = quantities_hold(&mut tx, Some(*entry), None).await?
+                    && let Some(why) = quantities_hold(&mut tx, Some(*entry), None, now).await?
                 {
                     return Ok(why);
                 }
@@ -1343,6 +1464,18 @@ impl Store {
         };
         // A stop makes nothing held: the archived studies are not its business.
         if !recorded.entries.is_empty() && !matches!(command, PortfolioCommand::Stop { .. }) {
+            // Whether the portfolio holds the securities of these entries, as the view reads it,
+            // before the studies made held are looked for.
+            let moved: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT coalesce(e.security_id, r.security_id) FROM portfolio_entries e \
+                 LEFT JOIN portfolio_entries r ON r.id = e.reverses \
+                 WHERE e.number = ANY($1) AND coalesce(r.kind, e.kind) IN \
+                 ('buy', 'sell', 'opening_holding')",
+            )
+            .bind(&recorded.entries)
+            .fetch_all(&mut *tx)
+            .await?;
+            note_held(&mut tx, &moved, now).await?;
             // A held security's study is never archived (E03-REQ-188): those found now are made
             // held by this command.
             let bought = crate::archives::held_and_archived(&mut tx, &recorded.entries).await?;
@@ -1376,6 +1509,45 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(PortfolioOutcome::Done(recorded))
+    }
+
+    /// What each confirmed split did to the holdings (E05-REQ-79), in the order of the decisions:
+    /// one line for each bank account that held the security on the eve of the split.
+    pub async fn split_rescales(&self) -> Result<Vec<SplitRescaleLine>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT r.bank_account_id, c.symbol, r.quote_currency, s.split_date, s.new_shares, \
+             s.old_shares, m.name, d.decided_at, r.quantity_before, r.quantity_after, \
+             r.average_before, r.average_after, r.cost_chf \
+             FROM portfolio_split_rescales r JOIN split_decisions d ON d.id = r.decision_id \
+             JOIN splits s ON s.id = d.split_id JOIN members m ON m.id = d.member_id \
+             JOIN securities c ON c.id = r.security_id ORDER BY d.decided_at, d.id, r.id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                let date: jiff_sqlx::Date = r.try_get("split_date")?;
+                let at: jiff_sqlx::Timestamp = r.try_get("decided_at")?;
+                Ok(SplitRescaleLine {
+                    account: r.try_get("bank_account_id")?,
+                    symbol: r.try_get("symbol")?,
+                    quote_currency: r.try_get("quote_currency")?,
+                    split: FeedSplit {
+                        date: date.to_jiff(),
+                        new_shares: r.try_get("new_shares")?,
+                        old_shares: r.try_get("old_shares")?,
+                    },
+                    by: r.try_get("name")?,
+                    at: at.to_jiff(),
+                    quantity_before: r.try_get("quantity_before")?,
+                    quantity_after: r.try_get("quantity_after")?,
+                    average_before: r.try_get("average_before")?,
+                    average_after: r.try_get("average_after")?,
+                    cost_chf: r.try_get("cost_chf")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(StoreError::from)
     }
 
     /// Every bank account with its names, oldest first, in the order of their first name.
@@ -1613,6 +1785,46 @@ mod tests {
         }
     }
 
+    /// E05-REQ-32, 84 — through a 2:1 split in use, a sale after it takes new shares: buy 10,
+    /// sell 15 after the split holds 5; sell 20 more is 5 short of the 10 held before it, on the
+    /// shares of its day; a reverse 1:10 split takes ten old shares into one.
+    #[test]
+    fn a_sell_after_a_split_takes_new_shares() {
+        let split = |date: &str, new: i64, old: i64| FeedSplit {
+            date: date.parse().unwrap(),
+            new_shares: Decimal::from(new),
+            old_shares: Decimal::from(old),
+        };
+        let splits = HashMap::from([(Uuid::from_u128(9), vec![split("2027-03-10", 2, 1)])]);
+        let mut trades = vec![held(1, "2027-03-01", 10), held(1, "2027-03-12", -15)];
+        in_units(&mut trades, &splits);
+        assert_eq!(shortfall(&trades), None);
+        assert_eq!(
+            trades.iter().map(|t| t.quantity).sum::<Decimal>(),
+            Decimal::from(5)
+        );
+        // Sell 20 of the 20 new shares on the split's day: none left, none short.
+        let mut trades = vec![held(1, "2027-03-01", 10), held(1, "2027-03-10", -20)];
+        in_units(&mut trades, &splits);
+        assert_eq!(shortfall(&trades), None);
+        // Sold before the split: the old shares count as typed.
+        let mut trades = vec![held(1, "2027-03-01", 10), held(1, "2027-03-05", -15)];
+        in_units(&mut trades, &splits);
+        let (_, date, units) = shortfall(&trades).unwrap();
+        let per_share = units_per_share(&splits[&Uuid::from_u128(9)], Some(date)).unwrap();
+        assert_eq!(
+            (date, units / per_share),
+            ("2027-03-05".parse().unwrap(), Decimal::from(10))
+        );
+        let reverse = HashMap::from([(Uuid::from_u128(9), vec![split("2027-03-10", 1, 10)])]);
+        let mut trades = vec![held(1, "2027-03-01", 100), held(1, "2027-03-12", -10)];
+        in_units(&mut trades, &reverse);
+        assert_eq!(shortfall(&trades), None);
+        let mut trades = vec![held(1, "2027-03-01", 100), held(1, "2027-03-12", -11)];
+        in_units(&mut trades, &reverse);
+        assert!(shortfall(&trades).is_some());
+    }
+
     /// E05-REQ-32 — each case of the story, with the quantity held on the day.
     #[test]
     fn a_sell_takes_only_what_the_account_holds_that_day() {
@@ -1620,17 +1832,29 @@ mod tests {
         // Sell 20 of 15 held.
         assert_eq!(
             shortfall(&[buy.clone(), held(1, "2027-03-05", -20)]),
-            Some(("2027-03-05".parse().unwrap(), Decimal::from(15)))
+            Some((
+                Uuid::from_u128(9),
+                "2027-03-05".parse().unwrap(),
+                Decimal::from(15)
+            ))
         );
         // A sell dated before the buy.
         assert_eq!(
             shortfall(&[buy.clone(), held(1, "2027-02-20", -5)]),
-            Some(("2027-02-20".parse().unwrap(), Decimal::ZERO))
+            Some((
+                Uuid::from_u128(9),
+                "2027-02-20".parse().unwrap(),
+                Decimal::ZERO
+            ))
         );
         // From bank B, of shares held in A.
         assert_eq!(
             shortfall(&[buy.clone(), held(2, "2027-03-05", -5)]),
-            Some(("2027-03-05".parse().unwrap(), Decimal::ZERO))
+            Some((
+                Uuid::from_u128(9),
+                "2027-03-05".parse().unwrap(),
+                Decimal::ZERO
+            ))
         );
         // A buy and a sell of the same day count together, whatever their order.
         assert_eq!(shortfall(&[held(1, "2027-03-01", -15), buy.clone()]), None);
@@ -1638,7 +1862,11 @@ mod tests {
         // The earliest day of all the holdings.
         assert_eq!(
             shortfall(&[held(2, "2027-03-09", -1), held(1, "2027-03-02", -1)]),
-            Some(("2027-03-02".parse().unwrap(), Decimal::ZERO))
+            Some((
+                Uuid::from_u128(9),
+                "2027-03-02".parse().unwrap(),
+                Decimal::ZERO
+            ))
         );
     }
 

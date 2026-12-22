@@ -13,7 +13,7 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
-use steadyinvest_store::{FeedSplit, PortfolioEntryLine};
+use steadyinvest_store::{FeedSplit, PortfolioEntryLine, units_per_share};
 use uuid::Uuid;
 
 /// The percentage of a stop: above 0 and below 100, 2 decimals at most (E05-REQ-68).
@@ -75,7 +75,13 @@ pub struct Stops {
 /// as they stand at the end of `today`. A stop stands from its day while the bank accounts together
 /// hold some of the security at the end of each day; it ends at the first day that ends at zero,
 /// and a stop set on a day that ended at zero (a sale dated earlier, typed afterwards) ends there.
-pub(crate) fn stops(standing: &[PortfolioEntryLine], today: Date) -> Stops {
+/// The quantities count on one basis of shares through the splits in use `splits` of each security
+/// (E05-REQ-84): buy 10, split 2:1, sell 15 holds 5.
+pub(crate) fn stops(
+    standing: &[PortfolioEntryLine],
+    splits: &HashMap<Uuid, Vec<FeedSplit>>,
+    today: Date,
+) -> Stops {
     // The quantity of each security, all bank accounts together, at the end of each day: a day
     // that ends at zero ends its stop.
     let mut moves: BTreeMap<(Uuid, Date), Decimal> = BTreeMap::new();
@@ -83,12 +89,17 @@ pub(crate) fn stops(standing: &[PortfolioEntryLine], today: Date) -> Stops {
     for e in standing {
         let Some(date) = e.date else { continue };
         if let Some(t) = &e.trade {
-            // story 7: these quantities are not rebased by the splits confirmed since the trade;
-            // the story that moves the holdings with a split brings them onto the shares of now.
+            // In units of the splits in use, in which the quantities of every day add exactly.
+            let units = splits
+                .get(&t.security)
+                .map_or(Some(Decimal::ONE), |s| units_per_share(s, Some(date)));
+            let Some(quantity) = units.and_then(|u| t.quantity.checked_mul(u)) else {
+                continue;
+            };
             let signed = if e.kind == "sell" {
-                -t.quantity
+                -quantity
             } else {
-                t.quantity
+                quantity
             };
             let q = moves.entry((t.security, date)).or_default();
             *q = q.saturating_add(signed);
@@ -147,18 +158,15 @@ pub(crate) fn stops(standing: &[PortfolioEntryLine], today: Date) -> Stops {
                 }
                 (Some(percentage), _) => {
                     // A change whose stop no longer stands (a sale dated earlier, typed
-                    // afterwards) keeps the member's stop, from its own day.
+                    // afterwards) keeps the member's stop, from its own day: a new setting, and
+                    // the entries list says so rather than « raised to ».
                     current = Some(StandingStop {
                         percentage,
                         since: date,
                         changed_on: None,
                         set_at: e.recorded_at,
                     });
-                    if stop.change {
-                        StopAct::Changed
-                    } else {
-                        StopAct::Set
-                    }
+                    StopAct::Set
                 }
                 (None, Some(_)) => {
                     current = None;
@@ -260,10 +268,11 @@ pub(crate) fn fall_chf(
 }
 
 /// The closes of the provider of a security, in the quote currency `quote` of a holding, on the
-/// shares of now through the splits in use `in_use`, in order of their day. A price typed in a
-/// study never counts (E05-REQ-70), nor a close that does not read. Each is seen when its session
-/// was first stored, by `first_seen` (period to the moment of its first revision), or else when
-/// its own revision was.
+/// shares of now through the splits in use `in_use`, in order of their day, each rounded once to 4
+/// decimals, half away from zero, so that the close shown is the close compared (a close of 1,000
+/// through a 3:1 split is 333.3333). A price typed in a study never counts (E05-REQ-70), nor a
+/// close that does not read. Each is seen when its session was first stored, by `first_seen`
+/// (period to the moment of its first revision), or else when its own revision was.
 pub(crate) fn provider_closes(
     facts: &[steadyinvest_store::Fact],
     first_seen: Option<&HashMap<String, jiff::Timestamp>>,
@@ -281,7 +290,8 @@ pub(crate) fn provider_closes(
             let rebased = crate::studies::price_on_new_shares(Some(f.clone()), in_use)
                 .ok()
                 .flatten()?;
-            let close = crate::valuation::close_in(rebased.value, &rebased.currency, quote)?;
+            let close = crate::valuation::close_in(rebased.value, &rebased.currency, quote)?
+                .round_dp_with_strategy(LEVEL_DECIMALS, DISPLAY_ROUNDING);
             let session = Date::strptime("%Y-%m-%d", &rebased.period).ok()?;
             Some(StopClose {
                 session,
@@ -563,6 +573,87 @@ mod tests {
         assert_eq!(highest.close, dec("130"));
     }
 
+    /// E05-REQ-69, 80 — through a split in use, a close before it reads on the new shares,
+    /// rounded once to 4 decimals: the close shown is the close compared. Worked example A: a
+    /// highest close of 1,000 before a 10:1 split reads 100, so a stop of 15 % has a level of 85,
+    /// not reached by a close of 100.
+    #[test]
+    fn a_close_before_a_split_reads_on_the_new_shares() {
+        let threefold = [FeedSplit {
+            date: day("2027-03-10"),
+            new_shares: dec("3"),
+            old_shares: dec("1"),
+        }];
+        let facts = [
+            fact("2027-03-09", "1000", "eodhd"),
+            fact("2027-03-10", "330", "eodhd"),
+        ];
+        let closes = provider_closes(&facts, None, &threefold, "CHF");
+        assert_eq!(closes[0].close, dec("333.3333"));
+        assert_eq!(closes[1].close, dec("330"));
+        let tenfold = [FeedSplit {
+            date: day("2027-03-16"),
+            new_shares: dec("10"),
+            old_shares: dec("1"),
+        }];
+        let facts = [
+            fact("2027-03-15", "1000", "eodhd"),
+            fact("2027-03-16", "100", "eodhd"),
+        ];
+        let closes = provider_closes(&facts, None, &tenfold, "CHF");
+        let highest = highest_close(&closes, day("2027-03-01"), noon("2027-03-01")).unwrap();
+        assert_eq!(highest.close, dec("100"));
+        let level = level(highest.close, dec("15")).unwrap();
+        assert_eq!(level, dec("85"));
+        assert!(closes.last().unwrap().close > level, "not reached");
+    }
+
+    /// E05-REQ-73, 84 — through a 2:1 split in use, buy 10 then sell 15 new shares leaves 5: the
+    /// stop stands; selling the other 5 ends it.
+    #[test]
+    fn a_stop_counts_the_shares_through_a_split() {
+        let splits = HashMap::from([(
+            SECURITY,
+            vec![FeedSplit {
+                date: day("2027-01-08"),
+                new_shares: dec("2"),
+                old_shares: dec("1"),
+            }],
+        )]);
+        let mut entries = vec![
+            trade(1, "buy", "2027-01-04", "10"),
+            stop(2, "2027-01-05", Some("15")),
+            trade(3, "sell", "2027-01-09", "15"),
+        ];
+        assert!(
+            stops(&entries, &splits, day("2027-01-10"))
+                .standing
+                .contains_key(&SECURITY)
+        );
+        entries.push(trade(4, "sell", "2027-01-10", "5"));
+        assert!(
+            stops(&entries, &splits, day("2027-01-10"))
+                .standing
+                .is_empty()
+        );
+    }
+
+    /// Review of story 6 — a change recorded while a stop stood, after a sale to zero dated earlier
+    /// and typed afterwards: the stop it changed had ended, so it reads as a new setting.
+    #[test]
+    fn a_change_after_the_stop_ended_reads_as_a_setting() {
+        let entries = vec![
+            trade(1, "buy", "2027-01-04", "10"),
+            stop(2, "2027-01-05", Some("15")),
+            change(3, "2027-01-08", "10"),
+            trade(4, "sell", "2027-01-06", "10"),
+            trade(5, "buy", "2027-01-07", "10"),
+        ];
+        let found = stops(&entries, &HashMap::new(), day("2027-01-10"));
+        assert_eq!(found.acts[&3], StopAct::Set);
+        assert_eq!(found.standing[&SECURITY].since, day("2027-01-08"));
+    }
+
     /// E05-REQ-68 — 0, 100 and 15.555 are no percentages; 15 and 12.5 are.
     #[test]
     fn a_percentage_is_above_0_below_100_with_2_decimals() {
@@ -584,7 +675,7 @@ mod tests {
             stop(4, "2027-01-07", None),
             stop(5, "2027-01-08", Some("20")),
         ];
-        let found = stops(&entries, day("2027-01-10"));
+        let found = stops(&entries, &HashMap::new(), day("2027-01-10"));
         assert_eq!(found.acts[&2], StopAct::Set);
         assert_eq!(found.acts[&3], StopAct::Changed);
         assert_eq!(found.acts[&4], StopAct::Removed);
@@ -597,12 +688,12 @@ mod tests {
         let mut later = entries.clone();
         later.push(trade(6, "sell", "2027-01-12", "10"));
         later.push(trade(7, "buy", "2027-01-14", "5"));
-        let found = stops(&later, day("2027-01-15"));
+        let found = stops(&later, &HashMap::new(), day("2027-01-15"));
         assert!(found.standing.is_empty());
         // A removal after the end does nothing; a stop set then starts from its own day.
         later.push(stop(8, "2027-01-15", None));
         later.push(stop(9, "2027-01-15", Some("15")));
-        let found = stops(&later, day("2027-01-15"));
+        let found = stops(&later, &HashMap::new(), day("2027-01-15"));
         assert_eq!(found.acts[&8], StopAct::Nothing);
         assert_eq!(found.acts[&9], StopAct::Set);
         assert_eq!(found.standing[&SECURITY].since, day("2027-01-15"));
@@ -618,7 +709,7 @@ mod tests {
             trade(3, "sell", "2027-01-06", "4"),
         ];
         assert!(
-            stops(&entries, day("2027-01-10"))
+            stops(&entries, &HashMap::new(), day("2027-01-10"))
                 .standing
                 .contains_key(&SECURITY)
         );
@@ -627,7 +718,11 @@ mod tests {
             stop(2, "2027-01-05", Some("15")),
             trade(3, "sell", "2027-01-05", "10"),
         ];
-        assert!(stops(&same_day, day("2027-01-10")).standing.is_empty());
+        assert!(
+            stops(&same_day, &HashMap::new(), day("2027-01-10"))
+                .standing
+                .is_empty()
+        );
         // A sale to zero dated before the stop, typed afterwards, and a buy later: the stop does
         // not come back on the new holding.
         let backdated = vec![
@@ -636,7 +731,11 @@ mod tests {
             trade(3, "sell", "2027-01-06", "10"),
             trade(4, "buy", "2027-01-09", "5"),
         ];
-        assert!(stops(&backdated, day("2027-01-10")).standing.is_empty());
+        assert!(
+            stops(&backdated, &HashMap::new(), day("2027-01-10"))
+                .standing
+                .is_empty()
+        );
     }
 
     fn revised(period: &str, value: &str, stored: &str) -> steadyinvest_store::Fact {
@@ -733,7 +832,7 @@ mod tests {
                 trade(4, "buy", "2027-01-09", "10"),
                 set_again.clone(),
             ];
-            let found = stops(&entries, day("2027-01-12"));
+            let found = stops(&entries, &HashMap::new(), day("2027-01-12"));
             assert_eq!(found.acts[&5], StopAct::Set, "{sold}");
             let standing = found.standing[&SECURITY];
             assert_eq!(standing.since, day("2027-01-10"));
@@ -750,7 +849,7 @@ mod tests {
             trade(3, "sell", "2027-01-06", "9"),
             trade(4, "buy", "2027-01-09", "10"),
         ];
-        let found = stops(&entries, day("2027-01-12"));
+        let found = stops(&entries, &HashMap::new(), day("2027-01-12"));
         assert_eq!(found.standing[&SECURITY].since, day("2027-01-05"));
     }
 }

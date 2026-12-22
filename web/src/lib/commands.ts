@@ -1251,6 +1251,24 @@ export type Portfolio = {
 	incomplete: IncompleteCause[];
 	/** Story 9 — the chart, the time-weighted return and the gain or loss now. */
 	history: PortfolioHistory;
+	/** E05-REQ-79 — what each confirmed split did to a bank account's holding, oldest first. */
+	split_rescales: SplitRescale[];
+};
+/** One bank account's holding before and after a confirmed split; every figure from the server. */
+export type SplitRescale = {
+	symbol: string;
+	quote_currency: string;
+	date: string;
+	new_shares: string;
+	old_shares: string;
+	by: string;
+	at: string;
+	account: { id: string; name: string; currency: string };
+	quantity_before: string;
+	quantity_after: string;
+	average_before: string;
+	average_after: string;
+	cost_chf: string;
 };
 /** Story 9 — every amount and rate computed by the server (E05-REQ-98); the page places the points. */
 export type PortfolioHistory = {
@@ -1333,7 +1351,7 @@ export type IncompleteCause =
 	| { cause: 'price_currency'; symbol: string; currency: string }
 	| { cause: 'no_rate'; currency: string; of: string[] }
 	| { cause: 'stale_rate'; currency: string; session: string; of: string[] }
-	| { cause: 'split_waiting' | 'split_not_applied' | 'not_calculated'; symbol: string }
+	| { cause: 'split_waiting' | 'not_calculated'; symbol: string }
 	| { cause: 'no_weight' }
 	| { cause: 'no_contribution_rate'; currency: string; date: string };
 /** A security held, summed over the bank accounts, with each account's quantity. */
@@ -1365,7 +1383,7 @@ export type Holding = {
 	gain_chf_kind: GainKind | null;
 	/** In percent of the portfolio's value, cash included. */
 	weight: string | null;
-	provisional: 'split_waiting' | 'split_not_applied' | null;
+	provisional: 'split_waiting' | null;
 	/** Its study has a validation: the zone below is read at the latest price. */
 	validated: boolean;
 	zone: { position: Position; provisional: boolean; split_waiting: boolean } | null;
@@ -1387,6 +1405,9 @@ export type TradePreview = {
 	currency_held: string | null;
 	/** A dividend: the country of the security's exchange, proposed (E05-REQ-58). */
 	country: string | null;
+	/** The splits of the security awaiting a decision: an entry dated on or after one's day is on
+	 * the new shares (E05-REQ-82). */
+	open_splits: OpenSplit[];
 };
 /** An entry as the forms send it; a bank account or a member left out is the only one there is. */
 export type SentEntry = {
