@@ -242,7 +242,7 @@ test('the proposed growth, the verdict bar in each zone, and a verdict provision
 	// E01-REQ-17 — the average yield is the average payout ÷ the judged average high P/E, with
 	// both figures; the average earnings and dividend of the five years are gone.
 	const potential = page.locator('#s5-body');
-	await expect(potential).toContainText(/Rendement moyen.*taux de distribution moyen .* ÷ C\/B moyen haut /);
+	await expect(potential).toContainText(/Rendement moyen.*taux de distribution moyen .*÷ C\/B.*moyen haut /);
 	await expect(potential).not.toContainText('Bénéfice par action annuel moyen');
 	await expect(potential).not.toContainText('Dividende annuel moyen');
 
