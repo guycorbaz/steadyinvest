@@ -21,6 +21,7 @@ function holding(symbol: string, values: Partial<Holding> = {}): Holding {
 		average: '100.00',
 		cost: '1000.00',
 		cost_chf: '1000.00',
+		dividends_chf: null,
 		accounts: [],
 		open_splits: [],
 		close: null,

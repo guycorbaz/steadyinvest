@@ -224,6 +224,9 @@ browse "$http" portfolio
 echo "A member archives a study, reads it, brings it back; a buy brings it back too"
 browse "$http" archive
 
+echo "A member records a dividend with its tax withheld, a fee and a withholding refund"
+browse "$http" dividends
+
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.
 zone() {

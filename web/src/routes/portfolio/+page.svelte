@@ -75,6 +75,19 @@
 	// The fields of an opening holding (story 3).
 	let cost = $state('');
 	let costChf = $state('');
+	// The fields of a dividend, a fee or other income (story 5).
+	let incomeCurrency = $state('');
+	let gross = $state('');
+	let withheld = $state('');
+	let country = $state('');
+	let exDate = $state('');
+	let description = $state('');
+	let refund = $state(false);
+	let refunds = $state('');
+	/** The member changed the country or the dividend's currency: the proposal no longer replaces
+	 * it (E05-REQ-58). */
+	let countryTouched = $state(false);
+	let incomeCurrencyTouched = $state(false);
 	/** The member changed the settled amount: the proposal no longer replaces it (E05-REQ-30). */
 	let settledTouched = $state(false);
 	/** What the server says of the trade being typed. */
@@ -90,6 +103,10 @@
 	const isTrade = (k: string | null | undefined): k is server.TradeKind => k === 'buy' || k === 'sell';
 	/** The entries that name a security: a buy, a sell, an opening holding. */
 	const namesSecurity = (k: string | null | undefined) => isTrade(k) || k === 'opening_holding';
+	/** A dividend, a fee and other income (story 5). */
+	const INCOMES: server.IncomeKind[] = ['dividend', 'fee', 'other_income'];
+	/** The entries whose form the server previews: a security, or a dividend's rate and country. */
+	const previewed = (k: string | null | undefined) => namesSecurity(k) || k === 'dividend';
 	/** The opening balances (story 3). */
 	const OPENINGS = ['opening_holding', 'opening_cash'] as const;
 	const isOpening = (k: string) => k === 'opening_holding' || k === 'opening_cash';
@@ -197,6 +214,7 @@
 		{ column: 'close', label: t('portfolio-col-close'), help: 'help-portfolio-close', numeric: true },
 		{ column: 'value_chf', label: t('portfolio-col-value'), help: 'help-portfolio-value', numeric: true },
 		{ column: 'gain_chf', label: t('portfolio-col-gain'), help: 'help-portfolio-gain', numeric: true },
+		{ column: 'dividends_chf', label: t('portfolio-col-dividends'), help: 'help-portfolio-dividends', numeric: true },
 		{
 			column: 'weight',
 			label: found?.totals.incomplete ? t('portfolio-col-weight-incomplete') : t('portfolio-col-weight'),
@@ -242,6 +260,19 @@
 		rateTyped = trade?.rate?.typed ? trade.rate.rate : '';
 		cost = trade?.cost ?? '';
 		costChf = trade?.cost_chf ?? '';
+		const income = next.mode === 'correct' ? next.entry.money.income : null;
+		if (income?.security) security = income.security.symbol;
+		if (income?.rate?.typed) rateTyped = income.rate.rate;
+		incomeCurrency = income?.currency ?? '';
+		gross = income?.gross ?? '';
+		withheld = income?.withheld ?? '';
+		country = income?.country ?? '';
+		exDate = income?.ex_date ?? '';
+		description = income?.description ?? '';
+		refund = income?.refund ?? false;
+		refunds = income?.refunds?.id ?? '';
+		countryTouched = next.mode === 'correct';
+		incomeCurrencyTouched = next.mode === 'correct';
 		settledTouched = next.mode === 'correct';
 		if (next.mode === 'correct') {
 			const m = next.entry.money;
@@ -301,6 +332,24 @@
 			// answer, none goes, and a correction keeps the rate of the entry it replaces.
 			const needed = untrack(() => preview?.rate_needed ?? false);
 			if (needed && rateTyped.trim() !== '') entry.rate = exact(rateTyped);
+		} else if (k === 'dividend') {
+			if (several || open?.mode === 'correct') entry.bank_account = account;
+			entry.security = security.trim().toUpperCase();
+			if (incomeCurrency.trim() !== '') entry.currency = incomeCurrency.trim().toUpperCase();
+			entry.gross = exact(gross);
+			entry.withheld = exact(withheld);
+			entry.country = country.trim().toUpperCase();
+			if (exDate !== '') entry.ex_date = exDate;
+			const needed = untrack(() => preview?.rate_needed ?? false);
+			if (needed && rateTyped.trim() !== '') entry.rate = exact(rateTyped);
+		} else if (k === 'fee' || k === 'other_income') {
+			if (several || open?.mode === 'correct') entry.bank_account = account;
+			entry.description = description;
+			if (k === 'other_income' && refund) {
+				entry.refund = true;
+				entry.country = country.trim().toUpperCase();
+				if (refunds !== '') entry.refunds = refunds;
+			}
 		} else if (k === 'transfer') {
 			entry.bank_account = account;
 			entry.to_bank_account = toAccount;
@@ -317,7 +366,7 @@
 	// latest question is shown, so a late answer never overwrites a newer one.
 	let asked = 0;
 	$effect(() => {
-		if (!open || !namesSecurity(kind)) return;
+		if (!open || !previewed(kind)) return;
 		const sent = entryOfForm(kind);
 		if (open.mode === 'correct') sent.corrects = open.entry.id;
 		const question = ++asked;
@@ -338,6 +387,12 @@
 					: null;
 			if (seen?.proposed_amount && !untrack(() => settledTouched))
 				sum = amount(seen.proposed_amount);
+			// E05-REQ-58 — a dividend: the country of the exchange and the quote currency, proposed
+			// until the member changes them.
+			if (sent.kind === 'dividend' && seen) {
+				if (!untrack(() => countryTouched)) country = seen.country ?? '';
+				if (seen.quote_currency && !untrack(() => incomeCurrencyTouched)) incomeCurrency = seen.quote_currency;
+			}
 		}, 250);
 		return () => clearTimeout(timer);
 	});
@@ -420,6 +475,17 @@
 		}
 	}
 
+	/** The dividends that a withholding refund may name: those that stand, newest first. */
+	const dividendsForRefund = $derived(
+		(found?.entries ?? []).filter((e) => e.kind === 'dividend' && !e.reversed_by)
+	);
+	const dividendChoice = (e: server.PortfolioEntry) =>
+		t('portfolio-refund-dividend-choice', {
+			number: e.number,
+			symbol: e.money.income?.security?.symbol ?? '',
+			date: shortDay(e.money.date)
+		});
+
 	/** The words of the kind of an entry. */
 	const kindText = (e: server.PortfolioEntry) =>
 		e.kind === 'reversal'
@@ -449,9 +515,43 @@
 		return money(m.amount, m.account.currency);
 	}
 
+	/** What a dividend, a fee or other income says beyond its amount: the security, gross, tax
+	 * withheld and its country, the ex-dividend date and the rate to CHF it keeps; what a fee or
+	 * other income is for, and a withholding refund's country and dividend. */
+	function incomeText(m: server.Money): string[] {
+		const i = m.income;
+		if (!i) return [];
+		const said: string[] = [];
+		if (i.security && i.gross && i.withheld && i.currency)
+			said.push(
+				t('portfolio-dividend-line', {
+					symbol: i.security.symbol,
+					gross: money(i.gross, i.currency),
+					withheld: money(i.withheld, i.currency),
+					country: i.country ?? ''
+				})
+			);
+		if (i.ex_date) said.push(t('portfolio-ex-date-is', { date: shortDay(i.ex_date) }));
+		if (i.rate)
+			said.push(
+				i.rate.typed || !i.rate.session
+					? t('portfolio-trade-rate-typed', { rate: amount(i.rate.rate) })
+					: t('portfolio-trade-rate', { rate: amount(i.rate.rate), date: shortDay(i.rate.session) })
+			);
+		if (i.description) said.push(i.description);
+		if (i.refund)
+			said.push(
+				i.refunds
+					? t('portfolio-refund-of', { country: i.country ?? '', number: i.refunds.number })
+					: t('portfolio-refund-line', { country: i.country ?? '' })
+			);
+		return said;
+	}
+
 	/** What a buy or a sell says beyond its settled amount: quantity, security, price, fees, and
 	 * the rate to CHF it keeps. */
 	function tradeText(m: server.Money): string[] {
+		if (m.income) return incomeText(m);
 		const tr = m.trade;
 		if (!tr) return [];
 		if (tr.price == null || tr.fees == null)
@@ -855,6 +955,9 @@
 							{t('portfolio-col-value')} : {h.value_chf == null ? t('study-none') : money(h.value_chf, 'CHF')}
 						</p>
 						<p data-card-gain>{t('portfolio-col-gain')} : {gainText(h.gain_chf, h.gain_chf_kind, 'CHF')}</p>
+						<p data-card-dividends>
+							{t('portfolio-col-dividends')} : {h.dividends_chf == null ? t('study-none') : money(h.dividends_chf, 'CHF')}
+						</p>
 						<p data-card-weight>{t('portfolio-col-weight')} : {percent(h.weight)}</p>
 						{#if h.close && h.close.typed_by != null}
 							<p class="font-medium" data-card-close-typed>
@@ -981,6 +1084,9 @@
 										<span class="block text-xs" data-gain-quote>{gainText(h.gain, h.gain_kind, h.quote_currency)}</span>
 									{/if}
 								</td>
+								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-dividends>
+									{h.dividends_chf == null ? t('study-none') : money(h.dividends_chf, 'CHF')}
+								</td>
 								<td class="px-1.5 py-2 text-right whitespace-nowrap" data-weight>{percent(h.weight)}</td>
 								<td class="px-1.5 py-2" data-zone>
 									{zoneText(h)}
@@ -1038,6 +1144,16 @@
 						<Button
 							label={t(`portfolio-new-${kindKey(k)}`)}
 							reason={k === 'opening_holding' && found.securities.length === 0
+								? t('portfolio-trade-needs-security')
+								: reason_()}
+							onclick={() => start({ mode: 'entry', key: server.commandKey(), kind: k })}
+							class="px-3 py-1.5 text-sm"
+						/>
+					{/each}
+					{#each INCOMES as k (k)}
+						<Button
+							label={t(`portfolio-new-${kindKey(k)}`)}
+							reason={k === 'dividend' && found.securities.length === 0
 								? t('portfolio-trade-needs-security')
 								: reason_()}
 							onclick={() => start({ mode: 'entry', key: server.commandKey(), kind: k })}
@@ -1308,6 +1424,217 @@
 									<p id="trade-rate-hint" class="text-sm text-muted">{t('portfolio-rate-typed-hint')}</p>
 								</div>
 							{/if}
+							{/if}
+						{:else if kind === 'dividend'}
+							<!-- E05-REQ-56 to 59 — from the bank's statement: no rate of withholding is
+							     guessed, the country of the exchange is proposed and changeable. -->
+							<datalist id="dividend-securities">
+								{#each found.securities as sec (sec.symbol)}<option value={sec.symbol}>{sec.company ?? ''}</option>{/each}
+							</datalist>
+							<div class="space-y-1">
+								<label for="dividend-security" class="block text-sm font-medium">{t('portfolio-security')}</label>
+								<input
+									id="dividend-security"
+									bind:value={security}
+									required
+									list="dividend-securities"
+									autocomplete="off"
+									aria-describedby="dividend-security-hint"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
+								/>
+								<p id="dividend-security-hint" class="text-sm text-muted" data-security-of>
+									{preview?.quote_currency
+										? t('portfolio-security-of', {
+												company: preview.company ?? security.toUpperCase(),
+												currency: preview.quote_currency
+											})
+										: t('portfolio-dividend-security-hint')}
+								</p>
+							</div>
+							<div class="space-y-1">
+								<label for="dividend-currency" class="block text-sm font-medium">{t('portfolio-dividend-currency')}</label>
+								<input
+									id="dividend-currency"
+									bind:value={incomeCurrency}
+									oninput={() => (incomeCurrencyTouched = true)}
+									required
+									maxlength="3"
+									autocomplete="off"
+									aria-describedby="dividend-currency-hint"
+									class="block w-28 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
+								/>
+								<p id="dividend-currency-hint" class="text-sm text-muted">{t('portfolio-dividend-currency-hint')}</p>
+							</div>
+							<div class="space-y-1">
+								<label for="dividend-gross" class="block text-sm font-medium"
+									>{t('portfolio-gross', { currency: incomeCurrency.toUpperCase() })}</label
+								>
+								<input
+									id="dividend-gross"
+									bind:value={gross}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+							</div>
+							<div class="space-y-1">
+								<div class="flex items-center gap-1">
+									<label for="dividend-withheld" class="text-sm font-medium"
+										>{t('portfolio-withheld', { currency: incomeCurrency.toUpperCase() })}</label
+									>
+									<Help label={t('glossary-withholding-tax')} key="help-portfolio-withheld" />
+								</div>
+								<input
+									id="dividend-withheld"
+									bind:value={withheld}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									aria-describedby="dividend-withheld-hint"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+								<p id="dividend-withheld-hint" class="text-sm text-muted">{t('portfolio-withheld-hint')}</p>
+							</div>
+							<div class="space-y-1">
+								<label for="dividend-country" class="block text-sm font-medium">{t('portfolio-withholding-country')}</label>
+								<input
+									id="dividend-country"
+									bind:value={country}
+									oninput={() => (countryTouched = true)}
+									required
+									maxlength="2"
+									autocomplete="off"
+									aria-describedby="dividend-country-hint"
+									class="block w-20 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
+								/>
+								<p id="dividend-country-hint" class="text-sm text-muted">{t('portfolio-country-hint')}</p>
+							</div>
+							<div class="space-y-1">
+								<label for="dividend-ex-date" class="block text-sm font-medium">{t('portfolio-ex-date')}</label>
+								<input
+									id="dividend-ex-date"
+									type="date"
+									bind:value={exDate}
+									max={date || found.today}
+									class="block rounded border border-field bg-white px-3 py-2"
+								/>
+							</div>
+							<div class="space-y-1">
+								<label for="dividend-settled" class="block text-sm font-medium"
+									>{t('portfolio-settled', { currency: accountOf(account)?.currency ?? '' })}</label
+								>
+								<input
+									id="dividend-settled"
+									bind:value={sum}
+									oninput={() => (settledTouched = true)}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									aria-describedby="dividend-settled-hint"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+								<p id="dividend-settled-hint" class="text-sm text-muted">{t('portfolio-dividend-settled-hint')}</p>
+								{#if preview?.proposed_amount}
+									<p class="text-sm" data-proposed>
+										{t('portfolio-dividend-proposed', {
+											amount: money(preview.proposed_amount, accountOf(account)?.currency ?? '')
+										})}
+									</p>
+								{/if}
+							</div>
+							{#if preview?.rate}
+								<p class="text-sm" data-rate-kept>
+									{t('portfolio-rate-kept', {
+										rate: amount(preview.rate.rate),
+										currency: accountOf(account)?.currency ?? '',
+										date: shortDay(preview.rate.session)
+									})}
+								</p>
+							{:else if preview?.rate_needed}
+								<div class="space-y-1">
+									<div class="flex items-center gap-1">
+										<label for="dividend-rate" class="text-sm font-medium"
+											>{t('portfolio-rate-typed', {
+												currency: accountOf(account)?.currency ?? '',
+												date: shortDay(date)
+											})}</label
+										>
+										<Help label={t('glossary-typed-rate')} key="help-portfolio-rate" />
+									</div>
+									<input
+										id="dividend-rate"
+										bind:value={rateTyped}
+										required
+										inputmode="decimal"
+										autocomplete="off"
+										aria-describedby="dividend-rate-hint"
+										class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+									/>
+									<p id="dividend-rate-hint" class="text-sm text-muted">{t('portfolio-rate-typed-hint')}</p>
+								</div>
+							{/if}
+						{:else if kind === 'fee' || kind === 'other_income'}
+							<!-- E05-REQ-64 to 66 — an amount and what it is for; other income may be a
+							     withholding refund, with its country and, optionally, its dividend. -->
+							<div class="space-y-1">
+								<label for="income-amount" class="block text-sm font-medium"
+									>{t('portfolio-amount', { currency: accountOf(account)?.currency ?? '' })}</label
+								>
+								<input
+									id="income-amount"
+									bind:value={sum}
+									required
+									inputmode="decimal"
+									autocomplete="off"
+									class="block w-48 rounded border border-field bg-white px-3 py-2 text-right"
+								/>
+							</div>
+							<div class="space-y-1">
+								<label for="income-description" class="block text-sm font-medium">{t('portfolio-description')}</label>
+								<input
+									id="income-description"
+									bind:value={description}
+									required
+									maxlength="200"
+									autocomplete="off"
+									aria-describedby="income-description-hint"
+									class="block w-full rounded border border-field bg-white px-3 py-2"
+								/>
+								<p id="income-description-hint" class="text-sm text-muted">
+									{t(kind === 'fee' ? 'portfolio-fee-hint' : 'portfolio-other-income-hint')}
+								</p>
+							</div>
+							{#if kind === 'other_income'}
+								<div class="flex items-center gap-2">
+									<input id="income-refund" type="checkbox" bind:checked={refund} class="size-4" />
+									<label for="income-refund" class="text-sm font-medium">{t('portfolio-refund')}</label>
+									<Help label={t('portfolio-refund-help-label')} key="help-portfolio-refund" />
+								</div>
+								{#if refund}
+									<div class="space-y-1">
+										<label for="refund-country" class="block text-sm font-medium">{t('portfolio-refund-country')}</label>
+										<input
+											id="refund-country"
+											bind:value={country}
+											required
+											maxlength="2"
+											autocomplete="off"
+											aria-describedby="refund-country-hint"
+											class="block w-20 rounded border border-field bg-white px-3 py-2 font-mono uppercase"
+										/>
+										<p id="refund-country-hint" class="text-sm text-muted">{t('portfolio-country-hint')}</p>
+									</div>
+									<div class="space-y-1">
+										<label for="refund-dividend" class="block text-sm font-medium">{t('portfolio-refund-dividend')}</label>
+										<select id="refund-dividend" bind:value={refunds} class="block rounded border border-field bg-white px-3 py-2">
+											<option value="">{t('portfolio-refund-no-dividend')}</option>
+											{#each dividendsForRefund as d (d.id)}
+												<option value={d.id}>{dividendChoice(d)}</option>
+											{/each}
+										</select>
+									</div>
+								{/if}
 							{/if}
 						{:else}
 							<div class="space-y-1">

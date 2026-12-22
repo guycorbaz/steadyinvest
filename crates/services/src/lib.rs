@@ -64,9 +64,9 @@ pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use portfolio::{
-    AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, HeldClose, HoldingView,
-    Incomplete, NamedMember, PortfolioView, QUANTITY_DECIMALS, REASON_MAX, Totals, TradePreview,
-    portfolio_json, recorded_json, trade_preview_json,
+    AccountView, BANK_ACCOUNT_NAME_MAX, CASH_DECIMALS, CashRequest, DESCRIPTION_MAX, HeldClose,
+    HoldingView, Incomplete, NamedMember, PortfolioView, QUANTITY_DECIMALS, REASON_MAX, Totals,
+    TradePreview, portfolio_json, recorded_json, trade_preview_json,
 };
 pub use proposals::{
     COMPANY_NAME_MAX, Candidate, DecisionDone, JudgmentProposal, LINK_MAX, LINKS_MAX,
@@ -353,6 +353,41 @@ pub enum Refusal {
     /// what the account held on that day before its sells.
     #[error("more than held")]
     MoreThanHeld { on: String, held: String },
+    /// E05-REQ-61 — a dividend names a security that its bank account did not hold before its pay
+    /// date, or a change would take away the purchase that a dividend needs: its symbol and day.
+    #[error("not held before the pay date")]
+    NotHeld { symbol: String, on: String },
+    /// E05-REQ-56 — a gross dividend not above zero, or with more decimals than cash has.
+    #[error("not a gross amount")]
+    InvalidGross { decimals: u32 },
+    /// E05-REQ-57 — the tax withheld left empty (no rate fills it), below zero, with more decimals
+    /// than cash has, or above the gross amount.
+    #[error("not a tax withheld")]
+    InvalidWithheld { decimals: u32 },
+    /// E05-REQ-58, 66 — a country not given as two letters (ISO 3166).
+    #[error("not a country code")]
+    InvalidCountry,
+    /// E05-REQ-59 — an ex-dividend date after the pay date.
+    #[error("ex-dividend date after the pay date")]
+    ExDateAfterPayDate,
+    /// E05-REQ-64, 65 — what a fee or other income is for: 1 to `max` characters.
+    #[error("not a description")]
+    InvalidDescription { max: usize },
+    /// E05-REQ-57 — the dividend is paid in the bank account's currency, and the settled amount
+    /// is above the gross amount less the tax withheld: that maximum.
+    #[error("settled above the net dividend")]
+    SettledAboveNet { max: String },
+    /// E05-REQ-61 — a cancellation or a correction of a buy or an opening holding would leave a
+    /// standing dividend without the purchase it needs: that dividend's symbol and pay date.
+    #[error("a dividend needs this purchase")]
+    PurchaseNeeded { symbol: String, on: String },
+    /// E05-REQ-66 — a dividend that a standing withholding refund names is cancelled only after
+    /// that refund: its number.
+    #[error("a refund names this dividend")]
+    DividendRefunded { number: i32 },
+    /// E05-REQ-66 — a withholding refund names an entry that is not a dividend.
+    #[error("not a dividend")]
+    UnknownDividend,
     /// The command key came before from another member, or for another command.
     #[error("the command key is used")]
     CommandKeyUsed,

@@ -242,7 +242,11 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 		// Epic 5, story 9 — the value over time.
 		'help-portfolio-gain-now',
 		'help-portfolio-return',
-		'help-portfolio-chart'
+		'help-portfolio-chart',
+		// Epic 5, story 5 — dividends, fees and other income.
+		'help-portfolio-dividends',
+		'help-portfolio-withheld',
+		'help-portfolio-refund'
 	]);
 	// A help stands by its key, or in a sortable column of a table as the studies list names them.
 	expect(named.filter((id) => !pages.includes(`key="${id}"`) && !pages.includes(`help: '${id}'`))).toEqual([]);

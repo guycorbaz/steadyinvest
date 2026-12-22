@@ -48,6 +48,8 @@ export class Refusal extends Error {
 		if (typeof params.session === 'string') params.session = shortDay(params.session);
 		if (typeof params.held === 'string') params.held = amount(params.held);
 		if (typeof params.proposed === 'string') params.proposed = amount(params.proposed);
+		if (this.code === 'settled_above_net' && typeof params.max === 'string')
+			params.max = amount(params.max);
 		return hasText(id) ? t(id, params) : t('error-internal');
 	}
 }
@@ -1128,8 +1130,29 @@ export type BankAccount = AccountRef & {
 export type CashKind = 'deposit' | 'withdrawal' | 'transfer' | 'opening_cash';
 /** Epic 5, story 2 — a buy or a sell of a security. */
 export type TradeKind = 'buy' | 'sell';
+/** Epic 5, story 5 — a dividend, a fee or other income. */
+export type IncomeKind = 'dividend' | 'fee' | 'other_income';
 /** Epic 5, story 3 — a holding that the group already had, with its typed cost; no cash moves. */
-export type EntryKind = CashKind | TradeKind | 'opening_holding';
+export type EntryKind = CashKind | TradeKind | 'opening_holding' | IncomeKind;
+/** What a dividend, a fee or other income says beyond its date, bank account and amount. */
+export type IncomeFacts = {
+	/** A dividend: its security, the currency of its gross amount and tax withheld, the two
+	 * amounts, the country that withheld the tax, the ex-dividend date and the rate to CHF of its
+	 * pay date (none in CHF). */
+	security: { symbol: string; company: string | null } | null;
+	currency: string | null;
+	gross: string | null;
+	withheld: string | null;
+	/** The country that withheld a dividend's tax, or that a withholding refund comes from. */
+	country: string | null;
+	ex_date: string | null;
+	rate: { rate: string; session: string | null; typed: boolean } | null;
+	/** A fee or other income: what it is for. */
+	description: string | null;
+	/** Other income: a withholding refund, and the dividend it refunds. */
+	refund: boolean;
+	refunds: { id: string; number: number } | null;
+};
 /** What a buy, a sell or an opening holding says beyond its date and bank account. */
 export type TradeFacts = {
 	security: { symbol: string; company: string | null };
@@ -1155,6 +1178,7 @@ export type Money = {
 	to_amount: string | null;
 	member: { id: string; name: string } | null;
 	trade: TradeFacts | null;
+	income: IncomeFacts | null;
 };
 export type PortfolioEntry = {
 	id: string;
@@ -1282,6 +1306,8 @@ export type Holding = {
 	/** The cost in the quote currency. */
 	cost: string;
 	cost_chf: string;
+	/** The net dividends it brought, in CHF; null before its first (E05-REQ-63). */
+	dividends_chf: string | null;
 	accounts: { id: string; name: string; quantity: string }[];
 	/** Its splits to decide (E05-REQ-92). */
 	open_splits: OpenSplit[];
@@ -1316,6 +1342,8 @@ export type TradePreview = {
 	rate_needed: boolean;
 	/** A buy is refused: shares bought in this former quote currency are still held. */
 	currency_held: string | null;
+	/** A dividend: the country of the security's exchange, proposed (E05-REQ-58). */
+	country: string | null;
 };
 /** An entry as the forms send it; a bank account or a member left out is the only one there is. */
 export type SentEntry = {
@@ -1336,6 +1364,16 @@ export type SentEntry = {
 	/** An opening holding: its total cost in the quote currency and in CHF. */
 	cost?: string;
 	cost_chf?: string;
+	/** A dividend (E05-REQ-56 to 59). */
+	currency?: string;
+	gross?: string;
+	withheld?: string;
+	country?: string;
+	ex_date?: string;
+	/** A fee or other income (E05-REQ-64 to 66). */
+	description?: string;
+	refund?: boolean;
+	refunds?: string;
 };
 export type Recorded = { entries: number[]; bank_account: string | null };
 

@@ -62,7 +62,10 @@ export const TERMS = [
 	// Epic 5, story 9 — the value over time.
 	'net-contributions',
 	'portfolio-gain',
-	'time-weighted-return'
+	'time-weighted-return',
+	// Epic 5, story 5 — dividends, fees and other income.
+	'withholding-tax',
+	'net-dividends'
 ] as const;
 export type Term = (typeof TERMS)[number];
 
@@ -123,7 +126,11 @@ export const HELP_TERMS: Record<string, Term> = {
 	// Epic 5, story 9 — the value over time.
 	'help-portfolio-gain-now': 'portfolio-gain',
 	'help-portfolio-return': 'time-weighted-return',
-	'help-portfolio-chart': 'net-contributions'
+	'help-portfolio-chart': 'net-contributions',
+	// Epic 5, story 5 — dividends, fees and other income.
+	'help-portfolio-dividends': 'net-dividends',
+	'help-portfolio-withheld': 'withholding-tax',
+	'help-portfolio-refund': 'withholding-tax'
 };
 
 /** The address of a term on the glossary page; without a term, the page itself (a help without one
