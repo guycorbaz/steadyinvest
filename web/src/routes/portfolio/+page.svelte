@@ -699,7 +699,16 @@
 				<dd class="text-right whitespace-nowrap" data-gain-value>{money(gain.value_chf, 'CHF')}</dd>
 				<dt>{t('portfolio-gain-now-contributions')}</dt>
 				<dd class="text-right whitespace-nowrap" data-gain-contributions>{money(gain.contributions_chf, 'CHF')}</dd>
-				{#if gain.previous && gain.change_chf != null}
+				{#if gain.previous && gain.change_withheld}
+					<!-- A provisional day, or one that leaves an amount out, against a complete one
+					     would read the amount left out as a fall: « — » and why (INV-6). -->
+					<dt>{t('portfolio-gain-now-change', { date: shortDay(gain.previous) })}</dt>
+					<dd class="text-right" data-gain-change data-withheld={gain.change_withheld}>
+						{t(`portfolio-gain-now-change-withheld-${gain.change_withheld.replace('_', '-')}`, {
+							date: shortDay(gain.previous)
+						})}
+					</dd>
+				{:else if gain.previous && gain.change_chf != null}
 					<dt>{t('portfolio-gain-now-change', { date: shortDay(gain.previous) })}</dt>
 					<dd class="text-right whitespace-nowrap" data-gain-change>
 						{gainText(gain.change_chf, gain.change_kind, 'CHF')}
@@ -727,7 +736,9 @@
 				<li data-return-weeks>
 					{found.history.last_52_weeks
 						? returnText(found.history.last_52_weeks, true)
-						: t('portfolio-twr-weeks-short')}
+						: found.history.last_52_weeks_none === 'no_period'
+							? t('portfolio-twr-weeks-none')
+							: t('portfolio-twr-weeks-short')}
 				</li>
 			</ul>
 			<!-- The periods left out and the causes, of the rate since the start: those of the last

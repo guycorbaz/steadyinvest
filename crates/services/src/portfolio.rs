@@ -961,6 +961,20 @@ pub(crate) struct Market {
     pub open: Vec<OpenSplit>,
 }
 
+/// A day as the period of a close reads it, `2026-12-22`, written into `buffer` without an
+/// allocation. A year before 0, which no close has, gives an empty key, before every period, as
+/// its text `-0001-…` would order.
+fn day_key(day: Date, buffer: &mut [u8; 10]) -> &[u8] {
+    use std::io::Write;
+    let mut out = &mut buffer[..];
+    if day.year() < 0
+        || write!(out, "{:04}-{:02}-{:02}", day.year(), day.month(), day.day()).is_err()
+    {
+        return b"";
+    }
+    &buffer[..]
+}
+
 impl Market {
     /// The latest close of a security, of `on` or before; the latest of all for the page (`None`).
     pub(crate) fn close(
@@ -972,12 +986,13 @@ impl Market {
         match on {
             None => closes.last().cloned(),
             Some(day) => {
-                let day = day.to_string();
-                closes
-                    .iter()
-                    .rev()
-                    .find(|c| c.period.as_str() <= day.as_str())
-                    .cloned()
+                // The closes are oldest first, their periods `2026-12-22`, which order as the days
+                // do: a binary search for the last one on or before the day, for each point of the
+                // chart reads every holding's close.
+                let mut key = [0u8; 10];
+                let key = day_key(day, &mut key);
+                let end = closes.partition_point(|c| c.period.as_bytes() <= key);
+                end.checked_sub(1).map(|i| closes[i].clone())
             }
         }
     }
@@ -987,7 +1002,11 @@ impl Market {
         let rates = self.rates.get(currency)?;
         match on {
             None => rates.last().cloned(),
-            Some(day) => rates.iter().rev().find(|r| r.session <= day).cloned(),
+            // Oldest session first: a binary search, as for the closes.
+            Some(day) => rates
+                .partition_point(|r| r.session <= day)
+                .checked_sub(1)
+                .map(|i| rates[i].clone()),
         }
     }
 
@@ -2696,5 +2715,55 @@ mod tests {
         let same_day = [m("2027-03-01", "-2000"), m("2027-03-01", "2000")];
         assert_eq!(negative_span(a, &same_day), None);
         assert_eq!(negative_span(Uuid::from_u128(2), &moves), None);
+    }
+
+    /// The binary search of a close and of a rate gives what the scan from the latest gave: the
+    /// last of the day or before it, none before the first, the latest after the last.
+    #[test]
+    fn the_close_and_the_rate_of_a_day_by_binary_search() {
+        let security = Uuid::from_u128(7);
+        let close = |period: &str| steadyinvest_store::Fact {
+            id: Uuid::now_v7(),
+            kind: "price".into(),
+            period: period.into(),
+            revision: 1,
+            value: dec("1"),
+            currency: "CHF".into(),
+            provider: "eodhd".into(),
+            first_seen_at: Timestamp::UNIX_EPOCH,
+            author: None,
+        };
+        let rate = |session: &str| StoredRate {
+            currency: "USD".into(),
+            session: d(session),
+            rate: dec("0.8"),
+        };
+        let days = ["2026-01-05", "2026-01-07", "2026-01-12"];
+        let mut market = Market::default();
+        market
+            .closes
+            .insert(security, days.iter().map(|p| close(p)).collect());
+        market
+            .rates
+            .insert("USD".into(), days.iter().map(|p| rate(p)).collect());
+        for (on, found) in [
+            ("2026-01-04", None),
+            ("2026-01-05", Some("2026-01-05")),
+            ("2026-01-06", Some("2026-01-05")),
+            ("2026-01-07", Some("2026-01-07")),
+            ("2026-01-11", Some("2026-01-07")),
+            ("2026-01-12", Some("2026-01-12")),
+            ("2027-06-30", Some("2026-01-12")),
+        ] {
+            let close = market.close(security, Some(d(on))).map(|c| c.period);
+            assert_eq!(close.as_deref(), found, "{on}");
+            let rate = market.rate("USD", Some(d(on))).map(|r| r.session);
+            assert_eq!(rate, found.map(d), "{on}");
+        }
+        assert_eq!(market.close(security, None).unwrap().period, "2026-01-12");
+        assert_eq!(
+            market.close(security, Some(jiff::civil::date(-1, 6, 30))),
+            None
+        );
     }
 }

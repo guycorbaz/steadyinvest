@@ -243,6 +243,7 @@ async fn the_worked_example_point_by_point() {
         (&json!(true), &stale)
     );
     assert_eq!(page["history"]["last_52_weeks"], Value::Null);
+    assert_eq!(page["history"]["last_52_weeks_none"], "too_short");
 
     // E05-REQ-104 — 9,015 − 9,000 = 15.00, a gain, as of the close of 23.01; on 22.01, the day
     // before with a close, 2,375 + 50 × 101 + 10 × 205 × 0.79 = 9,044.50: a change of −29.50.
@@ -255,6 +256,8 @@ async fn the_worked_example_point_by_point() {
         (&gain["previous"], &gain["change_chf"], &gain["change_kind"]),
         (&json!("2026-01-22"), &json!("-29.50"), &json!("loss"))
     );
+    // The stale close of AAPL.US is still a value on both days: the change is given.
+    assert_eq!(gain["change_withheld"], Value::Null);
     assert_eq!(gain["incomplete"], page["totals"]["incomplete"]);
     here.db.remove().await;
 }
@@ -463,5 +466,113 @@ async fn a_waiting_split_makes_the_points_after_it_provisional() {
             ),
         ]
     );
+    here.db.remove().await;
+}
+
+/// E05-REQ-103 — a history longer than 52 weeks whose every period leaves an amount out (a holding
+/// never priced, from the first entry on) has no rate of 52 weeks, and says it is not for want of
+/// history: `no_period`, not `too_short`.
+#[tokio::test]
+async fn a_long_history_without_a_period_that_counts_is_not_too_short() {
+    let here = ready(
+        "2027-02-05T10:00:00Z",
+        &[("2026-01-08", "100")],
+        &[("2026-01-08", "200")],
+    )
+    .await;
+    let chf = account(&here, "UBS CHF", "CHF").await;
+    record(&here, &cash("deposit", chf, "2026-01-05", "10000"))
+        .await
+        .unwrap();
+    here.empty_study("EMPTY.SW").await;
+    record(
+        &here,
+        &buy(chf, "EMPTY.SW", "2026-01-05", "5", "20", "0", "100"),
+    )
+    .await
+    .unwrap();
+    let page = page(&here).await;
+    assert!(page["history"]["points"].as_array().unwrap().len() > 52);
+    assert_eq!(page["history"]["since_start"], Value::Null);
+    assert_eq!(page["history"]["last_52_weeks"], Value::Null);
+    assert_eq!(page["history"]["last_52_weeks_none"], "no_period");
+    here.db.remove().await;
+}
+
+/// E05-REQ-104, INV-6 — NESN.SW waits for a 10:1 split dated 05.02, so today's value leaves it out
+/// while AAPL.US still has a close of 05.02; on 04.02, before the split, NESN.SW had its value. The
+/// change since 04.02 would read the holding left out as a fall of 5,000: it is withheld, and says
+/// why.
+#[tokio::test]
+async fn the_change_is_withheld_when_a_split_waits_today() {
+    let here = ready(
+        "2026-02-06T10:00:00Z",
+        &[("2026-01-23", "100"), ("2026-02-04", "100")],
+        &[
+            ("2026-01-23", "200"),
+            ("2026-02-04", "200"),
+            ("2026-02-05", "200"),
+        ],
+    )
+    .await;
+    let chf = account(&here, "UBS CHF", "CHF").await;
+    record(&here, &cash("deposit", chf, "2026-01-19", "10000"))
+        .await
+        .unwrap();
+    record(
+        &here,
+        &buy(chf, NESN, "2026-01-20", "50", "100", "0", "5000"),
+    )
+    .await
+    .unwrap();
+    record(
+        &here,
+        &buy(chf, AAPL, "2026-01-21", "10", "200", "0", "1600"),
+    )
+    .await
+    .unwrap();
+    here.eodhd
+        .serve_splits(NESN, &[("2026-02-05", "10.000000/1.000000")]);
+    here.eodhd.serve_prices(
+        NESN,
+        closes(&[
+            ("2026-01-23", "100"),
+            ("2026-02-04", "100"),
+            ("2026-02-05", "10"),
+        ]),
+    );
+    here.eodhd.serve_prices(
+        "USDCHF.FOREX",
+        closes(&[
+            ("2026-01-21", "0.80"),
+            ("2026-02-04", "0.80"),
+            ("2026-02-05", "0.80"),
+        ]),
+    );
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let page = page(&here).await;
+    let gain = &page["history"]["gain"];
+    // 3,400 of cash and 1,600 of AAPL.US: 5,000, NESN.SW left out.
+    assert_eq!(
+        (&gain["value_chf"], &gain["session"], &gain["provisional"]),
+        (&json!("5000.00"), &json!("2026-02-05"), &json!(true))
+    );
+    assert_eq!(
+        (
+            &gain["previous"],
+            &gain["change_chf"],
+            &gain["change_kind"],
+            &gain["change_withheld"]
+        ),
+        (
+            &json!("2026-02-04"),
+            &Value::Null,
+            &Value::Null,
+            &json!("provisional")
+        )
+    );
+    // The day before was complete: the change would have been a plain fall.
+    assert_eq!(gain["previous_incomplete"], false);
     here.db.remove().await;
 }

@@ -556,7 +556,7 @@ test('E05-REQ-93, 99 to 104 — the gain or loss now, the time-weighted return, 
 	);
 	await expect(anna.locator('[data-return-causes] [data-cause="no_rate"]').first()).toBeVisible();
 	await expect(anna.locator('[data-return-weeks]')).toHaveText(
-		/^\s*Over the last 52 weeks(: not yet, the history is shorter|, since \d\d\.\d\d\.\d{4}: [+-].+ %, cumulative.*)\s*$/
+		/^\s*Over the last 52 weeks(: not yet, the history is shorter|: none, every period of them is left out|, since \d\d\.\d\d\.\d{4}: [+-].+ %, cumulative.*)\s*$/
 	);
 
 	// E05-REQ-93, 99 — a point each Friday and today; its name gives the first and the last point.
