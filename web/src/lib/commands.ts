@@ -1202,6 +1202,8 @@ export type PortfolioHistory = {
 	last_52_weeks: TimeWeightedReturn | null;
 	/** Null without an entry. */
 	gain: GainNow | null;
+	/** The causes of the points the return since the first entry rests on, even without a rate. */
+	rate_causes: IncompleteCause[];
 };
 export type HistoryPoint = {
 	date: string;

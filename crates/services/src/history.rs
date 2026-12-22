@@ -120,6 +120,9 @@ pub struct History {
     /// None while the history is shorter than 52 weeks.
     pub last_52_weeks: Option<Rate>,
     pub gain: Option<GainNow>,
+    /// The causes of the points that the return since the first entry rests on, each once: said
+    /// also when no period counts, so that « no return yet » says why.
+    pub rate_causes: Vec<Incomplete>,
 }
 
 /// PURE (E05-REQ-93): the days of the points: each Friday from the first one on or after the
@@ -275,6 +278,12 @@ pub(crate) fn history(
     }
     from_start.extend(points.iter().cloned());
     let since_start = rate_over(&from_start, true);
+    let mut rate_causes: Vec<Incomplete> = Vec::new();
+    for c in from_start.iter().flat_map(|p| &p.causes) {
+        if !rate_causes.contains(c) {
+            rate_causes.push(c.clone());
+        }
+    }
     // The last 52 weeks: from the last point on or before today − 364 days, so that the span is
     // never shorter; a rate of 52 weeks is cumulative only.
     let last_52_weeks = today
@@ -293,6 +302,7 @@ pub(crate) fn history(
         since_start,
         last_52_weeks,
         gain: Some(gain),
+        rate_causes,
     }
 }
 
@@ -504,6 +514,7 @@ pub(crate) fn history_json(history: &History) -> Value {
         })).collect::<Vec<_>>(),
         "since_start": history.since_start.as_ref().map(rate_json),
         "last_52_weeks": history.last_52_weeks.as_ref().map(rate_json),
+        "rate_causes": history.rate_causes.iter().map(crate::portfolio::incomplete_json).collect::<Vec<_>>(),
         "gain": history.gain.as_ref().map(|g| json!({
             "value_chf": g.value_chf.to_string(),
             "contributions_chf": g.contributions_chf.to_string(),

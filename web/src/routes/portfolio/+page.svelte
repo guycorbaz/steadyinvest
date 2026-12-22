@@ -646,16 +646,16 @@
 						{/each}
 					</ul>
 				{/if}
-				{#if r.causes.length > 0}
-					<div class="mt-2 max-w-2xl rounded border border-line bg-white px-4 py-3 text-sm" data-return-causes>
-						<p class="font-medium"><span aria-hidden="true">⚠</span>{t('portfolio-twr-causes')}</p>
-						<ul class="mt-1 list-disc pl-5">
-							{#each r.causes as c, i (i)}
-								<li data-cause={c.cause}>{causeText(c)}</li>
-							{/each}
-						</ul>
-					</div>
-				{/if}
+			{/if}
+			{#if found.history.rate_causes.length > 0}
+				<div class="mt-2 max-w-2xl rounded border border-line bg-white px-4 py-3 text-sm" data-return-causes>
+					<p class="font-medium"><span aria-hidden="true">⚠</span>{t('portfolio-twr-causes')}</p>
+					<ul class="mt-1 list-disc pl-5">
+						{#each found.history.rate_causes as c, i (i)}
+							<li data-cause={c.cause}>{causeText(c)}</li>
+						{/each}
+					</ul>
+				</div>
 			{/if}
 		</section>
 	{/if}

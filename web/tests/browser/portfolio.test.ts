@@ -548,10 +548,13 @@ test('E05-REQ-93, 99 to 104 — the gain or loss now, the time-weighted return, 
 		[gain, anna.locator('[data-totals]')].map(async (l) => (await l.boundingBox())!.y)
 	);
 	expect(tops[0]!).toBeLessThan(tops[1]!);
-	// E05-REQ-103 — the return since the first point, cumulative or a year too, said in words.
-	await expect(anna.locator('[data-return-since]')).toHaveText(
-		/^\s*Since \d\d\.\d\d\.\d{4}: [+-][\d’' ,.\u202f\u00a0]+[.,]\d\d %, cumulative(, that is [+-][\d’' ,.\u202f\u00a0]+[.,]\d\d % a year)?( \((incomplete|provisional)\))?\s*$/
+	// E05-REQ-103 — the return since the first entry, cumulative or a year too, said in words; or,
+	// when every period has a point that leaves an amount out (cash in JPY or SEK without a rate on
+	// its day), no return, each period named as left out.
+	await expect(anna.locator('[data-return-since], [data-return-none]')).toHaveText(
+		/^\s*(Since \d\d\.\d\d\.\d{4}: [+-][\d’' ,.\u202f\u00a0]+[.,]\d\d %, cumulative(, that is [+-][\d’' ,.\u202f\u00a0]+[.,]\d\d % a year)?( \((incomplete|provisional)\))?|No return yet: it rests on two points at least that have a value\.)\s*$/
 	);
+	await expect(anna.locator('[data-return-causes] [data-cause="no_rate"]').first()).toBeVisible();
 	await expect(anna.locator('[data-return-weeks]')).toHaveText(
 		/^\s*Over the last 52 weeks(: not yet, the history is shorter|, since \d\d\.\d\d\.\d{4}: [+-].+ %, cumulative.*)\s*$/
 	);
@@ -612,7 +615,7 @@ test('E05-REQ-93, 99 to 104 — the gain or loss now, the time-weighted return, 
 	await expect(anna.locator('[data-value-chart] h2 > span').first()).toHaveText('Valeur et apports au fil du temps');
 	await expect(anna.locator('[data-chart-legend]')).toContainText('trait tireté, points carrés : apports nets cumulés');
 	await expect(anna.getByRole('heading', { name: 'Rendement pondéré dans le temps' })).toBeVisible();
-	await expect(anna.locator('[data-return-since]')).toContainText('cumulé');
+	await expect(anna.locator('[data-return-weeks]')).toContainText('Sur les 52 dernières semaines');
 	await expect(anna.locator('body')).not.toContainText(/performance/i);
 
 	// E05-REQ-101 — on a phone: the chart at the page's width, the table by its button, no entry.
