@@ -27,7 +27,7 @@ A studies member records a dividend from the bank's statement: gross, tax withhe
 - **E05-REQ-60 — Dividend after a sale:** The server shall accept a dividend of a security that the bank account held at any time before the pay date, even when no longer held.
 - **E05-REQ-61 — Never held:** IF a dividend names a security that the bank account never held before the pay date, THEN the server shall refuse it with `not_held`.
 - **E05-REQ-62 — Position unchanged:** A dividend shall change neither the quantity nor the cost of a holding.
-- **E05-REQ-63 — Dividends shown:** The Portfolio page shall show for each holding the net dividends received, in CHF at the settled amount or at the rate of the pay date.
+- **E05-REQ-63 — Dividends shown:** The Portfolio page shall show for each holding the net dividends received in CHF: the settled amount for a bank account in CHF, otherwise the settled amount at the account currency's rate of the pay date, taken as E05-REQ-35 and E05-REQ-36 take a trade's.
 - **E05-REQ-64 — Fee:** WHEN a member with the studies level records a fee with a bank account, a date, an amount and a reason, the server shall take the amount from the account's cash.
 - **E05-REQ-65 — Other income:** WHEN a member with the studies level records other income with a bank account, a date, an amount and a reason, the server shall add the amount to the account's cash.
 - **E05-REQ-66 — Withholding refund:** WHEN other income is marked as a withholding refund, the server shall store the country and, optionally, the dividend it refunds.
@@ -48,7 +48,7 @@ A studies member records a dividend from the bank's statement: gross, tax withhe
 | E05-REQ-59 | Ex-date after the pay date | Refused | Negative test |
 | E05-REQ-60, 61 | Dividend paid after the final sale; dividend of a security never held in that account | Accepted (desktop defect D8); `not_held` | Automated test; negative test |
 | E05-REQ-62 | Holding before and after a dividend | Same quantity and cost | Automated test |
-| E05-REQ-63 | USD dividend settled into a USD account, rate of the pay date 0.88 | Net dividends in CHF at 0.88 on that holding | Automated test |
+| E05-REQ-63 | USD dividend settled into a USD account, rate of the pay date 0.88; another paid before any stored rate | Net dividends in CHF at 0.88; for the second the form asks the rate and stores it as typed | Automated test |
 | E05-REQ-64, 65 | Custody fee CHF 80 "custody 2026"; interest CHF 3.20 | Cash down 80, up 3.20; reasons listed | Automated test |
 | E05-REQ-66 | Refund CHF 45 marked withholding refund, country US, linked to a dividend | Stored with country and link; cash up 45 | Automated test |
 | E05-REQ-17 | Correct a dividend's withheld amount | Reversal and replacement, first entry kept | Automated test |

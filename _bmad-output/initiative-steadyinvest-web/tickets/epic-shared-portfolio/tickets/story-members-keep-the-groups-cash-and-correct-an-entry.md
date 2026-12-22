@@ -3,10 +3,10 @@ id: 1
 type: story
 title: "Members keep the group's cash in bank accounts, and correct an entry without erasing it"
 parent: epic-shared-portfolio
-covers: [E05-REQ-01, E05-REQ-02, E05-REQ-03, E05-REQ-04, E05-REQ-05, E05-REQ-06, E05-REQ-07, E05-REQ-08, E05-REQ-09, E05-REQ-10, E05-REQ-11, E05-REQ-12, E05-REQ-13, E05-REQ-14, E05-REQ-15, E05-REQ-16, E05-REQ-17, E05-REQ-18, E05-REQ-19, E05-REQ-20, E05-REQ-21, E05-REQ-22, E05-REQ-23, E05-REQ-24, E05-REQ-25]
+covers: [E05-REQ-01, E05-REQ-02, E05-REQ-03, E05-REQ-04, E05-REQ-05, E05-REQ-06, E05-REQ-07, E05-REQ-08, E05-REQ-09, E05-REQ-10, E05-REQ-11, E05-REQ-12, E05-REQ-13, E05-REQ-14, E05-REQ-15, E05-REQ-16, E05-REQ-17, E05-REQ-18, E05-REQ-19, E05-REQ-20, E05-REQ-21, E05-REQ-22, E05-REQ-23, E05-REQ-24, E05-REQ-25, E05-REQ-41, E05-REQ-90]
 invariants: [INV-4, INV-5, INV-8, INV-13, INV-14]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md, _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md]
-after: [epic-club-installation, epic-automatic-data]
+after: [epic-club-installation, epic-automatic-data, epic-local-ai-agents]
 refined: true
 hitl: false
 risk: high
@@ -28,13 +28,15 @@ A new "Portfolio" page holds the group's bank accounts, each in one currency, wi
 - **E05-REQ-06 — One bank account:** WHILE the portfolio holds a single bank account, the entry forms shall use it without asking for one.
 - **E05-REQ-07 — Deposit:** WHEN a member with the studies level records a deposit with a bank account, a date, an amount and a contributor, the server shall add the amount to that account's cash.
 - **E05-REQ-08 — Withdrawal:** WHEN a member with the studies level records a withdrawal with a bank account, a date, an amount and the member it is paid to, the server shall take the amount from that account's cash.
-- **E05-REQ-09 — Contributor:** The server shall accept as contributor of a deposit, or payee of a withdrawal, only a member account.
+- **E05-REQ-09 — Contributor:** The server shall accept as contributor of a deposit, or payee of a withdrawal, only a member account, open or closed.
 - **E05-REQ-10 — One active member:** WHILE a single member account is open, the deposit and withdrawal forms shall name that member without asking.
 - **E05-REQ-11 — Amount:** IF an amount is not positive or has more than 2 decimals, THEN the server shall refuse the entry.
 - **E05-REQ-12 — Future date:** IF an entry is dated after today in the installation's time zone, THEN the server shall refuse it.
 - **E05-REQ-13 — Transfer:** WHEN a member records a transfer with a date, the bank account it leaves, the amount leaving, the bank account it reaches and the amount arriving, the server shall move the cash between the two accounts.
 - **E05-REQ-14 — Same currency:** IF a transfer joins two bank accounts of the same currency and the two amounts differ, THEN the server shall refuse it.
 - **E05-REQ-15 — Cash shown:** The Portfolio page shall show each bank account's cash in its currency and in CHF, and the total cash in CHF.
+- **E05-REQ-41 — Rates of the accounts:** Every run that reads rates shall read the rate to CHF of each bank account's currency other than CHF.
+- **E05-REQ-90 — No rate yet:** IF a bank account's currency has no stored rate to CHF, THEN the Portfolio page shall show its cash in CHF as "no rate" and say that the total cash leaves it out.
 - **E05-REQ-16 — Negative cash:** IF a bank account's cash falls below zero on any date, THEN the Portfolio page shall mark that account "negative cash" with the first such date, and the server shall still record the entry.
 - **E05-REQ-17 — Correct:** WHEN a member corrects an entry, the server shall add, in one transaction, a reversal that names the corrected entry and its author, and the replacement entry, and shall keep the corrected entry.
 - **E05-REQ-18 — Cancel:** WHEN a member cancels an entry, the server shall add a reversal that names the cancelled entry and its author, without a replacement.
@@ -64,6 +66,7 @@ A new "Portfolio" page holds the group's bank accounts, each in one currency, wi
 | E05-REQ-09, 10 | Two open members: deposit without contributor; contributor not a member. One open member, one closed | Refused; refused; with one open member the form shows no contributor field and records that member | Negative test; browser test |
 | E05-REQ-11, 12 | Amount 0, −5, 10.005; date tomorrow (installation zone, set clock) | Refused, nothing stored | Negative test |
 | E05-REQ-13, 14 | Transfer CHF 1,000 from "UBS club" to "UBS USD" arriving USD 1,130; transfer CHF to CHF with 1,000 and 999 | Both cashes move; the second refused | Automated test; negative test |
+| E05-REQ-41, 90 | "UBS USD" bank account; before and after a run that reads rates (recorded answers) | Before: cash in CHF "no rate", total cash says it leaves it out; after: USDCHF read and the cash in CHF shown | Automated test; browser test |
 | E05-REQ-16 | Withdrawal of 2,000 dated before the deposit of 10,000 | Recorded; the account shows "negative cash since <date>" until the deposit date | Automated test; browser test |
 | E05-REQ-17, 21 | Correct the deposit of 10,000 to 12,000 with reason "typing error" | Three entries listed: the first, its reversal naming it and its author, the replacement; cash 10,500 | Automated test; browser test |
 | E05-REQ-18 | Cancel the withdrawal with a reason | Reversal listed; cash back by 1,500 | Automated test |
@@ -89,5 +92,5 @@ Verify: The owner creates a bank account, records a deposit without choosing a c
 
 - Check beyond the criteria (high risk): the portfolio tables are history only (insert, no update or delete, the database role enforces it as for the studies); a property test replays random deposits, withdrawals, transfers, corrections and cancellations and compares the cash with a plain sum.
 - Assumption: a new permission `ReadPortfolio` at the read-only level, never in `open_to_agents`; `RecordTrades` covers every write of the epic, bank accounts included (epic Notes).
-- Assumption: the bank account currency list is not checked against EODHD here; a currency without a rate shows as incomplete in S4.
+- Assumption: the bank account currency list is not checked against EODHD here; a currency without a rate shows "no rate" (E05-REQ-90), and S4 marks the totals incomplete.
 - Owner questions that shape this story: Q1 (one currency per bank account), Q5 (contributor a member account), Q9 (negative cash marked), Q10 (wording « Compte bancaire »).

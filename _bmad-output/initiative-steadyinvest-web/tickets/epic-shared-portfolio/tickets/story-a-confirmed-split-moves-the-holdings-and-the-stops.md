@@ -23,7 +23,7 @@ When a member confirms a split of a held security, as epic 4 built it, the holdi
 - **E05-REQ-78 — Rescale:** WHEN a member confirms a split of a security held, the server shall read each entry of that security dated before the split on the new shares: quantity times the ratio, cost per share divided by the ratio, cost in CHF unchanged.
 - **E05-REQ-79 — Recorded:** The server shall record the rescale of the holdings with the split decision, its author and moment, in the transaction that confirms the split.
 - **E05-REQ-80 — Stop rescaled:** WHEN a split of a held security is confirmed, the stop's highest close and level shall read on the new shares.
-- **E05-REQ-81 — Split waiting:** WHILE a split of a held security awaits a decision, the Portfolio page shall name the split on that holding, show its value, gain, weight and stop as provisional, mark the totals as incomplete, and show no "stop reached".
+- **E05-REQ-81 — Split waiting:** WHILE a split of a held security suspends its price alerts (`price_alerts`, INV-6), the Portfolio page shall name the split on that holding, show its value, gain, weight and stop as provisional, mark the totals as incomplete, and show no "stop reached".
 - **E05-REQ-82 — Entry after a waiting split:** WHILE a split of a security awaits a decision, the trade form for that security shall say that entries dated after the split are on the new shares.
 - **E05-REQ-83 — Rejected split:** WHEN a member rejects a split, the server shall leave the holdings unchanged.
 - **E05-REQ-84 — Splits in use:** The server shall apply to every holding the splits in use, history or confirmed, including to an entry recorded after the split's confirmation with an earlier date.
@@ -46,6 +46,8 @@ When a member confirms a split of a held security, as epic 4 built it, the holdi
 | E05-REQ-84 | After the confirmation, record a buy dated before the split | Read on the new shares | Automated test |
 | E05-REQ-84 | Opening holding dated before a split that is history | Read on the new shares | Automated test |
 | E05-REQ-32 | After a 2:1 confirmed split, sell 20 of 10 old shares | Accepted: 20 held on the new shares | Automated test |
+| Done when, end to end | One test: deposit, buy, dividend, 2:1 split confirmed, recorded EODHD answers | Expected cash, quantity, cost and market value in CHF at each step | Automated test |
+| E05-REQ-81 | Announced split dated after today; split no longer listed | Announced: holding not provisional (alerts not suspended); no longer listed: provisional as long as `price_alerts` says suspended | Automated test |
 | Property | Random buys, sells and splits in random recording orders | Quantity × cost per share and cost in CHF unchanged by a split; quantity by date matches a plain replay | Property test |
 
 Verify: In a test installation with recorded EODHD answers, the owner holds 10 shares bought at 600, sees the waiting 10:1 split mark the holding provisional, confirms it, and finds 100 shares at 60 with the stop at a tenth of its level.

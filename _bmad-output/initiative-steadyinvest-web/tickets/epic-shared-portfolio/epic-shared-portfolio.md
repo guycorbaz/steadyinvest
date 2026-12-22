@@ -47,13 +47,15 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-06 — One bank account:** WHILE the portfolio holds a single bank account, the entry forms shall use it without asking for one.
 - **E05-REQ-07 — Deposit:** WHEN a member with the studies level records a deposit with a bank account, a date, an amount and a contributor, the server shall add the amount to that account's cash.
 - **E05-REQ-08 — Withdrawal:** WHEN a member with the studies level records a withdrawal with a bank account, a date, an amount and the member it is paid to, the server shall take the amount from that account's cash.
-- **E05-REQ-09 — Contributor:** The server shall accept as contributor of a deposit, or payee of a withdrawal, only a member account.
+- **E05-REQ-09 — Contributor:** The server shall accept as contributor of a deposit, or payee of a withdrawal, only a member account, open or closed.
 - **E05-REQ-10 — One active member:** WHILE a single member account is open, the deposit and withdrawal forms shall name that member without asking.
 - **E05-REQ-11 — Amount:** IF an amount is not positive or has more than 2 decimals, THEN the server shall refuse the entry.
 - **E05-REQ-12 — Future date:** IF an entry is dated after today in the installation's time zone, THEN the server shall refuse it.
 - **E05-REQ-13 — Transfer:** WHEN a member records a transfer with a date, the bank account it leaves, the amount leaving, the bank account it reaches and the amount arriving, the server shall move the cash between the two accounts.
 - **E05-REQ-14 — Same currency:** IF a transfer joins two bank accounts of the same currency and the two amounts differ, THEN the server shall refuse it.
 - **E05-REQ-15 — Cash shown:** The Portfolio page shall show each bank account's cash in its currency and in CHF, and the total cash in CHF.
+- **E05-REQ-41 — Rates of the accounts:** Every run that reads rates shall read the rate to CHF of each bank account's currency other than CHF.
+- **E05-REQ-90 — No rate yet:** IF a bank account's currency has no stored rate to CHF, THEN the Portfolio page shall show its cash in CHF as "no rate" and say that the total cash leaves it out.
 - **E05-REQ-16 — Negative cash:** IF a bank account's cash falls below zero on any date, THEN the Portfolio page shall mark that account "negative cash" with the first such date, and the server shall still record the entry.
 - **E05-REQ-17 — Correct:** WHEN a member corrects an entry, the server shall add, in one transaction, a reversal that names the corrected entry and its author, and the replacement entry, and shall keep the corrected entry.
 - **E05-REQ-18 — Cancel:** WHEN a member cancels an entry, the server shall add a reversal that names the cancelled entry and its author, without a replacement.
@@ -74,7 +76,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-30 — Proposed settled amount:** WHILE the bank account's currency is the quote currency, or its main currency for a price quoted in hundredths, the trade form shall propose quantity × price plus fees for a buy and minus fees for a sell as the settled amount, and the member may change it.
 - **E05-REQ-31 — Rate of the trade:** WHILE the bank account's currency differs from the quote currency, the trade form shall show the rate that the settled amount implies, for the member to check against the bank's statement.
 - **E05-REQ-32 — More than held:** IF an entry, its correction or its cancellation would leave a security's quantity in a bank account below zero on any date, THEN the server shall refuse it and give the quantity held on that date.
-- **E05-REQ-33 — Average cost:** The server shall compute each holding's average cost per share by weighted average, fees included, in the quote currency and in CHF; a sell shall leave the average cost of the remaining shares unchanged.
+- **E05-REQ-33 — Average cost:** The server shall compute each holding's average cost per share by weighted average, fees included, in the quote currency and in CHF, converting fees paid in another currency at the trade's own rate (E05-REQ-31); a sell shall leave the average cost of the remaining shares unchanged.
 - **E05-REQ-34 — Cost in CHF:** The cost in CHF of a buy shall be its settled amount when the bank account is in CHF, otherwise its settled amount at the rate to CHF of the account's currency on the trade date.
 - **E05-REQ-35 — Rate on the trade date:** The server shall take the stored rate of the trade date, or of the latest session at most 7 days before it.
 - **E05-REQ-36 — Typed rate:** IF no stored rate meets E05-REQ-35, THEN the trade form shall ask the member for the rate, and the server shall store it with the entry, marked as typed.
@@ -82,12 +84,13 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-38 — Holdings:** The Portfolio page shall list each security held, with its symbol, company name, quantity, average cost in the quote currency and cost in CHF, summed over the bank accounts and with each account's quantity.
 - **E05-REQ-39 — Closed holding:** WHEN a holding's quantity reaches zero in every bank account, the Portfolio page shall leave it out of the holdings and keep its entries.
 - **E05-REQ-40 — Held in the run:** A run of kind "all securities" or "scheduled" shall update each held security, whether followed, studied or neither.
-- **E05-REQ-41 — Rates of the accounts:** The rates phase shall read the rate to CHF of each bank account's currency other than CHF.
+- **E05-REQ-91 — Rates of the holdings:** Every run that reads rates shall read the rate to CHF of each held security's quote currency other than CHF, whether the security is followed, studied or neither.
+- **E05-REQ-92 — Split of a held security:** WHILE a split of a held security awaits a decision, the Portfolio page shall show it on the holding and let a member with the studies level confirm or reject it as the watchlist does, and the splits list of "Data provider" shall include it.
 
 ### The holdings the group already has
 
 - **E05-REQ-42 — Opening holding:** WHEN a member with the studies level records an opening holding with a security, a bank account, a date, a quantity, its total cost in the quote currency and its total cost in CHF, the server shall add the holding without changing the account's cash.
-- **E05-REQ-43 — Opening cash:** WHEN a member with the studies level records opening cash with a bank account, a date and an amount, the server shall add it to the account's cash without a contributor.
+- **E05-REQ-43 — Opening cash:** WHEN a member with the studies level records opening cash with a bank account, a date, an amount and, optionally, a contributor, the server shall add it to the account's cash.
 - **E05-REQ-44 — Opening marked:** The entries list shall mark an opening holding and opening cash as "opening balance".
 - **E05-REQ-45 — Opening fields:** IF an opening holding's quantity or one of its costs is not positive, THEN the server shall refuse it.
 
@@ -113,7 +116,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-60 — Dividend after a sale:** The server shall accept a dividend of a security that the bank account held at any time before the pay date, even when no longer held.
 - **E05-REQ-61 — Never held:** IF a dividend names a security that the bank account never held before the pay date, THEN the server shall refuse it with `not_held`.
 - **E05-REQ-62 — Position unchanged:** A dividend shall change neither the quantity nor the cost of a holding.
-- **E05-REQ-63 — Dividends shown:** The Portfolio page shall show for each holding the net dividends received, in CHF at the settled amount or at the rate of the pay date.
+- **E05-REQ-63 — Dividends shown:** The Portfolio page shall show for each holding the net dividends received in CHF: the settled amount for a bank account in CHF, otherwise the settled amount at the account currency's rate of the pay date, taken as E05-REQ-35 and E05-REQ-36 take a trade's.
 - **E05-REQ-64 — Fee:** WHEN a member with the studies level records a fee with a bank account, a date, an amount and a reason, the server shall take the amount from the account's cash.
 - **E05-REQ-65 — Other income:** WHEN a member with the studies level records other income with a bank account, a date, an amount and a reason, the server shall add the amount to the account's cash.
 - **E05-REQ-66 — Withholding refund:** WHEN other income is marked as a withholding refund, the server shall store the country and, optionally, the dividend it refunds.
@@ -122,7 +125,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 
 - **E05-REQ-67 — Set a stop:** WHEN a member with the studies level sets a trailing stop of a percentage on a holding, the server shall record the percentage, the date and the author.
 - **E05-REQ-68 — Percentage:** IF a stop percentage is not above 0 and below 100, or has more than 2 decimals, THEN the server shall refuse it.
-- **E05-REQ-69 — Stop level:** The server shall compute a stop's level as the highest stored close since the stop was first set, on today's share basis, times one minus the percentage.
+- **E05-REQ-69 — Stop level:** The server shall compute a stop's level as the highest stored close since the stop was set, on today's share basis, times one minus the percentage; a stop set again after a removal or after its end starts again from its new date.
 - **E05-REQ-70 — Closes only:** The stop level shall use the closes of the runs, never a typed price or an intraday price.
 - **E05-REQ-71 — Change a stop:** WHEN a member changes a stop's percentage, the server shall add a record with the new percentage and its author, and the level shall keep its highest close.
 - **E05-REQ-72 — Remove a stop:** WHEN a member removes a stop, the server shall add a record of the removal with its author.
@@ -137,7 +140,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - **E05-REQ-78 — Rescale:** WHEN a member confirms a split of a security held, the server shall read each entry of that security dated before the split on the new shares: quantity times the ratio, cost per share divided by the ratio, cost in CHF unchanged.
 - **E05-REQ-79 — Recorded:** The server shall record the rescale of the holdings with the split decision, its author and moment, in the transaction that confirms the split.
 - **E05-REQ-80 — Stop rescaled:** WHEN a split of a held security is confirmed, the stop's highest close and level shall read on the new shares.
-- **E05-REQ-81 — Split waiting:** WHILE a split of a held security awaits a decision, the Portfolio page shall name the split on that holding, show its value, gain, weight and stop as provisional, mark the totals as incomplete, and show no "stop reached".
+- **E05-REQ-81 — Split waiting:** WHILE a split of a held security suspends its price alerts (`price_alerts`, INV-6), the Portfolio page shall name the split on that holding, show its value, gain, weight and stop as provisional, mark the totals as incomplete, and show no "stop reached".
 - **E05-REQ-82 — Entry after a waiting split:** WHILE a split of a security awaits a decision, the trade form for that security shall say that entries dated after the split are on the new shares.
 - **E05-REQ-83 — Rejected split:** WHEN a member rejects a split, the server shall leave the holdings unchanged.
 - **E05-REQ-84 — Splits in use:** The server shall apply to every holding the splits in use, history or confirmed, including to an entry recorded after the split's confirmation with an earlier date.
@@ -154,8 +157,8 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 
 | Story | Slice | Requirements | Invariants |
 | --- | --- | --- | --- |
-| **S1** | Members keep the group's cash in bank accounts, and correct an entry without erasing it | E05-REQ-01 to 25 | INV-4, INV-5, INV-8, INV-13, INV-14 |
-| **S2** | Members record buys and sells, and the cost in CHF keeps the rate of the purchase | E05-REQ-26 to 41 | INV-4, INV-5, INV-8 |
+| **S1** | Members keep the group's cash in bank accounts, and correct an entry without erasing it | E05-REQ-01 to 25, 41, 90 | INV-4, INV-5, INV-8, INV-13, INV-14 |
+| **S2** | Members record buys and sells, and the cost in CHF keeps the rate of the purchase | E05-REQ-26 to 40, 91, 92 | INV-4, INV-5, INV-8 |
 | **S3** | A group starts from the holdings and cash it already has | E05-REQ-42 to 45 | INV-4, INV-5 |
 | **S4** | Members see market value, gains and weights in CHF, and an incomplete total says why | E05-REQ-46 to 55 | INV-5, INV-8 |
 | **S5** | Members record dividends with the tax withheld, fees and other income | E05-REQ-56 to 66 | INV-4, INV-5, INV-8 |
@@ -170,7 +173,7 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - Weights use market value, and a missing or stale price marks the total as incomplete.
 - Correcting a trade keeps the first entry with its author.
 - With one active user, a deposit needs no choice of contributor.
-- A trade, a deposit, a dividend and a split give the expected cash, quantity, cost and market value in CHF on the owner's installation (initiative, Done when).
+- A trade, a deposit, a dividend and a split give the expected cash, quantity, cost and market value in CHF, and a correction keeps the first entry (initiative, Done when): proven by one end-to-end test in S7, and on the owner's installation for every kind but the split, which may not occur during the trial (S8).
 - No agent function reads or writes the portfolio; a test over the whole agent function list proves it.
 
 ## Boundaries
@@ -205,9 +208,10 @@ Members know what they own, what it cost and what it is worth in CHF, and can tr
 - Decision: 2026-12-22, planner: no new nightly phase in this epic. A stop level, a market value and a weight are results computed on reading from stored entries, closes, rates and splits (AD-10, AD-12 "results are reproducible"), so missed days need no replay. Epic 6 adds the "stops" and "valuation" phases when it records alert events.
 - Decision: 2026-12-22, planner: a buy, sell or dividend names a security already known with a quote currency (fetched, followed or studied); to trade a new one, a member first follows it on the watchlist. A held security then joins the runs (E05-REQ-40), which epic 4 left to this epic.
 - Decision: 2026-12-22, planner: quantities are kept by bank account and security, so a sale from one bank cannot use shares held in another (E05-REQ-32); the holdings list sums them, with one average cost per security.
-- Decision: 2026-12-22, planner: weights include cash in the whole (r1-finance P2). Unrealised gain is shown in CHF and in the quote currency, so the currency effect of worked example C is visible without a split of the gain.
+- Decision: 2026-12-22, planner, owner to confirm (Q12): weights include cash in the whole (r1-finance P2). Unrealised gain is shown in CHF and in the quote currency, so the currency effect of worked example C is visible without a split of the gain.
 - Decision: 2026-12-22, planner, owner to confirm: a reason is required for every correction and cancellation, not only for another member's entry (r2-finance asked it only then): one rule is simpler to explain.
 - Decision: 2026-12-22, planner, owner to confirm: the studies level creates and renames bank accounts, as it records trades (permission `RecordTrades`, owner 2026-12-16); read-only members read the whole portfolio, amounts included; e-mails still carry none (INV-12).
+- Decision: 2026-12-22, planner, after the independent check of the slicing: E05-REQ-90 to 92 were added (numbers are never reused, so they follow E05-REQ-89): a bank account without a rate in S1, the rates of held securities' currencies, and a waiting split of a security that only the portfolio holds, which no screen could decide (`open_splits` and `currencies_of_securities` take only followed or studied securities). E05-REQ-41 moved from S2 to S1, so that S1 ships alone with a bank account in another currency.
 - Decision: 2026-12-22, planner: the 20 % concentration mark and e-mail belong to epic 6 (a warning); this epic shows the weights.
 - Source conflict: the desktop decision of 2026-09-22 (memory « dossier, not journal ») says « portefeuille » is one bank's register and allowed several portfolios. The web initiative keeps one portfolio per installation, with bank accounts inside it (r2-finance, answer 2; screens, section 3 "cash per bank label"). The desktop wording does not carry over; the French wording is owner question Q10.
 - Source conflict: the admin page « Accounts » / « Comptes » already names member accounts; a bank account must not be called « compte » alone (Q10).
@@ -224,10 +228,11 @@ Each default is what the stories build unless the owner answers otherwise; none 
 - **Q2 — Fees and taxes on a trade.** Default: one "fees" amount covering brokerage, Swiss stamp duty and exchange fees, in the settlement currency, included in the cost (weighted average, Appendix A of the desktop PRD). No separate stamp-duty field.
 - **Q3 — Withholding tax on dividends.** Default: gross, withheld and settled amounts typed from the bank's statement, withholding country proposed from the exchange (.SW gives CH) and changeable, no default rate (desktop defect D7); a refund is "other income" marked as a withholding refund with its country. Reclaiming stays with each club (owner, 2026-12-16).
 - **Q4 — Trailing stop semantics.** Default: a percentage below the highest close since the stop was first set; up only; closes only; changing the percentage keeps that highest close, so a looser percentage lowers the level and the dialog says so; a stop ends when the holding is sold out; a dividend does not adjust it (the deferred decision of the architecture spine); no fixed-level stop.
-- **Q5 — Named deposits.** Default: the contributor of a deposit, and the payee of a withdrawal, is a member account; with one open member it is chosen without asking. Alternative: a list of contributor names kept apart from accounts, for club members who never sign in.
+- **Q5 — Named deposits.** Default: the contributor of a deposit, and the payee of a withdrawal, is a member account, open or closed (a member who left the club can still be paid out); with one open member it is chosen without asking. Consequence: a club member who never signs in needs a closed or read-only account to be named. Alternative, closer to r1-finance (« a person, not necessarily a user account »): a list of contributor names kept apart from accounts.
 - **Q6 — Cost basis.** Default: weighted average cost, fees included, in the quote currency and in CHF at the rate of each purchase; a sale leaves the average unchanged. No first-in first-out, no tax lots (non-goal).
-- **Q7 — Existing holdings.** Default: "opening balance" entries, typed by hand: an opening holding with quantity, total cost in the quote currency and in CHF; opening cash without a contributor. No file import (the initiative excludes data import).
+- **Q7 — Existing holdings.** Default: "opening balance" entries, typed by hand: an opening holding with quantity, total cost in the quote currency and in CHF; opening cash with an optional contributor. No file import (the initiative excludes data import). Conflict to weigh: the owner decided that every deposit names its contributor from day one; the capital a club already holds was often paid in by several members, and an opening entry without contributors cannot be divided later into members' shares. Alternative: opening cash split by contributor, one entry each.
 - **Q8 — A trade older than the stored rates.** Default: the member types the rate to CHF from the bank's statement; it is stored with the entry and marked as typed (E05-REQ-36).
 - **Q9 — Negative cash.** Default: accepted and marked "negative cash" with its first date, not refused, so that a history entered out of order is not blocked.
 - **Q10 — French and English words.** Default: « Portefeuille » / "Portfolio" is the group's whole portfolio; a bank's register is « Compte bancaire » / "Bank account", always in full, because « Comptes » already names the member accounts page. This replaces the desktop wording of 2026-09-22 for the web version.
-- **Q11 — Other corporate actions.** Default: ticker changes, spin-offs and mergers stay out of 1.0, recorded as a known limit. Meanwhile a member records a ticker change as a sell of the old symbol and a buy of the new one on the same date, both with a settled amount equal to the holding's cost, so that cash and cost do not move. r2-finance had proposed ticker changes and a generic adjustment entry for administrators in 1.0.
+- **Q11 — Other corporate actions.** Default: ticker changes, spin-offs and mergers stay out of 1.0, recorded as a known limit. Meanwhile a member records a ticker change as a sell of the old symbol and a buy of the new one on the same date, both settled at the holding's cost. Limits of that workaround: in a bank account not in CHF the new cost in CHF takes the rate of that day unless the member types the original rate; the stop ends and must be set again; a later dividend dated before the change must name the old symbol. Alternative (r2-finance): a ticker change entry and an administrator-only adjustment entry in 1.0, as a ninth story.
+- **Q12 — Weights and cash.** Default: a holding's weight is its share of the portfolio's market value cash included, so cash has its own weight (r1-finance P2). This also decides when epic 6's 20 % concentration e-mail fires (owner decision: "20 % of the portfolio's market value"): with cash left out, weights are higher and the e-mail comes sooner. r2-finance had proposed ticker changes and a generic adjustment entry for administrators in 1.0.

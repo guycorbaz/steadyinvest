@@ -1,4 +1,4 @@
-# Stories of epic-shared-portfolio, in build order. Sliced on 2026-12-22 by the planner session (Sofia), without a human, at the lead session's request; owner questions Q1 to Q11 in the epic's Notes.
+# Stories of epic-shared-portfolio, in build order. Sliced on 2026-12-22 by the planner session (Sofia), without a human, at the lead session's request; owner questions Q1 to Q12 in the epic's Notes.
 
 [[entry]]
 id = 1
@@ -6,9 +6,9 @@ type = "story"
 title = "Members keep the group's cash in bank accounts, and correct an entry without erasing it"
 description = "A new \"Portfolio\" page holds the group's bank accounts, each in one currency, with deposits, withdrawals and transfers. A deposit names its contributor, chosen without asking when one member is open. Any entry is corrected or cancelled by a reversal that keeps it, and the entries list shows both with their authors."
 verify = "The owner creates a bank account, records a deposit without choosing a contributor, corrects its amount with a reason and finds the first entry, its reversal and the replacement with his name, and the right cash."
-covers = ["E05-REQ-01", "E05-REQ-02", "E05-REQ-03", "E05-REQ-04", "E05-REQ-05", "E05-REQ-06", "E05-REQ-07", "E05-REQ-08", "E05-REQ-09", "E05-REQ-10", "E05-REQ-11", "E05-REQ-12", "E05-REQ-13", "E05-REQ-14", "E05-REQ-15", "E05-REQ-16", "E05-REQ-17", "E05-REQ-18", "E05-REQ-19", "E05-REQ-20", "E05-REQ-21", "E05-REQ-22", "E05-REQ-23", "E05-REQ-24", "E05-REQ-25"]
+covers = ["E05-REQ-01", "E05-REQ-02", "E05-REQ-03", "E05-REQ-04", "E05-REQ-05", "E05-REQ-06", "E05-REQ-07", "E05-REQ-08", "E05-REQ-09", "E05-REQ-10", "E05-REQ-11", "E05-REQ-12", "E05-REQ-13", "E05-REQ-14", "E05-REQ-15", "E05-REQ-16", "E05-REQ-17", "E05-REQ-18", "E05-REQ-19", "E05-REQ-20", "E05-REQ-21", "E05-REQ-22", "E05-REQ-23", "E05-REQ-24", "E05-REQ-25", "E05-REQ-41", "E05-REQ-90"]
 invariants = ["INV-4", "INV-5", "INV-8", "INV-13", "INV-14"]
-after = ["epic-club-installation", "epic-automatic-data"]
+after = ["epic-club-installation", "epic-automatic-data", "epic-local-ai-agents"]
 hitl = false
 risk = "high"
 references = ["architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-9, AD-10, AD-14, AD-15, AD-16; Consistency conventions)", "design — _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md, sections 3, 5 and 6"]
@@ -20,7 +20,7 @@ type = "story"
 title = "Members record buys and sells, and the cost in CHF keeps the rate of the purchase"
 description = "A studies member records a buy or a sell of a known security from a bank account, with the price, the fees and the amount the bank settled. The Portfolio page lists the holdings with quantity, average cost in the quote currency and cost in CHF at the rate of each purchase. Held securities join the runs, so their prices and rates arrive every night."
 verify = "The owner buys a CHF share and a USD share from his CHF bank account, sees each holding with its cost in CHF, sells part of one, and after \"Update now\" the cost in CHF of the USD share is unchanged."
-covers = ["E05-REQ-26", "E05-REQ-27", "E05-REQ-28", "E05-REQ-29", "E05-REQ-30", "E05-REQ-31", "E05-REQ-32", "E05-REQ-33", "E05-REQ-34", "E05-REQ-35", "E05-REQ-36", "E05-REQ-37", "E05-REQ-38", "E05-REQ-39", "E05-REQ-40", "E05-REQ-41"]
+covers = ["E05-REQ-26", "E05-REQ-27", "E05-REQ-28", "E05-REQ-29", "E05-REQ-30", "E05-REQ-31", "E05-REQ-32", "E05-REQ-33", "E05-REQ-34", "E05-REQ-35", "E05-REQ-36", "E05-REQ-37", "E05-REQ-38", "E05-REQ-39", "E05-REQ-40", "E05-REQ-91", "E05-REQ-92"]
 invariants = ["INV-4", "INV-5", "INV-8"]
 after = [1]
 hitl = false
@@ -32,7 +32,7 @@ refine = true
 id = 3
 type = "story"
 title = "A group starts from the holdings and cash it already has"
-description = "A group that already owns shares types each holding once as an opening balance, with its quantity and its total cost in the quote currency and in CHF, and types the cash each bank account held, without inventing a deposit or a trade. Later entries build on these opening balances."
+description = "A group that already owns shares types each holding once as an opening balance, with its quantity and its total cost in the quote currency and in CHF, and types the cash each bank account held, with its contributor when known, without inventing a deposit or a trade. Later entries build on these opening balances."
 verify = "The owner types two of his real holdings and his bank's cash as opening balances and finds them on the Portfolio page with their costs in CHF."
 covers = ["E05-REQ-42", "E05-REQ-43", "E05-REQ-44", "E05-REQ-45"]
 invariants = ["INV-4", "INV-5"]

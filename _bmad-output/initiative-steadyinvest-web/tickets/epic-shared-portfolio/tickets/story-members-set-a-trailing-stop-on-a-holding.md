@@ -22,7 +22,7 @@ A studies member sets an optional trailing stop as a percentage on a holding. It
 
 - **E05-REQ-67 — Set a stop:** WHEN a member with the studies level sets a trailing stop of a percentage on a holding, the server shall record the percentage, the date and the author.
 - **E05-REQ-68 — Percentage:** IF a stop percentage is not above 0 and below 100, or has more than 2 decimals, THEN the server shall refuse it.
-- **E05-REQ-69 — Stop level:** The server shall compute a stop's level as the highest stored close since the stop was first set, on today's share basis, times one minus the percentage.
+- **E05-REQ-69 — Stop level:** The server shall compute a stop's level as the highest stored close since the stop was set, on today's share basis, times one minus the percentage; a stop set again after a removal or after its end starts again from its new date.
 - **E05-REQ-70 — Closes only:** The stop level shall use the closes of the runs, never a typed price or an intraday price.
 - **E05-REQ-71 — Change a stop:** WHEN a member changes a stop's percentage, the server shall add a record with the new percentage and its author, and the level shall keep its highest close.
 - **E05-REQ-72 — Remove a stop:** WHEN a member removes a stop, the server shall add a record of the removal with its author.
@@ -48,7 +48,7 @@ A studies member sets an optional trailing stop as a percentage on a holding. It
 | E05-REQ-70 | A typed price in a study above every close | Level ignores it | Automated test |
 | E05-REQ-71 | Change 15 % to 10 % then to 20 %, highest close 130 | Levels 117.00 then 104.00; the dialog says that a looser percentage lowers the level (desktop defect D6) | Automated test; browser test |
 | E05-REQ-72, 77 | Remove the stop | Removal listed with its author; no level shown | Automated test; browser test |
-| E05-REQ-73 | Sell the whole holding, buy it again | No stop on the new holding until one is set | Automated test |
+| E05-REQ-73, 69 | Sell the whole holding, buy it again; remove a stop and set it again | No stop on the new holding until one is set; a stop set again starts from its new date's close | Automated test |
 | E05-REQ-74 | 100 shares, close 120, level 102, rate 1 | Distance 15.0 %; fall to the stop CHF 1,800 | Automated test; browser test |
 | E05-REQ-75 | Close 84.10, level 85.00, study in buy zone | « Close 84.10, at or below the club's trailing stop 85.00 », zone shown beside, no advice; not by colour alone | Browser test; wording test |
 | E05-REQ-76 | English and French | "Club rule, not part of the NAIC method"; « seuil suiveur », never « stop » alone in French | Catalogue test; browser test |

@@ -52,3 +52,7 @@ Members decide promptly on each security that changed, without watching prices e
 - decisions — {project-root}/_bmad-output/initiative-steadyinvest-web/owner-decisions.md
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-finance.md, section 4
 - study — {project-root}/_bmad-output/initiative-steadyinvest-web/study-2026-12-16/r2-ux.md, section 4
+
+## Notes
+
+- Hand-off: 2026-12-22, from the slicing of epic-shared-portfolio: that epic adds no nightly phase. Stop levels, market values and weights are computed on reading from stored entries, closes, rates and splits, so missed days need no replay there. This epic adds the "stops" and "valuation" phases of AD-12 when it records alert events, and owns the day-by-day replay of missed days for alerts (epic-automatic-data, Boundaries).

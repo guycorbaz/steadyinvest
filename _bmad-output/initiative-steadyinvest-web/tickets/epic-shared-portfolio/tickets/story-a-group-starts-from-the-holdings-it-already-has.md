@@ -16,12 +16,12 @@ risk: medium
 
 ## Description
 
-A group that already owns shares types each holding once as an opening balance, with its quantity and its total cost in the quote currency and in CHF, and types the cash each bank account held, without inventing a deposit or a trade. Later entries build on these opening balances.
+A group that already owns shares types each holding once as an opening balance, with its quantity and its total cost in the quote currency and in CHF, and types the cash each bank account held, with its contributor when known, without inventing a deposit or a trade. Later entries build on these opening balances.
 
 ## Requirements
 
 - **E05-REQ-42 — Opening holding:** WHEN a member with the studies level records an opening holding with a security, a bank account, a date, a quantity, its total cost in the quote currency and its total cost in CHF, the server shall add the holding without changing the account's cash.
-- **E05-REQ-43 — Opening cash:** WHEN a member with the studies level records opening cash with a bank account, a date and an amount, the server shall add it to the account's cash without a contributor.
+- **E05-REQ-43 — Opening cash:** WHEN a member with the studies level records opening cash with a bank account, a date, an amount and, optionally, a contributor, the server shall add it to the account's cash.
 - **E05-REQ-44 — Opening marked:** The entries list shall mark an opening holding and opening cash as "opening balance".
 - **E05-REQ-45 — Opening fields:** IF an opening holding's quantity or one of its costs is not positive, THEN the server shall refuse it.
 
@@ -37,7 +37,7 @@ A group that already owns shares types each holding once as an opening balance, 
 | --- | --- | --- | --- |
 | E05-REQ-42 | Opening holding 50 NOVN.SW on 01.01.2026, cost CHF 4,000 in both currencies | Holding 50, average cost 80.00, cost CHF 4,000; cash unchanged | Automated test; browser test |
 | E05-REQ-42 | Opening holding of a USD share, cost USD 5,000 and CHF 4,600 | Cost CHF 4,600 whatever the stored rates | Automated test |
-| E05-REQ-43 | Opening cash CHF 2,345.60 | Cash 2,345.60; no contributor asked | Automated test; browser test |
+| E05-REQ-43 | Opening cash CHF 2,345.60, without then with a contributor | Cash 2,345.60; the contributor optional, stored when given | Automated test; browser test |
 | E05-REQ-44 | Entries list | Both marked "opening balance" | Browser test |
 | E05-REQ-45 | Quantity 0; cost −1 | Refused | Negative test |
 | E05-REQ-17, 32 | Correct the opening quantity; sell 60 of the 50 opened | Correction kept by reversal; sale refused with the quantity held | Automated test |

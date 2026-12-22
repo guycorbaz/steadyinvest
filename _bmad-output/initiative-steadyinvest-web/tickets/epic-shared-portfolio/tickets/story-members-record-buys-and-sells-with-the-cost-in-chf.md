@@ -3,7 +3,7 @@ id: 2
 type: story
 title: "Members record buys and sells, and the cost in CHF keeps the rate of the purchase"
 parent: epic-shared-portfolio
-covers: [E05-REQ-26, E05-REQ-27, E05-REQ-28, E05-REQ-29, E05-REQ-30, E05-REQ-31, E05-REQ-32, E05-REQ-33, E05-REQ-34, E05-REQ-35, E05-REQ-36, E05-REQ-37, E05-REQ-38, E05-REQ-39, E05-REQ-40, E05-REQ-41]
+covers: [E05-REQ-26, E05-REQ-27, E05-REQ-28, E05-REQ-29, E05-REQ-30, E05-REQ-31, E05-REQ-32, E05-REQ-33, E05-REQ-34, E05-REQ-35, E05-REQ-36, E05-REQ-37, E05-REQ-38, E05-REQ-39, E05-REQ-40, E05-REQ-91, E05-REQ-92]
 invariants: [INV-4, INV-5, INV-8]
 context: [_bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md, _bmad-output/initiative-steadyinvest-web/screens-steadyinvest-web/screens-steadyinvest-web.md]
 after: [1]
@@ -27,7 +27,7 @@ A studies member records a buy or a sell of a known security from a bank account
 - **E05-REQ-30 — Proposed settled amount:** WHILE the bank account's currency is the quote currency, or its main currency for a price quoted in hundredths, the trade form shall propose quantity × price plus fees for a buy and minus fees for a sell as the settled amount, and the member may change it.
 - **E05-REQ-31 — Rate of the trade:** WHILE the bank account's currency differs from the quote currency, the trade form shall show the rate that the settled amount implies, for the member to check against the bank's statement.
 - **E05-REQ-32 — More than held:** IF an entry, its correction or its cancellation would leave a security's quantity in a bank account below zero on any date, THEN the server shall refuse it and give the quantity held on that date.
-- **E05-REQ-33 — Average cost:** The server shall compute each holding's average cost per share by weighted average, fees included, in the quote currency and in CHF; a sell shall leave the average cost of the remaining shares unchanged.
+- **E05-REQ-33 — Average cost:** The server shall compute each holding's average cost per share by weighted average, fees included, in the quote currency and in CHF, converting fees paid in another currency at the trade's own rate (E05-REQ-31); a sell shall leave the average cost of the remaining shares unchanged.
 - **E05-REQ-34 — Cost in CHF:** The cost in CHF of a buy shall be its settled amount when the bank account is in CHF, otherwise its settled amount at the rate to CHF of the account's currency on the trade date.
 - **E05-REQ-35 — Rate on the trade date:** The server shall take the stored rate of the trade date, or of the latest session at most 7 days before it.
 - **E05-REQ-36 — Typed rate:** IF no stored rate meets E05-REQ-35, THEN the trade form shall ask the member for the rate, and the server shall store it with the entry, marked as typed.
@@ -35,13 +35,14 @@ A studies member records a buy or a sell of a known security from a bank account
 - **E05-REQ-38 — Holdings:** The Portfolio page shall list each security held, with its symbol, company name, quantity, average cost in the quote currency and cost in CHF, summed over the bank accounts and with each account's quantity.
 - **E05-REQ-39 — Closed holding:** WHEN a holding's quantity reaches zero in every bank account, the Portfolio page shall leave it out of the holdings and keep its entries.
 - **E05-REQ-40 — Held in the run:** A run of kind "all securities" or "scheduled" shall update each held security, whether followed, studied or neither.
-- **E05-REQ-41 — Rates of the accounts:** The rates phase shall read the rate to CHF of each bank account's currency other than CHF.
+- **E05-REQ-91 — Rates of the holdings:** Every run that reads rates shall read the rate to CHF of each held security's quote currency other than CHF, whether the security is followed, studied or neither.
+- **E05-REQ-92 — Split of a held security:** WHILE a split of a held security awaits a decision, the Portfolio page shall show it on the holding and let a member with the studies level confirm or reject it as the watchlist does, and the splits list of "Data provider" shall include it.
 
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-4` (Nothing erased), `INV-5` (Exact amounts), `INV-8` (Neutral wording)
 - Must not change: the phase order, pace, budget and run kinds of epic 4; a run of kind "one" or "selection" still takes only the securities asked.
-- Not here: market value, gains and weights (S4); opening holdings (S3); dividends (S5); a split's effect on the holdings (S7). Trades never move a study, a judgment or the watchlist.
+- Not here: the holding's provisional state and the rescale of the holdings by a split (S7; until then a confirmed split changes only the study, as in epic 4); market value, gains and weights (S4); opening holdings (S3); dividends (S5); a split's effect on the holdings (S7). Trades never move a study, a judgment or the watchlist.
 
 ## Verification
 
@@ -60,7 +61,8 @@ A studies member records a buy or a sell of a known security from a bank account
 | E05-REQ-39 | Sell everything | Holding gone from the list; its entries stay | Automated test; browser test |
 | E05-REQ-17 | Correct a buy's price | Holding and cost follow the replacement; the first entry kept with its author (epic Done when) | Automated test |
 | E05-REQ-40 | Held security neither followed nor studied; nightly run on recorded EODHD answers | Its split feed and close are read | Automated test |
-| E05-REQ-41 | USD bank account, no USD security | USDCHF read in the rates phase; the estimated length counts it | Automated test |
+| E05-REQ-91 | CHF account holds a USD share that nobody follows or studies; nightly run on recorded answers | USDCHF read in the rates phase; the estimated length counts it | Automated test |
+| E05-REQ-92 | Recorded split feed lists a 2:1 split of a held security that nobody follows or studies | The split shows on the holding and on "Data provider"; a studies member confirms or rejects it from the holding; read-only sees no button | Automated test; browser test |
 | Flows | Buy and sell forms in English and French; phone width shows no form | Both work; no entry on a phone | Browser test |
 
 Verify: The owner buys a CHF share and a USD share from his CHF bank account, sees each holding with its cost in CHF, sells part of one, and after "Update now" the cost in CHF of the USD share is unchanged.
@@ -79,4 +81,5 @@ Verify: The owner buys a CHF share and a USD share from his CHF bank account, se
 - Check beyond the criteria (high risk): a property test replays random buys, sells, corrections and cancellations in random recording orders and checks that quantity and cost depend only on the entries in effect, by date; an entry and the positions derived from it are written in one transaction (AD-9).
 - Assumption: the cost in the quote currency of a buy is quantity × price plus the fees converted at the trade's own rate; the builder documents the formula in the user manual draft for S8.
 - Assumption: two entries on the same date are ordered by their recording moment.
+- Decision: 2026-12-22, planner, after the independent check: held securities join the runs here, so a waiting split of a security that only the portfolio holds must be decidable here too (E05-REQ-92): `store::splits::open_splits` and `currencies_of_securities` take only followed or studied securities today.
 - Owner questions that shape this story: Q2 (one fees amount), Q6 (weighted average), Q8 (typed rate).
