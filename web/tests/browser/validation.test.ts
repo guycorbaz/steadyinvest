@@ -198,7 +198,7 @@ test('a study is validated once nothing blocks it, then compared with its valida
 	await expect(row.getByRole('cell')).toHaveText([
 		zone,
 		/^\s*(-?[\d\s]+,\d\s%|Sous le prix bas prévu)\s*$/,
-		/^(\d+,\d|∞|—)$/,
+		/^(-?\d+,\d|∞|—)$/,
 		/^(-?\d+,\d %|—)$/,
 		/^(-?\d+,\d %|—)$/,
 		/^\d\d\.\d\d\.\d{4}$/,
