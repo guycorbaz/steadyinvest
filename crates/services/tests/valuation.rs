@@ -144,6 +144,7 @@ async fn worked_example_c_and_a_stale_rate() {
             "value_chf": "8640.00",
             "holdings_value_chf": "8640.00",
             "cost_chf": "9000.00",
+            "valued_cost_chf": "9000.00",
             "gain_chf": "-360.00",
             "gain_chf_kind": "loss",
             "cash_chf": "0.00",
@@ -254,5 +255,54 @@ async fn weights_include_the_cash_and_an_incomplete_total_says_why() {
     assert_eq!(page["totals"]["cash_weight"], "5.3");
     assert_eq!(page["totals"]["cost_chf"], "9500.00");
     assert_eq!(page["totals"]["holdings_value_chf"], "9000.00");
+    here.db.remove().await;
+}
+
+/// E05-REQ-46, 47, 52 — a dollar share bought from a CHF bank account while no rate of USD is
+/// stored: its value and gain in dollars read from the close alone; in CHF it has none, no weight,
+/// and the missing rate is named. The gain of the totals is the value minus the cost of the
+/// holdings that have a value.
+#[tokio::test]
+async fn without_a_rate_the_value_reads_in_the_quote_currency_only() {
+    let here = ready().await;
+    let mut company = fundamentals("Dollar Company", "USD", "900");
+    company["General"]["CurrencyCode"] = json!("USD");
+    company["General"]["Exchange"] = json!("US");
+    here.eodhd.serve(USDCO, company, bars("100"));
+    here.services.look_up(&here.anna, USDCO).await.unwrap();
+    let chf = account(&here, "UBS CHF", "CHF").await;
+    record(&here, &deposit(chf, "2027-03-01", "20000"))
+        .await
+        .unwrap();
+    record(&here, &buy(chf, USDCO, "2027-03-02", "100", "100", "9000"))
+        .await
+        .unwrap();
+    record(&here, &buy(chf, NESN, "2027-03-02", "100", "90", "9000"))
+        .await
+        .unwrap();
+    here.eodhd
+        .serve_prices(USDCO, closes(&[("2027-03-12", "120")]));
+    here.eodhd
+        .serve_prices(NESN, closes(&[("2027-03-12", "95")]));
+    here.update().await;
+    let page = page(&here).await;
+    let h = holding(&page, USDCO);
+    assert_eq!(
+        (&h["value"], &h["gain"], &h["gain_kind"]),
+        (&json!("12000.00"), &json!("2000.00"), &json!("gain"))
+    );
+    assert_eq!(
+        (&h["value_chf"], &h["gain_chf"], &h["weight"]),
+        (&Value::Null, &Value::Null, &Value::Null)
+    );
+    assert_eq!(h["rate"], Value::Null);
+    assert_eq!(
+        page["incomplete"],
+        json!([{ "cause": "no_rate", "currency": "USD", "of": [USDCO] }])
+    );
+    // The cost of every holding, and the gain of the one that has a value: 9,500 − 9,000.
+    assert_eq!(page["totals"]["cost_chf"], "18000.00");
+    assert_eq!(page["totals"]["valued_cost_chf"], "9000.00");
+    assert_eq!(page["totals"]["gain_chf"], "500.00");
     here.db.remove().await;
 }

@@ -145,6 +145,11 @@ pub enum Incomplete {
     },
     /// A holding whose value is provisional (E05-REQ-81): `split_waiting` or `split_not_applied`.
     Provisional { symbol: String, why: &'static str },
+    /// A holding whose value is out of the range of exact decimals: left out.
+    NotCalculated { symbol: String },
+    /// The portfolio's value is zero or below (cash below zero larger than the holdings): no
+    /// weight reads.
+    NoWeight,
 }
 
 /// The totals of the Portfolio page in CHF (E05-REQ-49): each a sum of what is known; the causes
@@ -156,6 +161,8 @@ pub struct Totals {
     pub holdings_value_chf: Decimal,
     /// The cost of every holding.
     pub cost_chf: Decimal,
+    /// The cost of the holdings that have a value in CHF: the gain is their value minus it.
+    pub valued_cost_chf: Decimal,
     /// The gain of the holdings that have a value.
     pub gain_chf: Decimal,
     /// The cash's share of the value, in percent; none without a bank account or a value.
@@ -703,16 +710,52 @@ fn holdings_of(
 /// E05-REQ-48, 49, 55 — the weights of the holdings and of the cash in the portfolio's value in
 /// CHF, cash included (owner, Q12), the totals, and the holdings by weight, highest first; a
 /// holding without a value last, by symbol.
-fn weigh(holdings: &mut [HoldingView], cash_chf: Decimal, has_accounts: bool) -> Totals {
+fn weigh(
+    holdings: &mut [HoldingView],
+    cash_chf: Decimal,
+    has_accounts: bool,
+    incomplete: &mut Vec<Incomplete>,
+) -> Totals {
     let mut totals = Totals::default();
-    for h in holdings.iter() {
-        totals.cost_chf += h.cost_chf;
-        if let (Some(value), Some(gain)) = (h.value_chf, h.gain_chf) {
-            totals.holdings_value_chf += value;
-            totals.gain_chf += gain;
+    for h in holdings.iter_mut() {
+        // Checked: a sum out of range leaves the holding out and names it, never fails the page.
+        let sums = (|| {
+            let cost = totals.cost_chf.checked_add(h.cost_chf)?;
+            let valued = match (h.value_chf, h.gain_chf) {
+                (Some(value), Some(gain)) => Some((
+                    totals.holdings_value_chf.checked_add(value)?,
+                    totals.valued_cost_chf.checked_add(h.cost_chf)?,
+                    totals.gain_chf.checked_add(gain)?,
+                )),
+                _ => None,
+            };
+            Some((cost, valued))
+        })();
+        match sums {
+            Some((cost, valued)) => {
+                totals.cost_chf = cost;
+                if let Some((value, valued_cost, gain)) = valued {
+                    totals.holdings_value_chf = value;
+                    totals.valued_cost_chf = valued_cost;
+                    totals.gain_chf = gain;
+                }
+            }
+            None => {
+                h.value_chf = None;
+                h.gain_chf = None;
+                incomplete.push(Incomplete::NotCalculated {
+                    symbol: h.security.symbol.clone(),
+                });
+            }
         }
     }
-    totals.value_chf = totals.holdings_value_chf + cash_chf;
+    totals.value_chf = totals
+        .holdings_value_chf
+        .checked_add(cash_chf)
+        .unwrap_or_default();
+    if totals.value_chf <= Decimal::ZERO && (!holdings.is_empty() || !cash_chf.is_zero()) {
+        incomplete.push(Incomplete::NoWeight);
+    }
     for h in holdings.iter_mut() {
         h.weight = h
             .value_chf
@@ -1259,7 +1302,7 @@ impl Services {
                 None => Incomplete::NoRate { currency, of },
             });
         }
-        let totals = weigh(&mut holdings, total_chf, !views.is_empty());
+        let totals = weigh(&mut holdings, total_chf, !views.is_empty(), &mut incomplete);
         let members = self.named_members().await?;
         Ok(PortfolioView {
             may_record,
@@ -1363,14 +1406,29 @@ impl Services {
                     .is_some_and(|r| session_is_stale(&r.session.to_string(), today));
                 h.rate.as_ref().map(|r| r.rate)
             };
-            if let (Some(close), Some(factor)) = (&h.close, factor)
-                && let Some((value, value_chf)) =
-                    valuation::market_value(h.quantity, close.close, factor)
-            {
-                h.value = Some(value);
-                h.value_chf = Some(value_chf);
-                h.gain = value.checked_sub(h.cost);
-                h.gain_chf = value_chf.checked_sub(h.cost_chf);
+            // The value and the gain in the quote currency need the close only; in CHF, the rate
+            // too (E05-REQ-46, 47).
+            if let Some(close) = &h.close {
+                let quote = valuation::market_value(h.quantity, close.close, Decimal::ONE);
+                let chf = factor.map(|f| valuation::market_value(h.quantity, close.close, f));
+                match (quote, chf) {
+                    (Some((value, _)), chf) if !matches!(chf, Some(None)) => {
+                        h.value = Some(value);
+                        h.gain = value.checked_sub(h.cost);
+                        if let Some(Some((_, value_chf))) = chf {
+                            h.gain_chf = value_chf.checked_sub(h.cost_chf);
+                            h.value_chf = h.gain_chf.map(|_| value_chf);
+                        }
+                    }
+                    _ => {}
+                }
+                // A value out of range is no value: named, never left out in silence.
+                if h.value.is_none() || (factor.is_some() && h.value_chf.is_none()) {
+                    tracing::error!(%symbol, "the value of a holding is out of range");
+                    causes.push(Incomplete::NotCalculated {
+                        symbol: symbol.clone(),
+                    });
+                }
             }
             // E05-REQ-81 — a waiting split, or one in use that the holding is not yet read
             // through (story 7): the value may be on two bases of shares.
@@ -1717,6 +1775,7 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
             "value_chf": valuation::cents(view.totals.value_chf).to_string(),
             "holdings_value_chf": valuation::cents(view.totals.holdings_value_chf).to_string(),
             "cost_chf": valuation::cents(view.totals.cost_chf).to_string(),
+            "valued_cost_chf": valuation::cents(view.totals.valued_cost_chf).to_string(),
             "gain_chf": valuation::cents(view.totals.gain_chf).to_string(),
             "gain_chf_kind": valuation::gain_kind(view.totals.gain_chf),
             "cash_chf": total.to_string(),
@@ -1760,6 +1819,11 @@ fn incomplete_json(cause: &Incomplete) -> Value {
             "cause": why,
             "symbol": symbol,
         }),
+        Incomplete::NotCalculated { symbol } => json!({
+            "cause": "not_calculated",
+            "symbol": symbol,
+        }),
+        Incomplete::NoWeight => json!({ "cause": "no_weight" }),
     }
 }
 

@@ -1134,7 +1134,9 @@ export type PortfolioTotals = {
 	value_chf: string;
 	holdings_value_chf: string;
 	cost_chf: string;
-	/** The gain of the holdings that have a value. */
+	/** The cost of the holdings that have a value in CHF. */
+	valued_cost_chf: string;
+	/** The gain of the holdings that have a value: their value minus their cost. */
 	gain_chf: string;
 	gain_chf_kind: GainKind;
 	cash_chf: string;
@@ -1148,7 +1150,8 @@ export type IncompleteCause =
 	| { cause: 'price_currency'; symbol: string; currency: string }
 	| { cause: 'no_rate'; currency: string; of: string[] }
 	| { cause: 'stale_rate'; currency: string; session: string; of: string[] }
-	| { cause: 'split_waiting' | 'split_not_applied'; symbol: string };
+	| { cause: 'split_waiting' | 'split_not_applied' | 'not_calculated'; symbol: string }
+	| { cause: 'no_weight' };
 /** A security held, summed over the bank accounts, with each account's quantity. */
 export type Holding = {
 	symbol: string;

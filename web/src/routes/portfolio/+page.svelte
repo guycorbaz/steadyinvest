@@ -157,6 +157,10 @@
 				return t('portfolio-incomplete-split-waiting', { symbol: c.symbol });
 			case 'split_not_applied':
 				return t('portfolio-incomplete-split-not-applied', { symbol: c.symbol });
+			case 'not_calculated':
+				return t('portfolio-incomplete-not-calculated', { symbol: c.symbol });
+			case 'no_weight':
+				return t('portfolio-incomplete-no-weight');
 		}
 	}
 
@@ -552,6 +556,12 @@
 				<dd class="text-right whitespace-nowrap" data-total-holdings>{money(found.totals.holdings_value_chf, 'CHF')}</dd>
 				<dt>{t('portfolio-total-cost')}</dt>
 				<dd class="text-right whitespace-nowrap" data-total-cost>{money(found.totals.cost_chf, 'CHF')}</dd>
+				{#if found.totals.valued_cost_chf !== found.totals.cost_chf}
+					<dt>{t('portfolio-total-valued-cost')}</dt>
+					<dd class="text-right whitespace-nowrap" data-total-valued-cost>
+						{money(found.totals.valued_cost_chf, 'CHF')}
+					</dd>
+				{/if}
 				<dt>{t('portfolio-total-gain')}</dt>
 				<dd class="text-right whitespace-nowrap" data-total-gain>
 					{gainText(found.totals.gain_chf, found.totals.gain_chf_kind, 'CHF')}
