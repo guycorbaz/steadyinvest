@@ -275,6 +275,7 @@ test('E03-REQ-201, 202, 203 — a row never fetched, then unknown to EODHD, offe
 	};
 	anna.on('request', counted);
 	await create.click({ force: true });
+	await anna.waitForTimeout(1000);
 	await expect(anna.getByRole('heading', { level: 1 })).toHaveText('Watchlist');
 	expect(sent).toBe(0);
 	anna.off('request', counted);
@@ -284,10 +285,15 @@ test('E03-REQ-201, 202, 203 — a row never fetched, then unknown to EODHD, offe
 	await expect(jade.getByRole('rowheader', { name: new RegExp(ACCEPTED) })).toBeVisible();
 	await expect(jade.getByRole('button', { name: /^(Create the study|Créer l'étude)/ })).toHaveCount(0);
 
-	// Each update asks for its fundamentals again: room in the day's budget for them, and the
-	// budget of 500 back afterwards for the later tests.
+	// Each update asks for its fundamentals again: room in the day's budget for them. Afterwards
+	// the budget as it was, with room left for the lookups of the later tests (review).
 	const budget = (daily_calls: number) =>
 		anna.request.put('/app/provider/budget', { headers: origin(), data: { daily_calls } });
+	const calls = async () => (await (await anna.request.get('/app/provider/runs')).json()) as {
+		budget: number;
+		calls_today: number;
+	};
+	const before = (await calls()).budget;
 	expect((await budget(2000)).ok()).toBe(true);
 	const notFound = row.locator('[data-not-found]');
 	try {
@@ -298,7 +304,7 @@ test('E03-REQ-201, 202, 203 — a row never fetched, then unknown to EODHD, offe
 			await expect(update).not.toHaveAttribute('aria-disabled', 'true');
 		}
 	} finally {
-		await budget(500);
+		await budget(Math.max(before, (await calls()).calls_today + 200));
 	}
 	await expect(notFound).toBeVisible();
 	const since = /\d\d\.\d\d\.\d{4}/.exec((await notFound.textContent()) ?? '')?.[0];

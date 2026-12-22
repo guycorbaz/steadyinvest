@@ -147,8 +147,12 @@
 			const { id, existed } = await server.createStudy({ ticker: symbol });
 			await goto(`/studies/${id}`, { state: existed ? { existed } : {} });
 		});
-		if (refused) updateRefusal = { at: symbol, refusal: refused };
 		creating = null;
+		if (refused) {
+			updateRefusal = { at: symbol, refusal: refused };
+			// The row may have changed meanwhile: removed, described, or studied (review).
+			await session.attempt(read);
+		}
 	}
 
 	/** Only the lines still listed: a security removed meanwhile is not sent. */
