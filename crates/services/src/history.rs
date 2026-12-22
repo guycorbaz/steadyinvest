@@ -128,9 +128,9 @@ pub struct GainNow {
     pub previous: Option<Date>,
     pub change_chf: Option<Decimal>,
     /// Why the change is not given although there is a day before: `provisional` when a split
-    /// waits on either day, `left_out` when the value of either day leaves an amount out, or a
-    /// contribution between them has no rate: the change would read the amount left out as a
-    /// fall or a rise that is none (INV-6).
+    /// waits on either day, `left_out` when the value of either day leaves an amount out,
+    /// `contribution` when a contribution between them has no rate: the change would read the
+    /// amount left out as a fall or a rise that is none (INV-6).
     pub change_withheld: Option<&'static str>,
     /// The causes of the page's total, and the contributions that no rate converts.
     pub causes: Vec<Incomplete>,
@@ -396,18 +396,7 @@ fn gain_now(
                 contributions_chf: contributed,
                 causes: previous_causes.clone(),
             };
-            // A contribution between the two days without a rate: in neither sum, so the change
-            // would read it as a rise or a fall. One dated before is missing from both and cancels.
-            let unrated = all
-                .iter()
-                .any(|(d, c)| c.is_err() && *d > day && *d <= today);
-            let withheld = if now.provisional() || then.provisional() {
-                Some("provisional")
-            } else if now.leaves_out() || then.leaves_out() || unrated {
-                Some("left_out")
-            } else {
-                None
-            };
+            let withheld = change_withheld(&now, &then, all);
             let change = withheld.is_none().then(|| gain_chf - (value - contributed));
             (change, withheld, previous_causes)
         }
@@ -423,6 +412,23 @@ fn gain_now(
         change_withheld,
         causes,
         previous_causes,
+    }
+}
+
+/// PURE (E05-REQ-104, INV-6): why the change from `then` to `now` is not given: `provisional`
+/// when either day waits for a split, `left_out` when either value leaves an amount out,
+/// `contribution` when a contribution dated after `then` and on or before `now` has no rate: in
+/// neither sum, the change would read it as a rise or a fall. One dated on `then` or before is
+/// missing from both and cancels. A stale close or rate is still a value: the change is given.
+fn change_withheld(now: &Point, then: &Point, all: &[Contribution]) -> Option<&'static str> {
+    if now.provisional() || then.provisional() {
+        Some("provisional")
+    } else if now.leaves_out() || then.leaves_out() {
+        Some("left_out")
+    } else if unrated_within(all, then.date, now.date) {
+        Some("contribution")
+    } else {
+        None
     }
 }
 
@@ -1014,5 +1020,51 @@ mod tests {
         let rate = rate_over(&points, &[(day("2026-01-02"), Err(early))], true).unwrap();
         assert_eq!(rate.cumulative.to_string(), "10.00");
         assert!(rate.skipped.is_empty() && rate.causes.is_empty());
+    }
+
+    /// E05-REQ-104, INV-6 — the change is withheld when either day is provisional or leaves an
+    /// amount out, or a contribution between them has no rate; one on the day before or earlier is
+    /// missing from both and cancels; a stale close is still a value.
+    #[test]
+    fn when_the_change_since_the_day_before_is_withheld() {
+        let then = point("2026-01-12", "10000", "10000");
+        let now = point("2026-01-13", "10100", "10000");
+        let unrated = |date: &str| {
+            (
+                day(date),
+                Err(Incomplete::NoContributionRate {
+                    currency: "EUR".into(),
+                    date: day(date),
+                }),
+            )
+        };
+        assert_eq!(change_withheld(&now, &then, &[]), None);
+        // On the day before or earlier: in neither sum, it cancels.
+        assert_eq!(change_withheld(&now, &then, &[unrated("2026-01-12")]), None);
+        assert_eq!(
+            change_withheld(&now, &then, &[unrated("2026-01-13")]),
+            Some("contribution")
+        );
+        assert_eq!(change_withheld(&now, &then, &[unrated("2026-01-14")]), None);
+        let mut stale = now.clone();
+        stale.causes.push(Incomplete::StalePrice {
+            symbol: "NESN.SW".into(),
+            session: day("2026-01-02"),
+        });
+        assert_eq!(change_withheld(&stale, &then, &[]), None);
+        let mut unpriced = then.clone();
+        unpriced.causes.push(Incomplete::NoPrice {
+            symbol: "XYZ.SW".into(),
+        });
+        assert_eq!(change_withheld(&now, &unpriced, &[]), Some("left_out"));
+        let mut waiting = now.clone();
+        waiting.causes.push(Incomplete::Provisional {
+            symbol: "NESN.SW".into(),
+            why: "split_waiting",
+        });
+        assert_eq!(
+            change_withheld(&waiting, &unpriced, &[unrated("2026-01-13")]),
+            Some("provisional")
+        );
     }
 }

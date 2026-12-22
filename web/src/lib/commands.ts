@@ -1267,8 +1267,9 @@ export type GainNow = {
 	change_chf: string | null;
 	change_kind: GainKind | null;
 	/** Why the change is not given although there is a day before: a split waits on either day,
-	 * or the value of either day leaves an amount out (the change is then null). */
-	change_withheld: 'provisional' | 'left_out' | null;
+	 * the value of either day leaves an amount out, or a contribution between them has no rate
+	 * (the change is then null). */
+	change_withheld: 'provisional' | 'left_out' | 'contribution' | null;
 	incomplete: boolean;
 	provisional: boolean;
 	previous_incomplete: boolean;
