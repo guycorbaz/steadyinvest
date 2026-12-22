@@ -283,6 +283,7 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
     let study = |rest: &str| format!("/app/studies/{member}{rest}");
     let mail = json!({ "host": "mail", "port": 25, "encryption": "none", "user": "",
         "sender": "a@example.org" });
+    let entry = json!({ "kind": "deposit", "date": "2027-03-01", "amount": "10" });
     vec![
         ("GET", app("state"), json!({}), None),
         ("POST", app("setup"), json!({}), None),
@@ -340,6 +341,39 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             "POST",
             format!("/app/proposals/{member}/rejection"),
             json!({}),
+            studies,
+        ),
+        // E05-REQ-23, 24 — every member reads the portfolio; the studies level changes it; no key
+        // reaches either. No bank account or entry has this identifier.
+        ("GET", app("portfolio"), json!({}), Some("read_only")),
+        (
+            "POST",
+            app("portfolio/bank-accounts"),
+            json!({ "key": member, "name": "UBS CHF", "currency": "CHF" }),
+            studies,
+        ),
+        (
+            "POST",
+            format!("/app/portfolio/bank-accounts/{member}/names"),
+            json!({ "key": member, "name": "UBS club" }),
+            studies,
+        ),
+        (
+            "POST",
+            app("portfolio/entries"),
+            json!({ "key": member, "entry": entry.clone() }),
+            studies,
+        ),
+        (
+            "POST",
+            format!("/app/portfolio/entries/{member}/correction"),
+            json!({ "key": member, "reason": "typing error", "entry": entry }),
+            studies,
+        ),
+        (
+            "POST",
+            format!("/app/portfolio/entries/{member}/cancellation"),
+            json!({ "key": member, "reason": "typing error" }),
             studies,
         ),
         ("GET", app("mail"), json!({}), admin),

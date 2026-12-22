@@ -44,7 +44,8 @@ cp -r eodhd-stand-in "$EODHD_ANSWERS"
 # The rates of EUR and USD to CHF, and FXCO.AS (quoted in EUR, reports in USD), the same way;
 # RSLT.SW too, whose statements gain a year during the test (epic 4, story 6), and RVW.SW, its
 # copy, whose new year a member reviews (story 7), and CNF.SW, another copy, whose split a member
-# confirms (story 8); and JMP.SW, whose figures of 2024 a member checks (story 3.13).
+# confirms (story 8); and JMP.SW, whose figures of 2024 a member checks (story 3.13); and the rate of
+# JPY, the currency of a bank account that no security uses (epic 5, story 1).
 # One reference day for the whole test, read once: the browser tests count "yesterday" from it
 # (STAND_IN_TODAY, through `standInDay` of web/tests/browser/page.ts), never from their own clock, so
 # that a test running past 00:00 UTC still agrees with the answers written here.
@@ -53,7 +54,8 @@ session_2=$(date -u -d "$STAND_IN_TODAY - 2 days" +%F)
 session_1=$(date -u -d "$STAND_IN_TODAY - 1 day" +%F)
 for answer in eod/EXMPL.SW eod/SPLT.SW eod/FXCO.AS eod/RSLT.SW eod/RVW.SW eod/CNF.SW eod/JMP.SW \
   refresh/eod/EXMPL.SW refresh/eod/SPLT.SW refresh/eod/FXCO.AS refresh/eod/RSLT.SW refresh/eod/RVW.SW \
-  refresh/eod/CNF.SW refresh/eod/JMP.SW refresh/eod/EURCHF.FOREX refresh/eod/USDCHF.FOREX; do
+  refresh/eod/CNF.SW refresh/eod/JMP.SW refresh/eod/EURCHF.FOREX refresh/eod/USDCHF.FOREX \
+  refresh/eod/JPYCHF.FOREX; do
   sed -i "s/2026-12-17/$session_2/; s/2026-12-18/$session_1/" "$EODHD_ANSWERS/$answer"
 done
 chmod 755 "$files" && chmod 644 "$files/eodhd.yaml"
@@ -212,6 +214,9 @@ browse "$http" proposals
 
 echo "An agent proposes judgment values; the member who holds Edit accepts one, another rejects one"
 browse "$http" judgment-proposals
+
+echo "Members keep the group's cash in bank accounts and correct an entry without erasing it"
+browse "$http" portfolio
 
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.

@@ -143,6 +143,8 @@ flowchart TD
 - **Rule:** Studies store full revisions. Portfolio events are corrected by a reversal that names the first entry and its author.
 - **Rule:** `services` writes an event and the position derived from it in one transaction.
 
+- **Built (epic 5, story 1, 2026-12-22):** `bank_accounts`, `bank_account_names`, `portfolio_entries` and `portfolio_commands` (migration 0024) are history for the application role. An entry has a number given under one advisory lock of the portfolio, which every change takes; a reversal names the entry it reverses (`reverses`, unique: once), a replacement the entry it replaces (`replaces`, unique), and both are written in one transaction with the command key. The cash is computed on reading from the entries that no reversal took back (`services::portfolio`); the job reads only `bank_accounts`, for their currencies.
+
 ### AD-10 — Exact numbers, calculated on the server
 - **Binds:** all
 - **Prevents:** rounding differences between screen, PDF, e-mail and API (INV-5).
@@ -236,7 +238,7 @@ flowchart TD
 | Dates | Sessions and periods are dates without time; events are UTC instants; display uses the installation's time zone |
 | Decimals | Strings in JSON, with a separate currency code; locale formatting at display |
 | Errors | `{ "code", "params" }`; no sentence and no technical detail |
-| Repeated commands | A command key sent by the client makes a repeated trade or deposit harmless |
+| Repeated commands | A command key sent by the client makes a repeated trade or deposit harmless. Built (epic 5, story 1): `portfolio_commands` keeps each key with its member, its command and what it recorded; the key is read after the permission and before any check, so a repeat gets the first answer; another member's or command's key is refused (`command_key_used`) |
 | Page updates | Polling every 10 seconds for the lock and new data; no WebSocket |
 | Logs | Structured, to standard output, with a request or run identifier; no amounts, keys or e-mail addresses |
 | Settings | Group settings in the database; secrets and network settings in the environment |

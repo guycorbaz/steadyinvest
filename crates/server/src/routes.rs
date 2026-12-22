@@ -21,9 +21,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use steadyinvest_services::{
-    AccessLevel, AgentRequest, Caller, ChartAxes, DEFAULT_ZONE, Entry, Language, MailSettings,
-    Member, NumberFormat, OneUpdate, Profile, ProposalDecision, Refusal, STOPPED, SUGGESTED_TIME,
-    Services, Session, StudyRequest, at_price_json, open_splits_json,
+    AccessLevel, AgentRequest, Caller, CashRequest, ChartAxes, DEFAULT_ZONE, Entry, Language,
+    MailSettings, Member, NumberFormat, OneUpdate, Profile, ProposalDecision, Refusal, STOPPED,
+    SUGGESTED_TIME, Services, Session, StudyRequest, at_price_json, open_splits_json,
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -70,6 +70,15 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/proposals", get(proposals))
         .route("/proposals/{id}/acceptance", post(accept_proposal))
         .route("/proposals/{id}/rejection", post(reject_proposal))
+        .route("/portfolio", get(portfolio))
+        .route("/portfolio/bank-accounts", post(create_bank_account))
+        .route(
+            "/portfolio/bank-accounts/{id}/names",
+            post(rename_bank_account),
+        )
+        .route("/portfolio/entries", post(record_entry))
+        .route("/portfolio/entries/{id}/correction", post(correct_entry))
+        .route("/portfolio/entries/{id}/cancellation", post(cancel_entry))
         .route("/mail", get(mail).put(save_mail))
         .route("/mail/test", post(send_test_mail))
         .route("/backups", get(backups).post(request_backup))
@@ -725,6 +734,153 @@ async fn reject_proposal(
     proposal: Id,
 ) -> Reply<Json<Value>> {
     decide(&shared, &headers, proposal, ProposalDecision::Reject).await
+}
+
+/// E05-REQ-01, 15, 16, 21, 90 — the Portfolio page, for every member.
+async fn portfolio(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let view = shared.services.portfolio(&caller).await?;
+    Ok(Json(steadyinvest_services::portfolio_json(&view)))
+}
+
+/// Every change of the portfolio carries the command key of the page (E05-REQ-22).
+#[derive(Deserialize)]
+struct NewBankAccount {
+    key: Uuid,
+    name: String,
+    currency: String,
+}
+
+/// E05-REQ-02, 03, 04
+async fn create_bank_account(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<NewBankAccount>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let done = shared
+        .services
+        .create_bank_account(&caller, sent.key, &sent.name, &sent.currency)
+        .await?;
+    Ok(Json(steadyinvest_services::recorded_json(&done)))
+}
+
+#[derive(Deserialize)]
+struct NewName {
+    key: Uuid,
+    name: String,
+}
+
+/// E05-REQ-05
+async fn rename_bank_account(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    account: Id,
+    sent: Result<Json<NewName>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let account = id(account)?;
+    let sent = body(sent)?;
+    let done = shared
+        .services
+        .rename_bank_account(&caller, sent.key, account, &sent.name)
+        .await?;
+    Ok(Json(steadyinvest_services::recorded_json(&done)))
+}
+
+/// An entry of cash as the page sends it; the services check every value.
+#[derive(Deserialize)]
+struct SentEntry {
+    kind: String,
+    date: String,
+    bank_account: Option<Uuid>,
+    amount: String,
+    to_bank_account: Option<Uuid>,
+    to_amount: Option<String>,
+    member: Option<Uuid>,
+}
+
+impl From<SentEntry> for CashRequest {
+    fn from(e: SentEntry) -> Self {
+        CashRequest {
+            kind: e.kind,
+            date: e.date,
+            bank_account: e.bank_account,
+            amount: e.amount,
+            to_bank_account: e.to_bank_account,
+            to_amount: e.to_amount,
+            member: e.member,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct NewEntry {
+    key: Uuid,
+    entry: SentEntry,
+}
+
+/// E05-REQ-07 to 14
+async fn record_entry(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<NewEntry>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let done = shared
+        .services
+        .record_entry(&caller, sent.key, &sent.entry.into())
+        .await?;
+    Ok(Json(steadyinvest_services::recorded_json(&done)))
+}
+
+#[derive(Deserialize)]
+struct Correction {
+    key: Uuid,
+    reason: String,
+    entry: SentEntry,
+}
+
+/// E05-REQ-17, 19, 20
+async fn correct_entry(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    entry: Id,
+    sent: Result<Json<Correction>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let entry = id(entry)?;
+    let sent = body(sent)?;
+    let done = shared
+        .services
+        .correct_entry(&caller, sent.key, entry, &sent.reason, &sent.entry.into())
+        .await?;
+    Ok(Json(steadyinvest_services::recorded_json(&done)))
+}
+
+#[derive(Deserialize)]
+struct Cancellation {
+    key: Uuid,
+    reason: String,
+}
+
+/// E05-REQ-18, 19, 20
+async fn cancel_entry(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    entry: Id,
+    sent: Result<Json<Cancellation>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let entry = id(entry)?;
+    let sent = body(sent)?;
+    let done = shared
+        .services
+        .cancel_entry(&caller, sent.key, entry, &sent.reason)
+        .await?;
+    Ok(Json(steadyinvest_services::recorded_json(&done)))
 }
 
 async fn mail(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {

@@ -38,7 +38,12 @@ export const TERMS = [
 	'suspicious-figure',
 	'typed-figure',
 	'rationale',
-	'edit-hand'
+	'edit-hand',
+	// Epic 5, story 1 — the portfolio.
+	'bank-account',
+	'cash-in-chf',
+	'negative-cash',
+	'reversal'
 ] as const;
 export type Term = (typeof TERMS)[number];
 
@@ -71,7 +76,12 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-studies-eps-growth': 'growth-rate',
 	'help-studies-return': 'total-return',
 	'help-studies-price-date': 'price-date',
-	'help-studies-editor': 'edit-hand'
+	'help-studies-editor': 'edit-hand',
+	// Epic 5, story 1 — the Portfolio page.
+	'help-portfolio-bank-account': 'bank-account',
+	'help-portfolio-cash-chf': 'cash-in-chf',
+	'help-portfolio-negative': 'negative-cash',
+	'help-portfolio-reversal': 'reversal'
 };
 
 /** The address of a term on the glossary page; without a term, the page itself (a help without one

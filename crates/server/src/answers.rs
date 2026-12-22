@@ -151,6 +151,35 @@ impl From<Refusal> for Answer {
                 }))
             }
             Refusal::UnknownSection => bad("unknown_section"),
+            Refusal::InvalidBankAccountName { max } => {
+                bad("invalid_bank_account_name").with(json!({ "max": max }))
+            }
+            Refusal::BankAccountNameTaken => {
+                Self::new(StatusCode::CONFLICT, "bank_account_name_taken")
+            }
+            Refusal::InvalidBankAccountCurrency => bad("invalid_bank_account_currency"),
+            Refusal::UnknownBankAccount => Self::new(StatusCode::NOT_FOUND, "unknown_bank_account"),
+            Refusal::BankAccountNeeded => bad("bank_account_needed"),
+            Refusal::InvalidAmount { decimals } => {
+                bad("invalid_amount").with(json!({ "decimals": decimals }))
+            }
+            Refusal::InvalidDate => bad("invalid_date"),
+            Refusal::FutureDate { today } => bad("future_date").with(json!({ "today": today })),
+            Refusal::MemberNeeded => bad("member_needed"),
+            Refusal::UnknownContributor => bad("unknown_contributor"),
+            Refusal::SameBankAccount => bad("same_bank_account"),
+            Refusal::TransferAmountsDiffer => bad("transfer_amounts_differ"),
+            Refusal::InvalidReason { max } => bad("invalid_reason").with(json!({ "max": max })),
+            Refusal::UnknownEntry => Self::new(StatusCode::NOT_FOUND, "unknown_entry"),
+            Refusal::AlreadyReversed { by, at, corrected } => {
+                Self::new(StatusCode::CONFLICT, "already_reversed").with(json!({
+                    "name": by,
+                    "at": at,
+                    "decision": if corrected { "corrected" } else { "cancelled" },
+                }))
+            }
+            Refusal::EntryKindDiffers => bad("entry_kind_differs"),
+            Refusal::CommandKeyUsed => Self::new(StatusCode::CONFLICT, "command_key_used"),
             Refusal::InvalidCurrency => bad("invalid_currency"),
             Refusal::StudyLocked { by, since } => Self::new(StatusCode::CONFLICT, "study_locked")
                 .with(json!({ "name": by, "since": since })),
