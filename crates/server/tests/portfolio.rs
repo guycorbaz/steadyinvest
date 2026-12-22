@@ -288,5 +288,22 @@ async fn members_record_trades_over_http() {
         .await;
     assert_eq!(page.body["holdings"][0]["quantity"], "10");
     assert_eq!(page.body["securities"][0]["symbol"], "NESN.SW");
+    // The study's quote currency changes while the shares bought in francs are held: a buy is
+    // refused with the currency held (E05-REQ-33).
+    here.db
+        .run_as_owner("UPDATE studies SET quote_currency = 'EUR'")
+        .await;
+    let mut euro = settled.clone();
+    euro["date"] = json!("2027-03-06");
+    let got = here
+        .send(
+            "POST",
+            "/app/portfolio/entries",
+            &origin,
+            &json!({ "key": key(), "entry": euro }),
+        )
+        .await;
+    assert_eq!(got.refusal(), (409, "quote_currency_changed"));
+    assert_eq!(got.body["params"], json!({ "currency": "CHF" }));
     here.db.remove().await;
 }

@@ -11,7 +11,7 @@ use jiff::civil::Date;
 use jiff_sqlx::ToSqlx;
 use rust_decimal::Decimal;
 use sqlx::{PgConnection, Row};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
 
 /// The changes of the portfolio are written one at a time.
@@ -177,6 +177,13 @@ pub enum PortfolioOutcome {
         date: Date,
         held: Decimal,
     },
+    /// E05-REQ-33 — the change would leave shares of one security in two quote currencies at the
+    /// end of `date` (a bank account, or the bank accounts together): one average cost cannot mix
+    /// them. The currencies, in alphabetical order.
+    CurrenciesMixed {
+        date: Date,
+        currencies: Vec<String>,
+    },
 }
 
 /// A name of a bank account, with its author.
@@ -251,10 +258,12 @@ pub struct TradeSecurity {
 }
 
 /// One standing trade as the check of the quantities reads it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Held {
     account: Uuid,
     security: Uuid,
+    /// The quote currency of the trade.
+    currency: String,
     date: Date,
     /// Signed: a buy adds, a sell takes.
     quantity: Decimal,
@@ -286,6 +295,57 @@ fn shortfall(trades: &[Held]) -> Option<(Date, Decimal)> {
             if held < Decimal::ZERO {
                 if first.is_none_or(|(d, _)| *date < d) {
                     first = Some((*date, available));
+                }
+                break;
+            }
+        }
+    }
+    first
+}
+
+/// PURE (E05-REQ-33): the first day at whose end shares of one security are held in two quote
+/// currencies, in one bank account or in the bank accounts together, with those currencies; none
+/// when each day ends with one currency at most. A bank account that sold, in one currency, shares
+/// it held in another holds both, one below zero.
+fn currencies_mixed(trades: &[Held]) -> Option<(Date, Vec<String>)> {
+    let mut days: BTreeMap<Uuid, BTreeMap<Date, Vec<&Held>>> = BTreeMap::new();
+    for t in trades {
+        days.entry(t.security)
+            .or_default()
+            .entry(t.date)
+            .or_default()
+            .push(t);
+    }
+    let mut first: Option<(Date, Vec<String>)> = None;
+    for by_day in days.values() {
+        let mut held: BTreeMap<(Uuid, &str), Decimal> = BTreeMap::new();
+        for (date, day) in by_day {
+            for t in day {
+                *held.entry((t.account, t.currency.as_str())).or_default() += t.quantity;
+            }
+            let mut together: BTreeMap<&str, Decimal> = BTreeMap::new();
+            let mut by_account: BTreeMap<Uuid, BTreeSet<&str>> = BTreeMap::new();
+            for ((account, currency), q) in &held {
+                if !q.is_zero() {
+                    by_account.entry(*account).or_default().insert(currency);
+                    *together.entry(currency).or_default() += q;
+                }
+            }
+            let mixed = by_account
+                .values()
+                .find(|c| c.len() > 1)
+                .map(|c| c.iter().map(|c| (*c).to_string()).collect::<Vec<_>>())
+                .or_else(|| {
+                    let positive: Vec<String> = together
+                        .iter()
+                        .filter(|(_, q)| **q > Decimal::ZERO)
+                        .map(|(c, _)| (*c).to_string())
+                        .collect();
+                    (positive.len() > 1).then_some(positive)
+                });
+            if let Some(currencies) = mixed {
+                if first.as_ref().is_none_or(|(d, _)| date < d) {
+                    first = Some((*date, currencies));
                 }
                 break;
             }
@@ -537,15 +597,17 @@ async fn accounts_exist(
     }
 }
 
-/// E05-REQ-32 — whether the quantities stay at zero or more on every day once `reversed` no longer
-/// counts and `added` does; read under the lock of the portfolio, in the transaction that writes.
+/// E05-REQ-32, 33 — whether the quantities stay at zero or more on every day once `reversed` no
+/// longer counts and `added` does, and the shares of each security in one quote currency at the
+/// end of every day; read under the lock of the portfolio, in the transaction that writes.
 async fn quantities_hold(
     db: &mut PgConnection,
     reversed: Option<Uuid>,
     added: Option<&TradeEntry>,
 ) -> Result<Option<PortfolioOutcome>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT e.id, e.kind, e.bank_account_id, e.security_id, e.entry_date, e.quantity \
+        "SELECT e.id, e.kind, e.bank_account_id, e.security_id, e.quote_currency, e.entry_date, \
+         e.quantity \
          FROM portfolio_entries e WHERE e.kind IN ('buy', 'sell') \
          AND NOT EXISTS (SELECT FROM portfolio_entries r WHERE r.reverses = e.id)",
     )
@@ -553,6 +615,7 @@ async fn quantities_hold(
     .await?;
     let mut trades = Vec::with_capacity(rows.len() + 1);
     let mut touched: HashSet<(Uuid, Uuid)> = HashSet::new();
+    let mut securities: HashSet<Uuid> = HashSet::new();
     for r in &rows {
         let id: Uuid = r.try_get("id")?;
         let kind: String = r.try_get("kind")?;
@@ -561,20 +624,24 @@ async fn quantities_hold(
         let held = Held {
             account: r.try_get("bank_account_id")?,
             security: r.try_get("security_id")?,
+            currency: r.try_get("quote_currency")?,
             date: date.to_jiff(),
             quantity: if kind == "buy" { quantity } else { -quantity },
         };
         if Some(id) == reversed {
             touched.insert((held.account, held.security));
+            securities.insert(held.security);
             continue;
         }
         trades.push(held);
     }
     if let Some(t) = added {
         touched.insert((t.account, t.security));
+        securities.insert(t.security);
         trades.push(Held {
             account: t.account,
             security: t.security,
+            currency: t.quote_currency.clone(),
             date: t.date,
             quantity: match t.kind {
                 TradeKind::Buy => t.quantity,
@@ -582,7 +649,11 @@ async fn quantities_hold(
             },
         });
     }
-    // Only the holdings that the change touches: the others are as they were.
+    // Only the securities that the change touches: the others are as they were.
+    trades.retain(|t| securities.contains(&t.security));
+    if let Some((date, currencies)) = currencies_mixed(&trades) {
+        return Ok(Some(PortfolioOutcome::CurrenciesMixed { date, currencies }));
+    }
     trades.retain(|t| touched.contains(&(t.account, t.security)));
     Ok(shortfall(&trades).map(|(date, held)| PortfolioOutcome::MoreThanHeld { date, held }))
 }
@@ -723,8 +794,9 @@ impl Store {
                     Ok(kind) => kind,
                     Err(why) => return Ok(why),
                 };
-                // Cancelling a buy whose shares were sold later is refused (E05-REQ-32).
-                if kind == "buy"
+                // Cancelling a buy whose shares were sold later is refused (E05-REQ-32), and so is
+                // cancelling a trade that would leave shares in two quote currencies (E05-REQ-33).
+                if (kind == "buy" || kind == "sell")
                     && let Some(why) = quantities_hold(&mut tx, Some(*entry), None).await?
                 {
                     return Ok(why);
@@ -938,9 +1010,14 @@ mod tests {
     use super::*;
 
     fn held(account: u128, date: &str, quantity: i64) -> Held {
+        held_in(account, "USD", date, quantity)
+    }
+
+    fn held_in(account: u128, currency: &str, date: &str, quantity: i64) -> Held {
         Held {
             account: Uuid::from_u128(account),
             security: Uuid::from_u128(9),
+            currency: currency.to_string(),
             date: date.parse().unwrap(),
             quantity: Decimal::from(quantity),
         }
@@ -952,26 +1029,53 @@ mod tests {
         let buy = held(1, "2027-03-01", 15);
         // Sell 20 of 15 held.
         assert_eq!(
-            shortfall(&[buy, held(1, "2027-03-05", -20)]),
+            shortfall(&[buy.clone(), held(1, "2027-03-05", -20)]),
             Some(("2027-03-05".parse().unwrap(), Decimal::from(15)))
         );
         // A sell dated before the buy.
         assert_eq!(
-            shortfall(&[buy, held(1, "2027-02-20", -5)]),
+            shortfall(&[buy.clone(), held(1, "2027-02-20", -5)]),
             Some(("2027-02-20".parse().unwrap(), Decimal::ZERO))
         );
         // From bank B, of shares held in A.
         assert_eq!(
-            shortfall(&[buy, held(2, "2027-03-05", -5)]),
+            shortfall(&[buy.clone(), held(2, "2027-03-05", -5)]),
             Some(("2027-03-05".parse().unwrap(), Decimal::ZERO))
         );
         // A buy and a sell of the same day count together, whatever their order.
-        assert_eq!(shortfall(&[held(1, "2027-03-01", -15), buy]), None);
-        assert_eq!(shortfall(&[buy, held(1, "2027-03-05", -15)]), None);
+        assert_eq!(shortfall(&[held(1, "2027-03-01", -15), buy.clone()]), None);
+        assert_eq!(shortfall(&[buy.clone(), held(1, "2027-03-05", -15)]), None);
         // The earliest day of all the holdings.
         assert_eq!(
             shortfall(&[held(2, "2027-03-09", -1), held(1, "2027-03-02", -1)]),
             Some(("2027-03-02".parse().unwrap(), Decimal::ZERO))
         );
+    }
+
+    /// E05-REQ-33 — 10 bought in USD; the provider then quotes EUR.
+    #[test]
+    fn shares_of_one_security_stay_in_one_quote_currency() {
+        let d = |text: &str| -> Date { text.parse().unwrap() };
+        let usd = held_in(1, "USD", "2027-03-01", 10);
+        let both = Some((d("2027-03-03"), vec!["EUR".to_string(), "USD".to_string()]));
+        // Sold out in USD, then bought in EUR, the same day or later: one currency at a time.
+        let sold = held_in(1, "USD", "2027-03-02", -10);
+        let eur = held_in(1, "EUR", "2027-03-03", 10);
+        assert_eq!(currencies_mixed(&[usd.clone(), sold, eur.clone()]), None);
+        let sold_same_day = held_in(1, "USD", "2027-03-03", -10);
+        assert_eq!(
+            currencies_mixed(&[usd.clone(), sold_same_day, eur.clone()]),
+            None
+        );
+        // The sell corrected to 4, or cancelled: USD and EUR held together.
+        let four = held_in(1, "USD", "2027-03-02", -4);
+        assert_eq!(currencies_mixed(&[usd.clone(), four, eur.clone()]), both);
+        assert_eq!(currencies_mixed(&[usd.clone(), eur.clone()]), both);
+        // In two bank accounts, together.
+        let other = held_in(2, "EUR", "2027-03-03", 10);
+        assert_eq!(currencies_mixed(&[usd.clone(), other]), both);
+        // A sell in EUR of shares held in USD.
+        let wrong = held_in(1, "EUR", "2027-03-03", -10);
+        assert_eq!(currencies_mixed(&[usd, wrong]), both);
     }
 }

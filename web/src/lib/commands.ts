@@ -1140,6 +1140,8 @@ export type TradePreview = {
 	implied_rate: string | null;
 	rate: { rate: string; session: string } | null;
 	rate_needed: boolean;
+	/** A buy is refused: shares bought in this former quote currency are still held. */
+	currency_held: string | null;
 };
 /** An entry as the forms send it; a bank account or a member left out is the only one there is. */
 export type SentEntry = {

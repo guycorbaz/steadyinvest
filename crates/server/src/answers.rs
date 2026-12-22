@@ -196,6 +196,10 @@ impl From<Refusal> for Answer {
             Refusal::SettledDiffers { proposed } => {
                 bad("settled_differs").with(json!({ "proposed": proposed }))
             }
+            Refusal::QuoteCurrenciesMixed { on, currencies } => {
+                Self::new(StatusCode::CONFLICT, "quote_currencies_mixed")
+                    .with(json!({ "on": on, "currencies": currencies }))
+            }
             Refusal::QuoteCurrencyChanged { currency } => {
                 Self::new(StatusCode::CONFLICT, "quote_currency_changed")
                     .with(json!({ "currency": currency }))

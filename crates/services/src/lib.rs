@@ -332,6 +332,10 @@ pub enum Refusal {
     /// are still held: one average cost cannot mix two currencies.
     #[error("the holding is in another quote currency")]
     QuoteCurrencyChanged { currency: String },
+    /// E05-REQ-33 — a change, often a correction or a cancellation, that would leave shares of one
+    /// security in two quote currencies at the end of a day: the day and the currencies.
+    #[error("shares in two quote currencies")]
+    QuoteCurrenciesMixed { on: String, currencies: String },
     /// E05-REQ-32 — a security's quantity in a bank account would fall below zero: the day, and
     /// what the account held on that day before its sells.
     #[error("more than held")]

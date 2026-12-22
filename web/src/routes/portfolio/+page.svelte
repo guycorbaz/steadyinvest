@@ -735,6 +735,11 @@
 											})
 										: t('portfolio-security-hint')}
 								</p>
+								{#if preview?.currency_held}
+									<p class="text-sm text-error" data-currency-held>
+										{t('portfolio-currency-held', { currency: preview.currency_held })}
+									</p>
+								{/if}
 							</div>
 							<div class="space-y-1">
 								<label for="trade-quantity" class="block text-sm font-medium">{t('portfolio-quantity')}</label>

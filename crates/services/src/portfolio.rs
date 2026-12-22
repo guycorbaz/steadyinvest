@@ -98,6 +98,8 @@ pub struct TradePreview {
     pub rate: Option<StoredRate>,
     /// No stored rate meets E05-REQ-35: the member types it.
     pub rate_needed: bool,
+    /// A buy is refused: shares bought in this former quote currency are still held (E05-REQ-33).
+    pub currency_held: Option<String>,
 }
 
 /// A member that an entry may name: an account, open or closed (E05-REQ-09).
@@ -354,13 +356,15 @@ fn checked_rate(text: &str) -> Result<Decimal, Refusal> {
     positive(text, 10).ok_or(Refusal::InvalidRate)
 }
 
-/// The rate to CHF of the entry that a correction replaces, with its day and its bank account.
-#[derive(Debug, Clone, Copy)]
+/// What a correction keeps of the trade it replaces: the quote currency it was recorded in, and
+/// its rate to CHF on the same day and bank account.
+#[derive(Debug, Clone)]
 struct Kept {
-    entry: Uuid,
     account: Uuid,
     date: Date,
-    rate: TradeRate,
+    security: Uuid,
+    quote_currency: String,
+    rate: Option<TradeRate>,
 }
 
 /// A security quoted in hundredths (GBX…) trades in its main currency (GBP): prices are kept in
@@ -466,7 +470,10 @@ fn only_open(members: &[NamedMember]) -> Option<Uuid> {
 }
 
 /// The trades that stand, as the holdings read them.
-fn standing_trades(entries: &[PortfolioEntryLine], accounts: &[BankAccountLine]) -> Vec<Trade> {
+fn standing_trades(
+    entries: &[PortfolioEntryLine],
+    accounts: &[BankAccountLine],
+) -> Vec<(String, Trade)> {
     let reversed: HashSet<Uuid> = entries.iter().filter_map(|e| e.reverses).collect();
     let currency: HashMap<Uuid, &str> = accounts
         .iter()
@@ -478,7 +485,7 @@ fn standing_trades(entries: &[PortfolioEntryLine], accounts: &[BankAccountLine])
         .filter_map(|e| {
             let t = e.trade.as_ref()?;
             let account = e.account?;
-            Some(Trade {
+            let trade = Trade {
                 account,
                 security: t.security,
                 date: e.date?,
@@ -490,7 +497,8 @@ fn standing_trades(entries: &[PortfolioEntryLine], accounts: &[BankAccountLine])
                 settled: e.amount?,
                 same_currency: currency.get(&account).copied() == Some(t.quote_currency.as_str()),
                 rate_chf: t.rate.map_or(Decimal::ONE, |r| r.rate),
-            })
+            };
+            Some((t.quote_currency.clone(), trade))
         })
         .collect()
 }
@@ -501,12 +509,23 @@ fn holdings_of(
     accounts: &[BankAccountLine],
     splits: &[OpenSplit],
 ) -> Vec<HoldingView> {
-    let by_account = holdings::holdings(&standing_trades(entries, accounts));
-    let mut securities: BTreeMap<String, TradeSecurity> = BTreeMap::new();
+    // Each quote currency apart: an average cost never mixes two, and a check keeps the shares of
+    // a security in one at the end of each day (E05-REQ-33).
+    let mut by_currency: BTreeMap<String, Vec<Trade>> = BTreeMap::new();
+    for (currency, trade) in standing_trades(entries, accounts) {
+        by_currency.entry(currency).or_default().push(trade);
+    }
+    let mut by_account = BTreeMap::new();
+    for (currency, trades) in &by_currency {
+        for ((account, security), h) in holdings::holdings(trades) {
+            by_account.insert((account, security, currency.clone()), h);
+        }
+    }
+    let mut securities: BTreeMap<(String, String), TradeSecurity> = BTreeMap::new();
     for e in entries {
         if let Some(t) = &e.trade {
             securities
-                .entry(t.symbol.clone())
+                .entry((t.symbol.clone(), t.quote_currency.clone()))
                 .or_insert_with(|| TradeSecurity {
                     id: t.security,
                     symbol: t.symbol.clone(),
@@ -522,7 +541,8 @@ fn holdings_of(
         let mut cost_chf = Decimal::ZERO;
         let mut held = Vec::new();
         for a in accounts {
-            let Some(h) = by_account.get(&(a.id, security.id)) else {
+            let key = (a.id, security.id, security.quote_currency.clone());
+            let Some(h) = by_account.get(&key) else {
                 continue;
             };
             if h.quantity <= Decimal::ZERO {
@@ -583,6 +603,12 @@ fn outcome(found: PortfolioOutcome) -> Result<Recorded, Refusal> {
             on: date.to_string(),
             held: held.normalize().to_string(),
         }),
+        PortfolioOutcome::CurrenciesMixed { date, currencies } => {
+            Err(Refusal::QuoteCurrenciesMixed {
+                on: date.to_string(),
+                currencies: currencies.join(", "),
+            })
+        }
     }
 }
 
@@ -649,13 +675,16 @@ impl Services {
         };
         let date = checked_date(&request.date, context.today)?;
         let account = context.account_or_only(request.bank_account)?;
-        let security = self
+        let (security, held_in) = self
             .traded_as(
                 request.security.as_deref(),
                 kind == TradeKind::Buy,
-                kept.map(|k| k.entry),
+                kept.as_ref(),
             )
             .await?;
+        if let Some(currency) = held_in {
+            return Err(Refusal::QuoteCurrencyChanged { currency });
+        }
         let quantity = checked_quantity(request.quantity.as_deref())?;
         let price = checked_price(request.price.as_deref())?;
         let fees = checked_fees(request.fees.as_deref())?;
@@ -703,7 +732,9 @@ impl Services {
         let typed = given(request.rate.as_deref());
         // A correction that keeps the day and the bank account keeps the rate to CHF of the entry
         // it corrects, stored or typed; a typed one may be typed again (E05-REQ-36, 37).
-        let kept = kept.filter(|k| k.account == account.id && k.date == date);
+        let kept = kept
+            .filter(|k| k.account == account.id && k.date == date)
+            .and_then(|k| k.rate);
         let rate = if account.currency == CHF {
             if typed.is_some() {
                 return Err(Refusal::InvalidInput { name: "rate" });
@@ -711,10 +742,10 @@ impl Services {
             None
         } else if let Some(k) = kept {
             // A stored rate stays: a typed one replaces only a typed one (E05-REQ-36).
-            match (k.rate.session, typed) {
+            match (k.session, typed) {
                 (Some(session), Some(_)) => {
                     return Err(Refusal::RateStored {
-                        rate: k.rate.rate.normalize().to_string(),
+                        rate: k.rate.normalize().to_string(),
                         session: session.to_string(),
                     });
                 }
@@ -722,7 +753,7 @@ impl Services {
                     rate: checked_rate(typed)?,
                     session: None,
                 }),
-                (_, None) => Some(k.rate),
+                (_, None) => Some(k),
             }
         } else {
             match (self.store.rate_on(&account.currency, date).await?, typed) {
@@ -771,29 +802,29 @@ impl Services {
             .into_iter()
             .find(|e| e.id == entry)
             .and_then(|e| {
+                let trade = e.trade?;
                 Some(Kept {
-                    entry: e.id,
                     account: e.account?,
                     date: e.date?,
-                    rate: e.trade?.rate?,
+                    security: trade.security,
+                    quote_currency: trade.quote_currency,
+                    rate: trade.rate,
                 })
             }))
     }
 
     /// E05-REQ-33 — the quote currency of shares of the security still held, when it is not the
-    /// security's quote currency now: its quote currency changed while they were held. The entry
-    /// that a correction replaces does not count.
+    /// security's quote currency now: its quote currency changed while they were held.
     async fn former_quote_currency(
         &self,
         security: &TradeSecurity,
-        replaced: Option<Uuid>,
     ) -> Result<Option<String>, Refusal> {
         let entries = self.store.portfolio_entries().await?;
         let reversed: HashSet<Uuid> = entries.iter().filter_map(|e| e.reverses).collect();
         let mut held: BTreeMap<String, Decimal> = BTreeMap::new();
         for e in &entries {
             let Some(t) = e.trade.as_ref() else { continue };
-            if t.security != security.id || reversed.contains(&e.id) || Some(e.id) == replaced {
+            if t.security != security.id || reversed.contains(&e.id) {
                 continue;
             }
             let q = held.entry(t.quote_currency.clone()).or_default();
@@ -809,23 +840,31 @@ impl Services {
             .map(|(currency, _)| currency))
     }
 
-    /// The security of a trade, in the quote currency of the shares still held when it changed:
-    /// a sell takes them in it; a buy is refused, since one average cost cannot mix two
-    /// currencies (E05-REQ-33).
+    /// The security of a trade, in the quote currency it is traded in (E05-REQ-33): a correction
+    /// of a trade of the same security keeps the one that trade was recorded in; when the quote
+    /// currency changed while shares bought in the former one are held, a sell takes them in it,
+    /// and a buy, refused, comes with that former currency. The store checks every change under
+    /// the lock: no day ends with shares of one security in two quote currencies.
     async fn traded_as(
         &self,
         symbol: Option<&str>,
         buy: bool,
-        replaced: Option<Uuid>,
-    ) -> Result<TradeSecurity, Refusal> {
+        kept: Option<&Kept>,
+    ) -> Result<(TradeSecurity, Option<String>), Refusal> {
         let mut security = self.traded(symbol).await?;
-        if let Some(currency) = self.former_quote_currency(&security, replaced).await? {
-            if buy {
-                return Err(Refusal::QuoteCurrencyChanged { currency });
-            }
-            security.quote_currency = currency;
+        if let Some(k) = kept.filter(|k| k.security == security.id) {
+            security.quote_currency.clone_from(&k.quote_currency);
+            return Ok((security, None));
         }
-        Ok(security)
+        let mut held_in = None;
+        if let Some(currency) = self.former_quote_currency(&security).await? {
+            if buy {
+                held_in = Some(currency);
+            } else {
+                security.quote_currency = currency;
+            }
+        }
+        Ok((security, held_in))
     }
 
     /// E05-REQ-30, 31, 35, 36 — what the trade form shows while the member types: the settled
@@ -841,18 +880,24 @@ impl Services {
         let mut preview = TradePreview::default();
         let account = context.account_or_only(request.bank_account).ok();
         preview.account_currency = account.map(|a| a.currency.clone());
-        let security = self
+        let kept = match request.corrects {
+            Some(entry) => self.kept(entry).await?,
+            None => None,
+        };
+        let traded = self
             .traded_as(
                 request.security.as_deref(),
                 request.kind != "sell",
-                request.corrects,
+                kept.as_ref(),
             )
             .await
             .ok();
-        if let Some(s) = &security {
+        if let Some((s, held_in)) = &traded {
             preview.quote_currency = Some(s.quote_currency.clone());
             preview.company.clone_from(&s.company);
+            preview.currency_held.clone_from(held_in);
         }
+        let security = traded.and_then(|(s, held_in)| held_in.is_none().then_some(s));
         let buy = request.kind != "sell";
         let quantity = checked_quantity(request.quantity.as_deref()).ok();
         let price = checked_price(request.price.as_deref()).ok();
@@ -872,19 +917,13 @@ impl Services {
         {
             // A correction on the same day and bank account keeps the rate of the entry it
             // replaces: a stored one is shown, a typed one may be typed again.
-            let kept = match request.corrects {
-                Some(entry) => self.kept(entry).await?,
-                None => None,
-            }
-            .filter(|k| k.account == a.id && k.date == date);
+            let kept = kept
+                .filter(|k| k.account == a.id && k.date == date)
+                .and_then(|k| k.rate);
             match kept {
-                Some(Kept {
-                    rate:
-                        TradeRate {
-                            rate,
-                            session: Some(session),
-                        },
-                    ..
+                Some(TradeRate {
+                    rate,
+                    session: Some(session),
                 }) => {
                     preview.rate = Some(StoredRate {
                         currency: a.currency.clone(),
@@ -1313,6 +1352,7 @@ pub fn trade_preview_json(preview: &TradePreview) -> Value {
             "session": r.session.to_string(),
         })),
         "rate_needed": preview.rate_needed,
+        "currency_held": preview.currency_held,
     })
 }
 

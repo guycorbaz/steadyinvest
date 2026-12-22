@@ -952,6 +952,18 @@ async fn one_holding_keeps_one_quote_currency() {
         matches!(&refused, Err(Refusal::QuoteCurrencyChanged { currency }) if currency == "USD"),
         "{refused:?}"
     );
+    // The preview of the refused buy names the company, the currency now and the one held.
+    let preview = trade_preview_json(
+        &here
+            .services
+            .trade_preview(&here.anna, &euro)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(preview["company"], "Dollar Company");
+    assert_eq!(preview["quote_currency"], "EUR");
+    assert_eq!(preview["currency_held"], "USD");
+    assert_eq!(page(&here).await["holdings"][0]["quote_currency"], "USD");
     // A sell takes the shares held in dollars: 880 CHF for 1,000 USD, then euros may be bought.
     let preview = trade_preview_json(
         &here
@@ -980,5 +992,68 @@ async fn one_holding_keeps_one_quote_currency() {
         ),
         (json!("EUR"), json!("10"))
     );
+    // Neither a correction of the sell to 4 nor its cancellation may leave dollars and euros
+    // held together: refused under the lock, with the day and the currencies.
+    let sold = entry_id(&here, 2).await;
+    let four = trade("sell", chf, USDCO, "2027-03-03", "4", "100", "0", "352");
+    let mixed = |r: Result<(), Refusal>| {
+        matches!(r, Err(Refusal::QuoteCurrenciesMixed { on, currencies })
+            if on == "2027-03-03" && currencies == "EUR, USD")
+    };
+    assert!(mixed(
+        here.services
+            .correct_entry(&here.anna, Uuid::now_v7(), sold, "quantity", &four)
+            .await
+            .map(|_| ())
+    ));
+    assert!(mixed(
+        here.services
+            .cancel_entry(&here.anna, Uuid::now_v7(), sold, "typing error")
+            .await
+            .map(|_| ())
+    ));
+    // The dollar buy is corrected in dollars, the currency it was recorded in.
+    let bought = entry_id(&here, 1).await;
+    let corrected = trade("buy", chf, USDCO, "2027-03-02", "10", "99", "0", "900");
+    here.services
+        .correct_entry(&here.anna, Uuid::now_v7(), bought, "price", &corrected)
+        .await
+        .unwrap();
+    let entries = page(&here).await["entries"].clone();
+    assert_eq!(entries[0]["money"]["trade"]["quote_currency"], "USD");
+    assert_eq!(entries[0]["money"]["trade"]["price"], "99");
+    here.db.remove().await;
+}
+
+/// E05-REQ-33 — two lots bought in dollars, then the provider quotes euros: either lot is still
+/// corrected, in dollars, and the holding stays in dollars.
+#[tokio::test]
+async fn a_lot_is_corrected_in_its_own_quote_currency() {
+    let here = ready().await;
+    dollar_company(&here).await;
+    let chf = account(&here, "UBS CHF", "CHF").await;
+    for date in ["2027-03-01", "2027-03-02"] {
+        record(
+            &here,
+            &trade("buy", chf, USDCO, date, "5", "100", "0", "450"),
+        )
+        .await
+        .unwrap();
+    }
+    let mut company = fundamentals("Dollar Company", "EUR", "900");
+    company["General"]["CurrencyCode"] = json!("EUR");
+    company["General"]["Exchange"] = json!("US");
+    here.eodhd.serve(USDCO, company, bars("100"));
+    here.services.look_up(&here.anna, USDCO).await.unwrap();
+    let second = entry_id(&here, 2).await;
+    let corrected = trade("buy", chf, USDCO, "2027-03-02", "5", "98", "0", "450");
+    here.services
+        .correct_entry(&here.anna, Uuid::now_v7(), second, "price", &corrected)
+        .await
+        .unwrap();
+    let holding = page(&here).await["holdings"][0].clone();
+    assert_eq!(holding["quote_currency"], "USD");
+    assert_eq!(holding["quantity"], "10");
+    assert_eq!(holding["average"], "99.00");
     here.db.remove().await;
 }

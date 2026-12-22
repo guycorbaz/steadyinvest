@@ -384,6 +384,18 @@ test('E05-REQ-26 to 38 — a buy, a refused sell and a buy at a typed rate; the 
 	await expect(holding.locator('[data-quantity]')).toContainText('15');
 	await expect(holding.locator('[data-held-in]')).toHaveText([/UBS CHF : 10/, /Bank JPY : 5/]);
 	await expect(holding.locator('[data-cost-chf]')).toHaveText(shown('1415.00', 'CHF'));
+	// E05-REQ-36, 37 — a correction keeps the typed rate: the server asks for it again, prefilled.
+	await anna.getByRole('button', { name: "Corriger l'écriture 9" }).click();
+	const again = anna.getByRole('textbox', { name: 'Cours en CHF de 1 JPY le 05.01.2026', exact: true });
+	await expect(again).toHaveValue(/^0[.,]00625$/);
+	await anna.getByLabel('Cours en CHF', { exact: true }).fill('101');
+	await anna.getByLabel('Raison', { exact: true }).fill('cours');
+	await anna.getByRole('button', { name: 'Enregistrer la correction' }).click();
+	await expect(anna.locator('[data-done]')).toHaveText(
+		"L'écriture 9 est corrigée : contre-passation 10 et remplacement 11."
+	);
+	await expect(entry(anna, 11).locator('[data-trade]').nth(1)).toHaveText(/Cours en CHF 0[.,]00625, saisi/);
+	await expect(holding.locator('[data-cost-chf]')).toHaveText(shown('1415.00', 'CHF'));
 
 	// On a phone, the holdings are cards, without a trade button.
 	await anna.setViewportSize({ width: 390, height: 900 });
