@@ -257,8 +257,8 @@ pub enum Refusal {
     /// E05-REQ-03 — another bank account uses this name now.
     #[error("another bank account has this name")]
     BankAccountNameTaken,
-    /// E05-REQ-04 — not three capital letters.
-    #[error("not a currency code of three capital letters")]
+    /// E05-REQ-04 — not an active ISO 4217 code in three capital letters.
+    #[error("not an active ISO 4217 currency code")]
     InvalidBankAccountCurrency,
     #[error("no such bank account")]
     UnknownBankAccount,

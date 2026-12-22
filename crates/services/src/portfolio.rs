@@ -831,6 +831,12 @@ mod tests {
             negative_span(a, &long),
             Some((d("2027-03-01"), Some(d("2027-03-10"))))
         );
+        // Back to exactly zero on a later day counts as recovered.
+        let zero = [m("2027-03-01", "-2000"), m("2027-03-04", "2000")];
+        assert_eq!(
+            negative_span(a, &zero),
+            Some((d("2027-03-01"), Some(d("2027-03-04"))))
+        );
         let same_day = [m("2027-03-01", "-2000"), m("2027-03-01", "2000")];
         assert_eq!(negative_span(a, &same_day), None);
         assert_eq!(negative_span(Uuid::from_u128(2), &moves), None);
