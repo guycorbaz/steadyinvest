@@ -383,6 +383,25 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "kind": "buy", "date": "2027-03-01", "amount": "" }),
             studies,
         ),
+        // Epic 5, story 6 — a trailing stop, set, previewed and removed by the studies level.
+        (
+            "POST",
+            app("portfolio/stops"),
+            json!({ "key": member, "security": "NESN.SW", "percentage": "15" }),
+            studies,
+        ),
+        (
+            "POST",
+            app("portfolio/stops/removal"),
+            json!({ "key": member, "security": "NESN.SW" }),
+            studies,
+        ),
+        (
+            "POST",
+            app("portfolio/stops/preview"),
+            json!({ "security": "NESN.SW", "percentage": "15" }),
+            studies,
+        ),
         ("GET", app("mail"), json!({}), admin),
         ("PUT", app("mail"), mail, admin),
         (

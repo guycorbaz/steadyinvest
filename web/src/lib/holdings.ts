@@ -17,7 +17,8 @@ export const HOLDING_COLUMNS = [
 	'gain_chf',
 	'dividends_chf',
 	'weight',
-	'zone'
+	'zone',
+	'stop'
 ] as const;
 export type HoldingColumn = (typeof HOLDING_COLUMNS)[number];
 export type Direction = 'ascending' | 'descending';
@@ -93,6 +94,9 @@ function valueOf(h: Holding, column: HoldingColumn): number | string | null {
 			return decimal(h.weight);
 		case 'zone':
 			return h.zone?.position ? ZONE_ORDER[h.zone.position] : null;
+		// A stop sorts by the distance from the latest close down to its level: nearest first.
+		case 'stop':
+			return decimal(h.stop?.distance);
 	}
 }
 

@@ -51,7 +51,8 @@
 		| { mode: 'rename'; key: string; account: server.BankAccount }
 		| { mode: 'entry'; key: string; kind: server.EntryKind }
 		| { mode: 'correct'; key: string; entry: server.PortfolioEntry }
-		| { mode: 'cancel'; key: string; entry: server.PortfolioEntry };
+		| { mode: 'cancel'; key: string; entry: server.PortfolioEntry }
+		| { mode: 'stop'; key: string; removeKey: string; holding: server.Holding };
 	let open = $state<Open | null>(null);
 	let sending = $state(false);
 	let formRefusal = $state<server.Refusal | null>(null);
@@ -90,6 +91,9 @@
 	let incomeCurrencyTouched = $state(false);
 	/** The member changed the settled amount: the proposal no longer replaces it (E05-REQ-30). */
 	let settledTouched = $state(false);
+	// The field of a trailing stop (story 6), and what the server says it would give.
+	let stopPercentage = $state('');
+	let stopPreview = $state<server.StopPreview | null>(null);
 	/** What the server says of the trade being typed. */
 	let preview = $state<server.TradePreview | null>(null);
 	/** The quote currency of the security last named, as the server last told it: a failed
@@ -221,8 +225,50 @@
 			help: 'help-portfolio-weight',
 			numeric: true
 		},
-		{ column: 'zone', label: t('portfolio-col-zone'), help: 'help-portfolio-zone' }
+		{ column: 'zone', label: t('portfolio-col-zone'), help: 'help-portfolio-zone' },
+		{ column: 'stop', label: t('portfolio-col-stop'), help: 'help-portfolio-stop' }
 	]);
+
+	/** E05-REQ-74, 75, 76 — a holding's trailing stop in words, every value from the server: its
+	 * percentage, its level, the distance and the fall to it, or that the close is at or below it,
+	 * never by colour alone; the club's rule, not part of the NAIC method. */
+	function stopLines(h: server.Holding): { text: string; strong?: boolean; data: string }[] {
+		const s = h.stop;
+		if (!s) return [];
+		const lines: { text: string; strong?: boolean; data: string }[] = [
+			{ text: t('portfolio-stop-line', { percentage: amount(s.percentage) }), data: 'stop-percentage' }
+		];
+		if (s.provisional) {
+			lines.push({ text: t('portfolio-stop-provisional'), strong: true, data: 'stop-provisional' });
+		} else if (s.level == null || s.close == null) {
+			lines.push({ text: t('portfolio-stop-no-close'), strong: true, data: 'stop-no-close' });
+		} else {
+			lines.push({ text: t('portfolio-stop-level', { level: money(s.level, h.quote_currency) }), data: 'stop-level' });
+			if (s.reached)
+				lines.push({
+					text: t('portfolio-stop-reached', {
+						close: money(s.close.close, h.quote_currency),
+						level: money(s.level, h.quote_currency)
+					}),
+					strong: true,
+					data: 'stop-reached'
+				});
+			else if (s.distance != null)
+				lines.push({ text: t('portfolio-stop-distance', { distance: amount(s.distance) }), data: 'stop-distance' });
+			if (s.fall_chf != null && !s.reached)
+				lines.push({ text: t('portfolio-stop-fall', { amount: money(s.fall_chf, 'CHF') }), data: 'stop-fall' });
+			if (s.highest)
+				lines.push({
+					text: t('portfolio-stop-highest', {
+						close: money(s.highest.close, h.quote_currency),
+						date: shortDay(s.highest.session)
+					}),
+					data: 'stop-highest'
+				});
+		}
+		lines.push({ text: t('portfolio-stop-rule'), data: 'stop-rule' });
+		return lines;
+	}
 
 	/** An amount with its currency, in the member's number format. */
 	const money = (value: string, code: string) => `${amount(value)} ${code}`;
@@ -252,6 +298,8 @@
 		const first = found?.accounts[0]?.id ?? '';
 		preview = null;
 		quoted = null;
+		stopPercentage = next.mode === 'stop' && next.holding.stop ? amount(next.holding.stop.percentage) : '';
+		stopPreview = null;
 		const trade = next.mode === 'correct' ? next.entry.money.trade : null;
 		security = trade?.security.symbol ?? '';
 		quantity = trade?.quantity ?? '';
@@ -277,7 +325,7 @@
 		if (next.mode === 'correct') {
 			const m = next.entry.money;
 			date = m.date;
-			account = m.account.id;
+			account = m.account?.id ?? '';
 			sum = m.amount ?? '';
 			toAccount = m.to_account?.id ?? '';
 			toSum = m.to_amount ?? '';
@@ -397,6 +445,53 @@
 		return () => clearTimeout(timer);
 	});
 
+	// E05-REQ-71 — while a stop's percentage is typed, the server says the level it would give,
+	// and whether it lowers the level of the stop that stands; the latest answer only.
+	let stopAsked = 0;
+	$effect(() => {
+		if (open?.mode !== 'stop') return;
+		const symbol = open.holding.symbol;
+		const typed = exact(stopPercentage);
+		const question = ++stopAsked;
+		if (typed === '') {
+			stopPreview = null;
+			return;
+		}
+		const timer = setTimeout(async () => {
+			let seen: server.StopPreview | null = null;
+			try {
+				seen = await server.previewStop(symbol, typed);
+			} catch {
+				seen = null;
+			}
+			if (question === stopAsked) stopPreview = seen;
+		}, 250);
+		return () => clearTimeout(timer);
+	});
+
+	/** E05-REQ-72 — the stop of the holding of the open form removed, after the member confirms. */
+	async function removeOpenStop() {
+		const o = open;
+		if (o?.mode !== 'stop' || sending) return;
+		if (!confirm(t('portfolio-stop-remove-question', { symbol: o.holding.symbol }))) return;
+		sending = true;
+		formRefusal = null;
+		let recorded: server.Recorded | null = null;
+		formRefusal = await session.attempt(async () => {
+			recorded = await server.removeStop(o.removeKey, o.holding.symbol);
+		});
+		sending = false;
+		if (recorded) {
+			const said = t('portfolio-stop-removed', {
+				number: (recorded as server.Recorded).entries[0] ?? 0,
+				symbol: o.holding.symbol
+			});
+			open = null;
+			refusal = await session.attempt(read);
+			done = said;
+		}
+	}
+
 	/** The sentence of what a change recorded. */
 	function recordedText(o: Open, recorded: server.Recorded): string {
 		switch (o.mode) {
@@ -416,6 +511,12 @@
 				return t('portfolio-entry-cancelled', {
 					number: o.entry.number,
 					reversal: recorded.entries[0] ?? 0
+				});
+			case 'stop':
+				return t('portfolio-stop-saved', {
+					number: recorded.entries[0] ?? 0,
+					symbol: o.holding.symbol,
+					percentage: amount(exact(stopPercentage))
 				});
 		}
 	}
@@ -457,6 +558,9 @@
 					case 'cancel':
 						recorded = await server.cancelEntry(o.key, o.entry.id, reason, confirmArchived);
 						break;
+					case 'stop':
+						recorded = await server.setStop(o.key, o.holding.symbol, exact(stopPercentage));
+						break;
 				}
 			});
 		formRefusal = await send(false);
@@ -497,7 +601,11 @@
 	/** What an entry moves, in words: a reversal says that it takes back what its entry moved, so
 	 * that its row is not read as a second movement. */
 	const entryAmountText = (e: server.PortfolioEntry) =>
-		e.kind === 'reversal' ? t('portfolio-taken-back', { amount: amountText(e.money) }) : amountText(e.money);
+		e.stop
+			? stopEntryText(e)
+			: e.kind === 'reversal'
+				? t('portfolio-taken-back', { amount: amountText(e.money) })
+				: amountText(e.money);
 
 	function amountText(m: server.Money): string {
 		// An opening holding moves no cash: its typed costs stand in its amount's place.
@@ -506,7 +614,7 @@
 				cost: money(m.trade.cost, m.trade.quote_currency),
 				chf: money(m.trade.cost_chf, 'CHF')
 			});
-		if (m.amount == null) return '—';
+		if (m.amount == null || !m.account) return '—';
 		if (m.kind === 'transfer' && m.to_account && m.to_amount)
 			return t('portfolio-transfer-amounts', {
 				leaving: money(m.amount, m.account.currency),
@@ -562,7 +670,7 @@
 				symbol: tr.security.symbol,
 				price: amount(tr.price),
 				quote: tr.quote_currency,
-				fees: money(tr.fees, m.account.currency)
+				fees: money(tr.fees, m.account?.currency ?? '')
 			})
 		];
 		if (tr.rate)
@@ -575,9 +683,21 @@
 	}
 
 	function accountText(m: server.Money): string {
+		if (!m.account) return '—';
 		return m.kind === 'transfer' && m.to_account
 			? t('portfolio-transfer-accounts', { from: m.account.name, to: m.to_account.name })
 			: m.account.name;
+	}
+
+	/** E05-REQ-77 — what an entry of a trailing stop did: set, changed or removed, with its
+	 * security and percentage. */
+	function stopEntryText(e: server.PortfolioEntry): string {
+		const s = e.stop;
+		if (!s) return '';
+		return t(`portfolio-stop-entry-${s.act ?? (s.percentage == null ? 'removed' : 'set')}`, {
+			symbol: s.security.symbol,
+			percentage: s.percentage == null ? '' : amount(s.percentage)
+		});
 	}
 
 	function memberText(m: server.Money): string {
@@ -605,7 +725,8 @@
 	}
 
 	/** Whether the entry can still be corrected or cancelled. */
-	const changeable = (e: server.PortfolioEntry) => e.kind !== 'reversal' && !e.reversed_by;
+	const changeable = (e: server.PortfolioEntry) =>
+		e.kind !== 'reversal' && !e.stop && !e.reversed_by;
 
 	function negativeText(a: server.BankAccount): string {
 		if (!a.negative) return '';
@@ -633,6 +754,8 @@
 				return t('portfolio-correct-title', { number: open.entry.number });
 			case 'cancel':
 				return t('portfolio-cancel-title', { number: open.entry.number });
+			case 'stop':
+				return t('portfolio-stop-title', { symbol: open.holding.symbol });
 		}
 	});
 </script>
@@ -967,6 +1090,16 @@
 						<p data-card-zone>
 							{t('portfolio-col-zone')} : {zoneText(h)}{#if zonePriceText(h)}, {zonePriceText(h)}{/if}
 						</p>
+						{#if h.stop}
+							<div data-card-stop>
+								<p>{t('portfolio-col-stop')} :</p>
+								{#each stopLines(h) as l (l.data)}
+									<p class={l.strong ? 'font-medium' : l.data === 'stop-rule' ? 'text-muted' : ''} data-stop-line={l.data}>
+										{#if l.data === 'stop-reached'}<span aria-hidden="true">⚠ </span>{/if}{l.text}
+									</p>
+								{/each}
+							</div>
+						{/if}
 						{#if h.provisional}
 							<p class="font-medium" data-provisional>
 								<span aria-hidden="true">⚠ </span>{t(`portfolio-provisional-${kindKey(h.provisional)}`)}
@@ -1094,6 +1227,31 @@
 										<span class="block text-xs text-muted" data-zone-price>{zonePriceText(h)}</span>
 									{/if}
 								</td>
+								<td class="min-w-48 px-1.5 py-2" data-stop>
+									{#if h.stop}
+										{#each stopLines(h) as l (l.data)}
+											<span
+												class={['block', l.data === 'stop-percentage' ? '' : 'text-xs', l.strong && 'font-medium', l.data === 'stop-rule' && 'text-muted']}
+												data-stop-line={l.data}
+												>{#if l.data === 'stop-reached'}<span aria-hidden="true">⚠ </span>{/if}{l.text}</span
+											>
+										{/each}
+									{:else}
+										{t('study-none')}
+									{/if}
+									{#if found.may_record}
+										<Button
+											label={h.stop ? t('portfolio-stop-change') : t('portfolio-stop-set')}
+											ariaLabel={h.stop
+												? t('portfolio-stop-change-of', { symbol: h.symbol })
+												: t('portfolio-stop-set-of', { symbol: h.symbol })}
+											reason={reason_()}
+											onclick={() =>
+												start({ mode: 'stop', key: server.commandKey(), removeKey: server.commandKey(), holding: h })}
+											class="mt-1 px-2 py-1 text-xs"
+										/>
+									{/if}
+								</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -1201,6 +1359,53 @@
 								<p id="account-currency-hint" class="text-sm text-muted">{t('portfolio-currency-hint')}</p>
 							</div>
 						{/if}
+					{:else if open.mode === 'stop'}
+						<p class="text-sm text-muted" data-stop-rule-form>{t('portfolio-stop-rule')}</p>
+						{#if open.holding.stop}
+							<p class="text-sm" data-stop-now>
+								{t('portfolio-stop-now', {
+									percentage: amount(open.holding.stop.percentage),
+									level: open.holding.stop.level == null ? t('study-none') : money(open.holding.stop.level, open.holding.quote_currency)
+								})}
+							</p>
+						{/if}
+						<div class="space-y-1">
+							<div class="flex items-center gap-1">
+								<label for="stop-percentage" class="text-sm font-medium">{t('portfolio-stop-percentage')}</label>
+								<Help label={t('portfolio-stop-percentage')} key="help-portfolio-stop" />
+							</div>
+							<input
+								id="stop-percentage"
+								bind:value={stopPercentage}
+								required
+								inputmode="decimal"
+								autocomplete="off"
+								aria-describedby="stop-percentage-hint"
+								class="block w-28 rounded border border-field bg-white px-3 py-2"
+							/>
+							<p id="stop-percentage-hint" class="text-sm text-muted">{t('portfolio-stop-percentage-hint')}</p>
+						</div>
+						<div aria-live="polite" class="space-y-1 text-sm">
+							{#if stopPreview?.level}
+								<p data-stop-preview>
+									{t('portfolio-stop-preview', {
+										percentage: amount(stopPreview.percentage),
+										level: money(stopPreview.level, open.holding.quote_currency)
+									})}{#if stopPreview.highest}{' '}{t('portfolio-stop-preview-from', {
+											close: money(stopPreview.highest.close, open.holding.quote_currency),
+											date: shortDay(stopPreview.highest.session)
+										})}{/if}
+								</p>
+							{/if}
+							{#if stopPreview?.lowers && stopPreview.current?.level && stopPreview.level}
+								<p class="font-medium" data-stop-lowers>
+									{t('portfolio-stop-lowers', {
+										from: money(stopPreview.current.level, open.holding.quote_currency),
+										to: money(stopPreview.level, open.holding.quote_currency)
+									})}
+								</p>
+							{/if}
+						</div>
 					{:else if open.mode === 'cancel'}
 						<p class="text-sm">
 							{t('portfolio-cancel-what', {
@@ -1722,6 +1927,14 @@
 							workingLabel={t('button-working')}
 							class="px-4 py-2 font-medium"
 						/>
+						{#if open.mode === 'stop' && open.holding.stop}
+							<Button
+								label={t('portfolio-stop-remove')}
+								reason={reason_()}
+								onclick={removeOpenStop}
+								class="px-4 py-2"
+							/>
+						{/if}
 						<Button label={t('portfolio-close')} reason={reason_()} onclick={close} class="px-4 py-2" />
 					</div>
 					<div role="alert">

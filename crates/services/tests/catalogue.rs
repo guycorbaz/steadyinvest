@@ -337,3 +337,31 @@ fn the_value_over_time_says_return_never_performance() {
         }
     }
 }
+
+/// E05-REQ-76, INV-7 (story 6) — each stop is labelled the club's rule, not part of the NAIC
+/// method, in both languages; French says « seuil suiveur », never « stop » alone.
+#[test]
+fn a_stop_is_the_clubs_rule_and_a_seuil_suiveur_in_french() {
+    let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    let read = |language: &str| {
+        texts(&std::fs::read_to_string(locales.join(language).join("app.ftl")).unwrap())
+    };
+    let (english, french) = (read("en"), read("fr"));
+    let text = |texts: &Texts, id: &str| texts.get(id).map(|(_, w)| w.clone()).unwrap_or_default();
+    assert_eq!(
+        text(&english, "portfolio-stop-rule"),
+        "Club rule, not part of the NAIC method"
+    );
+    assert_eq!(
+        text(&french, "portfolio-stop-rule"),
+        "Règle du club, hors méthode NAIC"
+    );
+    assert_eq!(text(&french, "portfolio-col-stop"), "Seuil suiveur");
+    assert_eq!(text(&french, "glossary-trailing-stop"), "Seuil suiveur");
+    for (id, (_, words)) in &french {
+        assert!(
+            !contains_word(&words.to_lowercase(), "stop"),
+            "fr {id}: « stop » alone"
+        );
+    }
+}

@@ -227,6 +227,9 @@ browse "$http" archive
 echo "A member records a dividend with its tax withheld, a fee and a withholding refund"
 browse "$http" dividends
 
+echo "A member sets, changes and removes a trailing stop, labelled as the club's rule"
+browse "$http" stops
+
 echo "A saved time zone that the server does not know is said where today counts"
 # As an update of the image could leave it; a known zone is saved again after the test.
 zone() {

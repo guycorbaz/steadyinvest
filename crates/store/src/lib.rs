@@ -34,7 +34,8 @@ pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
 pub use portfolio::{
     BankAccountLine, BankAccountName, CashEntry, CashKind, DividendFacts, IncomeEntry, IncomeKind,
     IncomeLine, OpeningHolding, PortfolioCommand, PortfolioEntry, PortfolioEntryLine,
-    PortfolioOutcome, Recorded, Refund, TradeEntry, TradeKind, TradeLine, TradeRate, TradeSecurity,
+    PortfolioOutcome, Recorded, Refund, StopLine, TradeEntry, TradeKind, TradeLine, TradeRate,
+    TradeSecurity,
 };
 pub use proposals::{
     CandidateAdded, CandidateLine, Decided, Decision, JudgmentAdded, JudgmentDecided,

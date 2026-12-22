@@ -80,6 +80,9 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/portfolio/trade-preview", post(trade_preview))
         .route("/portfolio/entries/{id}/correction", post(correct_entry))
         .route("/portfolio/entries/{id}/cancellation", post(cancel_entry))
+        .route("/portfolio/stops", post(set_stop))
+        .route("/portfolio/stops/removal", post(remove_stop))
+        .route("/portfolio/stops/preview", post(stop_preview))
         .route("/mail", get(mail).put(save_mail))
         .route("/mail/test", post(send_test_mail))
         .route("/backups", get(backups).post(request_backup))
@@ -744,6 +747,73 @@ async fn portfolio(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Js
     let caller = caller(&shared, &headers).await?;
     let view = shared.services.portfolio(&caller).await?;
     Ok(Json(steadyinvest_services::portfolio_json(&view)))
+}
+
+/// A trailing stop set or changed: the symbol of its security and its percentage.
+#[derive(Deserialize)]
+struct SentStop {
+    key: Uuid,
+    security: String,
+    percentage: String,
+}
+
+/// E05-REQ-67, 68, 71
+async fn set_stop(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<SentStop>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let done = shared
+        .services
+        .set_stop(&caller, sent.key, &sent.security, &sent.percentage)
+        .await?;
+    Ok(Json(steadyinvest_services::recorded_json(&done)))
+}
+
+/// The percentage being typed in the stop form, for its security.
+#[derive(Deserialize)]
+struct StopTyped {
+    security: String,
+    percentage: String,
+}
+
+/// E05-REQ-71 — the level that the percentage typed would give; nothing is written.
+async fn stop_preview(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<StopTyped>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let preview = shared
+        .services
+        .stop_preview(&caller, &sent.security, &sent.percentage)
+        .await?;
+    Ok(Json(steadyinvest_services::stop_preview_json(&preview)))
+}
+
+/// A trailing stop removed: the symbol of its security.
+#[derive(Deserialize)]
+struct StopRemoval {
+    key: Uuid,
+    security: String,
+}
+
+/// E05-REQ-72
+async fn remove_stop(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    sent: Result<Json<StopRemoval>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
+    let done = shared
+        .services
+        .remove_stop(&caller, sent.key, &sent.security)
+        .await?;
+    Ok(Json(steadyinvest_services::recorded_json(&done)))
 }
 
 /// Every change of the portfolio carries the command key of the page (E05-REQ-22).
