@@ -86,29 +86,37 @@
 		});
 	});
 
-	/** The columns of the table: the header's words, and its help when it has one. */
-	const columns = $derived<{ column: Column; label: string; help?: string }[]>([
+	/** The columns of the table: the header's words, its help when it has one, and whether it holds
+	 * numbers, which stand at the right of their column, their header too. */
+	const columns = $derived<{ column: Column; label: string; help?: string; numeric?: boolean }[]>([
 		{ column: 'company', label: t('studies-company') },
 		{ column: 'zone', label: t('studies-zone'), help: 'help-studies-zone' },
 		{ column: 'range', label: t('studies-range'), help: 'help-studies-range' },
-		{ column: 'ratio', label: t('studies-ratio'), help: 'help-studies-ratio' },
-		{ column: 'return', label: t('studies-return'), help: 'help-studies-return' },
-		{ column: 'eps_growth', label: t('studies-eps-growth'), help: 'help-studies-eps-growth' },
+		{ column: 'ratio', label: t('studies-ratio'), help: 'help-studies-ratio', numeric: true },
+		{ column: 'return', label: t('studies-return'), help: 'help-studies-return', numeric: true },
+		{ column: 'eps_growth', label: t('studies-eps-growth'), help: 'help-studies-eps-growth', numeric: true },
 		{ column: 'price_date', label: t('studies-price-date'), help: 'help-studies-price-date' },
 		{ column: 'ticker', label: t('studies-ticker') },
 		{ column: 'state', label: t('studies-state') },
 		{ column: 'validated', label: t('studies-validated') },
 		{ column: 'editor', label: t('studies-editor'), help: 'help-studies-editor' },
-		{ column: 'notes', label: t('studies-notes') }
+		{ column: 'notes', label: t('studies-notes'), numeric: true }
 	]);
 </script>
 
 <svelte:head><title>{t('studies-title')} · {t('app-name')}</title></svelte:head>
 
-<!-- The mark of new data, in words beside the state, never by colour alone. -->
-{#snippet waiting(line: server.StudyLine)}
+<!-- The mark of new data, in words beside the state, never by colour alone; in the table, below it,
+     so that a narrow column wraps the state and the mark each in its own lines. -->
+{#snippet waiting(line: server.StudyLine, below = false)}
 	{#if line.new_data}
-		<span class="ml-2 rounded border border-primary px-1.5 text-xs text-primary" data-new-data>
+		<span
+			class={[
+				'rounded border border-primary px-1.5 text-xs text-primary',
+				below ? 'mt-1 block w-fit' : 'ml-2'
+			]}
+			data-new-data
+		>
 			{t('study-new-data-mark')}
 		</span>
 	{/if}
@@ -199,26 +207,34 @@
 				<thead class="border-b border-line">
 					<tr>
 						<!-- E03-REQ-176 — a sort button inside each header (the shared Button), and
-						     `aria-sort` on the header in force. Its words wrap, after a « / » too, and
-						     its help stands below, so that the twelve columns hold at 1280 px. -->
+						     `aria-sort` on the header in force. Its words wrap, after a « / » too, so that
+						     the twelve columns hold at 1280 px. Every header has two rows, its button above
+						     a row for its help, empty when it has none: the buttons stand on one line, the
+						     helps on the next, the edges of both on the text of the cells below, at the left
+						     or, for a number, at the right. -->
 						{#each columns as c (c.column)}
 							<th
 								scope="col"
 								class={[
-									'px-1.5 py-2 align-bottom',
+									'py-2 align-bottom',
+									// A date after a number at the right: a wider gap keeps them apart.
+									c.column === 'price_date' ? 'pr-1.5 pl-3' : 'px-1.5',
+									c.numeric && 'text-right',
 									c.column === 'company' && 'sticky left-0 z-10 bg-white'
 								]}
 								aria-sort={sort.column === c.column ? sort.direction : 'none'}
 								data-column={c.column}
 							>
-								<span class="inline-flex flex-col items-start gap-1">
+								<span class={['flex flex-col gap-1', c.numeric ? 'items-end' : 'items-start']}>
 									<Button
-										class="px-1.5 py-0.5 text-left font-semibold"
+										class="px-1.5 py-0.5 font-semibold {c.numeric ? 'text-right' : 'text-left'}"
 										label={`${c.label.replace('/', '/\u200b')}${sort.column === c.column ? (sort.direction === 'ascending' ? '\u00a0▲' : '\u00a0▼') : ''}`}
 										ariaLabel={c.label}
 										onclick={() => choose(c.column)}
 									/>
-									{#if c.help}<Help label={c.label} key={c.help} />{/if}
+									<span class="flex h-6 [&_[data-help]]:ml-0!" data-help-row
+										>{#if c.help}<Help label={c.label} key={c.help} />{/if}</span
+									>
 								</span>
 							</th>
 						{/each}
@@ -230,22 +246,22 @@
 							<!-- The open tooltip of the clock goes over the sticky cells of the next rows. -->
 							<th
 								scope="row"
-								class="sticky left-0 z-10 min-w-36 bg-white px-2 py-2 font-normal has-[[data-stale-tip]:not([hidden])]:z-20"
+								class="sticky left-0 z-10 min-w-36 bg-white px-1.5 py-2 font-normal has-[[data-stale-tip]:not([hidden])]:z-20"
 								>{@render company(line)}</th
 							>
-							<td class="px-2 py-2">{@render zone(line)}</td>
-							<td class="px-2 py-2">
+							<td class="px-1.5 py-2">{@render zone(line)}</td>
+							<td class="px-1.5 py-2">
 								<RangeBar compact range={line.range} position={line.zone} provisional={line.provisional ?? false} />
 							</td>
-							<td class="px-2 py-2 tabular-nums">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
-							<td class="px-2 py-2 whitespace-nowrap tabular-nums">{percent(line.return)}</td>
-							<td class="px-2 py-2 whitespace-nowrap tabular-nums">{percent(line.eps_growth)}</td>
-							<td class="px-2 py-2">{priceDate(line)}</td>
-							<td class="px-2 py-2 whitespace-nowrap">{line.symbol}</td>
-							<td class="px-2 py-2">{stateOf(line)}{@render waiting(line)}</td>
-							<td class="px-2 py-2">{validatedText(line)}</td>
-							<td class="px-2 py-2">{line.editor ?? t('study-none')}</td>
-							<td class="px-2 py-2 tabular-nums">{line.notes}</td>
+							<td class="px-1.5 py-2 text-right tabular-nums">{line.ratio ? ratioText(line.ratio) : t('study-none')}</td>
+							<td class="px-1.5 py-2 text-right whitespace-nowrap tabular-nums">{percent(line.return)}</td>
+							<td class="px-1.5 py-2 text-right whitespace-nowrap tabular-nums">{percent(line.eps_growth)}</td>
+							<td class="py-2 pr-1.5 pl-3">{priceDate(line)}</td>
+							<td class="px-1.5 py-2 whitespace-nowrap">{line.symbol}</td>
+							<td class="px-1.5 py-2">{stateOf(line)}{@render waiting(line, true)}</td>
+							<td class="px-1.5 py-2">{validatedText(line)}</td>
+							<td class="px-1.5 py-2">{line.editor ?? t('study-none')}</td>
+							<td class="px-1.5 py-2 text-right tabular-nums">{line.notes}</td>
 						</tr>
 					{/each}
 				</tbody>
