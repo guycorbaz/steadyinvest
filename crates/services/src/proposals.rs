@@ -1,4 +1,5 @@
-//! Candidate securities that agents propose, and the decisions of members (epic 7, story 4).
+//! Candidate securities and judgment values that agents propose, and the decisions of members
+//! (epic 7, stories 4 and 5).
 //!
 //! An agent researches on the Internet with its own tools: steadyinvest sends no request to EODHD
 //! for a proposal or its acceptance (E07-REQ-48). A candidate holds a symbol, a company name, the
@@ -6,10 +7,16 @@
 //! stored as written, sent nowhere, and the page shows it as plain text.
 
 use crate::agent_reads::HOW_TO_READ;
+use crate::entry::{DECIMAL_JUDGMENTS, number};
 use crate::provider::checked_ticker;
 use crate::{Caller, Permission, Refusal, Services};
+use rust_decimal::Decimal;
 use serde::Serialize;
-use steadyinvest_store::{AgentRequest, CandidateAdded, CandidateLine, Decided, NewCandidate};
+use steadyinvest_contract::{Judgment, Money};
+use steadyinvest_store::{
+    AgentRequest, CandidateAdded, CandidateLine, Decided, JudgmentAdded, JudgmentDecided,
+    JudgmentFilter, JudgmentLine, NewCandidate, NewJudgmentProposal,
+};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -25,6 +32,8 @@ pub const LINK_MAX: usize = 2_000;
 pub const OPEN_PROPOSALS_MAX: i64 = 50;
 /// The name of the function that proposes a candidate, in the log of the agents.
 pub(crate) const PROPOSE_CANDIDATE: &str = "propose_candidate";
+/// The name of the function that proposes a judgment value (story 5).
+pub(crate) const PROPOSE_JUDGMENT: &str = "propose_judgment";
 
 /// A candidate as an agent sends it, before its checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,11 +142,20 @@ pub struct ProposalsAnswer {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ProposalLine {
     id: String,
-    /// One of: `candidate` (a security to follow).
+    /// One of: `candidate` (a security to follow), `judgment` (a value for a judgment of a study).
     kind: &'static str,
+    /// The symbol of the candidate, or of the security of the study.
     symbol: String,
-    /// As the agent wrote it.
-    company_name: String,
+    /// As the agent wrote it, for a candidate. Null for a judgment.
+    company_name: Option<String>,
+    /// The identifier of the study, for a judgment. Null for a candidate.
+    study: Option<String>,
+    /// The name of the judgment, as in read_study. Null for a candidate.
+    judgment: Option<String>,
+    /// The proposed value, for a judgment. Null for a candidate.
+    value: Option<String>,
+    /// The currency of a per-share value. Null for a P/E, a growth and a candidate.
+    currency: Option<String>,
     /// Moment in universal time.
     proposed_at: String,
     /// One of: `open`, `accepted` (the security is on the watchlist of the club), `rejected`.
@@ -148,8 +166,8 @@ pub struct ProposalLine {
     decided_at: Option<String>,
 }
 
-fn state(line: &CandidateLine) -> &'static str {
-    match line.decision.as_ref().map(|d| d.kind.as_str()) {
+fn state_of(decision: Option<&steadyinvest_store::Decision>) -> &'static str {
+    match decision.map(|d| d.kind.as_str()) {
         None => "open",
         Some("accepted") => "accepted",
         Some(_) => "rejected",
@@ -162,9 +180,32 @@ impl From<&CandidateLine> for ProposalLine {
             id: line.id.to_string(),
             kind: "candidate",
             symbol: line.symbol.clone(),
-            company_name: line.company_name.clone(),
+            company_name: Some(line.company_name.clone()),
+            study: None,
+            judgment: None,
+            value: None,
+            currency: None,
             proposed_at: line.proposed_at.to_string(),
-            state: state(line),
+            state: state_of(line.decision.as_ref()),
+            decided_by: line.decision.as_ref().map(|d| d.by.clone()),
+            decided_at: line.decision.as_ref().map(|d| d.at.to_string()),
+        }
+    }
+}
+
+impl From<&JudgmentLine> for ProposalLine {
+    fn from(line: &JudgmentLine) -> Self {
+        Self {
+            id: line.id.to_string(),
+            kind: "judgment",
+            symbol: line.symbol.clone(),
+            company_name: None,
+            study: Some(line.study.to_string()),
+            judgment: Some(line.field.clone()),
+            value: Some(line.value.to_string()),
+            currency: line.currency.clone(),
+            proposed_at: line.proposed_at.to_string(),
+            state: state_of(line.decision.as_ref()),
             decided_by: line.decision.as_ref().map(|d| d.by.clone()),
             decided_at: line.decision.as_ref().map(|d| d.at.to_string()),
         }
@@ -175,6 +216,8 @@ impl From<&CandidateLine> for ProposalLine {
 #[derive(Debug, Clone)]
 pub struct ProposalsPage {
     pub lines: Vec<CandidateLine>,
+    /// The judgment proposals, open ones first, newest first (story 5).
+    pub judgments: Vec<JudgmentLine>,
     /// The member may accept and reject (E07-REQ-63): the page shows the buttons.
     pub may_decide: bool,
 }
@@ -245,10 +288,28 @@ impl Services {
         let Caller::Agent(agent) = caller else {
             return Err(Refusal::NotAllowed);
         };
-        let lines = self.store.candidates(Some(agent.key)).await?;
+        let candidates = self.store.candidates(Some(agent.key)).await?;
+        let judgments = self
+            .store
+            .judgment_proposals(JudgmentFilter {
+                key: Some(agent.key),
+                ..JudgmentFilter::default()
+            })
+            .await?;
+        // Open ones first, newest first, both kinds together.
+        let mut lines: Vec<(bool, jiff::Timestamp, Uuid, ProposalLine)> = candidates
+            .iter()
+            .map(|c| (c.decision.is_some(), c.proposed_at, c.id, c.into()))
+            .chain(
+                judgments
+                    .iter()
+                    .map(|j| (j.decision.is_some(), j.proposed_at, j.id, j.into())),
+            )
+            .collect();
+        lines.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
         Ok(ProposalsAnswer {
             how_to_read: HOW_TO_READ,
-            proposals: lines.iter().map(ProposalLine::from).collect(),
+            proposals: lines.into_iter().map(|l| l.3).collect(),
         })
     }
 
@@ -262,6 +323,10 @@ impl Services {
         Ok(ProposalsPage {
             may_decide: member.may(Permission::DecideProposals),
             lines: self.store.candidates(None).await?,
+            judgments: self
+                .store
+                .judgment_proposals(JudgmentFilter::default())
+                .await?,
         })
     }
 
@@ -287,10 +352,369 @@ impl Services {
                 symbol,
                 listed_before: listed,
             }),
-            Decided::UnknownProposal => Err(Refusal::UnknownProposal),
+            Decided::UnknownProposal => self.decide_judgment(member, proposal, accept).await,
             Decided::AlreadyDecided(first) => Err(Refusal::AlreadyDecided {
                 by: first.by,
                 accepted: first.kind == "accepted",
+            }),
+        }
+    }
+}
+
+/// A judgment value as an agent sends it, before its checks (story 5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgmentProposal {
+    pub study: Uuid,
+    /// The revision of the study that the agent read, as read_study gives it.
+    pub study_version: i64,
+    pub field: String,
+    pub value: String,
+    /// The currency of a per-share value; none for a P/E or a growth.
+    pub currency: Option<String>,
+    pub text: String,
+    pub links: Vec<String>,
+}
+
+/// What a judgment is measured in, as read_study names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unit {
+    /// A P/E.
+    Multiple,
+    /// Percent a year.
+    Percent,
+    /// Per share, in the currency of the statements.
+    StatementPerShare,
+    /// Per share, in the currency of the quotes.
+    QuotePerShare,
+}
+
+impl Unit {
+    fn of(field: &str) -> Unit {
+        match field {
+            "judged_avg_high_pe" | "judged_avg_low_pe" => Unit::Multiple,
+            "projected_sales_growth_pct" | "projected_eps_growth_pct" => Unit::Percent,
+            "recent_severe_low" => Unit::QuotePerShare,
+            _ => Unit::StatementPerShare,
+        }
+    }
+
+    fn code(self) -> &'static str {
+        match self {
+            Unit::Multiple => "multiple",
+            Unit::Percent => "percent_a_year",
+            Unit::StatementPerShare | Unit::QuotePerShare => "per_share",
+        }
+    }
+
+    /// The range of a proposed value: within what a member may type, never beyond. A P/E and a
+    /// recent severe low are above zero, a dividend is not below zero, a growth is above -100 % a
+    /// year; earnings per share may be a loss.
+    fn holds(field: &str, value: Decimal) -> bool {
+        match field {
+            "judged_avg_high_pe" | "judged_avg_low_pe" | "recent_severe_low" => {
+                value > Decimal::ZERO
+            }
+            "present_full_year_dividend" => value >= Decimal::ZERO,
+            "projected_sales_growth_pct" | "projected_eps_growth_pct" => {
+                value > Decimal::NEGATIVE_ONE * Decimal::ONE_HUNDRED
+            }
+            _ => true,
+        }
+    }
+}
+
+/// The value of a numeric judgment in the judgments of a revision.
+fn judged(judgment: &Judgment, field: &str) -> Option<Decimal> {
+    let value: &Option<Money> = match field {
+        "judged_avg_high_pe" => &judgment.judged_avg_high_pe,
+        "judged_avg_low_pe" => &judgment.judged_avg_low_pe,
+        "estimated_high_eps" => &judgment.estimated_high_eps,
+        "estimated_low_eps" => &judgment.estimated_low_eps,
+        "projected_sales_growth_pct" => &judgment.projected_sales_growth_pct,
+        "projected_eps_growth_pct" => &judgment.projected_eps_growth_pct,
+        "recent_severe_low" => &judgment.recent_severe_low,
+        "present_full_year_dividend" => &judgment.present_full_year_dividend,
+        _ => return None,
+    };
+    value.map(Money::as_decimal)
+}
+
+/// What can be checked without the study: the judgment, the value, the text and the links
+/// (E07-REQ-66, 67).
+fn checked_judgment(
+    p: &JudgmentProposal,
+) -> Result<(&'static str, Decimal, String, Vec<String>), Refusal> {
+    let field = DECIMAL_JUDGMENTS
+        .iter()
+        .copied()
+        .find(|f| *f == p.field)
+        .ok_or(Refusal::InvalidInput { name: "field" })?;
+    // The decimal that the study page sends, nothing else: no exponent, no comma (E07-REQ-67).
+    let value = number(&p.value).map_err(|_| Refusal::InvalidInput { name: "value" })?;
+    if !Unit::holds(field, value) {
+        return Err(Refusal::InvalidInput { name: "value" });
+    }
+    let text = checked_text(&p.text, TEXT_MAX, true, "text")?;
+    if p.links.len() > LINKS_MAX {
+        return Err(Refusal::InvalidInput { name: "links" });
+    }
+    let links = p
+        .links
+        .iter()
+        .map(|l| checked_link(l))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(Refusal::InvalidInput { name: "links" })?;
+    Ok((field, value, text, links))
+}
+
+/// The answer to a judgment proposal: it is open, and the member who edits the study decides.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProposedJudgmentAnswer {
+    /// How to read this answer. Always the same text.
+    how_to_read: [&'static str; 14],
+    /// The identifier of the proposal, as list_my_proposals gives it.
+    id: String,
+    /// The identifier of the study.
+    study: String,
+    /// The name of the judgment, as in read_study.
+    judgment: &'static str,
+    /// The value as stored.
+    value: String,
+    /// One of: `multiple` (a P/E), `percent_a_year`, `per_share` (an amount in `currency`).
+    unit: &'static str,
+    /// The currency of a per-share value. Null for a P/E and a growth.
+    currency: Option<String>,
+    /// The revision of the study that you read.
+    study_version: i32,
+    /// The value of the judgment in that revision. Null when no member had set it.
+    value_then: Option<String>,
+    /// One of: `open`. The member who holds the edit of the study accepts it as their own entry,
+    /// or a member rejects it; an agent cannot.
+    state: &'static str,
+    /// Moment in universal time.
+    proposed_at: String,
+}
+
+/// The unit of the study page: the currency that the study shows beside the judgment, none for a
+/// ratio or a growth.
+fn currency_of(stored: &crate::StoredStudy, unit: Unit) -> Option<String> {
+    match unit {
+        Unit::Multiple | Unit::Percent => None,
+        Unit::QuotePerShare => Some(stored.quote_currency.clone()),
+        Unit::StatementPerShare => Some(
+            stored
+                .statement_currency
+                .clone()
+                .unwrap_or_else(|| stored.quote_currency.clone()),
+        ),
+    }
+}
+
+impl Services {
+    /// E07-REQ-65 to 68, 12 — store an open judgment proposal of this key, with the line of its
+    /// request in the same transaction. The study is only read: no revision, no lock, no judgment,
+    /// no validation changes (INV-1).
+    pub(crate) async fn propose_judgment(
+        &self,
+        caller: &Caller,
+        proposal: &JudgmentProposal,
+    ) -> Result<ProposedJudgmentAnswer, Refusal> {
+        caller.allowed(Permission::Propose)?;
+        let Caller::Agent(agent) = caller else {
+            return Err(Refusal::NotAllowed);
+        };
+        let (field, value, text, links) = checked_judgment(proposal)?;
+        let (stored, _) = self.study_untouched(proposal.study).await?;
+        let unit = Unit::of(field);
+        let expected = currency_of(&stored, unit);
+        let given = proposal.currency.as_deref().map(str::trim);
+        if given != expected.as_deref() {
+            return Err(Refusal::InvalidInput { name: "currency" });
+        }
+        let latest = stored.revision.number;
+        let version = i32::try_from(proposal.study_version)
+            .ok()
+            .filter(|v| (1..=latest).contains(v))
+            .ok_or(Refusal::InvalidInput {
+                name: "study_version",
+            })?;
+        let then_json = if version == latest {
+            stored.revision.judgment.clone()
+        } else {
+            self.store
+                .revision_state(stored.id, version)
+                .await?
+                .ok_or_else(|| Refusal::Internal(format!("study {} lacks a revision", stored.id)))?
+                .judgment
+        };
+        let then: Judgment = serde_json::from_str(&then_json)
+            .map_err(|e| Refusal::Internal(format!("judgments of study {}: {e}", stored.id)))?;
+        let value_then = judged(&then, field);
+        let now = self.clock.now();
+        let new = NewJudgmentProposal {
+            key: agent.key,
+            study: stored.id,
+            field,
+            value,
+            currency: expected.clone(),
+            study_version: version,
+            value_then,
+            text,
+            links,
+        };
+        let request = AgentRequest {
+            key: Some(agent.key),
+            function: Some(PROPOSE_JUDGMENT.to_string()),
+            at: now,
+            status: 200,
+            refusal: None,
+        };
+        match self
+            .store
+            .add_judgment_proposal(&new, OPEN_PROPOSALS_MAX, &request, now)
+            .await?
+        {
+            JudgmentAdded::Done(id) => {
+                self.after_agent_line(Some(agent.key)).await;
+                Ok(ProposedJudgmentAnswer {
+                    how_to_read: HOW_TO_READ,
+                    id: id.to_string(),
+                    study: stored.id.to_string(),
+                    judgment: field,
+                    value: value.to_string(),
+                    unit: unit.code(),
+                    currency: expected,
+                    study_version: version,
+                    value_then: value_then.map(|v| v.to_string()),
+                    state: "open",
+                    proposed_at: now.to_string(),
+                })
+            }
+            JudgmentAdded::TooMany => Err(Refusal::TooManyOpenProposals {
+                max: OPEN_PROPOSALS_MAX,
+            }),
+            JudgmentAdded::AlreadyProposed => Err(Refusal::AlreadyProposed),
+        }
+    }
+
+    /// E07-REQ-70 — the open judgment proposals of a study, for its page. Members only: a key reads
+    /// its own with list_my_proposals.
+    pub async fn study_judgment_proposals(
+        &self,
+        caller: &Caller,
+        study: Uuid,
+    ) -> Result<Vec<JudgmentLine>, Refusal> {
+        caller.allowed(Permission::ReadStudies)?;
+        if matches!(caller, Caller::Agent(_)) {
+            return Err(Refusal::NotAllowed);
+        }
+        if !self.store.has_study(study).await? {
+            return Err(Refusal::UnknownStudy);
+        }
+        Ok(self
+            .store
+            .judgment_proposals(JudgmentFilter {
+                study: Some(study),
+                open_only: true,
+                ..JudgmentFilter::default()
+            })
+            .await?)
+    }
+
+    /// E07-REQ-71 to 74 — the lock holder accepts a judgment proposal: the value is saved as their
+    /// own entry, by every rule of a typed judgment, in a new revision of the current version that
+    /// names the proposal (INV-3, INV-4). Refused without the lock, on an earlier version, or
+    /// when the proposal is decided; nothing changes then. No key can accept (INV-13).
+    pub async fn accept_judgment_proposal(
+        &self,
+        caller: &Caller,
+        study: Uuid,
+        proposal: Uuid,
+        token: Uuid,
+        version: i32,
+    ) -> Result<crate::StudyView, Refusal> {
+        caller.allowed(Permission::EditStudies)?;
+        caller.allowed(Permission::DecideProposals)?;
+        let line = self
+            .store
+            .judgment_proposal(proposal)
+            .await?
+            .filter(|l| l.study == study)
+            .ok_or(Refusal::UnknownProposal)?;
+        if let Some(first) = line.decision {
+            return Err(Refusal::AlreadyDecided {
+                accepted: first.kind == "accepted",
+                by: first.by,
+            });
+        }
+        // The study may have changed its currency since the proposal, as a look-up at the provider
+        // can: an amount in the old one is refused, never entered as if it were in the new one.
+        let (stored, _) = self.study_untouched(study).await?;
+        let unit = Unit::of(&line.field);
+        if line.currency != currency_of(&stored, unit) {
+            return Err(Refusal::InvalidInput { name: "currency" });
+        }
+        let entry = crate::Entry::Judgment {
+            field: line.field.clone(),
+            value: Some(line.value.to_string()),
+        };
+        Box::pin(self.enter_unboxed(caller, study, token, version, &entry, Some(proposal))).await
+    }
+
+    /// The acceptance of a value that the study uses already: the decision alone, no revision.
+    pub(crate) async fn accept_in_use(&self, member: Uuid, proposal: Uuid) -> Result<(), Refusal> {
+        let now = self.clock.now();
+        match self
+            .store
+            .decide_judgment_alone(proposal, member, true, now)
+            .await?
+        {
+            JudgmentDecided::Done => Ok(()),
+            JudgmentDecided::UnknownProposal => Err(Refusal::UnknownProposal),
+            JudgmentDecided::AlreadyDecided(first) => Err(Refusal::AlreadyDecided {
+                accepted: first.kind == "accepted",
+                by: first.by,
+            }),
+        }
+    }
+
+    /// A decision on a judgment proposal from the Proposals page: a rejection, which needs no lock
+    /// as it changes no study (E07-REQ-75). Accepting happens in the study, under "Edit": here it
+    /// is refused as an entry without the lock (E07-REQ-71).
+    async fn decide_judgment(
+        &self,
+        member: Uuid,
+        proposal: Uuid,
+        accept: bool,
+    ) -> Result<DecisionDone, Refusal> {
+        let line = self
+            .store
+            .judgment_proposal(proposal)
+            .await?
+            .ok_or(Refusal::UnknownProposal)?;
+        if let Some(first) = line.decision {
+            return Err(Refusal::AlreadyDecided {
+                accepted: first.kind == "accepted",
+                by: first.by,
+            });
+        }
+        if accept {
+            return Err(Refusal::NoLock);
+        }
+        let now = self.clock.now();
+        match self
+            .store
+            .decide_judgment_alone(proposal, member, false, now)
+            .await?
+        {
+            JudgmentDecided::Done => Ok(DecisionDone {
+                symbol: line.symbol,
+                listed_before: false,
+            }),
+            JudgmentDecided::UnknownProposal => Err(Refusal::UnknownProposal),
+            JudgmentDecided::AlreadyDecided(first) => Err(Refusal::AlreadyDecided {
+                accepted: first.kind == "accepted",
+                by: first.by,
             }),
         }
     }

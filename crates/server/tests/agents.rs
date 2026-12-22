@@ -18,7 +18,8 @@ async fn a_key_says_who_it_is_until_it_is_revoked() {
         me.body,
         json!({ "key": "Claude laptop", "member": "Ben", "access_level": "studies",
             "functions": ["who_am_i", "list_studies", "read_study", "read_notes",
-                "read_method_rules", "propose_candidate", "list_my_proposals"] })
+                "read_method_rules", "propose_candidate", "propose_judgment",
+                "list_my_proposals"] })
     );
     assert_eq!(me.headers["cache-control"], "no-store");
     here.services
@@ -32,6 +33,11 @@ async fn a_key_says_who_it_is_until_it_is_revoked() {
         !me.body["functions"]
             .to_string()
             .contains("propose_candidate")
+    );
+    assert!(
+        !me.body["functions"]
+            .to_string()
+            .contains("propose_judgment")
     );
 
     let revoke = format!("/app/agent-keys/{}/revocation", here.key_id);

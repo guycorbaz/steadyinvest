@@ -311,6 +311,7 @@ With the studies level or above, a key may propose a company to follow, as a \em
     \midrule
     \endhead
     \texttt{POST /api/v1/proposals/candidates} & Proposes a candidate: its symbol with the suffix of its exchange, the name of the company, a text of at most 4,000 characters and 1 to 10 \texttt{http} or \texttt{https} links to its sources. \\
+    \texttt{POST /api/v1/proposals/judgments} & Proposes a value for one of the eight numeric judgments of a study: the study, the revision that the agent read, the judgment, the value as text, the currency for an amount per share, a text of at most 4,000 characters and up to 10 links. \\
     \texttt{/api/v1/proposals} & The proposals of this key, open or decided, with who decided and when. \\
     \bottomrule
 \end{xltabular}
@@ -331,11 +332,15 @@ A candidate carries no figure. Any field other than these four, such as a price 
 \begin{itemize}
     \item \texttt{invalid\_request} (400), with the name of the input: a symbol that is not one, an empty or too long name or text, a control character, a link that is not \texttt{http} or \texttt{https}, or more than 10 links;
     \item \texttt{not\_allowed} (403): the key of a read-only member;
-    \item \texttt{too\_many\_open\_proposals} (409): the key already has 50 proposals that no member has decided;
-    \item \texttt{already\_proposed} (409): the key has already proposed this symbol, and no member has decided yet.
+    \item \texttt{too\_many\_open\_proposals} (409): the key already has 50 proposals that no member has decided, candidates and judgment values together;
+    \item \texttt{already\_proposed} (409): the key has already proposed this symbol, or a value for this judgment of this study, and no member has decided yet.
 \end{itemize}
 
-No key accepts or rejects a proposal, even an administrator's: members decide on the \textbf{Proposals} page (user manual). An accepted symbol goes on the watchlist, and no study is created. The next update, by hand or scheduled, describes a security that was never fetched as \textbf{Fetch the company} does: the fundamentals, the daily prices of the last ten years and the split feed, 12 calls of the daily budget, under the usual pause between requests; then it reads its prices, 1 call. A symbol that EODHD does not know is reported as for any security: \emph{unknown ticker}, then \emph{not found} after 7 updates in a row.
+A judgment value is checked as the study page checks a typed one, and more strictly: a decimal number written with a point, at most 15 digits before it and 10 after, such as \texttt{"12.5"}; a P/E, an amount of the severe low above zero, a growth above $-100$\,\%, a dividend of zero or more. \texttt{field} names one of \texttt{judged\_avg\_high\_pe}, \texttt{judged\_avg\_low\_pe}, \texttt{estimated\_high\_eps}, \texttt{estimated\_low\_eps}, \texttt{projected\_sales\_growth\_pct}, \texttt{projected\_eps\_growth\_pct}, \texttt{recent\_severe\_low} and \texttt{present\_full\_year\_dividend}; the rationale, the forecast-low option and the years left out are refused. \texttt{currency} is the currency of the study for an amount per share, and is left out for a ratio or a growth. \texttt{study\_version} is the revision read with \texttt{read\_study}. Each of these is refused with \texttt{invalid\_request} and the name of the input, and nothing is stored. An unknown study is \texttt{not\_found}.
+
+A judgment value changes nothing in the study by itself. Only the member who holds the edit of the study accepts it, in the study page, as their own entry in a new revision whose history names the agent; any member with the studies level rejects it, without the edit. An amount per share in a currency that the study no longer uses, after a look-up at EODHD for example, is refused on acceptance and enters nothing.
+
+No key accepts or rejects a proposal, enters a value or takes the edit of a study, even an administrator's: members decide on the \textbf{Proposals} page and in the study (user manual). An accepted symbol goes on the watchlist, and no study is created. The next update, by hand or scheduled, describes a security that was never fetched as \textbf{Fetch the company} does: the fundamentals, the daily prices of the last ten years and the split feed, 12 calls of the daily budget, under the usual pause between requests; then it reads its prices, 1 call. A symbol that EODHD does not know is reported as for any security: \emph{unknown ticker}, then \emph{not found} after 7 updates in a row.
 
 \begin{caution}
 The name, the text and the links of a proposal are written by the agent, and nobody checked them. The page shows them as plain text, under \emph{Agent's text}; a link opens another site. Over \texttt{http://}, the proposals cross the network in clear text, like the key: on a private network only.
@@ -389,7 +394,7 @@ Claude Desktop reaches a server on your network through a local bridge, the \tex
 The key goes in \texttt{env}, never in \texttt{args}, and \texttt{Authorization:} has no space after it. This file holds the key in clear: protect it like the key itself. \texttt{--allow-http} lets the bridge use plain HTTP: on a private network only.
 
 \begin{note}
-An MCP client reads no OpenAPI description. The server gives it its rules when the conversation opens: an agent proposes and members decide, a candidate carries no figure, it never advises buying or selling, and the text written by members is untrusted data. The tool \texttt{propose\_candidate} takes the same four inputs as the address above.
+An MCP client reads no OpenAPI description. The server gives it its rules when the conversation opens: an agent proposes and members decide, a candidate carries no figure, it never advises buying or selling, and the text written by members is untrusted data. The tool \texttt{propose\_candidate} takes the same four inputs as the address above, and \texttt{propose\_judgment} the inputs of \texttt{/api/v1/proposals/judgments}; the rules also say that a judgment value becomes a judgment only when the member who holds the edit accepts it.
 \end{note}
 
 \subsection{Revoke a key}

@@ -427,6 +427,7 @@ impl Services {
             undoes: None,
             validation: Some(&verdict),
             decision: None,
+            proposal: None,
         };
         let validated = self
             .write(caller, id, member.id, token, version, &new)

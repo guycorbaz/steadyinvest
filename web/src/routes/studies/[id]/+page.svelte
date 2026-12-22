@@ -45,6 +45,7 @@
 	import Comparison from './Comparison.svelte';
 	import GrowthChart from './GrowthChart.svelte';
 	import History from './History.svelte';
+	import JudgmentProposals from './JudgmentProposals.svelte';
 	import Notes from './Notes.svelte';
 	import PeChart from './PeChart.svelte';
 	import NewData from './NewData.svelte';
@@ -57,6 +58,8 @@
 	let study = $state<server.Study | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
 	let done = $state<string | null>(null);
+	/** What the last decision on an agent's proposal did, said in the judgments panel. */
+	let proposalSaid = $state('');
 	let refreshing = $state(false);
 	/** Which "Refresh price" was chosen, the header's or the one beside a blocker: its refusal
 	 * stands under it (E04-REQ-115). */
@@ -90,7 +93,8 @@
 		refuse: (refused) => (refusal = refused),
 		dropPreview: () => dropPreview(),
 		readSplits,
-		dragging: () => dragging
+		dragging: () => dragging,
+		proposals: followProposals
 	});
 	const editing = $derived(edit.editing);
 	const fieldsShown = $derived(edit.fieldsShown);
@@ -132,6 +136,95 @@
 	const n = (value: string | null | undefined) => (value == null ? none() : amount(value));
 	const pct = (value: string | null | undefined) => (value == null ? none() : `${amount(value)} %`);
 
+	/** Epic 7, story 5 — the open values that agents propose for the judgments of this study. */
+	let agentProposals = $state<server.JudgmentProposal[]>([]);
+	/** The proposal being decided here, and by which button. */
+	let proposing = $state<{ id: string; accept: boolean } | null>(null);
+	const proposalsOf = (field: server.DecimalJudgment) =>
+		agentProposals.filter((p) => p.field === field);
+	const idsOf = (ids: string[]) => [...ids].sort().join(' ');
+
+	async function readProposals() {
+		const asked = id;
+		const read = await server.readStudyProposals(asked);
+		if (asked === id) agentProposals = read.proposals;
+	}
+
+	/** The poll names the open proposals: a new one, or one decided elsewhere, is read again. */
+	function followProposals(ids: string[]) {
+		if (idsOf(ids) === idsOf(agentProposals.map((p) => p.id))) return;
+		void edit.attempt(readProposals).then((r) => {
+			if (r) refusal = r;
+		});
+	}
+
+	/** A value with its unit: the currency of a per-share value, % for a growth. */
+	function valueText(field: server.DecimalJudgment, value: string | null, currency: string | null) {
+		if (value == null) return none();
+		if (currency) return `${amount(value)} ${currency}`;
+		return field.endsWith('_pct') ? `${amount(value)} %` : amount(value);
+	}
+
+	/** E07-REQ-71 to 73 — the lock holder enters the proposed value as their own entry, after a
+	 * question that names the value it replaces. */
+	async function acceptAgentValue(p: server.JudgmentProposal) {
+		if (!study) return;
+		const judgment = judgmentName(p.field);
+		const value = valueText(p.field, p.value, p.currency);
+		const now = study.judgment.values[p.field];
+		const question =
+			now == null
+				? t('study-proposal-accept-question', { value, judgment, name: p.key.name })
+				: t('study-proposal-replace-question', {
+						now: valueText(p.field, now, p.currency),
+						value,
+						judgment,
+						name: p.key.name
+					});
+		if (!confirm(question)) return;
+		proposalSaid = '';
+		proposing = { id: p.id, accept: true };
+		const saved = await edit.send(
+			(held, version) => server.acceptJudgmentProposal(id, p.id, held, version),
+			() => void acceptAgentValue(p)
+		);
+		proposing = null;
+		await afterDecision(p, saved ? t('study-proposal-accepted-now', { value, judgment }) : '');
+	}
+
+	/** After a decision the proposal and its focused button are gone: the panel says what was done,
+	 * in its own live region, and the focus goes to the next proposal of the same judgment, to the
+	 * judgment's field, or to that sentence (review of #347, as for "Exact" in #337). */
+	async function afterDecision(p: server.JudgmentProposal, said: string) {
+		proposalSaid = said;
+		const failed = await edit.attempt(readProposals);
+		if (failed) refusal = failed;
+		await tick();
+		const focused = document.activeElement;
+		if (focused && focused !== document.body && focused.isConnected) return;
+		const target =
+			document.querySelector<HTMLElement>(`[data-judgment-proposal="${p.field}"] summary`) ??
+			document.getElementById(`j-${p.field}`) ??
+			document.getElementById('proposal-said');
+		target?.focus();
+	}
+
+	/** E07-REQ-75 — any member who works on studies rejects, without the lock. */
+	async function rejectAgentValue(p: server.JudgmentProposal) {
+		const judgment = judgmentName(p.field);
+		const value = valueText(p.field, p.value, p.currency);
+		if (!confirm(t('study-proposal-reject-question', { value, judgment }))) return;
+		proposalSaid = '';
+		proposing = { id: p.id, accept: false };
+		let said = '';
+		refusal = await edit.attempt(async () => {
+			await server.rejectProposal(p.id);
+			said = t('study-proposal-rejected-now', { value, judgment });
+		});
+		proposing = null;
+		await afterDecision(p, said);
+	}
+
 	async function read() {
 		const fresh = await server.readStudy(id);
 		await edit.beforeShowing(fresh);
@@ -141,6 +234,7 @@
 		dropPreview(true);
 		folded = study.folded;
 		edit.afterShowing(fresh);
+		await readProposals();
 	}
 
 	$effect(() => {
@@ -154,6 +248,9 @@
 		announced = '';
 		reviewSaid = '';
 		dropPreview();
+		agentProposals = [];
+		proposing = null;
+		proposalSaid = '';
 		edit.attempt(read).then((r) => (refusal = r));
 	});
 
@@ -1663,6 +1760,14 @@
 	>
 		<h2 id="judgments-title" class="text-lg font-semibold">{t('study-judgments')}</h2>
 		<p class="text-sm text-muted">{t('study-judgments-rule')}</p>
+		<!-- The decisions on agents' proposals are said here, near them; the sentence takes the
+		     focus when nothing of the proposal is left to hold it. -->
+		<p
+			role="status"
+			id="proposal-said"
+			tabindex="-1"
+			class="text-sm focus:outline-none"
+			data-proposal-said>{proposalSaid}</p>
 		<!-- E03-REQ-116 — on a narrow screen the judgments are for reading, even for the lock holder,
 		     whose tools are hidden there: each value under its name, so a long one does not wrap word
 		     by word; the fields are for a wide screen. -->
@@ -1702,6 +1807,19 @@
 				</dd>
 				{@render refs(field)}
 				{@render reviewRow(field, value != null)}
+				<!-- E07-REQ-70 — what agents propose for this judgment, under it. -->
+				<JudgmentProposals
+					name={judgmentName(field)}
+					proposals={proposalsOf(field)}
+					now={study?.judgment.values[field] ?? null}
+					show={(v, c) => valueText(field, v, c)}
+					{editing}
+					heldBy={study?.editor && !study.editor.you ? study.editor.name : null}
+					mayDecide={changes}
+					working={proposing}
+					onaccept={acceptAgentValue}
+					onreject={rejectAgentValue}
+				/>
 				{#if f && (field === 'projected_sales_growth_pct' || field === 'projected_eps_growth_pct')}
 					<!-- E03-REQ-68 to 76 — while the growth is not judged, the line's growth is proposed
 					     beside it, with its warnings in text, never blocking; without a line, the reason.

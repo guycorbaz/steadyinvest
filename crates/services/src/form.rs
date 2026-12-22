@@ -899,6 +899,7 @@ pub fn history_json(items: &[crate::HistoryItem]) -> Value {
                 "undoes": r.undoes,
                 "author": r.author,
                 "at": r.at.to_string(),
+                "proposed_by": r.proposed_by,
             }),
             HistoryItem::Note {
                 id,

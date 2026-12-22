@@ -43,7 +43,8 @@ const JOB_WRITES: [&str; 13] = [
 
 /// What the job has no reason to read.
 const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_key_revocations, \
-                         agent_requests, candidate_proposals, proposal_decisions";
+                         agent_requests, candidate_proposals, proposal_decisions, \
+                         judgment_proposals, judgment_decisions";
 
 /// A role with the password that this start gave it.
 pub(crate) struct Role {

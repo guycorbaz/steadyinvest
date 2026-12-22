@@ -161,6 +161,7 @@ async fn a_key_follows_its_member_at_once() {
         "read_notes",
         "read_method_rules",
         "propose_candidate",
+        "propose_judgment",
         "list_my_proposals",
     ];
     assert_eq!(first.functions, all);
@@ -170,7 +171,7 @@ async fn a_key_follows_its_member_at_once() {
         assert_eq!(now.access_level, level);
         let mut expected = all.to_vec();
         if level == AccessLevel::ReadOnly {
-            expected.retain(|f| *f != "propose_candidate");
+            expected.retain(|f| !f.starts_with("propose_"));
         }
         assert_eq!(now.functions, expected);
     }
@@ -256,6 +257,18 @@ async fn the_key_of_an_administrator_administers_nothing_and_writes_nothing() {
                 .err(),
         ),
         ("proposals", services.proposals(&agent).await.err()),
+        // Story 5, INV-13 — no key accepts a judgment value nor reads those of a study's page.
+        (
+            "accept_judgment_proposal",
+            services
+                .accept_judgment_proposal(&agent, own, own, own, 1)
+                .await
+                .err(),
+        ),
+        (
+            "study_judgment_proposals",
+            services.study_judgment_proposals(&agent, own).await.err(),
+        ),
         ("take_lock", services.take_lock(&agent, own).await.err()),
         ("fold", services.fold(&agent, own, 1, true).await.err()),
         (

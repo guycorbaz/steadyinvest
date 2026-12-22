@@ -1081,7 +1081,10 @@ impl Services {
 
     /// The study as stored, for a reader that writes nothing (E07, INV-13): a lock past its idle
     /// time has ended, and the next reading by a member records it.
-    async fn study_untouched(&self, id: Uuid) -> Result<(StoredStudy, Option<String>), Refusal> {
+    pub(crate) async fn study_untouched(
+        &self,
+        id: Uuid,
+    ) -> Result<(StoredStudy, Option<String>), Refusal> {
         let now = self.clock.now();
         let mut stored = self.store.study(id).await?.ok_or(Refusal::UnknownStudy)?;
         stored.editor = stored

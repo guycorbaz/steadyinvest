@@ -56,8 +56,9 @@ pub use new_data::{NewData, StudyResults, WaitingFact, new_data};
 pub use notes::{HistoryItem, NOTE_MAX, NoteView};
 pub use pdf::StudyDocument;
 pub use proposals::{
-    COMPANY_NAME_MAX, Candidate, DecisionDone, LINK_MAX, LINKS_MAX, OPEN_PROPOSALS_MAX,
-    ProposalDecision, ProposalLine, ProposalsAnswer, ProposalsPage, ProposedAnswer, TEXT_MAX,
+    COMPANY_NAME_MAX, Candidate, DecisionDone, JudgmentProposal, LINK_MAX, LINKS_MAX,
+    OPEN_PROPOSALS_MAX, ProposalDecision, ProposalLine, ProposalsAnswer, ProposalsPage,
+    ProposedAnswer, ProposedJudgmentAnswer, TEXT_MAX,
 };
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
 pub use rescale::{PER_SHARE_JUDGMENTS, PER_SHARE_KINDS, rescale};
@@ -70,9 +71,9 @@ pub use steadyinvest_ingestion::adapters::eodhd::EODHD_ADDRESS;
 pub use steadyinvest_ingestion::{CUT_PAUSE, EODHD_PAUSE, PaceClock};
 pub use steadyinvest_mail::{Encryption, Fault, MailError};
 pub use steadyinvest_store::{
-    Access, AgentRequest, BackupError, BackupFile, BackupRun, Backups, CandidateLine, Fact,
-    FailedRate, FailedSecurity, Kind, Price, Profile, RunLine, SplitState, Store, StoreError,
-    StoredRate, StoredSplit, StoredStudy, StudyLine, WatchLine,
+    Access, AgentRequest, BackupError, BackupFile, BackupRun, Backups, CandidateLine, Decision,
+    Fact, FailedRate, FailedSecurity, JudgmentLine, Kind, Price, Profile, RunLine, SplitState,
+    Store, StoreError, StoredRate, StoredSplit, StoredStudy, StudyLine, WatchLine,
 };
 pub use studies::{
     AtPrice, CellView, Figures, Integrity, LatestPrice, ListedStudy, Opened, PRICE_STALE_DAYS,

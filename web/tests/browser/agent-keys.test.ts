@@ -188,6 +188,7 @@ test('E07-REQ-06, 07, 17, 18 — the agent is served, then refused, and each req
 			'read_notes',
 			'read_method_rules',
 			'propose_candidate',
+			'propose_judgment',
 			'list_my_proposals'
 		]
 	});
@@ -239,6 +240,8 @@ test('the page reads in both languages at 1280 px and on a phone', async () => {
 		await anna.locator('header select').selectOption(language);
 		await anna.goto('/agent-keys');
 		await expect(anna.getByRole('heading', { level: 1 })).toHaveText(title);
+		// The list arrives after the heading: wait for it, as all() does not.
+		await expect(anna.getByText(open).first()).toBeVisible();
 		for (const text of await anna.getByText(open).all()) await text.click();
 		await expect(anna.locator('[data-request]').first()).toBeVisible();
 		for (const width of [1280, 390]) {

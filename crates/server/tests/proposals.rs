@@ -230,3 +230,187 @@ async fn a_key_proposes_and_members_decide_over_http() {
     );
     here.db.remove().await;
 }
+
+/// E07-REQ-65, 69 to 73, 75, INV-13 — a judgment value over HTTP: a key proposes on `/api/v1`; the
+/// study page and the Proposals page show it; the poll of the lock names it; only the lock holder
+/// accepts it, as their own entry, and the history names the agent; a member rejects another
+/// without the lock; no key reaches any of it.
+#[tokio::test]
+async fn a_key_proposes_a_judgment_and_the_editor_accepts_it_over_http() {
+    let here = Here::new().await;
+    let (dora_caller, dora, _) = here.member("Dora", AccessLevel::Studies).await;
+    let (_, eve, _) = here.member("Eve", AccessLevel::Studies).await;
+    let key = here.bearer();
+    let origin = ("origin", HOME);
+    let request = steadyinvest_services::StudyRequest {
+        ticker: "JUDG.SW".to_string(),
+        empty: true,
+        currency: Some("CHF".to_string()),
+        company_name: None,
+    };
+    let study = here
+        .services
+        .create_study(&dora_caller, &request)
+        .await
+        .unwrap()
+        .id;
+    let body = |field: &str, value: &str| {
+        json!({ "study": study.to_string(), "study_version": 1, "field": field,
+            "value": value, "currency": null, "text": "<script>x</script>",
+            "links": ["https://example.org/"] })
+    };
+    let proposed = here
+        .send(
+            "POST",
+            "/api/v1/proposals/judgments",
+            &[("authorization", &key)],
+            &body("judged_avg_high_pe", "12"),
+        )
+        .await;
+    assert_eq!(proposed.status.as_u16(), 200, "{}", proposed.body);
+    let first = proposed.body["id"].as_str().unwrap().to_string();
+    let second = here
+        .send(
+            "POST",
+            "/api/v1/proposals/judgments",
+            &[("authorization", &key)],
+            &body("judged_avg_low_pe", "8"),
+        )
+        .await;
+    let second = second.body["id"].as_str().unwrap().to_string();
+    let refused = here
+        .send(
+            "POST",
+            "/api/v1/proposals/judgments",
+            &[("authorization", &key)],
+            &body("current_price", "12"),
+        )
+        .await;
+    assert_eq!(refused.refusal(), (400, "invalid_request"));
+    assert_eq!(refused.body["params"], json!({ "input": "field" }));
+
+    // E07-REQ-69, 70 — with its study, its judgment, the value in use and the proposed one.
+    let page = here
+        .ask("GET", "/app/proposals", &[("cookie", &dora)])
+        .await;
+    let line = page.body["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == first)
+        .unwrap()
+        .clone();
+    assert_eq!(line["kind"], "judgment");
+    assert_eq!(line["study"], study.to_string());
+    assert_eq!(line["symbol"], "JUDG.SW");
+    assert_eq!(line["field"], "judged_avg_high_pe");
+    assert_eq!(line["value"], "12");
+    assert_eq!(line["value_now"], Value::Null);
+    assert_eq!(line["text"], "<script>x</script>");
+    let path = format!("/app/studies/{study}/judgment-proposals");
+    let of_study = here.ask("GET", &path, &[("cookie", &dora)]).await;
+    assert_eq!(of_study.body["proposals"].as_array().unwrap().len(), 2);
+    let lock_path = format!("/app/studies/{study}/lock");
+    let lock = here.ask("GET", &lock_path, &[("cookie", &dora)]).await;
+    assert_eq!(lock.body["proposals"].as_array().unwrap().len(), 2);
+
+    // E07-REQ-71 — without the lock; INV-13 — no key, under any address.
+    let accept = format!("/app/studies/{study}/judgment-proposals/{first}/acceptance");
+    let no_lock = json!({ "token": Uuid::now_v7(), "version": 1 });
+    let got = here
+        .send("POST", &accept, &[("cookie", &dora), origin], &no_lock)
+        .await;
+    assert_eq!(got.refusal(), (409, "no_lock"));
+    let got = here
+        .send(
+            "POST",
+            &accept,
+            &[("authorization", &key), origin],
+            &no_lock,
+        )
+        .await;
+    assert_eq!(got.refusal(), (401, "not_signed_in"));
+    for path in [
+        format!("/api/v1/studies/{study}/judgment-proposals/{first}/acceptance"),
+        format!("/api/v1/proposals/{first}/acceptance"),
+        format!("/api/v1/studies/{study}/entries"),
+        format!("/api/v1/studies/{study}/lock"),
+    ] {
+        let got = here
+            .send("POST", &path, &[("authorization", &key)], &no_lock)
+            .await;
+        assert_eq!(got.refusal(), (404, "not_found"), "{path}");
+    }
+    let got = here
+        .send(
+            "POST",
+            &format!("/app/proposals/{first}/acceptance"),
+            &[("cookie", &dora), origin],
+            &json!({}),
+        )
+        .await;
+    assert_eq!(
+        got.refusal(),
+        (409, "no_lock"),
+        "accepted in the study only"
+    );
+
+    // E07-REQ-72, 73 — the lock holder accepts.
+    let taken = here
+        .send("POST", &lock_path, &[("cookie", &dora), origin], &json!({}))
+        .await;
+    assert_eq!(taken.status.as_u16(), 200, "{}", taken.body);
+    let held = json!({ "token": taken.body["token"], "version": taken.body["version"] });
+    let accepted = here
+        .send("POST", &accept, &[("cookie", &dora), origin], &held)
+        .await;
+    assert_eq!(accepted.status.as_u16(), 200, "{}", accepted.body);
+    assert_eq!(
+        accepted.body["judgment"]["values"]["judged_avg_high_pe"],
+        "12"
+    );
+    let history = here
+        .ask(
+            "GET",
+            &format!("/app/studies/{study}/history"),
+            &[("cookie", &eve)],
+        )
+        .await;
+    let latest = &history.body["items"][0];
+    assert_eq!(latest["author"], "Dora");
+    assert_eq!(latest["target"], "judgment:judged_avg_high_pe");
+    assert_eq!(latest["proposed_by"], "Claude laptop");
+
+    // E07-REQ-75 — Eve rejects the other while Dora holds the lock.
+    let rejected = here
+        .send(
+            "POST",
+            &format!("/app/proposals/{second}/rejection"),
+            &[("cookie", &eve), origin],
+            &json!({}),
+        )
+        .await;
+    assert_eq!(rejected.status.as_u16(), 200, "{}", rejected.body);
+    let of_study = here.ask("GET", &path, &[("cookie", &dora)]).await;
+    assert_eq!(of_study.body["proposals"], json!([]));
+    let mine = here
+        .ask("GET", "/api/v1/proposals", &[("authorization", &key)])
+        .await;
+    let states: Vec<&str> = mine.body["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, ["rejected", "accepted"]);
+    let (known, _) = here.log().await;
+    assert_eq!(
+        known
+            .iter()
+            .filter(|l| l.starts_with("propose_judgment"))
+            .count(),
+        3,
+        "{known:?}"
+    );
+    here.db.remove().await;
+}
