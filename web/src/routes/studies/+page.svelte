@@ -8,6 +8,7 @@
      unless « Show archived » is ticked, a choice kept for the browser session; each then says
      « Archived on » with its date in its state column. -->
 <script lang="ts">
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import Button from '#lib/Button.svelte';
@@ -104,6 +105,8 @@
 	}
 
 	onMount(async () => {
+		// Said once: back to this page through the history, the message does not come again.
+		if (deleted) replaceState('', {});
 		sort = readSort(sessionStorage.getItem(SORT_KEY));
 		showArchived = sessionStorage.getItem(ARCHIVED_KEY) === 'true';
 		refusal = await session.attempt(async () => {

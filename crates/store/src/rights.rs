@@ -138,6 +138,9 @@ pub(crate) async fn prepare(owner: &mut PgConnection, database: &str) -> Result<
         format!("REVOKE INSERT ON study_deletions FROM {app}"),
         // PostgreSQL lets every role run a function, and a restore without privileges gives that
         // right back: taken from all, then given to the application for the deletion alone.
+        // Every function of the schema loses it, not only ours: an extension installed later in
+        // `public` (pgcrypto, say) would have its functions refused to both roles until a grant
+        // for them is added here.
         "REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC".to_string(),
         format!("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {app}, {worker}"),
         format!("GRANT EXECUTE ON FUNCTION {DELETE_STUDY} TO {app}"),

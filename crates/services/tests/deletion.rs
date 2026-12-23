@@ -555,6 +555,9 @@ async fn a_held_security_keeps_its_study_and_a_sold_one_does_not() {
             .await,
         Err(Refusal::SecurityHeldDeletion)
     ));
+    // The database refuses it too, on its own.
+    let statement = delete_as(id, here.anna.member().id);
+    assert_eq!(refused_by_the_database(&here, &statement).await, "SD003");
     here.services
         .record_entry(&here.anna, Uuid::now_v7(), &trade("sell", "2027-03-03"))
         .await
@@ -565,5 +568,180 @@ async fn a_held_security_keeps_its_study_and_a_sold_one_does_not() {
         .await
         .unwrap();
     assert_eq!(here.db.digest("portfolio_entries").await, entries);
+    here.db.remove().await;
+}
+
+/// The SQLSTATE with which the database refused a statement of the application role.
+async fn refused_by_the_database(here: &Here, statement: &str) -> String {
+    let store = here.db.shared_store().await;
+    let error = store.run_as_application(statement).await.unwrap_err();
+    let code = error.as_database_error().and_then(|e| e.code());
+    code.map(|c| c.into_owned()).unwrap_or_default()
+}
+
+fn delete_as(id: Uuid, member: Uuid) -> String {
+    format!("SELECT delete_study('{id}', gen_random_uuid(), '{member}', 'Mistake', now())")
+}
+
+/// E03-REQ-206 to 208 — the function that deletes makes the server's checks again: the
+/// application role alone, under a studies member's id, deletes no validated study, none of
+/// another member, none under another member's edit hand. A refusal of the database reaches the
+/// member as the server's own.
+#[tokio::test]
+async fn the_database_keeps_a_study_that_the_rules_keep() {
+    let here = here().await;
+    let ben = here.member("Ben", AccessLevel::Studies).await;
+    let carl = here.member("Carl", AccessLevel::Administrator).await;
+    let validated_id = hand(&here, &ben, "VAL.SW").await;
+    let lock = validated(&here, &ben, validated_id).await;
+    let annas = hand(&here, &here.anna, "ANNA.SW").await;
+    let (ben_id, anna_id) = (ben.member().id, here.anna.member().id);
+
+    for statement in [delete_as(validated_id, ben_id), delete_as(annas, ben_id)] {
+        assert_eq!(refused_by_the_database(&here, &statement).await, "SD001");
+    }
+    // An administrator, under Ben's edit hand.
+    let statement = delete_as(validated_id, anna_id);
+    assert_eq!(refused_by_the_database(&here, &statement).await, "SD002");
+    here.services
+        .end_lock(&ben, validated_id, lock.token)
+        .await
+        .unwrap();
+    // A closed account deletes nothing, even its own draft.
+    let draft = hand(&here, &ben, "DRAFT.SW").await;
+    here.services
+        .close_member(&here.anna, ben_id)
+        .await
+        .unwrap();
+    let statement = delete_as(draft, ben_id);
+    assert_eq!(refused_by_the_database(&here, &statement).await, "SD001");
+
+    // Carl's page still says administrator; the database reads his level now.
+    here.services
+        .set_access_level(&here.anna, carl.member().id, AccessLevel::Studies)
+        .await
+        .unwrap();
+    assert!(matches!(
+        here.services
+            .delete_study(&carl, validated_id, "VAL.SW", "Mistake")
+            .await,
+        Err(Refusal::StudyDeletionNotAllowed)
+    ));
+    assert_eq!(count(&here, "SELECT count(*) FROM studies").await, 3);
+    assert_eq!(
+        count(&here, "SELECT count(*) FROM study_deletions").await,
+        0
+    );
+    here.db.remove().await;
+}
+
+/// Wait until this many sessions of the test database wait for a lock.
+async fn waiting(here: &Here, sessions: i64) {
+    let query = "SELECT count(*) FROM pg_stat_activity \
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    for _ in 0..3000 {
+        if count(here, query).await >= sessions {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{sessions} sessions never waited");
+}
+
+/// Run `write` while a deletion of the study is under way: the deletion holds the rows of the
+/// study and waits for its log, the write starts and waits for the deletion, then both go on.
+async fn during_a_deletion<F, T>(
+    here: &Here,
+    id: Uuid,
+    symbol: &str,
+    write: impl FnOnce() -> F,
+) -> T
+where
+    F: Future<Output = T>,
+{
+    let held = here.db.hold_table("study_deletions").await;
+    let deletion = here
+        .services
+        .delete_study(&here.anna, id, symbol, "Mistake");
+    let then_write = async {
+        waiting(here, 1).await;
+        let (written, ()) = tokio::join!(write(), async {
+            waiting(here, 2).await;
+            held.release().await;
+        });
+        written
+    };
+    let (deleted, written) = tokio::join!(deletion, then_write);
+    assert_eq!(deleted.unwrap(), symbol);
+    written
+}
+
+/// E03-REQ-205 — a note, a withdrawal or a proposal that comes while the study is being deleted
+/// finds it unknown, as one that comes after: never a failure of the server.
+#[tokio::test]
+async fn a_write_that_races_a_deletion_finds_the_study_unknown() {
+    let here = here().await;
+    let ben = here.member("Ben", AccessLevel::Studies).await;
+
+    let id = hand(&here, &here.anna, "NOTE.SW").await;
+    let written = during_a_deletion(&here, id, "NOTE.SW", || {
+        here.services.add_note(&ben, id, "Late.", false, None)
+    })
+    .await;
+    assert!(
+        matches!(written, Err(Refusal::UnknownStudy)),
+        "{:?}",
+        written.err()
+    );
+
+    let id = hand(&here, &here.anna, "WITH.SW").await;
+    let notes = here
+        .services
+        .add_note(&ben, id, "Debt rises.", true, None)
+        .await
+        .unwrap();
+    let concern = notes[0].note.id;
+    let written = during_a_deletion(&here, id, "WITH.SW", || {
+        here.services.withdraw_concern(&ben, id, concern)
+    })
+    .await;
+    assert!(
+        matches!(written, Err(Refusal::UnknownStudy)),
+        "{:?}",
+        written.err()
+    );
+
+    let claude = agent(&here, &here.anna).await;
+    let id = hand(&here, &here.anna, "PROP.SW").await;
+    let version = here
+        .services
+        .study(&here.anna, id)
+        .await
+        .unwrap()
+        .stored
+        .revision
+        .number;
+    let Value::Object(body) = json!({
+        "study": id.to_string(),
+        "study_version": version,
+        "field": "judged_avg_high_pe",
+        "value": "12",
+        "text": "The P/E stayed between 10 and 14.",
+        "links": ["https://example.org/report"],
+    }) else {
+        unreachable!()
+    };
+    let call = AgentFunction::ProposeJudgment.call(&body).unwrap();
+    let written = during_a_deletion(&here, id, "PROP.SW", || {
+        here.services.agent_call(&claude, call)
+    })
+    .await;
+    // An agent is told "not found" of a study that is unknown, as of any other.
+    assert!(
+        matches!(written, Err(Refusal::NotFound)),
+        "{:?}",
+        written.err()
+    );
+    assert_eq!(count(&here, "SELECT count(*) FROM studies").await, 0);
     here.db.remove().await;
 }

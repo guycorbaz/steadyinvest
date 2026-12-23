@@ -116,6 +116,13 @@ impl StoreError {
             if matches!(e.code().as_deref(), Some("28P01" | "28000")))
     }
 
+    /// A record names a row that is gone (23503): a write without the lock of the study that
+    /// lost the race with its deletion (E03-REQ-205).
+    pub fn names_a_deleted_row(&self) -> bool {
+        matches!(self, Self::Database(sqlx::Error::Database(e))
+            if e.code().as_deref() == Some("23503"))
+    }
+
     /// The database does not answer yet. It may still be starting.
     pub fn is_unreachable(&self) -> bool {
         match self {

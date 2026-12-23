@@ -95,3 +95,4 @@ the refusal.
 - Decision: 2026-12-23, builder: no log of the administration existed; the log is a new table of deletions, read on a new « Journal » page of the Administration menu, by administrators. Other events may join it later.
 - Decision: 2026-12-23, builder: the caller's own edit hand does not block the deletion (the owner named « another member »); the page hides the button while the reader edits anyway.
 - Assumption: the symbol typed is compared without spaces around it and without regard to case.
+- Decision: 2026-12-23, lead after the second review of PR #379: the function makes the three checks of the server again (who may, from the members table and the study; another member's edit hand; a held security), each with its own SQLSTATE that the server maps to its refusal, so that the application role alone cannot delete a study that the rules keep. A note, a withdrawal or a proposal that races a deletion answers « unknown study ».

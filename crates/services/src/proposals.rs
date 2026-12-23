@@ -599,6 +599,7 @@ impl Services {
             }),
             JudgmentAdded::AlreadyProposed => Err(Refusal::AlreadyProposed),
             JudgmentAdded::Archived => Err(Refusal::StudyArchived),
+            JudgmentAdded::UnknownStudy => Err(Refusal::UnknownStudy),
         }
     }
 
