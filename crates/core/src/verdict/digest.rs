@@ -95,6 +95,7 @@ pub(super) fn inputs_digest(
         year_ago_quarter_sales,
         year_ago_quarter_eps,
         ttm_start,
+        ttm_sales_start,
         recorded_start,
     } = observations;
     lines.push(format!(
@@ -171,6 +172,11 @@ pub(super) fn inputs_digest(
         "observations.ttm_start={}",
         ttm_start_text(ttm_start)
     ));
+    // From `ssg-1.8.0` (E01-REQ-30 to 32): the trailing twelve months of sales as a start.
+    lines.push(format!(
+        "observations.ttm_sales_start={}",
+        ttm_start_text(ttm_sales_start)
+    ));
     lines.push(format!(
         "observations.recorded_start={}",
         recorded_start
@@ -205,6 +211,8 @@ fn ttm_start_text(ttm: &TtmForStart) -> String {
             format!("other_currency:{ttm}:{statements}")
         }
         TtmForStart::OlderThanLatestYear { period_end } => format!("older:{period_end}"),
+        TtmForStart::NotSameEnd => "not_same_end".to_string(),
+        TtmForStart::NotCollected => "not_collected".to_string(),
     }
 }
 

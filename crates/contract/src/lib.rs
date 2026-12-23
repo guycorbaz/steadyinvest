@@ -49,7 +49,7 @@ pub use money::Money;
 pub use provenance::{Provenance, Timestamp};
 pub use study::{
     AiPlaced, ForecastLowOption, Judgment, Note, ProjectionStart, RecordedStart, StartFallback,
-    Study, YearData,
+    Study, TrailingSales, YearData,
 };
 pub use text::is_blank;
 pub use versioning::SCHEMA_VERSION;

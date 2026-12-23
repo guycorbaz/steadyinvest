@@ -88,7 +88,7 @@ test('the judgment lines are dragged, moved with the keys and typed, and the cha
 		/^Départ de la projection du bénéfice : Exercice 2024 : 3(,0+)? \(pas de douze derniers mois\)$/
 	);
 	await expect(start.locator('[data-start="sales"]')).toContainText(
-		'(pas de douze derniers mois pour les ventes)'
+		'(pas de douze derniers mois)'
 	);
 	// Read without the lock: the lines are drawn, none can be moved.
 	await expect(page.getByRole('slider')).toHaveCount(0);

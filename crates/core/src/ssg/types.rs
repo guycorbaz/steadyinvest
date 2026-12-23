@@ -110,10 +110,16 @@ pub enum TtmForStart {
     OtherCurrency { ttm: String, statements: String },
     /// Its period ends before the end of the latest fiscal year.
     OlderThanLatestYear { period_end: String },
+    /// For sales (from `ssg-1.8.0`): no trailing twelve months of sales end with the trailing EPS
+    /// in use, so both projections never start from twelve months that silently differ.
+    NotSameEnd,
+    /// For sales (from `ssg-1.8.0`): the trailing EPS in use has no trailing sales of its period,
+    /// not collected yet (a study fetched before `ssg-1.8.0`, until its next fetch).
+    NotCollected,
 }
 
 /// Why a projection starts from the latest fiscal year when the trailing twelve months were
-/// chosen (E01-REQ-24, 28): said in words, never a silent fill.
+/// chosen (E01-REQ-24, 32): said in words, never a silent fill.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartFallback {
     NoTtm,
@@ -125,8 +131,10 @@ pub enum StartFallback {
     TtmOlderThanLatestYear {
         period_end: String,
     },
-    /// steadyinvest stores no trailing twelve months of sales (E01-REQ-28).
-    NoTtmSales,
+    /// No trailing twelve months of sales end with the trailing EPS in use (E01-REQ-32, sales).
+    TtmSalesNotSameEnd,
+    /// The trailing twelve months of sales of the trailing EPS in use are not collected yet.
+    TtmSalesNotCollected,
 }
 
 /// The start of a projection (E01-REQ-26): its value, its basis and its period.
@@ -219,6 +227,9 @@ pub struct MarketObservations {
     /// The trailing twelve months as the start of the projections (E01-REQ-22, 24). Unlike
     /// [`Self::ttm_eps`], whose currency is the price's, it is checked against the statements'.
     pub ttm_start: TtmForStart,
+    /// The trailing twelve months of sales as the start of the sales projection (E01-REQ-30 to 32,
+    /// from `ssg-1.8.0`): the fact of the same twelve months as [`Self::ttm_start`], checked alike.
+    pub ttm_sales_start: TtmForStart,
     /// Not a market fact: the EPS start a validation recorded (E01-REQ-27). When present the engine
     /// starts the EPS projection from it, so that a new trailing twelve months never moves a
     /// validated forecast range.
@@ -236,6 +247,7 @@ impl MarketObservations {
             year_ago_quarter_sales: None,
             year_ago_quarter_eps: None,
             ttm_start: TtmForStart::Absent,
+            ttm_sales_start: TtmForStart::Absent,
             recorded_start: None,
         }
     }
@@ -441,8 +453,8 @@ pub struct GrowthOutputs {
     pub estimated_low_eps: Option<Decimal>,
     /// The start of the EPS projection (E01-REQ-22 to 26), or why there is none.
     pub eps_start: Result<StartPoint, NoStart>,
-    /// The start of the sales projection (E01-REQ-28): the latest fiscal year's sales stand for the
-    /// trailing twelve months, which steadyinvest does not store for sales.
+    /// The start of the sales projection (E01-REQ-28, 30 to 32): the same option as the EPS start,
+    /// the trailing twelve months of sales by default.
     pub sales_start: Result<StartPoint, NoStart>,
 }
 

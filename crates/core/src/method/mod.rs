@@ -128,6 +128,12 @@ pub const AVERAGE_YIELD: &str = "avg_payout_over_judged_high_pe";
 /// year when they cannot serve. Until `ssg-1.6.0`: the trend line's value in its latest kept year.
 pub const PROJECTION_START_DEFAULT: &str = "trailing_twelve_months";
 
+/// What the trailing twelve months mean for the sales projection (§1, E01-REQ-30, from
+/// `ssg-1.8.0`): the sales of the periods of the trailing EPS, written with it at the fetch and used
+/// only with it (the NAIC tools apply the starting point to both). Until `ssg-1.7.0`: the latest
+/// fiscal year's sales stood in.
+pub const SALES_TTM_START: &str = "sales_of_the_trailing_eps_periods";
+
 /// Verdict appreciation target (%): present price → forecast high should imply roughly doubling over
 /// the forecast horizon (≈ 15%/yr over 5 years). Spec §1 verdict.
 pub fn verdict_double_appreciation_pct() -> Decimal {
@@ -300,6 +306,7 @@ pub fn method_fingerprint() -> String {
     p.push(format!(
         "projection_start_default={PROJECTION_START_DEFAULT}"
     ));
+    p.push(format!("sales_ttm_start={SALES_TTM_START}"));
     p.push(format!(
         "verdict_double_appreciation_pct={}",
         d(verdict_double_appreciation_pct())
@@ -348,7 +355,7 @@ mod tests {
     /// assertion prints the new value).
     #[test]
     fn method_fingerprint_is_pinned_to_version() {
-        const EXPECTED: &str = "4e97fb1f83a7974a5080f059a66bff4885280ae76cd584401624789f6236835c";
+        const EXPECTED: &str = "dec4d123b5bb2977bb774152851c64287020d356c50aeb61580dcdc7289da8bf";
         assert_eq!(
             method_fingerprint(),
             EXPECTED,

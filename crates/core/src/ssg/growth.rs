@@ -134,6 +134,41 @@ fn line_start(line: Option<&TrendLine>) -> Result<StartPoint, NoStart> {
     })
 }
 
+/// The trailing twelve months as a start, or the latest fiscal year's figure with the reason they
+/// could not serve (E01-REQ-22, 24, 30, 32): the rule of both projections.
+fn ttm_or_fiscal(
+    financials: &CanonicalFinancials,
+    judgment: &JudgmentInputs,
+    ttm: &TtmForStart,
+    field: impl Fn(&CanonicalYear) -> Option<Decimal>,
+) -> Result<StartPoint, NoStart> {
+    let latest = latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
+    let fallback = match ttm {
+        TtmForStart::Usable { value, period_end } if *value > Decimal::ZERO => {
+            return Ok(StartPoint {
+                basis: ProjectionStart::TrailingTwelveMonths,
+                value: *value,
+                year: latest.year,
+                period_end: period_end.clone(),
+                fallback: None,
+                left_out: Vec::new(),
+            });
+        }
+        TtmForStart::Usable { .. } => StartFallback::TtmNotPositive,
+        TtmForStart::Absent => StartFallback::NoTtm,
+        TtmForStart::OtherCurrency { ttm, statements } => StartFallback::TtmOtherCurrency {
+            ttm: ttm.clone(),
+            statements: statements.clone(),
+        },
+        TtmForStart::OlderThanLatestYear { period_end } => StartFallback::TtmOlderThanLatestYear {
+            period_end: period_end.clone(),
+        },
+        TtmForStart::NotSameEnd => StartFallback::TtmSalesNotSameEnd,
+        TtmForStart::NotCollected => StartFallback::TtmSalesNotCollected,
+    };
+    fiscal_start(financials, judgment, field, Some(fallback))
+}
+
 /// The start of the EPS projection (§1, E01-REQ-22 to 24): the option a member chose — the
 /// trailing twelve months by default —, the latest fiscal year when the trailing twelve months
 /// cannot serve, with the reason; a start a validation recorded wins (E01-REQ-27).
@@ -146,56 +181,34 @@ pub(super) fn eps_start(
     if let Some(recorded) = &observations.recorded_start {
         return Ok(recorded.clone());
     }
-    let latest = latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
+    latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
     match judgment.projection_start {
         ProjectionStart::TrendLine => line_start(line),
         ProjectionStart::LatestFiscalYear => fiscal_start(financials, judgment, |y| y.eps, None),
         ProjectionStart::TrailingTwelveMonths => {
-            let fallback = match &observations.ttm_start {
-                TtmForStart::Usable { value, period_end } if *value > Decimal::ZERO => {
-                    return Ok(StartPoint {
-                        basis: ProjectionStart::TrailingTwelveMonths,
-                        value: *value,
-                        year: latest.year,
-                        period_end: period_end.clone(),
-                        fallback: None,
-                        left_out: Vec::new(),
-                    });
-                }
-                TtmForStart::Usable { .. } => StartFallback::TtmNotPositive,
-                TtmForStart::Absent => StartFallback::NoTtm,
-                TtmForStart::OtherCurrency { ttm, statements } => StartFallback::TtmOtherCurrency {
-                    ttm: ttm.clone(),
-                    statements: statements.clone(),
-                },
-                TtmForStart::OlderThanLatestYear { period_end } => {
-                    StartFallback::TtmOlderThanLatestYear {
-                        period_end: period_end.clone(),
-                    }
-                }
-            };
-            fiscal_start(financials, judgment, |y| y.eps, Some(fallback))
+            ttm_or_fiscal(financials, judgment, &observations.ttm_start, |y| y.eps)
         }
     }
 }
 
-/// The start of the sales projection (E01-REQ-28): the same option; for the trailing twelve
-/// months, which steadyinvest does not store for sales, the latest fiscal year's sales, said so.
+/// The start of the sales projection (E01-REQ-28, 30 to 32): the same option, from the same basis
+/// as the EPS start — the trailing twelve months of sales by default (from `ssg-1.8.0`), the latest
+/// fiscal year's sales when they cannot serve, with the reason.
 pub(super) fn sales_start(
     financials: &CanonicalFinancials,
     judgment: &JudgmentInputs,
+    observations: &MarketObservations,
     line: Option<&TrendLine>,
 ) -> Result<StartPoint, NoStart> {
     latest_usable(financials).ok_or(NoStart::NoUsableYear)?;
     match judgment.projection_start {
         ProjectionStart::TrendLine => line_start(line),
         ProjectionStart::LatestFiscalYear => fiscal_start(financials, judgment, |y| y.sales, None),
-        ProjectionStart::TrailingTwelveMonths => fiscal_start(
-            financials,
-            judgment,
-            |y| y.sales,
-            Some(StartFallback::NoTtmSales),
-        ),
+        ProjectionStart::TrailingTwelveMonths => {
+            ttm_or_fiscal(financials, judgment, &observations.ttm_sales_start, |y| {
+                y.sales
+            })
+        }
     }
 }
 
@@ -217,7 +230,7 @@ pub(super) fn compute(
     let line = eps_line.as_ref().ok();
     let latest = latest_usable(financials);
     let eps_start = eps_start(financials, judgment, observations, line);
-    let sales_start = sales_start(financials, judgment, sales_line.as_ref().ok());
+    let sales_start = sales_start(financials, judgment, observations, sales_line.as_ref().ok());
 
     // A member's value wins; else the start grows at the judged rate; else at the line's, and the
     // result is only a proposal. Without a line nothing is projected, even at a judged growth and

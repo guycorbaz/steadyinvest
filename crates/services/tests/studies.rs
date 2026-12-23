@@ -553,6 +553,13 @@ async fn every_golden_case_loaded_as_a_study_gives_the_engine_figures() {
             assert_eq!(start.period_end.as_deref(), Some("2026-12-31"));
             start.period_end = None;
         }
+        // E01-REQ-32 — the stored trailing EPS comes without trailing sales, not collected, which
+        // the server says; the fixture has no trailing sales at all.
+        if let Ok(start) = server.growth.sales_start.as_mut()
+            && start.fallback == Some(steadyinvest_core::ssg::StartFallback::TtmSalesNotCollected)
+        {
+            start.fallback = Some(steadyinvest_core::ssg::StartFallback::NoTtm);
+        }
         assert_eq!(server, engine, "{}", golden.meta.id);
         // And the engine still gives the golden figures.
         let report = steadyinvest_core::golden::check(&golden);

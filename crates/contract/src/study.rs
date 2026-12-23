@@ -72,15 +72,37 @@ impl ProjectionStart {
 }
 
 /// Why a projection starts from the latest fiscal year although the trailing twelve months were
-/// chosen (E01-REQ-24, 28). Mirrors `core::ssg::StartFallback`.
+/// chosen (E01-REQ-24, 32). Mirrors `core::ssg::StartFallback`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 pub enum StartFallback {
     NoTtm,
     TtmNotPositive,
-    TtmOtherCurrency { ttm: String, statements: String },
-    TtmOlderThanLatestYear { period_end: String },
-    NoTtmSales,
+    TtmOtherCurrency {
+        ttm: String,
+        statements: String,
+    },
+    TtmOlderThanLatestYear {
+        period_end: String,
+    },
+    /// Sales (from `ssg-1.8.0`): no trailing twelve months of sales end with the trailing EPS in use.
+    TtmSalesNotSameEnd,
+    /// Sales (from `ssg-1.8.0`): the trailing sales of the trailing EPS in use are not collected yet.
+    TtmSalesNotCollected,
+}
+
+/// The trailing twelve months of sales, a fact written at the fetch with the trailing EPS, from the
+/// same periods (E01-REQ-30, 31, from `ssg-1.8.0`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrailingSales {
+    pub value: Money,
+    /// The currency of the statements, as the trailing EPS's.
+    pub currency: String,
+    /// First day of the twelve months (`YYYY-MM-DD`).
+    pub period_start: String,
+    /// Last day of the twelve months (`YYYY-MM-DD`): the start of the sales projection uses it only
+    /// when it is the end of the trailing EPS in use.
+    pub period_end: String,
 }
 
 /// The start of the EPS projection a validation recorded (E01-REQ-27): a figure of the validation,
@@ -250,6 +272,10 @@ pub struct Study {
     /// fiscal year do not start the projection (E01-REQ-24). Additive, skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fiscal_year_end_month: Option<u8>,
+    /// Not stored: the latest trailing twelve months of sales fact (E01-REQ-30 to 32); `None` when
+    /// none was written. Skipped when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trailing_sales: Option<TrailingSales>,
     /// Not stored: the start a validation recorded, set only to read that validation at today's
     /// price (E01-REQ-27). Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,6 +310,7 @@ impl Study {
             listing_subunit: None,
             statement_currency: None,
             fiscal_year_end_month: None,
+            trailing_sales: None,
             recorded_start: None,
             created_at,
             schema_version: SCHEMA_VERSION,

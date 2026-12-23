@@ -591,7 +591,10 @@ pub(crate) fn start_text(
             &[("ttm", ttm), ("statements", statements)],
         ),
         StartFallback::TtmOlderThanLatestYear { .. } => say.t("study-start-fallback-ttm-older"),
-        StartFallback::NoTtmSales => say.t("study-start-fallback-no-ttm-sales"),
+        StartFallback::TtmSalesNotSameEnd => say.t("study-start-fallback-ttm-sales-not-same-end"),
+        StartFallback::TtmSalesNotCollected => {
+            say.t("study-start-fallback-ttm-sales-not-collected")
+        }
     };
     match start {
         Ok(s) => {
@@ -1459,10 +1462,8 @@ mod tests {
             .iter()
             .find(|t| t.contains("Start of the sales projection"))
             .unwrap_or_else(|| panic!("{en:?}"));
-        assert!(
-            sales.contains("no trailing twelve months of sales"),
-            "{sales}"
-        );
+        // No interim period: no trailing twelve months of sales either (E01-REQ-32).
+        assert!(sales.contains("(no trailing twelve months)"), "{sales}");
         assert!(
             en.iter()
                 .any(|t| t.contains("Starting point of the projections")),
@@ -1474,6 +1475,75 @@ mod tests {
                 .any(|t| t.contains("Départ de la projection du bénéfice")
                     && t.contains("Exercice 2025")),
             "{fr:?}"
+        );
+    }
+
+    /// E01-REQ-30, 33 (ssg-1.8.0) — the sales projection starts from the trailing sales of the
+    /// trailing EPS's twelve months, in millions, with their period; other months say why not.
+    #[test]
+    fn section_1_starts_the_sales_from_their_trailing_twelve_months() {
+        use steadyinvest_contract::{TrailingEpsFact, TrailingSales};
+        let sales_line = |sales_end: Option<&str>, language: &str| {
+            let mut study = demo_study();
+            study.trailing_sales = sales_end.map(|end| TrailingSales {
+                value: money_of("1740000000"),
+                currency: "CHF".to_string(),
+                period_start: "2025-10-01".to_string(),
+                period_end: end.to_string(),
+            });
+            let mut facts = demo_facts();
+            facts.trailing_eps = Some(TrailingEpsFact {
+                value: money_of("6"),
+                currency: "CHF".to_string(),
+                provider: "eodhd".to_string(),
+                period_start: "2025-10-01".to_string(),
+                period_end: "2026-09-30".to_string(),
+                at: steadyinvest_contract::Timestamp("2026-10-20T08:00:00Z".to_string()),
+            });
+            let bytes = render_study_pdf(
+                &input(
+                    &study,
+                    &facts,
+                    NumberStyle::Comma,
+                    &validated(),
+                    &[],
+                    &BTreeMap::new(),
+                ),
+                &Catalogue::new(language),
+            );
+            let key = if language == "en" {
+                "Start of the sales projection"
+            } else {
+                "Départ de la projection des ventes"
+            };
+            text_of(&bytes)
+                .into_iter()
+                .find(|t| t.contains(key))
+                .unwrap_or_else(|| panic!("no {key}"))
+        };
+        let en = sales_line(Some("2026-09-30"), "en");
+        assert!(
+            en.contains("Trailing twelve months to 30.09.2026: 1,740"),
+            "{en}"
+        );
+        let fr = sales_line(Some("2026-09-30"), "fr");
+        assert!(fr.contains("30.09.2026"), "{fr}");
+        let other = sales_line(Some("2026-06-30"), "en");
+        assert!(
+            other
+                .contains("(no trailing twelve months of sales ending with those of the earnings)"),
+            "{other}"
+        );
+        // A trailing EPS with no trailing sales at all: not collected yet, not of other months.
+        let none = sales_line(None, "en");
+        assert!(
+            none.contains("(trailing twelve months of sales not collected yet)"),
+            "{none}"
+        );
+        let aucune = sales_line(None, "fr");
+        assert!(
+            aucune.contains("(ventes des douze derniers mois pas encore collectées)"),
+            "{aucune}"
         );
     }
 

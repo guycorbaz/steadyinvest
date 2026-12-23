@@ -663,9 +663,9 @@ export type AtPrice = {
 };
 /** The starting point of the projections (E01-REQ-23). */
 export type ProjectionStart = 'trailing_twelve_months' | 'latest_fiscal_year' | 'trend_line';
-/** Why the latest fiscal year stands in for the trailing twelve months (E01-REQ-24, 28). */
+/** Why the latest fiscal year stands in for the trailing twelve months (E01-REQ-24, 32). */
 export type StartFallback =
-	| { reason: 'no_ttm' | 'ttm_not_positive' | 'no_ttm_sales' }
+	| { reason: 'no_ttm' | 'ttm_not_positive' | 'ttm_sales_not_same_end' | 'ttm_sales_not_collected' }
 	| { reason: 'ttm_other_currency'; ttm: string; statements: string }
 	| { reason: 'ttm_older_than_latest_year'; period_end: string };
 /** The start of a projection, as the server says it (E01-REQ-26), or why there is none. */

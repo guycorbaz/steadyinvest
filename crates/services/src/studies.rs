@@ -631,6 +631,9 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
     // and not before the latest fiscal year ends.
     study.statement_currency = stored.statement_currency.clone();
     study.fiscal_year_end_month = fiscal_year_end_month(stored);
+    // E01-REQ-30, 31 — the sales projection starts from the same basis as the earnings: the latest
+    // trailing sales fact, used only if it ends with the trailing EPS in use.
+    study.trailing_sales = trailing_sales(&stored.facts);
     study.years = years
         .iter()
         .map(|y| YearData {
@@ -718,6 +721,19 @@ pub(crate) fn year_end_month(
     u8::try_from(month).ok()
 }
 
+/// PURE (E01-REQ-30, 31): the latest trailing sales fact, written at the fetch with the trailing
+/// EPS from the same periods; `None` when none was written or its period cannot be read.
+pub(crate) fn trailing_sales(facts: &[Fact]) -> Option<steadyinvest_contract::TrailingSales> {
+    let fact = latest(facts, "trailing_sales")?;
+    let (start, end) = fact.period.split_once('/')?;
+    Some(steadyinvest_contract::TrailingSales {
+        value: Money::from(fact.value),
+        currency: fact.currency.clone(),
+        period_start: start.to_string(),
+        period_end: end.to_string(),
+    })
+}
+
 /// The latest price and trailing earnings, described (AD-2: beside the judgments, never in them).
 /// A stale price is marked aged on this read: the verdict's price gate is then open.
 pub(crate) fn market_facts(
@@ -768,6 +784,10 @@ pub struct Figures {
 
 /// The figures of the engine for a study (E03-REQ-28): the facts the study uses, its judgments,
 /// the latest price and trailing earnings. `None` when the facts cannot be brought into one frame.
+///
+/// PURE, and under the current method (E01-REQ-34): no start a validation recorded enters it, so
+/// its `record` is the verdict the study would be validated with today — what the migration of the
+/// validations made under an earlier method version needs (owner decision Q-C, 2026-12-23).
 pub fn figures(
     stored: &StoredStudy,
     judgment: &Judgment,

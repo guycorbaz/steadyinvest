@@ -924,6 +924,7 @@ mod tests {
         let d = |s: &str| Decimal::from_str_exact(s).unwrap();
         let trailing = TrailingEps {
             value: d("0.47"),
+            sales: d("5000000000"),
             currency: "GBP".to_string(),
             period_start: jiff::civil::date(2025, 7, 1),
             period_end: jiff::civil::date(2026, 6, 30),

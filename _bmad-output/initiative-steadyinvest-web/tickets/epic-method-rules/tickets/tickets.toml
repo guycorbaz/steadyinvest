@@ -1,4 +1,4 @@
-# Stories of epic-method-rules, in build order. The owner approved the split on 2026-12-17; stories 5 and 6 follow the owner decision of 2026-12-22.
+# Stories of epic-method-rules, in build order. The owner approved the split on 2026-12-17; stories 5 and 6 follow the owner decision of 2026-12-22, story 7 the owner decision Q-B of 2026-12-23.
 
 [[entry]]
 id = 1
@@ -82,4 +82,18 @@ after = [5]
 hitl = true
 risk = "high"
 references = ["handbook — docs/NAIC/SSGHandbook.pdf, p. 44, 49-50", "help page — BetterInvesting, three Projection Starting Points", "architecture — _bmad-output/initiative-steadyinvest-web/arch-spine-steadyinvest-web/arch-spine-steadyinvest-web.md (AD-2, AD-5, AD-10)", "source — owner decision 2026-12-22"]
+refine = false
+
+[[entry]]
+id = 7
+type = "story"
+title = "The sales projection starts from the trailing twelve months"
+description = "The sales projection starts from the same basis as the EPS projection: the trailing twelve months of sales of the same periods as the trailing EPS, written with it at the fetch, the latest fiscal year only when they do not serve, with the reason. No verdict figure changes. A new method version carries the change."
+verify = "Quarters of 420, 430, 440 and 450 give a sales start of 1 740 and 2 802.2874 five years ahead at 10 %; LVMH's half-years give 79 641; each unusable case starts from the latest fiscal year with its reason; the agents' answer has no `no_ttm_sales` left."
+covers = ["E01-REQ-30", "E01-REQ-31", "E01-REQ-32", "E01-REQ-33", "E01-REQ-34", "E01-REQ-35"]
+invariants = ["INV-1", "INV-2", "INV-4", "INV-5"]
+after = [6]
+hitl = true
+risk = "medium"
+references = ["help page — BetterInvesting, three Projection Starting Points", "story 6 — tickets/story-the-earnings-projection-starts-from-the-trailing-twelve-months.md", "source — owner decision 2026-12-23 (Q-B)"]
 refine = false

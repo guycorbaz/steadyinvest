@@ -186,6 +186,7 @@ fn study() -> impl Strategy<Value = Study> {
                     listing_subunit: None,
                     statement_currency: None,
                     fiscal_year_end_month: None,
+                    trailing_sales: None,
                     recorded_start: None,
                     created_at: Timestamp(ts),
                     schema_version: sv,

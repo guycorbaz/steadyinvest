@@ -16,6 +16,7 @@ use steadyinvest_core::ssg::{
     CalcFinding, CriterionFact, EstimateSource, ForecastLowOption, JudgmentInputs,
     MarketObservations, NoStart, NoTrendLine, PricePosition, ProjectionStart, QualityFlagKey,
     SsgOutputs, StartFallback, StartPoint, TtmForStart, UpsideDownside, Zone, compute,
+    projected_from,
 };
 
 fn d(s: &str) -> Decimal {
@@ -306,26 +307,118 @@ fn the_proposal_grows_the_start_at_the_line_s_rate() {
     );
 }
 
-/// E01-REQ-28 — sales follow the start; for the trailing twelve months the latest fiscal year's
-/// sales, said so.
+/// The g02-like series of story 7: sales 1 000 × 1.1^n from 2020, 1 610.51 in 2025, on their line.
+fn sales_series() -> CanonicalFinancials {
+    canonical(vec![
+        //              sales      eps       high      low       div       ptp        bvps
+        full_year(2020, "1000", "0.90", "18.00", "9.00", "0.27", "120", "4.50"),
+        full_year(
+            2021, "1100", "1.00", "20.00", "10.00", "0.30", "120", "5.00",
+        ),
+        full_year(
+            2022, "1210", "1.10", "22.00", "11.00", "0.33", "121", "5.50",
+        ),
+        full_year(
+            2023, "1331", "1.21", "24.20", "12.10", "0.363", "121", "6.05",
+        ),
+        full_year(
+            2024, "1464.1", "1.331", "26.62", "13.31", "0.3993", "119.79", "6.655",
+        ),
+        full_year(
+            2025, "1610.51", "1.4641", "29.282", "14.641", "0.43923", "117.128", "7.3205",
+        ),
+    ])
+}
+
+/// E01-REQ-30 (ssg-1.8.0) — the sales projection starts from the trailing twelve months of sales:
+/// 420 + 430 + 440 + 450 = 1 740 to 30.09.2026, five years ahead at 10 % 1 740 × 1.1^5 =
+/// 2 802.2874 (1 610.51 × 1.1^5 = 2 593.7424601 from the latest fiscal year or the line).
 #[test]
-fn sales_start_from_the_latest_fiscal_year_for_the_trailing_twelve_months() {
-    let out = compute(
-        &tutorial_financials(),
-        &tutorial_judgment(),
-        &tutorial_observations(),
-    );
+fn sales_start_from_their_trailing_twelve_months() {
+    let financials = sales_series();
+    let mut observations = tutorial_observations();
+    observations.ttm_sales_start = TtmForStart::Usable {
+        value: d("1740"),
+        period_end: Some("2026-09-30".to_string()),
+    };
+    let out = compute(&financials, &tutorial_judgment(), &observations);
     let start = out.growth.sales_start.as_ref().unwrap();
-    assert_eq!(start.basis, ProjectionStart::LatestFiscalYear);
-    assert_eq!(start.value, d("1464.1"));
-    assert_eq!(start.fallback, Some(StartFallback::NoTtmSales));
-    let mut judgment = tutorial_judgment();
-    judgment.projection_start = ProjectionStart::TrendLine;
-    let out = compute(&tutorial_financials(), &judgment, &tutorial_observations());
+    assert_eq!(start.basis, ProjectionStart::TrailingTwelveMonths);
+    assert_eq!((start.value, start.year), (d("1740"), 2025));
+    assert_eq!(start.period_end.as_deref(), Some("2026-09-30"));
+    assert_eq!(start.fallback, None);
+    let horizon = 2025 + 5;
     assert_eq!(
-        out.growth.sales_start.as_ref().unwrap().basis,
-        ProjectionStart::TrendLine
+        projected_from(start, d("10"), horizon),
+        Some(d("2802.2874"))
     );
+    // The line's growth is 10 % (the sales are on it): the proposal gives the same.
+    near(out.growth.sales_cagr_pct, "10");
+    let line_growth = out.growth.sales_cagr_pct.unwrap();
+    near(projected_from(start, line_growth, horizon), "2802.2874");
+    // The EPS start does not move: it has its own trailing twelve months.
+    assert_eq!(out.growth.eps_start.as_ref().unwrap().value, d("1.60"));
+    // E01-REQ-23 — the latest fiscal year and the trend line: 1 610.51 both times.
+    let mut judgment = tutorial_judgment();
+    for option in [
+        ProjectionStart::LatestFiscalYear,
+        ProjectionStart::TrendLine,
+    ] {
+        judgment.projection_start = option;
+        let out = compute(&financials, &judgment, &observations);
+        let start = out.growth.sales_start.as_ref().unwrap();
+        assert_eq!(start.basis, option);
+        near(Some(start.value), "1610.51");
+        near(projected_from(start, d("10"), horizon), "2593.7424601");
+    }
+}
+
+/// E01-REQ-32 — trailing twelve months of sales that cannot serve: the latest fiscal year's
+/// sales, and why.
+#[test]
+fn the_latest_fiscal_year_stands_in_for_unusable_sales_twelve_months() {
+    let cases = [
+        (TtmForStart::Absent, StartFallback::NoTtm),
+        (TtmForStart::NotSameEnd, StartFallback::TtmSalesNotSameEnd),
+        (
+            TtmForStart::NotCollected,
+            StartFallback::TtmSalesNotCollected,
+        ),
+        (
+            TtmForStart::Usable {
+                value: d("-5"),
+                period_end: None,
+            },
+            StartFallback::TtmNotPositive,
+        ),
+        (
+            TtmForStart::OtherCurrency {
+                ttm: "USD".to_string(),
+                statements: "CHF".to_string(),
+            },
+            StartFallback::TtmOtherCurrency {
+                ttm: "USD".to_string(),
+                statements: "CHF".to_string(),
+            },
+        ),
+        (
+            TtmForStart::OlderThanLatestYear {
+                period_end: "2025-09-30".to_string(),
+            },
+            StartFallback::TtmOlderThanLatestYear {
+                period_end: "2025-09-30".to_string(),
+            },
+        ),
+    ];
+    for (ttm, fallback) in cases {
+        let mut observations = tutorial_observations();
+        observations.ttm_sales_start = ttm;
+        let out = compute(&sales_series(), &tutorial_judgment(), &observations);
+        let start = out.growth.sales_start.as_ref().unwrap();
+        assert_eq!(start.basis, ProjectionStart::LatestFiscalYear);
+        assert_eq!(start.value, d("1610.51"));
+        assert_eq!(start.fallback, Some(fallback));
+    }
 }
 
 /// E01-REQ-27 — a start a validation recorded wins over a new trailing twelve months.

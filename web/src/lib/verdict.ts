@@ -396,8 +396,10 @@ export function startText(start: StartShown | null | undefined): string {
 				});
 			case 'ttm_older_than_latest_year':
 				return t('study-start-fallback-ttm-older');
-			default:
-				return t('study-start-fallback-no-ttm-sales');
+			case 'ttm_sales_not_same_end':
+				return t('study-start-fallback-ttm-sales-not-same-end');
+			case 'ttm_sales_not_collected':
+				return t('study-start-fallback-ttm-sales-not-collected');
 		}
 	};
 	const withWhy = (main: string, f: StartFallback | null | undefined) => {
