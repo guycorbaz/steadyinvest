@@ -96,6 +96,11 @@ async fn the_application_cannot_change_or_delete_history() {
          (SELECT id FROM members LIMIT 1), now(), 'x' FROM securities",
         "UPDATE study_deletions SET reason = 'other'",
         "DELETE FROM study_deletions",
+        // E01-REQ-36, 41 — a migration and its confirmation are history.
+        "UPDATE validation_migrations SET range_moved = false",
+        "DELETE FROM validation_migrations",
+        "UPDATE validation_migration_confirmations SET confirmed_at = now()",
+        "DELETE FROM validation_migration_confirmations",
         "TRUNCATE studies CASCADE",
         "DELETE FROM studies",
         "ALTER FUNCTION delete_study(uuid, uuid, uuid, text, timestamptz) SECURITY INVOKER",
@@ -245,6 +250,12 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "SELECT FROM study_archive_events",
         // E03-REQ-211, 215 — neither the log of the deletions nor the function that deletes.
         "SELECT FROM study_deletions",
+        // E01-REQ-44 — the job neither reads nor writes the migrations of the validations.
+        "SELECT FROM validation_migrations",
+        "SELECT FROM validation_migration_confirmations",
+        "INSERT INTO validation_migrations SELECT * FROM validation_migrations",
+        "INSERT INTO validation_migration_confirmations \
+         SELECT * FROM validation_migration_confirmations",
         "SELECT delete_study(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'x', now())",
         "INSERT INTO bank_accounts SELECT * FROM bank_accounts",
         "INSERT INTO securities VALUES (gen_random_uuid(), 'X.SW', now())",

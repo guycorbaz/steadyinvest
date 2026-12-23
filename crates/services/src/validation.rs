@@ -58,6 +58,40 @@ pub struct ValidationView {
     pub verdict: FrozenVerdict,
     /// A judgment or an accepted fact changed since (E03-REQ-102).
     pub changed: bool,
+    /// Its reading under a later method, whose verdict is `verdict` (E01-REQ-36 to 41).
+    pub rereading: Option<RereadingView>,
+}
+
+/// A validation read again under a later method (E01-REQ-36 to 41): the verdict kept at the
+/// validation, on the shares of now, beside the one in force.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RereadingView {
+    /// What a confirmation names (E01-REQ-41).
+    pub id: Uuid,
+    pub method_version: String,
+    pub at: jiff::Timestamp,
+    /// The verdict kept at the validation, through the splits confirmed since.
+    pub kept: FrozenVerdict,
+    /// The forecast range moved (E01-REQ-40).
+    pub range_moved: bool,
+    /// The member who confirmed the moved range, and when (E01-REQ-41).
+    pub confirmed: Option<(String, jiff::Timestamp)>,
+}
+
+impl RereadingView {
+    /// The range moved and no member confirmed it yet: the study is to review (E01-REQ-40).
+    pub fn to_review(&self) -> bool {
+        self.range_moved && self.confirmed.is_none()
+    }
+}
+
+impl ValidationView {
+    /// Read again under a later method, its range moved and not confirmed yet (E01-REQ-40).
+    pub fn to_review(&self) -> bool {
+        self.rereading
+            .as_ref()
+            .is_some_and(RereadingView::to_review)
+    }
 }
 
 impl ValidationView {
@@ -99,9 +133,24 @@ impl ValidationView {
         let validated: Judgment = serde_json::from_str(&validation.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of a validation: {e}")))?;
         let validated = judgment_through(&validated, &since).ok_or_else(too_large)?;
-        let verdict: FrozenVerdict = serde_json::from_str(&validation.verdict)
-            .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
-        let verdict = verdict_through(&verdict, &since).ok_or_else(too_large)?;
+        let read = |json: &str| -> Result<FrozenVerdict, Refusal> {
+            let verdict: FrozenVerdict = serde_json::from_str(json)
+                .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
+            verdict_through(&verdict, &since).ok_or_else(too_large)
+        };
+        // E01-REQ-39 — the verdict in force: that of its reading under a later method, if any.
+        let verdict = read(validation.verdict_in_force())?;
+        let rereading = match &validation.rereading {
+            Some(r) => Some(RereadingView {
+                id: r.id,
+                method_version: r.method_version.clone(),
+                at: r.at,
+                kept: read(&validation.verdict)?,
+                range_moved: r.range_moved,
+                confirmed: r.confirmed.clone(),
+            }),
+            None => None,
+        };
         let now: BTreeSet<Uuid> = facts.collect();
         let then: BTreeSet<Uuid> = facts_through(validation.facts.iter().copied(), &since)
             .into_iter()
@@ -114,6 +163,7 @@ impl ValidationView {
             at: validation.at,
             verdict,
             changed,
+            rereading,
         })
     }
 }

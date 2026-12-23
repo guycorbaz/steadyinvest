@@ -131,12 +131,29 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let eodhd = settings.eodhd_address.as_deref().unwrap_or(EODHD_ADDRESS);
     let services = Services::new(store, Arc::new(SystemClock), settings.private_folder, eodhd)?
         .with_backups(backups.clone());
+    let backed_up = before_update.is_some();
     if let Some(file) = before_update {
         tracing::info!(file = file.name, "backup written before the update");
         services.record_backup_before_update(&file).await?;
     }
     if let Err(e) = backups.remove_partial().await {
         tracing::error!(error = %e, "the backup folder cannot be used");
+    }
+    // E01-REQ-42 — once, after the migrations and the backup before an update (one is written
+    // first if none was), before any run or request: the validations made under an earlier method
+    // are read again under the current one. A request to stop ends it; what is read stays, and
+    // the next start reads the rest.
+    tokio::select! {
+        read = services.reread_validations_at_start(backed_up) => {
+            if let Err(e) = read {
+                tracing::error!(error = %e, "the validations are not read again under the current method");
+            }
+        }
+        () = &mut stop_request => {
+            // A backup written before the reading is recorded as stopped.
+            services.end_backups(BACKUP_WAIT).await;
+            return Ok(());
+        }
     }
     tokio::spawn(nightly_backups(services.clone()));
     tokio::spawn(scheduled_updates(services.clone()));

@@ -24,6 +24,7 @@ pub mod plausibility;
 mod portfolio;
 mod proposals;
 mod provider;
+mod rereading;
 mod rescale;
 mod review;
 mod schedule;
@@ -78,6 +79,7 @@ pub use proposals::{
     ProposedAnswer, ProposedJudgmentAnswer, TEXT_MAX,
 };
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
+pub use rereading::{Rereadings, other_changes, range_moved};
 pub use rescale::{PER_SHARE_JUDGMENTS, PER_SHARE_KINDS, rescale};
 pub use review::{Review, used_judgments};
 pub use schedule::{SUGGESTED_TIME, ScheduleView};
@@ -103,7 +105,7 @@ pub use updates::{
     RUN_PAUSE_MAX, RUN_PAUSE_MIN, RUNS_SHOWN, RateLine, RunKind, RunTask, STATEMENTS_EVERY_DAYS,
     UpdateFailure, UpdateState,
 };
-pub use validation::{Blocker, StudyState, ValidationView, blockers};
+pub use validation::{Blocker, RereadingView, StudyState, ValidationView, blockers};
 
 use secrets::{ProviderKey, SmtpSecret};
 use std::collections::HashMap;
@@ -466,7 +468,8 @@ pub enum Refusal {
     /// "Confirm" while a line of new data still waits (E04-REQ-76).
     #[error("new data still wait")]
     NewDataWaiting,
-    /// "Confirm" on a judgment that awaits no confirmation, or that is empty (E04-REQ-76).
+    /// "Confirm" on a judgment that awaits no confirmation, or that is empty (E04-REQ-76); or on
+    /// a validation read again whose range awaits none (E01-REQ-41).
     #[error("nothing to confirm")]
     NothingToConfirm,
     /// A ✓ cell is protected: its figure is typed or cleared only once the ✓ is cleared (E03-REQ-40).

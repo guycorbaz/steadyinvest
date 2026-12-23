@@ -13,5 +13,7 @@ pub mod study;
 pub mod words;
 
 pub use pdf::NumberStyle;
-pub use study::{Concern, Setter, StudyPdf, StudyState, Typed, day, render_study_pdf};
+pub use study::{
+    Concern, RangeMove, Reread, Setter, StudyPdf, StudyState, Typed, day, render_study_pdf,
+};
 pub use words::{Arg, Words};

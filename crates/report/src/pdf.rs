@@ -2592,6 +2592,7 @@ pub(crate) mod tests {
         let input = crate::study::StudyPdf {
             waiting_split: false,
             under_review: false,
+            reread: None,
             study,
             facts,
             numbers,
@@ -3991,6 +3992,7 @@ pub(crate) mod tests {
         let input = crate::study::StudyPdf {
             waiting_split: false,
             under_review: false,
+            reread: None,
             study: &study,
             facts: &facts,
             numbers: NumberStyle::Comma,

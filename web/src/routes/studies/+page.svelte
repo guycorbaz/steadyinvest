@@ -148,6 +148,18 @@
 			{t('study-new-data-mark')}
 		</span>
 	{/if}
+	<!-- E01-REQ-40 — read again under the current method, its range moved: to review. -->
+	{#if line.to_review}
+		<span
+			class={[
+				'rounded border border-ink px-1.5 text-xs font-semibold',
+				below ? 'mt-1 block w-fit' : 'ml-2'
+			]}
+			data-reread-to-review
+		>
+			{t('study-reread-mark')}
+		</span>
+	{/if}
 {/snippet}
 
 <!-- Below the forecast low price, the row says in a frame that the forecast is to be reviewed: such

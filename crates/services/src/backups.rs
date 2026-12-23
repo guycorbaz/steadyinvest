@@ -105,6 +105,12 @@ impl Services {
         match tokio::time::timeout(wait, self.one_backup.acquire()).await {
             Ok(Ok(one)) => {
                 one.forget();
+                // A backup whose task was dropped (a stop during the start) is recorded stopped.
+                let dropped = self.current_run().take();
+                if let Some(run) = dropped {
+                    tracing::warn!(kind = run.kind, "a backup is stopped with the server");
+                    self.record_run(&run).await;
+                }
                 true
             }
             _ => {
@@ -160,6 +166,31 @@ impl Services {
             result: Ok(file.name.clone()),
         };
         Ok(self.store.add_backup_run(&run).await?)
+    }
+
+    /// E01-REQ-42 — at the start, once the migrations are done: read the validations made under an
+    /// earlier method again under the current one. When some wait and this start wrote no backup
+    /// before an update (`backed_up`), one of that kind is written and recorded first; without it,
+    /// nothing is read again, and the next start tries again.
+    pub async fn reread_validations_at_start(
+        &self,
+        backed_up: bool,
+    ) -> Result<crate::Rereadings, Refusal> {
+        if !backed_up && self.validations_wait_rereading().await? {
+            let _one = self
+                .one_backup
+                .acquire()
+                .await
+                .map_err(|e| Refusal::Internal(e.to_string()))?;
+            let file = self
+                .run_backup(Kind::BeforeUpdate, self.run_moment())
+                .await?;
+            tracing::info!(
+                file = file.name,
+                "backup written before reading validations again"
+            );
+        }
+        self.reread_validations().await
     }
 
     /// Write the nightly backup if it is due: also in the morning, after a night without the server.

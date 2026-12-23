@@ -144,7 +144,8 @@ pub(crate) fn validated_at_price(
     // E01-REQ-27 — the start the validation recorded, on the shares of now: a new trailing twelve
     // months never moves a validated range. Without one (before ssg-1.7.0) the trend line, the
     // rule it was validated under (Q-C).
-    let verdict: FrozenVerdict = serde_json::from_str(&validation.verdict)
+    // E01-REQ-39 — the verdict in force: that of its reading under the current method, if any.
+    let verdict: FrozenVerdict = serde_json::from_str(validation.verdict_in_force())
         .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
     let start = match verdict.projection_start {
         Some(start) => Some(
@@ -1252,13 +1253,33 @@ impl Services {
         now: jiff::Timestamp,
     ) -> Result<(Option<Fact>, Option<Fact>), Refusal> {
         let splits = self.store.splits_in_use(&stored.symbol, now).await?;
-        let price = price_on_new_shares(latest(&stored.facts, "price"), &splits)?;
+        let decided = self.store.decided_splits(&stored.symbol, now).await?;
+        Self::market_on(stored, &splits, &decided)
+    }
+
+    /// [`Self::present_market`] as it was at `then`, with the splits known then (E01-REQ-37): a
+    /// validation read again is on its own shares, and a split decided since rescales it once,
+    /// as it does the kept verdict (review of #381).
+    pub(crate) async fn market_known_at(
+        &self,
+        stored: &StoredStudy,
+        then: jiff::Timestamp,
+    ) -> Result<(Option<Fact>, Option<Fact>), Refusal> {
+        let (splits, decided) = self.store.splits_known_at(&stored.symbol, then).await?;
+        Self::market_on(stored, &splits, &decided)
+    }
+
+    /// The price and the trailing EPS of a study on the shares after `splits`.
+    fn market_on(
+        stored: &StoredStudy,
+        splits: &[steadyinvest_store::FeedSplit],
+        decided: &[(steadyinvest_store::FeedSplit, Option<jiff::Timestamp>)],
+    ) -> Result<(Option<Fact>, Option<Fact>), Refusal> {
+        let price = price_on_new_shares(latest(&stored.facts, "price"), splits)?;
         let mut trailing_eps = latest(&stored.facts, "trailing_eps");
         if let Some(t) = trailing_eps.take() {
-            let decided = self.store.decided_splits(&stored.symbol, now).await?;
-            let read =
-                crate::rescale::trailing_on_new_shares(t.value, t.first_seen_at, &decided)
-                    .ok_or_else(|| Refusal::Internal("a trailing EPS does not fit".to_string()))?;
+            let read = crate::rescale::trailing_on_new_shares(t.value, t.first_seen_at, decided)
+                .ok_or_else(|| Refusal::Internal("a trailing EPS does not fit".to_string()))?;
             trailing_eps = read.map(|value| Fact { value, ..t });
         }
         Ok((price, trailing_eps))

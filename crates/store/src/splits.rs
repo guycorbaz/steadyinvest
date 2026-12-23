@@ -513,6 +513,17 @@ async fn feeds(
     security: Option<Uuid>,
     now: Timestamp,
 ) -> Result<Vec<Feed>, sqlx::Error> {
+    feeds_known(db, security, now, false).await
+}
+
+/// [`feeds`], with `known`: only what was known at `now`, the entries first seen, the listings
+/// seen and the decisions taken by then (E01-REQ-37, a validation read again on its own shares).
+async fn feeds_known(
+    db: &mut PgConnection,
+    security: Option<Uuid>,
+    now: Timestamp,
+    known: bool,
+) -> Result<Vec<Feed>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT e.id, e.security_id, e.split_date, e.new_shares, e.old_shares, e.revision, \
          e.history, e.first_seen_at, s.symbol, t.id AS study, g.listed, g.seen_at, \
@@ -520,13 +531,17 @@ async fn feeds(
          FROM splits e JOIN securities s ON s.id = e.security_id \
          LEFT JOIN studies t ON t.security_id = s.id \
          LEFT JOIN LATERAL (SELECT listed, seen_at FROM split_listings x \
-           WHERE x.split_id = e.id ORDER BY seen_at DESC, id DESC LIMIT 1) g ON true \
+           WHERE x.split_id = e.id AND (NOT $2 OR x.seen_at <= $3) \
+           ORDER BY seen_at DESC, id DESC LIMIT 1) g ON true \
          LEFT JOIN LATERAL (SELECT kind, listed, member_id, decided_at FROM split_decisions x \
-           WHERE x.split_id = e.id ORDER BY decided_at DESC, id DESC LIMIT 1) d ON true \
-         WHERE $1::uuid IS NULL OR e.security_id = $1 \
+           WHERE x.split_id = e.id AND (NOT $2 OR x.decided_at <= $3) \
+           ORDER BY decided_at DESC, id DESC LIMIT 1) d ON true \
+         WHERE ($1::uuid IS NULL OR e.security_id = $1) AND (NOT $2 OR e.first_seen_at <= $3) \
          ORDER BY s.symbol, e.split_date, e.revision",
     )
     .bind(security)
+    .bind(known)
+    .bind(now.to_sqlx())
     .fetch_all(db)
     .await?;
     let mut feeds: Vec<Feed> = Vec::new();
@@ -689,7 +704,17 @@ pub(crate) async fn accepted_splits(
     security: Uuid,
     now: Timestamp,
 ) -> Result<Vec<FeedSplit>, sqlx::Error> {
-    let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
+    accepted_splits_known(db, security, now, false).await
+}
+
+/// [`accepted_splits`]; with `known`, as they were known at `now` ([`feeds_known`]).
+pub(crate) async fn accepted_splits_known(
+    db: &mut PgConnection,
+    security: Uuid,
+    now: Timestamp,
+    known: bool,
+) -> Result<Vec<FeedSplit>, sqlx::Error> {
+    let Some(feed) = feeds_known(db, Some(security), now, known).await?.pop() else {
         return Ok(Vec::new());
     };
     let used = feed.entries.into_iter().zip(feed.judged);
@@ -781,8 +806,9 @@ pub(crate) async fn decided_splits(
     db: &mut PgConnection,
     security: Uuid,
     now: Timestamp,
+    known: bool,
 ) -> Result<Vec<(FeedSplit, Option<Timestamp>)>, sqlx::Error> {
-    let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
+    let Some(feed) = feeds_known(db, Some(security), now, known).await?.pop() else {
         return Ok(Vec::new());
     };
     // The decision of the ratio on that date, as `judge` reads it: the revision in use may be a

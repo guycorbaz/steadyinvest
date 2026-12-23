@@ -107,6 +107,18 @@
 			return item.concern ? t('history-concern') : t('history-note');
 		}
 		if (item.type === 'withdrawal') return t('history-withdrawal', { author: item.author });
+		// E01-REQ-38, 41 — a validation read again under a later method, and its confirmation.
+		if (item.type === 'rereading' && item.skipped)
+			return t('history-reread-skipped', {
+				method: item.method_version,
+				reason: t(`history-reread-skipped-${item.skipped.replaceAll('_', '-')}`)
+			});
+		if (item.type === 'rereading')
+			return t(item.range_moved ? 'history-reread-moved' : 'history-reread-unchanged', {
+				method: item.method_version
+			});
+		if (item.type === 'rereading_confirmed')
+			return t('history-reread-confirmed', { method: item.method_version });
 		// E03-REQ-194, 198 — an archiving with its reason; a bringing back, by hand or by a buy.
 		if (item.type === 'archive') {
 			if (item.archived)
@@ -159,11 +171,17 @@
 	}
 
 	const who = (item: server.HistoryItem) =>
-		item.type === 'withdrawal' || item.type === 'archive' ? item.by : item.author;
+		item.type === 'rereading'
+			? t('history-by-application')
+			: item.type === 'withdrawal' || item.type === 'archive' || item.type === 'rereading_confirmed'
+				? item.by
+				: item.author;
 	const isCheck = (item: server.HistoryItem) =>
 		item.type === 'revision' && item.kind === 'entry' && (item.target ?? '').startsWith('tag:');
 	const isValidation = (item: server.HistoryItem) =>
-		item.type === 'revision' && item.kind === 'validation';
+		(item.type === 'revision' && item.kind === 'validation') ||
+		item.type === 'rereading' ||
+		item.type === 'rereading_confirmed';
 
 	/** Whether a line belongs to the chosen kind: judgments (typed or accepted), notes (with
 	 * corrections and withdrawn concerns), validations. */
@@ -233,7 +251,9 @@
 			? `r${item.number}`
 			: item.type === 'archive'
 				? `archive-${item.id}`
-				: `${item.type}-${item.note}`;
+				: item.type === 'rereading' || item.type === 'rereading_confirmed'
+					? `${item.type}-${item.revision}-${item.method_version}`
+					: `${item.type}-${item.note}`;
 </script>
 
 {#snippet line(item: server.HistoryItem)}
@@ -259,7 +279,7 @@
 				>
 					{t('history-open-revision', { number: item.number })}
 				</button>
-			{:else if item.type !== 'archive'}
+			{:else if item.type === 'note' || item.type === 'withdrawal'}
 				<a class="underline underline-offset-4" href="#note-{item.note}">{t('history-see-note')}</a>
 			{/if}
 		</td>

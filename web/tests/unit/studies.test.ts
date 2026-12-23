@@ -33,6 +33,7 @@ function line(symbol: string, values: Partial<StudyLine> = {}): StudyLine {
 		editor: null,
 		notes: 0,
 		new_data: false,
+		to_review: false,
 		created_by: 'Anna',
 		created_at: '2026-12-21T10:00:00Z',
 		...values
