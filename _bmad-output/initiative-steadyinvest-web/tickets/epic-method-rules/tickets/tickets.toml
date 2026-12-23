@@ -97,3 +97,17 @@ hitl = true
 risk = "medium"
 references = ["help page — BetterInvesting, three Projection Starting Points", "story 6 — tickets/story-the-earnings-projection-starts-from-the-trailing-twelve-months.md", "source — owner decision 2026-12-23 (Q-B)"]
 refine = false
+
+[[entry]]
+id = 8
+type = "story"
+title = "Validations are read again under the current method"
+description = "Once, at the start of the server, the latest validation of each study made under an earlier method is read again under the current one, with its own judgments, figures and price; the reading is added beside the validation, which stays. A moved forecast range says by how much and is to review until a member confirms; an unchanged one says so."
+verify = "g02 validated under ssg-1.6.0 reads again from 1.74: forecast high 46.69 to 50.44 (+3.75), to review until a member confirms; under ssg-1.7.0 it reads unchanged; a second start reads nothing; the owner reads the log line on the NAS and confirms a moved study."
+covers = ["E01-REQ-36", "E01-REQ-37", "E01-REQ-38", "E01-REQ-39", "E01-REQ-40", "E01-REQ-41", "E01-REQ-42", "E01-REQ-43", "E01-REQ-44", "E01-REQ-45"]
+invariants = ["INV-1", "INV-4", "INV-5"]
+after = [7]
+hitl = true
+risk = "high"
+references = ["story 6 — tickets/story-the-earnings-projection-starts-from-the-trailing-twelve-months.md", "story 7 — tickets/story-the-sales-projection-starts-from-the-trailing-twelve-months.md", "source — owner decision 2026-12-23 (Q-C)"]
+refine = false
