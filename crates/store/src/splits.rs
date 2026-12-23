@@ -64,6 +64,19 @@ pub fn shares_of(units: Decimal, per_share: Decimal) -> Option<Decimal> {
     Some(shares.round_dp_with_strategy(QUANTITY_DECIMALS, rust_decimal::RoundingStrategy::ToZero))
 }
 
+/// PURE (lead decision 2026-12-23, review of #375): whether a bank account's quantity of a security,
+/// in units, counts as none: zero, or less than 0.000001 share ([`shares_of`]) on the shares of one
+/// of the `bases` it is read on, each the units of one share or `None` out of range: the day of
+/// the account's latest entry and the day it is read (today for what is held now). Every reading
+/// of a quantity decides it here, per bank account, never on a sum.
+pub fn none_left(units: Decimal, bases: &[Option<Decimal>]) -> bool {
+    units.is_zero()
+        || bases
+            .iter()
+            .flatten()
+            .any(|per_share| shares_of(units, *per_share).is_some_and(|s| s.is_zero()))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitState {
     /// In the first feed of its security, dated before its first figure.

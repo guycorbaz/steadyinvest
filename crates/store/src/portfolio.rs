@@ -5,7 +5,7 @@
 //! of the portfolio, so that the numbers of the entries follow one another and an entry is reversed
 //! once.
 
-use crate::splits::{FeedSplit, shares_of, units_per_share};
+use crate::splits::{FeedSplit, none_left, shares_of, units_per_share};
 use crate::updates::{JobStore, RATE_QUOTE, StoredRate};
 use crate::{Store, StoreError};
 use jiff::Timestamp;
@@ -538,6 +538,9 @@ fn shortfall(trades: &[Held], per_share: PerShare<'_>) -> Option<Short> {
         for (date, (bought, sold)) in by_day {
             let available = held + bought;
             held = available - sold;
+            // An oversell smaller than 0.000001 share reads as none here, as everywhere (m2 of the
+            // counter-review of #375): a confirmation re-checks every account with the splits in
+            // use after it, so no decision leaves a day below zero.
             let unit = per_share(*security, *date);
             let left = day_shares(held, unit);
             if left < Decimal::ZERO {
@@ -571,18 +574,23 @@ fn currencies_mixed(trades: &[Held], per_share: PerShare<'_>) -> Option<(Date, V
             .push(t);
     }
     let mut first: Option<(Date, Vec<String>)> = None;
-    for by_day in days.values() {
-        let mut held: BTreeMap<(Uuid, &str), Decimal> = BTreeMap::new();
+    for (security, by_day) in &days {
+        // In units, with the day of the latest entry of each account and currency.
+        let mut held: BTreeMap<(Uuid, &str), (Decimal, Date)> = BTreeMap::new();
         for (date, day) in by_day {
             for t in day {
-                *held.entry((t.account, t.currency.as_str())).or_default() += t.quantity;
+                let q = held
+                    .entry((t.account, t.currency.as_str()))
+                    .or_insert((Decimal::ZERO, *date));
+                *q = (q.0 + t.quantity, *date);
             }
             let mut together: BTreeMap<&str, Decimal> = BTreeMap::new();
             let mut by_account: BTreeMap<Uuid, BTreeSet<&str>> = BTreeMap::new();
-            for ((account, currency), q) in &held {
-                // On the shares of the day: a remainder smaller than 0.000001 share is none.
-                let q = &day_shares(*q, per_share(day[0].security, *date));
-                if !q.is_zero() {
+            for ((account, currency), (units, last)) in &held {
+                // A remainder smaller than 0.000001 share is none ([`none_left`]).
+                let bases = [per_share(*security, *last), per_share(*security, *date)];
+                if !none_left(*units, &bases) {
+                    let q = &day_shares(*units, bases[1]);
                     by_account.entry(*account).or_default().insert(currency);
                     *together.entry(currency).or_default() += q;
                 }
@@ -789,11 +797,25 @@ pub(crate) async fn held_now(
         .collect();
     let splits = splits_of(db, [security], now).await?;
     in_units(&mut trades, &splits);
-    let units = trades
-        .iter()
-        .fold(Decimal::ZERO, |sum, t| sum.saturating_add(t.quantity));
-    let per_share = splits.get(&security).and_then(|s| units_per_share(s, None));
-    Ok(day_shares(units, per_share) > Decimal::ZERO)
+    let in_use = splits.get(&security).map_or(&[][..], Vec::as_slice);
+    Ok(held_by_an_account(&trades, in_use))
+}
+
+/// PURE (E05-REQ-67; review of #375): whether a bank account holds some of one security now: its
+/// quantity in units, read on the shares of the day of its latest entry and on those of now, is not
+/// none ([`none_left`]). Per bank account: two accounts with 0.0000006 share each hold none.
+fn held_by_an_account(trades: &[Held], in_use: &[FeedSplit]) -> bool {
+    let mut by_account: BTreeMap<Uuid, (Decimal, Date)> = BTreeMap::new();
+    for t in trades {
+        let q = by_account
+            .entry(t.account)
+            .or_insert((Decimal::ZERO, t.date));
+        *q = (q.0.saturating_add(t.quantity), q.1.max(t.date));
+    }
+    let now = units_per_share(in_use, None);
+    by_account.values().any(|(units, last)| {
+        *units > Decimal::ZERO && !none_left(*units, &[units_per_share(in_use, Some(*last)), now])
+    })
 }
 
 /// A bank account that a confirmation would leave below zero (lead decision 2026-12-23).
@@ -1971,6 +1993,37 @@ mod tests {
         let mut trades = vec![held(1, "2027-03-01", 100), held(1, "2027-03-12", -11)];
         in_units(&mut trades, &reverse);
         assert!(shortfall(&trades, &per).is_some());
+    }
+
+    /// Review of #375, m1 — 10 shares, a 1:3 split, sold 3 and 0.333333, then a 10:1 split: none
+    /// held, as the page reads it; two bank accounts with 0.0000006 share each hold none either.
+    #[test]
+    fn a_remainder_is_none_in_each_account_on_one_basis() {
+        let split = |date: &str, new: i64, old: i64| FeedSplit {
+            date: date.parse().unwrap(),
+            new_shares: Decimal::from(new),
+            old_shares: Decimal::from(old),
+        };
+        let in_use = vec![split("2027-03-10", 1, 3), split("2027-03-20", 10, 1)];
+        let splits = HashMap::from([(Uuid::from_u128(9), in_use.clone())]);
+        let mut sold = vec![
+            held(1, "2027-03-01", 10),
+            held(1, "2027-03-12", -3),
+            Held {
+                quantity: "-0.333333".parse().unwrap(),
+                ..held(1, "2027-03-12", 0)
+            },
+        ];
+        in_units(&mut sold, &splits);
+        assert!(!held_by_an_account(&sold, &in_use));
+        let mut kept = vec![held(1, "2027-03-01", 10), held(1, "2027-03-12", -3)];
+        in_units(&mut kept, &splits);
+        assert!(held_by_an_account(&kept, &in_use));
+        let tiny = |account: u128| Held {
+            quantity: "0.0000006".parse().unwrap(),
+            ..held(account, "2027-03-25", 0)
+        };
+        assert!(!held_by_an_account(&[tiny(1), tiny(2)], &[]));
     }
 
     /// E05-REQ-32 — each case of the story, with the quantity held on the day.

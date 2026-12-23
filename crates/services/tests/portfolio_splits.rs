@@ -670,8 +670,8 @@ async fn a_corrected_ratio_that_would_leave_a_day_below_zero_is_refused() {
     );
     let refused = here.services.confirm_split(&here.anna, two).await;
     assert!(
-        matches!(&refused, Err(Refusal::SplitLeavesBelowZero { account, on, held })
-            if account == "UBS CHF" && on == "2027-03-20" && held == "-5"),
+        matches!(&refused, Err(Refusal::SplitLeavesBelowZero { account, on, missing })
+            if account == "UBS CHF" && on == "2027-03-20" && missing == "5"),
         "{refused:?}"
     );
     assert_eq!(here.db.digest("split_decisions").await, decisions);
@@ -735,8 +735,8 @@ async fn a_moved_date_that_would_leave_a_day_below_zero_is_refused() {
     let decisions = here.db.digest("split_decisions").await;
     let refused = here.services.confirm_split(&here.anna, moved).await;
     assert!(
-        matches!(&refused, Err(Refusal::SplitLeavesBelowZero { account, on, held })
-            if account == "UBS CHF" && on == "2027-03-25" && held == "-3"),
+        matches!(&refused, Err(Refusal::SplitLeavesBelowZero { account, on, missing })
+            if account == "UBS CHF" && on == "2027-03-25" && missing == "3"),
         "{refused:?}"
     );
     assert_eq!(here.db.digest("split_decisions").await, decisions);
@@ -868,4 +868,35 @@ async fn a_remainder_below_a_millionth_of_a_share_is_none() {
         assert!(matches!(refused, Err(Refusal::NotHeldNow)), "{refused:?}");
         here.db.remove().await;
     }
+}
+
+/// Counter-review of #375 — 10 shares bought for CHF 90,000, then a 1:3 split confirmed: 3.333333
+/// shares, and the cost stays CHF 90,000.00 on the page and in the record of the decision; the
+/// reading to 6 decimals moves the average, never the cost.
+#[tokio::test]
+async fn reading_to_six_decimals_never_moves_the_cost() {
+    let here = ready().await;
+    let chf = account(&here).await;
+    record(&here, &trade("buy", chf, "2027-03-02", "10", "9000"))
+        .await
+        .unwrap();
+    let id = split_waits(
+        &here,
+        "1.000000/3.000000",
+        &[("2027-03-15", "9000"), ("2027-03-16", "27000")],
+    )
+    .await;
+    here.services.confirm_split(&here.anna, id).await.unwrap();
+    let after = page(&here).await;
+    let h = holding(&after);
+    assert_eq!(
+        (&h["quantity"], &h["cost"], &h["cost_chf"]),
+        (&json!("3.333333"), &json!("90000.00"), &json!("90000.00"))
+    );
+    let line = &after["split_rescales"][0];
+    assert_eq!(
+        (&line["quantity_after"], &line["cost_chf"]),
+        (&json!("3.333333"), &json!("90000.00"))
+    );
+    here.db.remove().await;
 }

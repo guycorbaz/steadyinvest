@@ -882,7 +882,7 @@ pub(crate) fn split_rescale(
                 quantity_after: new.quantity.normalize(),
                 average_before: h.average.normalize(),
                 average_after: new.average.normalize(),
-                cost_chf: h.quantity.saturating_mul(h.average_chf).normalize(),
+                cost_chf: h.cost_chf.normalize(),
             });
         }
     }
@@ -987,12 +987,8 @@ fn holdings_of(
             // page; the checks of an entry keep every value far below that range.
             let (Some(q), Some(c), Some(c_chf)) = (
                 quantity.checked_add(h.quantity),
-                h.quantity
-                    .checked_mul(h.average)
-                    .and_then(|v| cost.checked_add(v)),
-                h.quantity
-                    .checked_mul(h.average_chf)
-                    .and_then(|v| cost_chf.checked_add(v)),
+                cost.checked_add(h.cost),
+                cost_chf.checked_add(h.cost_chf),
             ) else {
                 continue;
             };
@@ -1954,37 +1950,43 @@ impl Services {
             .store
             .splits_in_use(&security.symbol, self.clock.now())
             .await?;
-        let mut held: BTreeMap<String, Decimal> = BTreeMap::new();
+        // By quote currency and bank account, in units, with the day of the latest entry.
+        let mut held: BTreeMap<(String, Option<Uuid>), (Decimal, Date)> = BTreeMap::new();
         for e in &entries {
             let Some(t) = e.trade.as_ref() else { continue };
+            let Some(date) = e.date else { continue };
             if t.security != security.id || reversed.contains(&e.id) {
                 continue;
             }
-            let units = e
-                .date
-                .and_then(|d| steadyinvest_store::units_per_share(&splits, Some(d)))
+            let units = steadyinvest_store::units_per_share(&splits, Some(date))
                 .and_then(|u| t.quantity.checked_mul(u))
                 .unwrap_or(t.quantity);
-            let q = held.entry(t.quote_currency.clone()).or_default();
+            let q = held
+                .entry((t.quote_currency.clone(), e.account))
+                .or_insert((Decimal::ZERO, date));
             // A buy or an opening holding adds, a sell takes.
-            *q = if e.kind == "sell" {
-                q.saturating_sub(units)
+            q.0 = if e.kind == "sell" {
+                q.0.saturating_sub(units)
             } else {
-                q.saturating_add(units)
+                q.0.saturating_add(units)
             };
+            q.1 = q.1.max(date);
         }
-        // On the shares of now, to 6 decimals: a remainder smaller than 0.000001 share is none
-        // (lead decision 2026-12-23).
-        let per_share = steadyinvest_store::units_per_share(&splits, None);
-        let shares = |units: Decimal| {
-            per_share
-                .and_then(|u| steadyinvest_store::shares_of(units, u))
-                .unwrap_or(units)
-        };
+        // Per bank account, a remainder smaller than 0.000001 share is none, as every reading of
+        // a quantity decides it (`none_left`, lead decision 2026-12-23).
+        let now = steadyinvest_store::units_per_share(&splits, None);
         Ok(held
             .into_iter()
-            .find(|(c, q)| *c != security.quote_currency && shares(*q) > Decimal::ZERO)
-            .map(|(currency, _)| currency))
+            .find(|((c, _), (units, last))| {
+                let bases = [
+                    steadyinvest_store::units_per_share(&splits, Some(*last)),
+                    now,
+                ];
+                *c != security.quote_currency
+                    && *units > Decimal::ZERO
+                    && !steadyinvest_store::none_left(*units, &bases)
+            })
+            .map(|((currency, _), _)| currency))
     }
 
     /// The security of a trade, in the quote currency it is traded in (E05-REQ-33): a correction

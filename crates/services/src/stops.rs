@@ -13,7 +13,7 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
-use steadyinvest_store::{FeedSplit, PortfolioEntryLine, shares_of, units_per_share};
+use steadyinvest_store::{FeedSplit, PortfolioEntryLine, none_left, shares_of, units_per_share};
 use uuid::Uuid;
 
 /// The percentage of a stop: above 0 and below 100, 2 decimals at most (E05-REQ-68).
@@ -71,6 +71,9 @@ pub struct Stops {
     pub acts: HashMap<i32, StopAct>,
 }
 
+/// A move of a quantity in units, by its bank account.
+type AccountMove = (Option<Uuid>, Decimal);
+
 /// PURE (E05-REQ-67, 69, 71, 72, 73): the stops of the standing entries `standing`, oldest first,
 /// as they stand at the end of `today`. A stop stands from its day while the bank accounts together
 /// hold some of the security at the end of each day; it ends at the first day that ends at zero,
@@ -84,7 +87,7 @@ pub(crate) fn stops(
 ) -> Stops {
     // The quantity of each security, all bank accounts together, at the end of each day: a day
     // that ends at zero ends its stop.
-    let mut moves: BTreeMap<(Uuid, Date), Decimal> = BTreeMap::new();
+    let mut moves: BTreeMap<(Uuid, Date), Vec<AccountMove>> = BTreeMap::new();
     let mut records: BTreeMap<Uuid, Vec<&PortfolioEntryLine>> = BTreeMap::new();
     for e in standing {
         let Some(date) = e.date else { continue };
@@ -101,8 +104,10 @@ pub(crate) fn stops(
             } else {
                 quantity
             };
-            let q = moves.entry((t.security, date)).or_default();
-            *q = q.saturating_add(signed);
+            moves
+                .entry((t.security, date))
+                .or_default()
+                .push((e.account, signed));
         }
         if let Some(stop) = &e.stop {
             records.entry(stop.security).or_default().push(e);
@@ -111,16 +116,30 @@ pub(crate) fn stops(
     let mut sold_out: HashMap<Uuid, BTreeSet<Date>> = HashMap::new();
     // The quantity at the end of each day that moves it.
     let mut held_after: HashMap<Uuid, BTreeMap<Date, Decimal>> = HashMap::new();
-    let mut held: HashMap<Uuid, Decimal> = HashMap::new();
-    for ((security, date), delta) in &moves {
-        let q = held.entry(*security).or_default();
-        *q = q.saturating_add(*delta);
-        // On the shares of the day, to 6 decimals: a remainder smaller than 0.000001 share is
-        // none, and ends the stop (lead decision 2026-12-23).
-        let per_share = splits
-            .get(security)
-            .map_or(Some(Decimal::ONE), |s| units_per_share(s, Some(*date)));
-        let left = per_share.and_then(|u| shares_of(*q, u)).unwrap_or(*q);
+    // Each bank account's quantity in units, with the day of its latest entry.
+    let mut held: HashMap<Uuid, BTreeMap<Option<Uuid>, (Decimal, Date)>> = HashMap::new();
+    for ((security, date), deltas) in &moves {
+        let accounts = held.entry(*security).or_default();
+        for (account, delta) in deltas {
+            let q = accounts.entry(*account).or_insert((Decimal::ZERO, *date));
+            *q = (q.0.saturating_add(*delta), *date);
+        }
+        // Each account on the shares of the day, to 6 decimals: a remainder smaller than
+        // 0.000001 share is none ([`none_left`]), and the accounts together end the stop when
+        // none holds any (lead decision 2026-12-23).
+        let per_share = |day: Date| {
+            splits
+                .get(security)
+                .map_or(Some(Decimal::ONE), |s| units_per_share(s, Some(day)))
+        };
+        let today = per_share(*date);
+        let mut left = Decimal::ZERO;
+        for (units, last) in accounts.values() {
+            if !none_left(*units, &[per_share(*last), today]) {
+                let shares = today.and_then(|u| shares_of(*units, u)).unwrap_or(*units);
+                left = left.saturating_add(shares);
+            }
+        }
         held_after.entry(*security).or_default().insert(*date, left);
         if left <= Decimal::ZERO {
             sold_out.entry(*security).or_default().insert(*date);

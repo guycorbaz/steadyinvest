@@ -221,10 +221,12 @@ impl From<Refusal> for Answer {
                 "split_date": split_date,
                 "ratio": ratio,
             })),
-            Refusal::SplitLeavesBelowZero { account, on, held } => {
-                Self::new(StatusCode::CONFLICT, "split_leaves_below_zero")
-                    .with(json!({ "account": account, "on": on, "held": held }))
-            }
+            Refusal::SplitLeavesBelowZero {
+                account,
+                on,
+                missing,
+            } => Self::new(StatusCode::CONFLICT, "split_leaves_below_zero")
+                .with(json!({ "account": account, "on": on, "missing": missing })),
             Refusal::NotHeld { symbol, on } => Self::new(StatusCode::CONFLICT, "not_held")
                 .with(json!({ "symbol": symbol, "on": on })),
             Refusal::InvalidGross { decimals } => {

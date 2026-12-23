@@ -281,7 +281,7 @@ fn refused(confirmation: Confirmation) -> Refusal {
         } => Refusal::SplitLeavesBelowZero {
             account,
             on: date.to_string(),
-            held: left.normalize().to_string(),
+            missing: (-left).normalize().to_string(),
         },
         Confirmation::PortfolioChanged => {
             Refusal::Internal("the portfolio kept changing during a confirmation".to_string())

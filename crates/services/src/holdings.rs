@@ -17,7 +17,7 @@
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, HashMap};
-use steadyinvest_store::{FeedSplit, shares_of, units_per_share};
+use steadyinvest_store::{FeedSplit, none_left, shares_of, units_per_share};
 use uuid::Uuid;
 
 /// One standing trade, as the holdings read it.
@@ -50,6 +50,11 @@ pub(crate) struct Holding {
     pub average: Decimal,
     /// Per share, in CHF, at the rate of each purchase.
     pub average_chf: Decimal,
+    /// The cost of the shares held in the quote currency and in CHF, from the exact quantity
+    /// before it is read to 6 decimals: a split never moves it (E05-REQ-78, INV-5). The averages
+    /// are these costs divided by the quantity read.
+    pub cost: Decimal,
+    pub cost_chf: Decimal,
     /// The first day whose sales took the account below zero: a split that came into use without
     /// a member (a history entry of a first feed) may do it, and nothing refuses it. The replay
     /// starts again from zero after it; the page marks the holding and leaves its value out (lead
@@ -185,13 +190,12 @@ pub(crate) fn holdings(
             h.quantity = after;
         } else {
             h.quantity -= quantity;
-            // On the shares of the day, to 6 decimals: a remainder smaller than 0.000001 share is
-            // none (lead decision 2026-12-23).
-            let left = per_share
-                .and_then(|u| shares_of(h.quantity, u))
-                .unwrap_or(h.quantity);
-            if left <= Decimal::ZERO {
-                let negative_day = h.negative_day.or((left < Decimal::ZERO).then_some(t.date));
+            // On the shares of the day of this sale, the account's latest entry: a remainder
+            // smaller than 0.000001 share is none ([`none_left`], lead decision 2026-12-23).
+            let none = none_left(h.quantity, &[per_share]);
+            if none || h.quantity < Decimal::ZERO {
+                let below = !none && h.quantity < Decimal::ZERO;
+                let negative_day = h.negative_day.or(below.then_some(t.date));
                 *h = Holding {
                     negative_day,
                     ..Holding::default()
@@ -203,20 +207,34 @@ pub(crate) fn holdings(
         let Some(per_share) = units_per_share(splits_of(security), None) else {
             continue;
         };
-        // Read back to 6 decimals of a share, as a quantity is typed (lead decision 2026-12-23).
-        let shares = (
-            shares_of(h.quantity, per_share),
-            h.average.checked_mul(per_share),
-            h.average_chf.checked_mul(per_share),
-        );
-        if let (Some(quantity), Some(average), Some(average_chf)) = shares {
+        // The cost from the exact units; the quantity read back to 6 decimals of a share, as a
+        // quantity is typed (lead decision 2026-12-23), and the averages from both. A quantity
+        // read as zero is sold out.
+        let read = (|| {
+            let quantity = shares_of(h.quantity, per_share)?;
+            let cost = h.quantity.checked_mul(h.average)?;
+            let cost_chf = h.quantity.checked_mul(h.average_chf)?;
+            Some((quantity, cost, cost_chf))
+        })();
+        let Some((quantity, cost, cost_chf)) = read else {
+            continue;
+        };
+        // Read on the shares of now: none, as [`none_left`] reads it, is sold out.
+        if quantity <= Decimal::ZERO || none_left(h.quantity, &[Some(per_share)]) {
             *h = Holding {
-                quantity,
-                average,
-                average_chf,
                 negative_day: h.negative_day,
+                ..Holding::default()
             };
+            continue;
         }
+        *h = Holding {
+            quantity,
+            average: cost.checked_div(quantity).unwrap_or_default(),
+            average_chf: cost_chf.checked_div(quantity).unwrap_or_default(),
+            cost,
+            cost_chf,
+            negative_day: h.negative_day,
+        };
     }
     found
 }
@@ -450,6 +468,37 @@ mod tests {
         }
     }
 
+    /// Review of #375 — 10 shares bought for 90,000, in CHF and in USD at 0.80: through a 1:3
+    /// split they read 3.333333, and the cost stays 90,000 in the quote currency and 90,000 or
+    /// 72,000 in CHF; the average is that cost divided by 3.333333.
+    #[test]
+    fn reading_to_six_decimals_never_moves_the_cost() {
+        let split = FeedSplit {
+            date: "2027-03-16".parse().unwrap(),
+            new_shares: Decimal::ONE,
+            old_shares: Decimal::from(3),
+        };
+        let in_use = splits(&[split]);
+        let chf = trade("2027-03-02", 1, true, "10", "9000", "0", "90000");
+        let h = holdings(&[chf], &in_use)[&KEY];
+        assert_eq!(h.quantity, dec("3.333333"));
+        assert_eq!((h.cost, h.cost_chf), (dec("90000"), dec("90000")));
+        assert_eq!(h.average, dec("90000") / dec("3.333333"));
+        let usd = Trade {
+            same_currency: false,
+            settled: dec("72000"),
+            rate_chf: Decimal::ONE,
+            price: dec("9000"),
+            ..chf
+        };
+        let h = holdings(&[usd], &in_use)[&KEY];
+        assert_eq!(
+            (h.cost.normalize(), h.cost_chf),
+            (dec("90000"), dec("72000"))
+        );
+        assert_eq!(h.average_chf, dec("72000") / dec("3.333333"));
+    }
+
     /// Lead decision 2026-12-23 — a history split that comes into use without a member may take a
     /// day below zero: the holding names that day, never resets in silence.
     #[test]
@@ -585,21 +634,20 @@ mod tests {
                         split_list.iter().filter(|s| s.date <= date).cloned().collect();
                     let found = holdings(&until, &splits(&in_use));
                     let h = found.get(&KEY).copied().unwrap_or_default();
-                    // To 6 decimals of a share, toward zero (lead decision 2026-12-23): the
-                    // quantity read has 6 decimals at most and is less than 0.000001 share from
-                    // the plain replay; the cost of what it reads, less than 0.000001 share at
-                    // its average from the cost.
+                    // The quantity to 6 decimals of a share, toward zero (lead decision
+                    // 2026-12-23): 6 decimals at most, less than 0.000001 share from the plain
+                    // replay. The cost, from the exact units, as the plain replay gives it: the
+                    // reading to 6 decimals never moves it (review of #375). Both replays divide
+                    // to 28 digits, hence 1e-12.
                     let millionth = Decimal::new(1, 6);
                     prop_assert!(h.quantity.scale() <= 6, "{date}: {}", h.quantity);
                     prop_assert!(
                         (h.quantity - quantity).abs() < millionth,
                         "{date}: {} {}", h.quantity, quantity
                     );
-                    let near = |value: Decimal, average: Decimal| {
-                        (value - cost).abs() <= average * millionth + Decimal::new(1, 12)
-                    };
-                    prop_assert!(near(h.quantity * h.average, h.average), "{date}: cost");
-                    prop_assert!(near(h.quantity * h.average_chf, h.average_chf), "{date}: CHF");
+                    let close = |a: Decimal, b: Decimal| (a - b).abs() <= Decimal::new(1, 12);
+                    prop_assert!(close(h.cost, cost), "{date}: cost {} {}", h.cost, cost);
+                    prop_assert!(close(h.cost_chf, cost), "{date}: CHF {} {}", h.cost_chf, cost);
                 }
             }
         }

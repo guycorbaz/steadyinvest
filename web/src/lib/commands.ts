@@ -47,6 +47,7 @@ export class Refusal extends Error {
 			params.date = shortDay(params.date);
 		if (typeof params.session === 'string') params.session = shortDay(params.session);
 		if (typeof params.held === 'string') params.held = amount(params.held);
+		if (typeof params.missing === 'string') params.missing = amount(params.missing);
 		// The split a refusal names (review of #375): its day and its ratio in the member's format.
 		if (typeof params.split_date === 'string') params.split_date = shortDay(params.split_date);
 		if (typeof params.ratio === 'string' && this.code === 'more_than_held_split_waiting') {

@@ -367,13 +367,13 @@ pub enum Refusal {
         ratio: String,
     },
     /// E05-REQ-32, 79 — a confirmation that would leave a bank account below zero at the end of a
-    /// day: its name, the day and what it would hold then. The member corrects the entry first
-    /// (lead decision 2026-12-23).
+    /// day: its name, the day and the shares it would lack then. The member corrects the entry
+    /// first (lead decision 2026-12-23).
     #[error("a bank account would fall below zero")]
     SplitLeavesBelowZero {
         account: String,
         on: String,
-        held: String,
+        missing: String,
     },
     /// E05-REQ-61 — a dividend names a security that its bank account did not hold before its pay
     /// date, or a change would take away the purchase that a dividend needs: its symbol and day.
