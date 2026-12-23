@@ -67,6 +67,16 @@ impl HistoryItem {
     }
 }
 
+/// A note or a withdrawal written while its study was deleted names a row that is gone: the study
+/// is unknown now (E03-REQ-205), not a failure of the server.
+fn deleted_meanwhile(error: steadyinvest_store::StoreError) -> Refusal {
+    if error.names_a_deleted_row() {
+        Refusal::UnknownStudy
+    } else {
+        error.into()
+    }
+}
+
 /// The text of a note as it is kept: plain text, line breaks and tabs kept, no other control
 /// character, without spaces around it.
 fn note_text(text: &str) -> Result<String, Refusal> {
@@ -174,11 +184,13 @@ impl Services {
             corrects,
             withdraw_corrected,
         };
-        match self
+        // Without the lock: a deletion of the study that came first leaves nothing to name.
+        let added = self
             .store
             .add_note(id, member.id, &new, self.clock.now())
-            .await?
-        {
+            .await
+            .map_err(deleted_meanwhile)?;
+        match added {
             NoteAdded::Added(_) => {
                 tracing::info!(study = %id, "a note is added");
                 self.notes_of(member, id).await
@@ -211,7 +223,8 @@ impl Services {
         if !self
             .store
             .withdraw_concern(note, member.id, self.clock.now())
-            .await?
+            .await
+            .map_err(deleted_meanwhile)?
         {
             return Err(Refusal::NoOpenConcern);
         }

@@ -57,6 +57,26 @@ pub fn may_delete(deleter: Deleter, created_by: Uuid, ever_validated: bool) -> b
     deleter.administrator || (created_by == deleter.member && !ever_validated)
 }
 
+/// A refusal of the function `delete_study`, by its SQLSTATE (migration 0031): the database
+/// checks again who may, the edit hand and a held security. Any other error stays one.
+fn refused(error: sqlx::Error) -> Result<Deleted, sqlx::Error> {
+    let sqlx::Error::Database(db) = &error else {
+        return Err(error);
+    };
+    match db.code().as_deref() {
+        Some("SD001") => Ok(Deleted::NotAllowed),
+        Some("SD002") => Ok(Deleted::Locked {
+            by: db
+                .try_downcast_ref::<sqlx::postgres::PgDatabaseError>()
+                .and_then(|pg| pg.detail())
+                .unwrap_or_default()
+                .to_string(),
+        }),
+        Some("SD003") => Ok(Deleted::Held),
+        _ => Err(error),
+    }
+}
+
 impl Store {
     /// Delete a study and everything that names it, with the line of the log (E03-REQ-205), after
     /// the checks of E03-REQ-206 to 209. `typed` is the symbol the member typed again; `reason`
@@ -108,16 +128,18 @@ impl Store {
             tx.commit().await?;
             return Ok(Deleted::Held);
         }
-        let deleted: bool = sqlx::query_scalar("SELECT delete_study($1, $2, $3, $4, $5)")
+        let deleted = sqlx::query_scalar("SELECT delete_study($1, $2, $3, $4, $5)")
             .bind(study)
             .bind(Uuid::now_v7())
             .bind(deleter.member)
             .bind(reason)
             .bind(at.now.to_sqlx())
             .fetch_one(&mut *tx)
-            .await?;
-        if !deleted {
-            return Ok(Deleted::UnknownStudy);
+            .await;
+        match deleted {
+            Ok(true) => {}
+            Ok(false) => return Ok(Deleted::UnknownStudy),
+            Err(e) => return Ok(refused(e)?),
         }
         tx.commit().await?;
         Ok(Deleted::Done(symbol))

@@ -105,6 +105,13 @@ async function walk(page: Page, browser: import('@playwright/test').Browser) {
 	await expect(page.getByRole('row').filter({ hasText: SYMBOL })).toHaveCount(0);
 	expect(await existing(page)).toBeNull();
 	expect((await page.request.get(`/app/studies/${id}`)).status()).toBe(404);
+	// Said once: away and back through the history, the message does not come again.
+	await page.getByRole('navigation').getByRole('link', { name: 'Liste de suivi' }).click();
+	await expect(page).toHaveURL(/\/watchlist$/);
+	await page.goBack();
+	await expect(page).toHaveURL(/\/studies$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Études');
+	await expect(page.locator('[data-deleted]')).toHaveCount(0);
 
 	// E03-REQ-211 — one line of the log, in both languages.
 	await openAdministration(page, 'Journal');

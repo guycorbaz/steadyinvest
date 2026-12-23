@@ -283,6 +283,8 @@ pub enum JudgmentAdded {
     /// The study is archived (E03-REQ-192), read under its lock: an archiving that came between
     /// the services' reading and this write is seen.
     Archived,
+    /// The study is gone: deleted after the services read it (E03-REQ-205).
+    UnknownStudy,
 }
 
 /// A judgment proposal as members read it.
@@ -398,10 +400,14 @@ impl Store {
         // archived meanwhile.
         if crate::studies::locked_study(&mut tx, new.study)
             .await?
+            .is_none()
+        {
+            // Deleted after the services read it (E03-REQ-205).
+            return Ok(JudgmentAdded::UnknownStudy);
+        }
+        if crate::archives::archiving(&mut tx, new.study)
+            .await?
             .is_some()
-            && crate::archives::archiving(&mut tx, new.study)
-                .await?
-                .is_some()
         {
             return Ok(JudgmentAdded::Archived);
         }
