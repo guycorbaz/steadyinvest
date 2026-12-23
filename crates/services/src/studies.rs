@@ -631,6 +631,13 @@ pub(crate) fn engine_study(stored: &StoredStudy, judgment: &Judgment, years: &[Y
     // and not before the latest fiscal year ends.
     study.statement_currency = stored.statement_currency.clone();
     study.fiscal_year_end_month = fiscal_year_end_month(stored);
+    // E01-REQ-30, 31 — the sales projection starts from the same basis as the earnings: the trailing
+    // twelve months of sales, from the latest interim periods, measured in the provider's
+    // statement currency.
+    study.trailing_sales = trailing_sales(
+        &stored.market_interims,
+        stored.provider_statement_currency.as_deref(),
+    );
     study.years = years
         .iter()
         .map(|y| YearData {
@@ -718,6 +725,75 @@ pub(crate) fn year_end_month(
     u8::try_from(month).ok()
 }
 
+/// PURE (E01-REQ-30 to 32): the trailing twelve months of sales that the stored interim periods
+/// give, by the rules of the trailing EPS (AD-4, `ingestion::interim::trailing_eps`): from the
+/// latest period back, each ending the day before the next one starts, none to check, exactly
+/// twelve months. `None` without a stored period; `currency` is the statements' currency the
+/// periods were measured in.
+///
+/// The store keeps every shape a period was ever measured with: a third quarter measured over six
+/// months while the second was missing stays beside its later three-month shape. A stored period
+/// that overlaps one seen later is such a former shape, and is left out; two shapes of one period
+/// seen together (which one fetch never gives) make it to check.
+pub(crate) fn trailing_sales(
+    periods: &[steadyinvest_store::StoredInterim],
+    currency: Option<&str>,
+) -> Option<steadyinvest_contract::TrailingSales> {
+    use steadyinvest_contract::TrailingSales;
+    let overlap = |a: &steadyinvest_store::StoredInterim, b: &steadyinvest_store::StoredInterim| {
+        a.start <= b.end && b.start <= a.end
+    };
+    let current: Vec<&steadyinvest_store::StoredInterim> = periods
+        .iter()
+        .filter(|p| {
+            !periods
+                .iter()
+                .any(|q| q.first_seen_at > p.first_seen_at && overlap(p, q))
+        })
+        .collect();
+    let periods = current;
+    let latest_end = periods.iter().map(|p| p.end).max()?;
+    let mut window = Vec::new();
+    let mut months = 0;
+    let mut end = latest_end;
+    while months < 12 {
+        let mut ending = periods.iter().copied().filter(|p| p.end == end);
+        let Some(period) = ending.next() else {
+            return Some(TrailingSales::NotTwelveMonths);
+        };
+        if ending.next().is_some()
+            || !matches!(period.measure.as_str(), "confirmed" | "same_rhythm")
+        {
+            return Some(TrailingSales::PeriodToCheck);
+        }
+        if period.months <= 0 {
+            return Some(TrailingSales::NotTwelveMonths);
+        }
+        months += period.months;
+        window.push(period);
+        let Ok(before) = period.start.yesterday() else {
+            break;
+        };
+        end = before;
+    }
+    if months != 12 {
+        return Some(TrailingSales::NotTwelveMonths);
+    }
+    let Some(sum) = window
+        .iter()
+        .try_fold(Decimal::ZERO, |sum, p| sum.checked_add(p.sales))
+    else {
+        return Some(TrailingSales::PeriodToCheck);
+    };
+    let first = window.last()?;
+    Some(TrailingSales::Measured {
+        value: Money::from(sum),
+        currency: currency.map(str::to_string),
+        period_start: first.start.to_string(),
+        period_end: latest_end.to_string(),
+    })
+}
+
 /// The latest price and trailing earnings, described (AD-2: beside the judgments, never in them).
 /// A stale price is marked aged on this read: the verdict's price gate is then open.
 pub(crate) fn market_facts(
@@ -768,6 +844,10 @@ pub struct Figures {
 
 /// The figures of the engine for a study (E03-REQ-28): the facts the study uses, its judgments,
 /// the latest price and trailing earnings. `None` when the facts cannot be brought into one frame.
+///
+/// PURE, and under the current method (E01-REQ-34): no start a validation recorded enters it, so
+/// its `record` is the verdict the study would be validated with today — what the migration of the
+/// validations made under an earlier method version needs (owner decision Q-C, 2026-12-23).
 pub fn figures(
     stored: &StoredStudy,
     judgment: &Judgment,
@@ -1316,6 +1396,203 @@ impl Services {
 
 #[cfg(test)]
 mod tests {
+    /// A stored interim period: `(start, end)`, months, sales, its measure, its fiscal year.
+    fn interim(
+        start: &str,
+        end: &str,
+        months: i32,
+        sales: i64,
+        measure: &str,
+        fiscal_year: Option<i32>,
+    ) -> steadyinvest_store::StoredInterim {
+        steadyinvest_store::StoredInterim {
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+            revision: 1,
+            months,
+            sales: rust_decimal::Decimal::from(sales),
+            net_profit: rust_decimal::Decimal::ONE,
+            shares: None,
+            currency: None,
+            measure: measure.to_string(),
+            fiscal_year,
+            first_seen_at: jiff::Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    /// Quarters of 2025 (confirmed) and of 2026 (same rhythm): the last four sell 420, 430, 440
+    /// and 450.
+    fn quarters() -> Vec<steadyinvest_store::StoredInterim> {
+        vec![
+            interim("2025-01-01", "2025-03-31", 3, 390, "confirmed", Some(2025)),
+            interim("2025-04-01", "2025-06-30", 3, 400, "confirmed", Some(2025)),
+            interim("2025-07-01", "2025-09-30", 3, 410, "confirmed", Some(2025)),
+            interim("2025-10-01", "2025-12-31", 3, 420, "confirmed", Some(2025)),
+            interim("2026-01-01", "2026-03-31", 3, 430, "same_rhythm", None),
+            interim("2026-04-01", "2026-06-30", 3, 440, "same_rhythm", None),
+            interim("2026-07-01", "2026-09-30", 3, 450, "same_rhythm", None),
+        ]
+    }
+
+    /// E01-REQ-30, 31 — the trailing twelve months of sales, from the stored periods.
+    #[test]
+    fn the_trailing_sales_add_up_the_latest_twelve_months() {
+        use super::trailing_sales;
+        use steadyinvest_contract::{Money, TrailingSales};
+        let measured = |value: i64, from: &str, to: &str, currency: Option<&str>| {
+            Some(TrailingSales::Measured {
+                value: Money::from(rust_decimal::Decimal::from(value)),
+                currency: currency.map(str::to_string),
+                period_start: from.to_string(),
+                period_end: to.to_string(),
+            })
+        };
+        assert_eq!(
+            trailing_sales(&quarters(), Some("USD")),
+            measured(1740, "2025-10-01", "2026-09-30", Some("USD"))
+        );
+        // LVMH's half-years, in millions of euros (the figures of `interim.rs`).
+        let lvmh = [
+            interim(
+                "2025-01-01",
+                "2025-06-30",
+                6,
+                39_810,
+                "confirmed",
+                Some(2025),
+            ),
+            interim(
+                "2025-07-01",
+                "2025-12-31",
+                6,
+                40_997,
+                "confirmed",
+                Some(2025),
+            ),
+            interim("2026-01-01", "2026-06-30", 6, 38_644, "same_rhythm", None),
+        ];
+        assert_eq!(
+            trailing_sales(&lvmh, None),
+            measured(79_641, "2025-07-01", "2026-06-30", None)
+        );
+        // The order the store gives does not matter.
+        let mut reversed = quarters();
+        reversed.reverse();
+        assert_eq!(
+            trailing_sales(&reversed, None),
+            measured(1740, "2025-10-01", "2026-09-30", None)
+        );
+    }
+
+    /// E01-REQ-32 — periods that give no trailing twelve months of sales, and why.
+    #[test]
+    fn the_trailing_sales_say_why_they_cannot_serve() {
+        use super::trailing_sales;
+        use steadyinvest_contract::TrailingSales;
+        assert_eq!(trailing_sales(&[], Some("USD")), None);
+        // The last quarter looks added up since the start of the year.
+        let mut cumulative = quarters();
+        cumulative[6].measure = "looks_cumulative".to_string();
+        assert_eq!(
+            trailing_sales(&cumulative, None),
+            Some(TrailingSales::PeriodToCheck)
+        );
+        // A period inside the window that does not add up to its year.
+        let mut not_adding = quarters();
+        not_adding[3].measure = "does_not_add_up".to_string();
+        assert_eq!(
+            trailing_sales(&not_adding, None),
+            Some(TrailingSales::PeriodToCheck)
+        );
+        // …but one before the window does not matter.
+        let mut older = quarters();
+        older[0].measure = "does_not_add_up".to_string();
+        assert!(matches!(
+            trailing_sales(&older, None),
+            Some(TrailingSales::Measured { .. })
+        ));
+        // Nine months only.
+        assert_eq!(
+            trailing_sales(&quarters()[4..], None),
+            Some(TrailingSales::NotTwelveMonths)
+        );
+        // Three quarters and a half-year: fifteen months.
+        let fifteen = [
+            interim("2025-01-01", "2025-06-30", 6, 800, "confirmed", Some(2025)),
+            interim("2025-07-01", "2025-09-30", 3, 410, "confirmed", Some(2025)),
+            interim("2025-10-01", "2025-12-31", 3, 420, "confirmed", Some(2025)),
+            interim("2026-01-01", "2026-03-31", 3, 430, "same_rhythm", None),
+        ];
+        assert_eq!(
+            trailing_sales(&fifteen, None),
+            Some(TrailingSales::NotTwelveMonths)
+        );
+        // A gap: no fourth-quarter interim, the first quarter of the next year starts after it.
+        let gap = [
+            interim("2025-01-01", "2025-03-31", 3, 390, "confirmed", Some(2025)),
+            interim("2025-04-01", "2025-06-30", 3, 400, "confirmed", Some(2025)),
+            interim("2025-07-01", "2025-09-30", 3, 410, "confirmed", Some(2025)),
+            interim("2026-01-01", "2026-03-31", 3, 430, "same_rhythm", None),
+        ];
+        assert_eq!(
+            trailing_sales(&gap, None),
+            Some(TrailingSales::NotTwelveMonths)
+        );
+        // One period measured twice with other dates in one fetch: which one holds cannot be told.
+        let mut twice = quarters();
+        twice.push(interim(
+            "2026-04-01",
+            "2026-09-30",
+            6,
+            890,
+            "same_rhythm",
+            None,
+        ));
+        assert_eq!(
+            trailing_sales(&twice, None),
+            Some(TrailingSales::PeriodToCheck)
+        );
+        // Review of story 7 — the third quarter measured over six months while the second was
+        // missing, then again over three months once it came: the former shape is left out.
+        let later = jiff::Timestamp::UNIX_EPOCH + jiff::SignedDuration::from_hours(24);
+        let mut remeasured = quarters();
+        for p in remeasured.iter_mut().skip(5) {
+            p.first_seen_at = later;
+        }
+        remeasured.push(interim(
+            "2026-04-01",
+            "2026-09-30",
+            6,
+            860,
+            "same_rhythm",
+            None,
+        ));
+        assert_eq!(
+            trailing_sales(&remeasured, None),
+            Some(TrailingSales::Measured {
+                value: steadyinvest_contract::Money::from(rust_decimal::Decimal::from(1740)),
+                currency: None,
+                period_start: "2025-10-01".to_string(),
+                period_end: "2026-09-30".to_string(),
+            })
+        );
+        // A former end a few days off (02.10, corrected to 30.09) does not become the latest.
+        let mut corrected = quarters();
+        corrected[6].first_seen_at = later;
+        corrected.push(interim(
+            "2026-07-01",
+            "2026-10-02",
+            3,
+            455,
+            "same_rhythm",
+            None,
+        ));
+        assert!(matches!(
+            trailing_sales(&corrected, None),
+            Some(TrailingSales::Measured { period_end, .. }) if period_end == "2026-09-30"
+        ));
+    }
+
     fn period(
         year: Option<i32>,
         start: &str,

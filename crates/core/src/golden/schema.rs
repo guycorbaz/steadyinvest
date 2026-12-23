@@ -441,6 +441,8 @@ impl From<&GoldenInput> for MarketObservations {
                 },
                 None => TtmForStart::Absent,
             },
+            // The reference cases assert no sales start (from `ssg-1.8.0`).
+            ttm_sales_start: TtmForStart::Absent,
             recorded_start: None,
         }
     }

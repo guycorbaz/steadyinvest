@@ -357,6 +357,20 @@ mod tests {
         }
     }
 
+    /// E01-REQ-35 (ssg-1.8.0) — the sales projection starts from the same basis as the earnings,
+    /// with its reasons; nothing says that steadyinvest stores no trailing twelve months of sales.
+    #[test]
+    fn the_sales_start_follows_the_earnings_start() {
+        assert!(!TEXT.contains("stores no trailing twelve months of sales"));
+        assert!(TEXT.contains(
+            "The sales projection starts from the same basis as the earnings projection"
+        ));
+        for code in ["`ttm_period_to_check`", "`ttm_not_twelve_months`"] {
+            assert!(TEXT.contains(code), "{code}");
+        }
+        assert!(!TEXT.contains("no_ttm_sales"));
+    }
+
     /// The worked example is what the engine calculates.
     #[test]
     fn the_worked_example_is_calculated_by_the_engine() {

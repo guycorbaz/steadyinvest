@@ -631,8 +631,10 @@ pub struct StartAnswer {
     /// The last day of the trailing twelve months (`YYYY-MM-DD`), for that basis.
     period_end: Option<String>,
     /// Why the latest fiscal year stands in for the trailing twelve months that were chosen. One of:
-    /// `no_ttm`, `ttm_not_positive`, `ttm_other_currency`, `ttm_older_than_latest_year`,
-    /// `no_ttm_sales` (steadyinvest stores no trailing twelve months of sales).
+    /// `no_ttm`, `ttm_not_positive`, `ttm_other_currency`, `ttm_older_than_latest_year`, and for
+    /// sales (whose trailing twelve months are summed from the stored interim periods)
+    /// `ttm_period_to_check` (a period of the last twelve months is to check) and
+    /// `ttm_not_twelve_months` (the latest interim periods do not cover exactly twelve months).
     fallback: Option<&'static str>,
     /// With `ttm_other_currency`: the currency of the trailing twelve months, then that of the
     /// statements (`USD/CHF`); with `ttm_older_than_latest_year`: the end of their period.
@@ -654,7 +656,8 @@ fn fallback_code(f: &steadyinvest_core::ssg::StartFallback) -> (&'static str, Op
         F::TtmOlderThanLatestYear { period_end } => {
             ("ttm_older_than_latest_year", Some(period_end.clone()))
         }
-        F::NoTtmSales => ("no_ttm_sales", None),
+        F::TtmPeriodToCheck => ("ttm_period_to_check", None),
+        F::TtmNotTwelveMonths => ("ttm_not_twelve_months", None),
     }
 }
 

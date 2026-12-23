@@ -4,7 +4,10 @@
 //! which EPS; see `docs/method/ssg-method-spec-v1.md` "Change control"). By the Foundational
 //! Invariant, a `method_version` change re-addresses (invalidates) every derived verdict.
 
-/// Semver-like identifier of the SSG method this build implements. `ssg-1.7.0`: the projections
+/// Semver-like identifier of the SSG method this build implements. `ssg-1.8.0`: the sales
+/// projection starts from the same basis as the EPS projection, the trailing twelve months of sales
+/// summed from the stored interim periods by default, the latest fiscal year when they cannot serve
+/// (owner decision 2026-12-23, Q-B: « suivre la méthode du NAIC »). `ssg-1.7.0`: the projections
 /// start from the trailing twelve months by default, a judgment with the three NAIC options
 /// (trailing twelve months, latest fiscal year, trend line), and the latest fiscal year when the
 /// trailing twelve months cannot serve (owner decision 2026-12-22, Handbook p. 49). `ssg-1.6.0`: the average yield
@@ -19,7 +22,7 @@
 /// before (spec §9; owner decision, Guy 2026-10-03). `ssg-1.2.0`: the historical inputs are the
 /// company's fiscal years, their high/low the fiscal year's, their EPS the reported diluted one
 /// (spec §0).
-pub const METHOD_VERSION: &str = "ssg-1.7.0";
+pub const METHOD_VERSION: &str = "ssg-1.8.0";
 
 /// The method version that last changed what a historical input IS (spec §0 — the period a figure
 /// covers, which EPS). A provider figure fetched under an EARLIER version may differ from what a

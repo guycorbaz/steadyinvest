@@ -190,7 +190,7 @@ async fn the_chart_draws_the_series_and_each_projection() {
     );
     assert_eq!(
         typed["figures"]["s1"]["sales_start"]["fallback"],
-        json!({ "reason": "no_ttm_sales" })
+        json!({ "reason": "no_ttm" })
     );
     assert_eq!(chart["sales"]["proposed"], true);
     assert_eq!(chart["sales"]["growth"], "0.0");

@@ -808,6 +808,88 @@ async fn interim_periods_count_from_the_revision_that_reads_them() {
     here.db.remove().await;
 }
 
+/// Story 7 (E01-REQ-30, 31, 34, ssg-1.8.0) — the sales projection starts from the trailing twelve
+/// months of sales that the stored quarters give, read from the latest periods known even before a
+/// member writes a new revision, so that they end with the trailing EPS: 380 + 390 + 400 + 410 =
+/// 1 580 to 30.09.2026 (fiscal year 2025: 1 460). A validation's frozen verdict and its reading at
+/// the price do not move. Constructed (TTMS.SW).
+#[tokio::test]
+async fn the_sales_projection_starts_from_the_stored_quarters() {
+    use steadyinvest_core::ssg::{ProjectionStart, StartFallback};
+    let here = here().await.with_key().await;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    here.eodhd
+        .serve("TTMS.SW", company(&FIVE, &[], &[]), yearly_bars());
+    fetch(&here, &bob, "TTMS.SW").await;
+    let id = study_from_fetch(&here, &bob, "TTMS.SW").await;
+    validated(&here, &bob, id).await;
+    let before = here.services.study(&bob, id).await.unwrap();
+    let growth = &before.outputs.as_ref().unwrap().growth;
+    let sales = growth.sales_start.as_ref().unwrap();
+    assert_eq!(sales.basis, ProjectionStart::LatestFiscalYear);
+    assert_eq!(sales.value.to_string(), "1460");
+    assert_eq!(sales.fallback, Some(StartFallback::NoTtm));
+
+    // The four quarters of 2025 add up to the year (1 460 and 580); three of 2026 follow.
+    let interim = [
+        ("2025-03-31", "350", "140"),
+        ("2025-06-30", "360", "145"),
+        ("2025-09-30", "370", "145"),
+        ("2025-12-31", "380", "150"),
+        ("2026-03-31", "390", "150"),
+        ("2026-06-30", "400", "150"),
+        ("2026-09-30", "410", "150"),
+    ];
+    here.eodhd
+        .serve("TTMS.SW", company(&FIVE, &[], &interim), yearly_bars());
+    here.clock.advance(SignedDuration::from_hours(1));
+    here.services
+        .save_statement_frequency(&here.anna, true)
+        .await
+        .unwrap();
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+
+    let after = here.services.study(&bob, id).await.unwrap();
+    // No new revision: the periods are those known now, not those of the revision.
+    assert_eq!(after.stored.revision.number, before.stored.revision.number);
+    let growth = &after.outputs.as_ref().unwrap().growth;
+    let sales = growth.sales_start.as_ref().unwrap();
+    assert_eq!(sales.basis, ProjectionStart::TrailingTwelveMonths);
+    assert_eq!(sales.value.to_string(), "1580");
+    assert_eq!(sales.year, 2025);
+    assert_eq!(sales.period_end.as_deref(), Some("2026-09-30"));
+    assert_eq!(sales.fallback, None);
+    // The trailing EPS ends on the same day: (150 × 4) / 100 shares.
+    let eps = after.trailing_eps.as_ref().unwrap();
+    assert_eq!(eps.period, "2025-10-01/2026-09-30");
+    let json = study_json(&after);
+    assert_eq!(
+        json["figures"]["s1"]["sales_start"]["basis"],
+        "trailing_twelve_months"
+    );
+    assert_eq!(
+        json["figures"]["s1"]["sales_start"]["period_end"],
+        "2026-09-30"
+    );
+
+    // E01-REQ-34 — the validation does not move: its frozen verdict, its state, its reading.
+    assert_eq!(after.state(), StudyState::Validated);
+    assert_eq!(
+        after.stored.validation.as_ref().map(|v| &v.verdict),
+        before.stored.validation.as_ref().map(|v| &v.verdict)
+    );
+    let (was, is) = (
+        before.validated_at_price.as_ref().unwrap(),
+        after.validated_at_price.as_ref().unwrap(),
+    );
+    assert_eq!(
+        (is.position, is.ratio, is.range_pct),
+        (was.position, was.ratio, was.range_pct)
+    );
+    here.db.remove().await;
+}
+
 /// E03-REQ-123, 126, story 3.10 review — ten years 2016 to 2025 in a validated study: a run that
 /// brings 2026 moves nothing; the member's Apply of the 2026 figures moves the window to 2017–2026.
 /// Constructed (MOVE.SW).

@@ -181,6 +181,9 @@ pub struct StoredInterim {
     pub measure: String,
     /// The fiscal year whose closing covers it; `None` after the last published year.
     pub fiscal_year: Option<i32>,
+    /// When this revision was first seen. A period measured again with other dates keeps its
+    /// former shape stored: the later one is the shape the provider serves now.
+    pub first_seen_at: Timestamp,
 }
 
 /// Add a revision of each interim period whose figures, length or check changed.
@@ -271,6 +274,9 @@ pub(crate) async fn interims_of(
                 currency: r.try_get("currency")?,
                 measure: r.try_get("measure")?,
                 fiscal_year: r.try_get("fiscal_year")?,
+                first_seen_at: r
+                    .try_get::<jiff_sqlx::Timestamp, _>("first_seen_at")?
+                    .to_jiff(),
             })
         })
         .collect()

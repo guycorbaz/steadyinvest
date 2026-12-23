@@ -202,6 +202,7 @@ mod tests {
 
     fn interim(end: jiff::civil::Date, measure: &str, fiscal_year: i32) -> StoredInterim {
         StoredInterim {
+            first_seen_at: jiff::Timestamp::UNIX_EPOCH,
             fiscal_year: Some(fiscal_year),
             start: end,
             end,
