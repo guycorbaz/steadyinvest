@@ -54,10 +54,10 @@ pub use splits::{
     StudyRescale, none_left, shares_of, units_per_share,
 };
 pub use studies::{
-    AdminEnd, Creation, DecisionLine, EditSession, Editor, FactDecision, LockState, LockTaking,
-    LockTime, NewEntry, NewStudy, Pinned, ReviewRecord, ReviewRevision, Revision, RevisionState,
-    STATEMENT_KINDS, SessionEnd, SessionRevision, Signal, SplitRevision, StoredStudy, StudyFacts,
-    StudyLine, TYPED, Validation, Written, YEARLY_KINDS, YearlyFact,
+    AdminEnd, Creation, DecisionLine, EditSession, Editor, FactDecision, KnownSplits, LockState,
+    LockTaking, LockTime, NewEntry, NewStudy, Pinned, ReviewRecord, ReviewRevision, Revision,
+    RevisionState, STATEMENT_KINDS, SessionEnd, SessionRevision, Signal, SplitRevision,
+    StoredStudy, StudyFacts, StudyLine, TYPED, Validation, Written, YEARLY_KINDS, YearlyFact,
 };
 pub use updates::{
     FailedRate, FailedSecurity, JobStore, NewInterim, RATE_QUOTE, RunLine, RunOutcome, RunSecurity,

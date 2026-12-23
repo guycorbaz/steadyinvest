@@ -1513,6 +1513,7 @@ async fn a_validation_of_ssg_1_7_reads_again_unchanged_and_once() {
     let reread = &json["validation"]["rereading"];
     assert_eq!(reread["method_version"], "1.8.0");
     assert_eq!(reread["range_moved"], false);
+    assert_eq!(reread["other_changes"], json!([]));
     assert_eq!(reread["to_review"], false);
     assert!(
         !listed(&here, &here.anna, id)
@@ -1596,6 +1597,19 @@ async fn a_validation_of_ssg_1_6_moves_its_range_until_a_member_confirms() {
     assert_eq!(reread["kept"]["low"], "13.95", "{reread}");
     assert_eq!(reread["now"]["low"], "13.95", "{reread}");
     assert_eq!(reread["change"]["low"], "0.00", "{reread}");
+    // Every bound that moved is said (E01-REQ-40), and the other parts of the verdict that moved.
+    assert_eq!(
+        (&reread["change"]["buy_top"], &reread["change"]["hold_top"]),
+        (&json!("0.94"), &json!("2.82")),
+        "{reread}"
+    );
+    assert!(
+        reread["other_changes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("total_return")),
+        "{reread}"
+    );
     assert_eq!(
         (&reread["kept"]["buy_top"], &reread["kept"]["hold_top"]),
         (&json!("22.13"), &json!("38.50"))
@@ -1709,6 +1723,160 @@ async fn a_trend_line_start_of_ssg_1_7_reads_again_unchanged() {
     made_under(&here, editing.id, "ssg-1.7.0").await;
     let done = here.services.reread_validations().await.unwrap();
     assert_eq!((done.unchanged, done.moved, done.skipped), (1, 0, 0));
+    here.db.remove().await;
+}
+
+/// A 2:1 split of START.US dated 2027-03-15, the day after the validation, recorded then and confirmed by
+/// Anna two days later. Returns the moments it was recorded and confirmed.
+async fn split_after(here: &Here) -> (jiff::Timestamp, jiff::Timestamp) {
+    let store = here.db.shared_store().await;
+    // The installation starts on 2027-03-14 (common::installation).
+    let date: jiff::civil::Date = "2027-03-15".parse().unwrap();
+    here.clock.advance(SignedDuration::from_hours(1));
+    let seen = here.clock.now();
+    let split = steadyinvest_store::FeedSplit {
+        date,
+        new_shares: Decimal::TWO,
+        old_shares: Decimal::ONE,
+    };
+    let anna = here.anna.member().id;
+    assert!(
+        store
+            .record_splits("START.US", &[split], "eodhd", anna, seen)
+            .await
+            .unwrap()
+    );
+    here.clock.advance(SignedDuration::from_hours(48));
+    let open = here.services.open_splits(&here.anna).await.unwrap();
+    assert_eq!(open.len(), 1, "{open:?}");
+    // The decision as a confirmation records it; the refetch it asks of the provider and the
+    // rescaled revision of the study do not matter to the reading.
+    let decided = here.clock.now();
+    here.db
+        .run_as_owner(&format!(
+            "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \
+             VALUES (gen_random_uuid(), '{}', 'confirmed', true, '{anna}', '{decided}')",
+            open[0].id
+        ))
+        .await;
+    here.clock.advance(SignedDuration::from_mins(1));
+    (seen, decided)
+}
+
+/// E01-REQ-37 — a split confirmed after the validation does not enter its reading: the reading is
+/// on the validation's own shares, and the split rescales it once, as it does the kept verdict
+/// (review of #381). A ssg-1.7.0 validation reads « fourchette inchangée »; a ssg-1.6.0 one moves
+/// exactly as it does without the split (high 46.69 to 50.44, from 1.74 and not 0.87). The store gives the splits as known at a moment:
+/// one decided before the validation is used, one recorded or decided after it is not.
+#[tokio::test]
+async fn a_split_decided_after_the_validation_counts_once() {
+    let cases = [
+        (
+            "ssg-1.7.0",
+            "trailing_twelve_months",
+            false,
+            "50.44",
+            "50.44",
+        ),
+        ("ssg-1.6.0", "trend_line", true, "46.69", "50.44"),
+    ];
+    for (version, start, moved, kept_high, now_high) in cases {
+        let here = here().await;
+        let editing = g02_validated(&here, start).await;
+        let id = editing.id;
+        here.services
+            .end_lock(&here.anna, id, editing.lock.token)
+            .await
+            .unwrap();
+        made_under(&here, id, version).await;
+        let validated = here.clock.now();
+        let (seen, decided) = split_after(&here).await;
+        let store = here.db.shared_store().await;
+        let known = |at| {
+            let store = store.clone();
+            async move { store.splits_known_at("START.US", at).await.unwrap() }
+        };
+        assert_eq!(known(validated).await, (Vec::new(), Vec::new()));
+        assert!(known(seen).await.1.is_empty(), "recorded, not decided");
+        let (in_use, with_moment) = known(decided).await;
+        assert_eq!(in_use.len(), 1);
+        assert_eq!(with_moment[0].1, Some(decided));
+
+        let done = here.services.reread_validations().await.unwrap();
+        assert_eq!((done.moved == 1, done.skipped), (moved, 0), "{version}");
+        let view = here.services.study(&here.anna, id).await.unwrap();
+        let v = view.validation.as_ref().unwrap();
+        let r = v.rereading.as_ref().unwrap();
+        let high = |z: &Option<steadyinvest_contract::FrozenZoneBounds>| {
+            z.as_ref().unwrap().forecast_high.as_decimal().round_dp(2)
+        };
+        let low = |z: &Option<steadyinvest_contract::FrozenZoneBounds>| {
+            z.as_ref().unwrap().forecast_low.as_decimal().round_dp(2)
+        };
+        // The numbers of the same validation read again without the split (1.74, not 0.87).
+        assert_eq!(high(&r.kept.zones), dec(kept_high), "{version}");
+        assert_eq!(high(&v.verdict.zones), dec(now_high), "{version}");
+        assert_eq!(low(&r.kept.zones), dec("13.95"), "{version}");
+        assert_eq!(low(&v.verdict.zones), dec("13.95"), "{version}");
+        assert_eq!(
+            v.verdict
+                .projection_start
+                .as_ref()
+                .unwrap()
+                .value
+                .as_decimal(),
+            dec("1.74"),
+            "{version}"
+        );
+        here.db.remove().await;
+    }
+}
+
+/// E01-REQ-42 — at a start that wrote no backup before an update, a backup of that kind is
+/// written before any validation is read again; none when nothing waits, or when the start wrote
+/// one already.
+#[tokio::test]
+async fn a_backup_comes_before_the_validations_read_again() {
+    use std::os::unix::fs::PermissionsExt;
+    use steadyinvest_store::Kind;
+    let here = here().await;
+    let real = here.db.backups();
+    let tools = real.folder.join("tools");
+    std::fs::create_dir(&tools).unwrap();
+    let tool = tools.join("pg_dump");
+    std::fs::write(&tool, "#!/bin/sh\necho data\n").unwrap();
+    std::fs::set_permissions(&tool, PermissionsExt::from_mode(0o755)).unwrap();
+    let backups = steadyinvest_store::Backups {
+        tools: Some(tools),
+        ..real
+    };
+    let services = here.services.clone().with_backups(backups.clone());
+    let before = |files: Vec<steadyinvest_store::BackupFile>| {
+        files
+            .iter()
+            .filter(|f| f.kind == Kind::BeforeUpdate)
+            .count()
+    };
+    // Nothing waits: no backup.
+    services.reread_validations_at_start(false).await.unwrap();
+    assert_eq!(before(backups.list().await.unwrap()), 0);
+
+    let editing = g02_validated(&here, "trailing_twelve_months").await;
+    made_under(&here, editing.id, "ssg-1.7.0").await;
+    // The start wrote one already: none more.
+    here.clock.advance(SignedDuration::from_mins(1));
+    let done = services.reread_validations_at_start(true).await.unwrap();
+    assert_eq!(done.unchanged, 1);
+    assert_eq!(before(backups.list().await.unwrap()), 0);
+
+    // As before that start: the validation waits again, and this start wrote no backup.
+    here.db
+        .run_as_owner("DELETE FROM validation_migrations")
+        .await;
+    here.clock.advance(SignedDuration::from_mins(1));
+    let done = services.reread_validations_at_start(false).await.unwrap();
+    assert_eq!(done.unchanged, 1);
+    assert_eq!(before(backups.list().await.unwrap()), 1);
     here.db.remove().await;
 }
 

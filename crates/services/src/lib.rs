@@ -79,7 +79,7 @@ pub use proposals::{
     ProposedAnswer, ProposedJudgmentAnswer, TEXT_MAX,
 };
 pub use provider::{Company, ProviderRefusal, ProviderState, Watched, WatchedLine};
-pub use rereading::{Rereadings, range_moved};
+pub use rereading::{Rereadings, other_changes, range_moved};
 pub use rescale::{PER_SHARE_JUDGMENTS, PER_SHARE_KINDS, rescale};
 pub use review::{Review, used_judgments};
 pub use schedule::{SUGGESTED_TIME, ScheduleView};

@@ -162,6 +162,31 @@ impl Services {
         Ok(self.store.add_backup_run(&run).await?)
     }
 
+    /// E01-REQ-42 — at the start, once the migrations are done: read the validations made under an
+    /// earlier method again under the current one. When some wait and this start wrote no backup
+    /// before an update (`backed_up`), one of that kind is written and recorded first; without it,
+    /// nothing is read again, and the next start tries again.
+    pub async fn reread_validations_at_start(
+        &self,
+        backed_up: bool,
+    ) -> Result<crate::Rereadings, Refusal> {
+        if !backed_up && self.validations_wait_rereading().await? {
+            let _one = self
+                .one_backup
+                .acquire()
+                .await
+                .map_err(|e| Refusal::Internal(e.to_string()))?;
+            let file = self
+                .run_backup(Kind::BeforeUpdate, self.run_moment())
+                .await?;
+            tracing::info!(
+                file = file.name,
+                "backup written before reading validations again"
+            );
+        }
+        self.reread_validations().await
+    }
+
     /// Write the nightly backup if it is due: also in the morning, after a night without the server.
     /// To be asked for every minute or so.
     pub async fn nightly_backup(&self) -> Result<Option<BackupFile>, Refusal> {

@@ -49,7 +49,57 @@ pub fn range_moved(kept: Option<&FrozenZoneBounds>, now: Option<&FrozenZoneBound
     }
 }
 
+/// PURE (E01-REQ-40): the parts of a verdict, beside its forecast range, that a reading changes,
+/// as keys: `quality` (quality-value candidate), `zone` (zone of the price), `ratio`,
+/// `relative_value`, `low_zone`, `appreciation` (the four criteria), `total_return`.
+pub fn other_changes(kept: &FrozenVerdict, now: &FrozenVerdict) -> Vec<&'static str> {
+    let value = |m: &Option<steadyinvest_contract::Money>| m.as_ref().map(|m| m.as_decimal());
+    let changed = [
+        (
+            "quality",
+            kept.quality_value_candidate != now.quality_value_candidate,
+        ),
+        ("zone", kept.present_zone != now.present_zone),
+        (
+            "ratio",
+            kept.ud_at_or_above_target != now.ud_at_or_above_target,
+        ),
+        (
+            "relative_value",
+            kept.relative_value_below_ceiling != now.relative_value_below_ceiling,
+        ),
+        (
+            "low_zone",
+            kept.present_price_in_low_zone != now.present_price_in_low_zone,
+        ),
+        (
+            "appreciation",
+            kept.appreciation_at_or_above_double != now.appreciation_at_or_above_double,
+        ),
+        (
+            "total_return",
+            value(&kept.total_return_pct) != value(&now.total_return_pct)
+                || value(&kept.appreciation_only_pct) != value(&now.appreciation_only_pct),
+        ),
+    ];
+    changed
+        .into_iter()
+        .filter_map(|(key, changed)| changed.then_some(key))
+        .collect()
+}
+
 impl Services {
+    /// Whether a validation waits to be read again under the current method.
+    pub(crate) async fn validations_wait_rereading(&self) -> Result<bool, Refusal> {
+        let method = steadyinvest_core::METHOD_VERSION;
+        let waiting = self.store.validations_to_reread(method).await?;
+        Ok(waiting.iter().any(|to| {
+            to.method_version
+                .as_deref()
+                .is_none_or(|v| older(v, method))
+        }))
+    }
+
     /// Read every validation made under an earlier method again under the current one
     /// (E01-REQ-36 to 42). The server calls it once at its start; no member, job or agent can ask
     /// for it. A validation read under the current method already is left as it is, so a second
@@ -110,7 +160,7 @@ impl Services {
         // and the engine projects it otherwise than the line it came from).
         // The price and the trailing EPS of its moment, as the validation read them.
         let then = validation.at;
-        let (price, trailing) = self.present_market(&at, then).await?;
+        let (price, trailing) = self.market_known_at(&at, then).await?;
         let today = self.days().await?.of(then);
         let stale = price
             .as_ref()
@@ -200,7 +250,7 @@ impl Services {
 
 /// PURE: whether `version` (`ssg-1.6.0`) is earlier than `current`. An unreadable version counts as
 /// earlier.
-fn older(version: &str, current: &str) -> bool {
+pub(crate) fn older(version: &str, current: &str) -> bool {
     let parse = |v: &str| -> Option<Vec<u32>> {
         v.strip_prefix("ssg-")?
             .split('.')

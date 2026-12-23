@@ -182,21 +182,39 @@ function signed(gap: string): string {
  * moved, by how much, to review or confirmed by whom. */
 export function rereadText(r: Rereading): string {
 	const when = { method: r.method_version, date: momentDay(r.at) };
-	if (!r.range_moved || !r.kept || !r.now || !r.change) return t('study-reread-unchanged', when);
-	const moved = t('study-reread-moved', {
-		...when,
-		high_from: amount(r.kept.high),
-		high_to: amount(r.now.high),
-		high_by: signed(r.change.high),
-		low_from: amount(r.kept.low),
-		low_to: amount(r.now.low),
-		low_by: signed(r.change.low)
-	});
+	const others = r.other_changes.length
+		? ' ' +
+			t('study-reread-others', {
+				list: r.other_changes
+					.map((k) => t(`study-reread-other-${k.replaceAll('_', '-')}`))
+					.join(', ')
+			})
+		: '';
+	if (!r.range_moved) return t('study-reread-unchanged', when) + others;
+	// Moved, without the figures to say how: never « unchanged » beside « Confirm ».
+	const moved =
+		r.kept && r.now && r.change
+			? t('study-reread-moved', {
+					...when,
+					low_from: amount(r.kept.low),
+					low_to: amount(r.now.low),
+					low_by: signed(r.change.low),
+					buy_from: amount(r.kept.buy_top),
+					buy_to: amount(r.now.buy_top),
+					buy_by: signed(r.change.buy_top),
+					hold_from: amount(r.kept.hold_top),
+					hold_to: amount(r.now.hold_top),
+					hold_by: signed(r.change.hold_top),
+					high_from: amount(r.kept.high),
+					high_to: amount(r.now.high),
+					high_by: signed(r.change.high)
+				})
+			: t('study-reread-moved-unknown', when);
 	const after =
 		r.confirmed_by && r.confirmed_at
 			? t('study-reread-confirmed', { name: r.confirmed_by, date: momentDay(r.confirmed_at) })
 			: t('study-reread-to-review');
-	return `${moved} ${after}`;
+	return `${moved}${others} ${after}`;
 }
 
 /** The judgment that a proposed blocker leads to: the high estimate is proposed because the EPS

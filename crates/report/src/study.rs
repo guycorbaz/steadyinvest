@@ -53,17 +53,26 @@ pub struct Reread {
     /// The method, such as `1.8.0`.
     pub method: String,
     pub on: Date,
-    /// The forecast range moved: low and high kept, then in force. `None`: unchanged.
-    pub moved: Option<RangeMove>,
+    /// The forecast range moved (E01-REQ-40).
+    pub moved: bool,
+    /// The bounds kept, then in force; `None` when a verdict has no range.
+    pub range: Option<RangeMove>,
+    /// The parts of the verdict, beside the range, that the reading changed, as the keys of
+    /// `other_changes` (`quality`, `zone`, `ratio`, …).
+    pub others: Vec<String>,
     /// The member who confirmed the moved range, and the day.
     pub confirmed: Option<(String, Date)>,
 }
 
-/// The forecast low and high kept at a validation, then those in force (E01-REQ-40).
+/// The four bounds of the range kept at a validation, then those in force (E01-REQ-40).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RangeMove {
     pub low_from: rust_decimal::Decimal,
     pub low_to: rust_decimal::Decimal,
+    pub buy_from: rust_decimal::Decimal,
+    pub buy_to: rust_decimal::Decimal,
+    pub hold_from: rust_decimal::Decimal,
+    pub hold_to: rust_decimal::Decimal,
     pub high_from: rust_decimal::Decimal,
     pub high_to: rust_decimal::Decimal,
 }
@@ -373,10 +382,14 @@ fn reread(doc: &mut Doc<'_>, input: &StudyPdf<'_>, say: Say<'_>) {
     let nf = input.numbers;
     let price = |d: rust_decimal::Decimal| nf.fmt_dec(Some(d), DisplayField::Price);
     let when = [("method", r.method.as_str()), ("date", &day(r.on))];
-    let mut text = match &r.moved {
-        None => say.with("study-reread-unchanged", &when),
-        Some(m) => {
+    let mut text = match (r.moved, &r.range) {
+        (false, _) => say.with("study-reread-unchanged", &when),
+        // Moved, without the figures to say how: never « unchanged » beside « to review ».
+        (true, None) => say.with("study-reread-moved-unknown", &when),
+        (true, Some(m)) => {
             let (low_from, low_to) = (price(m.low_from), price(m.low_to));
+            let (buy_from, buy_to) = (price(m.buy_from), price(m.buy_to));
+            let (hold_from, hold_to) = (price(m.hold_from), price(m.hold_to));
             let (high_from, high_to) = (price(m.high_from), price(m.high_to));
             // By how much, with its sign: « +3.75 », « −0.12 », « ±0.00 ».
             let by = |from: rust_decimal::Decimal, to: rust_decimal::Decimal| {
@@ -390,22 +403,38 @@ fn reread(doc: &mut Doc<'_>, input: &StudyPdf<'_>, say: Say<'_>) {
                 format!("{sign}{}", price(gap.abs()))
             };
             let (high_by, low_by) = (by(m.high_from, m.high_to), by(m.low_from, m.low_to));
+            let (buy_by, hold_by) = (by(m.buy_from, m.buy_to), by(m.hold_from, m.hold_to));
             say.with(
                 "study-reread-moved",
                 &[
                     when[0],
                     when[1],
-                    ("high_from", &high_from),
-                    ("high_to", &high_to),
-                    ("high_by", &high_by),
                     ("low_from", &low_from),
                     ("low_to", &low_to),
                     ("low_by", &low_by),
+                    ("buy_from", &buy_from),
+                    ("buy_to", &buy_to),
+                    ("buy_by", &buy_by),
+                    ("hold_from", &hold_from),
+                    ("hold_to", &hold_to),
+                    ("hold_by", &hold_by),
+                    ("high_from", &high_from),
+                    ("high_to", &high_to),
+                    ("high_by", &high_by),
                 ],
             )
         }
     };
-    if r.moved.is_some() {
+    if !r.others.is_empty() {
+        let names: Vec<String> = r
+            .others
+            .iter()
+            .map(|k| say.t(&format!("study-reread-other-{}", k.replace('_', "-"))))
+            .collect();
+        text.push(' ');
+        text.push_str(&say.with("study-reread-others", &[("list", &names.join(", "))]));
+    }
+    if r.moved {
         text.push(' ');
         text.push_str(&match &r.confirmed {
             None => say.t("study-reread-to-review"),
@@ -1450,17 +1479,30 @@ mod tests {
         let unchanged = Reread {
             method: "1.8.0".to_string(),
             on,
-            moved: None,
+            moved: false,
+            range: None,
+            others: Vec::new(),
             confirmed: None,
         };
         let moved = Reread {
-            moved: Some(RangeMove {
+            moved: true,
+            range: Some(RangeMove {
                 low_from: d("20.123"),
                 low_to: d("20"),
+                buy_from: d("22.13"),
+                buy_to: d("23.07"),
+                hold_from: d("38.50"),
+                hold_to: d("41.32"),
                 high_from: d("46.69"),
                 high_to: d("50.44"),
             }),
+            others: vec!["total_return".to_string()],
             ..unchanged.clone()
+        };
+        let unknown = Reread {
+            range: None,
+            others: Vec::new(),
+            ..moved.clone()
         };
         let confirmed = Reread {
             confirmed: Some(("Bob".to_string(), on)),
@@ -1475,13 +1517,23 @@ mod tests {
         };
         let text = shown(&unchanged, "en");
         assert!(
-            text.contains("Read again under method 1.8.0 on 05.01.2027: unchanged."),
+            text.contains("Read again under method 1.8.0 on 05.01.2027: range unchanged."),
             "{text}"
         );
         let text = shown(&moved, "en");
         assert!(
             text.contains("forecast high price from 46.69 to 50.44 (+3.75)")
                 && text.contains("forecast low price from 20.12 to 20 (-0.12)")
+                && text.contains("top of the buy zone from 22.13 to 23.07 (+0.94)")
+                && text.contains("top of the hold zone from 38.50 to 41.32 (+2.82)")
+                && text.contains("Other criteria changed: 5-year potential.")
+                && text.contains("To review"),
+            "{text}"
+        );
+        let text = shown(&unknown, "en");
+        assert!(
+            text.contains("range moved.")
+                && !text.contains("unchanged")
                 && text.contains("To review"),
             "{text}"
         );

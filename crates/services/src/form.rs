@@ -655,6 +655,8 @@ pub(crate) fn rereading_json(r: &crate::RereadingView, now: &FrozenVerdict) -> V
             };
             json!({
                 "low": by(&a.forecast_low, &b.forecast_low),
+                "buy_top": by(&a.low_zone_top, &b.low_zone_top),
+                "hold_top": by(&a.middle_zone_top, &b.middle_zone_top),
                 "high": by(&a.forecast_high, &b.forecast_high),
             })
         }
@@ -670,6 +672,8 @@ pub(crate) fn rereading_json(r: &crate::RereadingView, now: &FrozenVerdict) -> V
         "kept": range(r.kept.zones.as_ref()),
         "now": range(now.zones.as_ref()),
         "change": change,
+        // E01-REQ-40 — the parts of the verdict, beside the range, that the reading changed.
+        "other_changes": crate::other_changes(&r.kept, now),
         "confirmed_by": r.confirmed.as_ref().map(|(by, _)| by),
         "confirmed_at": r.confirmed.as_ref().map(|(_, at)| at.to_string()),
     })

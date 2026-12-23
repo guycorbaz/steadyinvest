@@ -708,8 +708,11 @@ export type Rereading = {
 	/** The range kept at the validation, and the one in force. */
 	kept: RangeShown | null;
 	now: RangeShown | null;
-	/** By how much the forecast low and high moved. */
-	change: { low: string; high: string } | null;
+	/** By how much each bound moved. */
+	change: RangeShown | null;
+	/** The parts of the verdict, beside the range, that changed: `quality`, `zone`, `ratio`,
+	 * `relative_value`, `low_zone`, `appreciation`, `total_return`. */
+	other_changes: string[];
 	confirmed_by: string | null;
 	confirmed_at: string | null;
 };

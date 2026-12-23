@@ -65,23 +65,26 @@ impl Services {
         // E01-REQ-38 to 41 — the latest validation read again under the current method.
         let reread = view.validation.as_ref().and_then(|v| {
             let r = v.rereading.as_ref()?;
-            let moved = match (
-                r.range_moved,
-                r.kept.zones.as_ref(),
-                v.verdict.zones.as_ref(),
-            ) {
-                (true, Some(a), Some(b)) => Some(steadyinvest_report::RangeMove {
+            let range = match (r.kept.zones.as_ref(), v.verdict.zones.as_ref()) {
+                (Some(a), Some(b)) => Some(steadyinvest_report::RangeMove {
                     low_from: a.forecast_low.as_decimal(),
                     low_to: b.forecast_low.as_decimal(),
+                    buy_from: a.low_zone_top.as_decimal(),
+                    buy_to: b.low_zone_top.as_decimal(),
+                    hold_from: a.middle_zone_top.as_decimal(),
+                    hold_to: b.middle_zone_top.as_decimal(),
                     high_from: a.forecast_high.as_decimal(),
                     high_to: b.forecast_high.as_decimal(),
                 }),
                 _ => None,
             };
+            let others = crate::other_changes(&r.kept, &v.verdict);
             Some(steadyinvest_report::Reread {
                 method: r.method_version.trim_start_matches("ssg-").to_string(),
                 on: day(r.at),
-                moved,
+                moved: r.range_moved,
+                range,
+                others: others.into_iter().map(str::to_string).collect(),
                 confirmed: r.confirmed.as_ref().map(|(by, at)| (by.clone(), day(*at))),
             })
         });

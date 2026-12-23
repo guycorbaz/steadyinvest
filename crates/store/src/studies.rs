@@ -796,6 +796,12 @@ pub(crate) async fn add_split_revision(
     Ok(Ok(number))
 }
 
+/// The splits in use, oldest first, and the same with the moment a member decided each.
+pub type KnownSplits = (
+    Vec<crate::FeedSplit>,
+    Vec<(crate::FeedSplit, Option<Timestamp>)>,
+);
+
 impl Store {
     /// Give the lock of a study to a member: a new editing session with its token (E03-REQ-31,
     /// E03-REQ-34). A member who holds it already gets a new session; the old one ends `replaced`.
@@ -1297,7 +1303,24 @@ impl Store {
         let Some(id) = security(&mut db, symbol).await? else {
             return Ok(Vec::new());
         };
-        Ok(crate::splits::decided_splits(&mut db, id, now).await?)
+        Ok(crate::splits::decided_splits(&mut db, id, now, false).await?)
+    }
+
+    /// The splits of a security as they were known at `then` (E01-REQ-37): those in use, oldest
+    /// first, and the same with the moment a member decided each. Entries first seen, listings
+    /// seen and decisions taken later are left out.
+    pub async fn splits_known_at(
+        &self,
+        symbol: &str,
+        then: Timestamp,
+    ) -> Result<KnownSplits, StoreError> {
+        let mut db = self.pool.acquire().await?;
+        let Some(id) = security(&mut db, symbol).await? else {
+            return Ok((Vec::new(), Vec::new()));
+        };
+        let in_use = crate::splits::accepted_splits_known(&mut db, id, then, true).await?;
+        let decided = crate::splits::decided_splits(&mut db, id, then, true).await?;
+        Ok((in_use, decided))
     }
 
     /// Every editing session of a study, oldest first (E03-REQ-34).
