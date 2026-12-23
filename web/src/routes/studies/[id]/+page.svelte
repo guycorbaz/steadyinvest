@@ -279,10 +279,10 @@
 
 	/** E01-REQ-41 — « Confirm the new range » of a validation read again under the current method:
 	 * the study is no longer to review. */
-	async function confirmReread() {
+	async function confirmReread(rereading: string) {
 		done = null;
 		refusal = await edit.attempt(async () => {
-			await server.confirmRereading(id);
+			await server.confirmRereading(id, rereading);
 			await read();
 			done = t('study-reread-confirmed-now');
 		});

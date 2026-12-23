@@ -541,7 +541,12 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "token": member, "version": 1 }),
             studies,
         ),
-        ("POST", study("/rereading/confirmation"), json!({}), studies),
+        (
+            "POST",
+            study("/rereading/confirmation"),
+            json!({ "rereading": member }),
+            studies,
+        ),
         (
             "GET",
             study("/judgments/rationale"),

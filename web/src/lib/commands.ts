@@ -697,6 +697,8 @@ export type Validation = {
 export type RangeShown = { low: string; buy_top: string; hold_top: string; high: string };
 /** A validation read again under a later method (E01-REQ-38 to 41). */
 export type Rereading = {
+	/** What « Confirm the new range » names. */
+	id: string;
 	/** `1.8.0` */
 	method_version: string;
 	at: string;
@@ -1077,8 +1079,8 @@ export const acceptJudgmentProposal = (
 export const validate = (id: string, token: string, version: number) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/validation`, { token, version });
 /** E01-REQ-41 — confirm the moved range of a validation read again under the current method. */
-export const confirmRereading = (id: string) =>
-	ask<Study>('POST', `studies/${encodeURIComponent(id)}/rereading/confirmation`);
+export const confirmRereading = (id: string, rereading: string) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/rereading/confirmation`, { rereading });
 export const undo = (id: string, token: string, version: number) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/undo`, { token, version });
 

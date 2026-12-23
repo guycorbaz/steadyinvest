@@ -14,7 +14,7 @@
 //! (E01-REQ-27); one that recorded none (before `ssg-1.7.0`, the trend line was the rule) starts
 //! from the current default, the trailing twelve months of its moment, with their fallbacks.
 
-use crate::studies::{before_recorded_starts, currencies, freeze_from, years};
+use crate::studies::{currencies, freeze, years};
 use crate::{Caller, Permission, Refusal, Services, StudyView};
 use steadyinvest_contract::{FrozenVerdict, FrozenZoneBounds, Judgment};
 use steadyinvest_store::{NewRereading, ToReread};
@@ -58,6 +58,15 @@ impl Services {
         let method = steadyinvest_core::METHOD_VERSION;
         let mut done = Rereadings::default();
         for to in self.store.validations_to_reread(method).await? {
+            // A validation of a later method than this server's (after going back to an earlier
+            // version) is not read down to this one.
+            if !to
+                .method_version
+                .as_deref()
+                .is_none_or(|v| older(v, method))
+            {
+                continue;
+            }
             match self.reread(&to, method).await {
                 Ok(Some(true)) => done.moved += 1,
                 Ok(Some(false)) => done.unchanged += 1,
@@ -95,11 +104,10 @@ impl Services {
             .map_err(|e| Refusal::Internal(format!("judgments of a validation: {e}")))?;
         let kept: FrozenVerdict = serde_json::from_str(&validation.verdict)
             .map_err(|e| Refusal::Internal(format!("verdict of a validation: {e}")))?;
-        let start = if before_recorded_starts(&kept.method_version) {
-            None
-        } else {
-            kept.projection_start.clone()
-        };
+        // No recorded start enters it: the facts of the validation's moment give again the start
+        // that its freeze computed, from the member's choice or, before ssg-1.7.0 (no choice in
+        // its judgments), from the current default (review of #381: a recorded start is rounded,
+        // and the engine projects it otherwise than the line it came from).
         // The price and the trailing EPS of its moment, as the validation read them.
         let then = validation.at;
         let (price, trailing) = self.present_market(&at, then).await?;
@@ -108,7 +116,7 @@ impl Services {
             .as_ref()
             .is_some_and(|p| crate::studies::session_is_stale(&p.period, today));
         let years = years(&at);
-        let Some(mut verdict) = freeze_from(
+        let Some(mut verdict) = freeze(
             &at,
             &judgment,
             &years,
@@ -116,14 +124,26 @@ impl Services {
             trailing.as_ref(),
             stale,
             then,
-            start.as_ref(),
         ) else {
             tracing::warn!(study = %to.study, "a validation does not read again under the current method");
             return Ok(None);
         };
         // The moment of the validation, as it kept it.
         verdict.frozen_at = kept.frozen_at.clone();
-        let moved = range_moved(kept.zones.as_ref(), verdict.zones.as_ref());
+        // Compared with the verdict in force: under a later method, a range already read again
+        // moves only if it moves from that reading.
+        let in_force = match self.store.study(to.study).await? {
+            Some(now) => now
+                .validation
+                .filter(|v| v.number == to.number)
+                .and_then(|v| v.rereading)
+                .map(|r| serde_json::from_str::<FrozenVerdict>(&r.verdict))
+                .transpose()
+                .map_err(|e| Refusal::Internal(format!("verdict of a rereading: {e}")))?,
+            None => return Ok(None),
+        };
+        let compared = in_force.as_ref().unwrap_or(&kept);
+        let moved = range_moved(compared.zones.as_ref(), verdict.zones.as_ref());
         let json = serde_json::to_string(&verdict).map_err(|e| Refusal::Internal(e.to_string()))?;
         let added = self
             .store
@@ -139,21 +159,35 @@ impl Services {
     }
 
     /// A member confirms the range of a validation read again under the current method
-    /// (E01-REQ-41): the study is no longer to review. Refused to a key, and when nothing waits.
-    pub async fn confirm_rereading(&self, caller: &Caller, id: Uuid) -> Result<StudyView, Refusal> {
+    /// (E01-REQ-41): the study is no longer to review. `rereading` names the reading the member
+    /// saw: another one, a key, or nothing waiting is refused.
+    pub async fn confirm_rereading(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+        rereading: Uuid,
+    ) -> Result<StudyView, Refusal> {
         let member = caller.allowed(Permission::EditStudies)?;
         let (stored, typed) = self.stored_study(id).await?;
-        let rereading = stored
+        let waiting = stored
             .validation
             .as_ref()
             .and_then(|v| v.rereading.as_ref())
-            .filter(|r| r.range_moved && r.confirmed.is_none())
+            .filter(|r| r.id == rereading && r.range_moved && r.confirmed.is_none())
             .ok_or(Refusal::NothingToConfirm)?;
-        if !self
+        let confirmed = self
             .store
-            .confirm_rereading(rereading.id, member.id, self.clock.now())
-            .await?
-        {
+            .confirm_rereading(waiting.id, member.id, self.clock.now())
+            .await
+            // The study was deleted meanwhile (E03-REQ-205).
+            .map_err(|e| {
+                if e.names_a_deleted_row() {
+                    Refusal::UnknownStudy
+                } else {
+                    e.into()
+                }
+            })?;
+        if !confirmed {
             return Err(Refusal::NothingToConfirm);
         }
         tracing::info!(study = %id, "a validation read again is confirmed");
@@ -161,6 +195,21 @@ impl Services {
         let judgment: Judgment = serde_json::from_str(&stored.revision.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of study {id}: {e}")))?;
         self.view(member, stored, judgment, typed).await
+    }
+}
+
+/// PURE: whether `version` (`ssg-1.6.0`) is earlier than `current`. An unreadable version counts as
+/// earlier.
+fn older(version: &str, current: &str) -> bool {
+    let parse = |v: &str| -> Option<Vec<u32>> {
+        v.strip_prefix("ssg-")?
+            .split('.')
+            .map(|n| n.parse().ok())
+            .collect()
+    };
+    match (parse(version), parse(current)) {
+        (Some(a), Some(b)) => a < b,
+        _ => true,
     }
 }
 
@@ -178,6 +227,16 @@ mod tests {
             middle_zone_top: m("30"),
             forecast_high: m(high),
         }
+    }
+
+    #[test]
+    fn only_an_earlier_method_is_read_again() {
+        assert!(older("ssg-1.6.0", "ssg-1.8.0"));
+        assert!(older("ssg-1.7.9", "ssg-1.8.0"));
+        assert!(older("ssg-1.8.0", "ssg-1.10.0"));
+        assert!(older("unknown", "ssg-1.8.0"));
+        assert!(!older("ssg-1.8.0", "ssg-1.8.0"));
+        assert!(!older("ssg-1.9.0", "ssg-1.8.0"));
     }
 
     #[test]

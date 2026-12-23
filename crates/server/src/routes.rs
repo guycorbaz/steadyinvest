@@ -1905,17 +1905,25 @@ async fn validate(
     Ok(Json(steadyinvest_services::study_json(&view)))
 }
 
+/// The reading that the member saw, which a confirmation names.
+#[derive(Deserialize)]
+struct ConfirmRereading {
+    rereading: Uuid,
+}
+
 /// E01-REQ-41 — a member confirms the moved range of a validation read again under the current
 /// method: the study is no longer to review.
 async fn confirm_rereading(
     State(shared): State<Shared>,
     headers: HeaderMap,
     study: Id,
+    sent: Result<Json<ConfirmRereading>, JsonRejection>,
 ) -> Reply<Json<Value>> {
     let caller = caller(&shared, &headers).await?;
+    let sent = body(sent)?;
     let view = shared
         .services
-        .confirm_rereading(&caller, id(study)?)
+        .confirm_rereading(&caller, id(study)?, sent.rereading)
         .await?;
     Ok(Json(steadyinvest_services::study_json(&view)))
 }

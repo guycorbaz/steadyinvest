@@ -33,6 +33,8 @@ pub struct ToReread {
     /// The number of the validation's revision.
     pub number: i32,
     pub revision: Uuid,
+    /// The method version its verdict names, if any.
+    pub method_version: Option<String>,
 }
 
 /// A rereading to record.
@@ -107,7 +109,7 @@ impl Store {
         method_version: &str,
     ) -> Result<Vec<ToReread>, StoreError> {
         let rows = sqlx::query(
-            "SELECT l.study_id, l.number, l.revision_id FROM (\
+            "SELECT l.study_id, l.number, l.revision_id, l.version FROM (\
                SELECT DISTINCT ON (r.study_id) r.study_id, r.number, r.id AS revision_id, \
                v.verdict->>'method_version' AS version \
                FROM study_revisions r JOIN study_validations v ON v.revision_id = r.id \
@@ -126,6 +128,7 @@ impl Store {
                     study: r.try_get("study_id")?,
                     number: r.try_get("number")?,
                     revision: r.try_get("revision_id")?,
+                    method_version: r.try_get("version")?,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()

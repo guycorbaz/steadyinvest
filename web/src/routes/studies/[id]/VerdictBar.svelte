@@ -31,7 +31,7 @@
 		study,
 		label,
 		confirm
-	}: { study: Study; label?: string; confirm?: () => void } = $props();
+	}: { study: Study; label?: string; confirm?: (rereading: string) => void } = $props();
 	const rereading = $derived(study.validation?.rereading ?? null);
 	const verdict = $derived(study.verdict);
 	/** The hue of the zone; outside the range or unknown, no zone colour (no sign by colour). */
@@ -119,7 +119,7 @@
 		>
 			<span>{rereadText(rereading)}</span>
 			{#if rereading.to_review && confirm}
-				<button type="button" class="button min-h-6 px-2 max-sm:min-h-8" onclick={confirm}>
+				<button type="button" class="button min-h-6 px-2 max-sm:min-h-8" onclick={() => confirm(rereading.id)}>
 					{t('study-reread-confirm')}
 				</button>
 			{/if}

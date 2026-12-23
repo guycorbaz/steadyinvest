@@ -1626,6 +1626,21 @@ async fn a_validation_of_ssg_1_6_moves_its_range_until_a_member_confirms() {
     assert_eq!(line["range_moved"], true);
     assert_eq!(line["method_version"], "1.8.0");
 
+    // The watchlist reads the zone of the verdict in force too.
+    let positions = here.services.validated_positions(&here.anna).await.unwrap();
+    assert_eq!(
+        positions[&id],
+        steadyinvest_services::verdict_position(&v.verdict)
+    );
+    // Another reading than the one shown is not confirmed.
+    let reading = v.rereading.as_ref().unwrap().id;
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    assert!(matches!(
+        here.services
+            .confirm_rereading(&bob, id, Uuid::new_v4())
+            .await,
+        Err(Refusal::NothingToConfirm)
+    ));
     // Neither a key nor a reader confirms.
     let key = here
         .services
@@ -1640,17 +1655,20 @@ async fn a_validation_of_ssg_1_6_moves_its_range_until_a_member_confirms() {
         .caller
         .unwrap();
     assert!(matches!(
-        here.services.confirm_rereading(&agent, id).await,
+        here.services.confirm_rereading(&agent, id, reading).await,
         Err(Refusal::NotAllowed)
     ));
     let jade = here.member("Jade", AccessLevel::ReadOnly).await;
     assert!(matches!(
-        here.services.confirm_rereading(&jade, id).await,
+        here.services.confirm_rereading(&jade, id, reading).await,
         Err(Refusal::NotAllowed)
     ));
     // A member confirms: no longer to review, and said in the history.
-    let bob = here.member("Bob", AccessLevel::Studies).await;
-    let view = here.services.confirm_rereading(&bob, id).await.unwrap();
+    let view = here
+        .services
+        .confirm_rereading(&bob, id, reading)
+        .await
+        .unwrap();
     let v = view.validation.as_ref().unwrap();
     assert!(!v.to_review());
     let r = v.rereading.as_ref().unwrap();
@@ -1663,7 +1681,7 @@ async fn a_validation_of_ssg_1_6_moves_its_range_until_a_member_confirms() {
             .to_review()
     );
     assert!(matches!(
-        here.services.confirm_rereading(&bob, id).await,
+        here.services.confirm_rereading(&bob, id, reading).await,
         Err(Refusal::NothingToConfirm)
     ));
     let history = here.services.history(&here.anna, id).await.unwrap();
@@ -1682,6 +1700,18 @@ async fn a_validation_of_ssg_1_6_moves_its_range_until_a_member_confirms() {
     here.db.remove().await;
 }
 
+/// E01-REQ-37 — a validation of ssg-1.7.0 from the trend line, its high EPS derived from the line:
+/// read again unchanged (review of #381: no recorded start, rounded, enters the reading).
+#[tokio::test]
+async fn a_trend_line_start_of_ssg_1_7_reads_again_unchanged() {
+    let here = here().await;
+    let editing = g02_validated(&here, "trend_line").await;
+    made_under(&here, editing.id, "ssg-1.7.0").await;
+    let done = here.services.reread_validations().await.unwrap();
+    assert_eq!((done.unchanged, done.moved, done.skipped), (1, 0, 0));
+    here.db.remove().await;
+}
+
 /// E01-REQ-40 — a validation whose range did not move has nothing to confirm.
 #[tokio::test]
 async fn an_unchanged_range_has_nothing_to_confirm() {
@@ -1689,9 +1719,11 @@ async fn an_unchanged_range_has_nothing_to_confirm() {
     let editing = g02_validated(&here, "trailing_twelve_months").await;
     made_under(&here, editing.id, "ssg-1.7.0").await;
     here.services.reread_validations().await.unwrap();
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    let reading = view.validation.unwrap().rereading.unwrap().id;
     assert!(matches!(
         here.services
-            .confirm_rereading(&here.anna, editing.id)
+            .confirm_rereading(&here.anna, editing.id, reading)
             .await,
         Err(Refusal::NothingToConfirm)
     ));

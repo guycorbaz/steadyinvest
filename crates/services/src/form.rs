@@ -661,6 +661,8 @@ pub(crate) fn rereading_json(r: &crate::RereadingView, now: &FrozenVerdict) -> V
         _ => Value::Null,
     };
     json!({
+        // What « Confirm the new range » names.
+        "id": r.id,
         "method_version": r.method_version.trim_start_matches("ssg-"),
         "at": r.at.to_string(),
         "range_moved": r.range_moved,

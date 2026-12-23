@@ -106,7 +106,7 @@ pub fn range_pct(zones: &steadyinvest_core::ssg::ZoneBounds, price: Decimal) -> 
 /// verdict. `waiting`: a split of the security awaits a member.
 /// PURE (Q-C): whether a validation of `method_version` came before the validations recorded their
 /// start (`ssg-1.7.0`). An unreadable version counts as earlier.
-pub(crate) fn before_recorded_starts(method_version: &str) -> bool {
+fn before_recorded_starts(method_version: &str) -> bool {
     let numbers: Option<Vec<u32>> = method_version
         .strip_prefix("ssg-")
         .map(|v| {
@@ -857,33 +857,7 @@ pub(crate) fn freeze(
     price_stale: bool,
     now: jiff::Timestamp,
 ) -> Option<FrozenVerdict> {
-    freeze_from(
-        stored,
-        judgment,
-        years,
-        price,
-        trailing,
-        price_stale,
-        now,
-        None,
-    )
-}
-
-/// [`freeze`], the EPS projection starting from `start` when a validation recorded one
-/// (E01-REQ-27): what reading a validation again under the current method keeps (E01-REQ-37).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn freeze_from(
-    stored: &StoredStudy,
-    judgment: &Judgment,
-    years: &[YearView],
-    price: Option<&Fact>,
-    trailing: Option<&Fact>,
-    price_stale: bool,
-    now: jiff::Timestamp,
-    start: Option<&steadyinvest_contract::RecordedStart>,
-) -> Option<FrozenVerdict> {
-    let mut study = engine_study(stored, judgment, years);
-    study.recorded_start = start.cloned();
+    let study = engine_study(stored, judgment, years);
     let facts = market_facts(price, trailing, price_stale);
     let stamp = steadyinvest_contract::Timestamp(now.to_string());
     steadyinvest_report::form::freeze(&study, &facts, &stamp)

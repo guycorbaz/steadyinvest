@@ -66,6 +66,8 @@ pub struct ValidationView {
 /// validation, on the shares of now, beside the one in force.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RereadingView {
+    /// What a confirmation names (E01-REQ-41).
+    pub id: Uuid,
     pub method_version: String,
     pub at: jiff::Timestamp,
     /// The verdict kept at the validation, through the splits confirmed since.
@@ -140,6 +142,7 @@ impl ValidationView {
         let verdict = read(validation.verdict_in_force())?;
         let rereading = match &validation.rereading {
             Some(r) => Some(RereadingView {
+                id: r.id,
                 method_version: r.method_version.clone(),
                 at: r.at,
                 kept: read(&validation.verdict)?,
