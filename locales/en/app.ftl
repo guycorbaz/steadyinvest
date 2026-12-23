@@ -41,6 +41,7 @@ menu-accounts = Accounts
 menu-agent-keys = Agent keys
 menu-mail = E-mail
 menu-backups = Backups
+menu-log = Log
 menu-provider = Data provider
 menu-studies = Studies
 menu-watchlist = Watchlist
@@ -190,6 +191,10 @@ proposals-judgment-rejected-now = The value proposed for { $judgment } of { $sym
 proposals-accepted-in-revision = Accepted { $date } by { $name }, in revision { $revision }
 
 backups-title = Backups
+log-title = Log
+log-explanation = Each deletion of a study, newest first: who deleted it, when and why. Nothing of the content of the study is here, and nobody can change or remove a line; only a restore brings the data, and the log, back to the day of its backup. A backup made before a deletion still holds the study.
+log-none = No study has been deleted.
+log-study-deleted = Study { $symbol } deleted by { $name } on { $date }, reason: { $reason }
 backups-explanation = The server saves the database each night and keeps 30 nights. The files are in the backup folder of the server. Copying them to another place is up to the administrator.
 backups-none = There is no backup yet.
 backups-last-good = Last backup: { $date }, successful.
@@ -461,6 +466,7 @@ studies-new = New study
 studies-empty = No study yet.
 studies-show-archived = Show archived
 studies-archived-on = Archived on { $date }
+studies-deleted = The study of { $symbol } is deleted.
 studies-all-archived = Every study is archived. Tick « Show archived » to see them.
 studies-company = Company
 studies-ticker = Ticker
@@ -767,6 +773,13 @@ study-archived-reason = Reason: { $reason }
 study-archived-read-only = Read only: bring it back to change it. Notes can still be added.
 study-archived-now = The study is archived.
 study-brought-back-now = The study is brought back.
+study-delete = Delete the study
+study-delete-title = Delete the study of { $symbol }?
+study-delete-final = The deletion is final: the study, its revisions, validations, notes, the proposals of agents and its history are erased, and nothing in steadyinvest can bring them back. Only restoring a backup made before the deletion brings the study back.
+study-delete-stays = The data of the security stay: its figures, prices and splits, and its place on the watchlist for those who follow it. A new study of it can be created later. The log of the administration records your name, the moment and the reason.
+study-delete-symbol = To confirm, type the symbol { $symbol }
+study-delete-reason = Reason (required, at most 500 characters)
+study-delete-confirm = Delete for good
 study-finish = Finish editing
 study-undo = Undo
 study-next-unchecked = Next to check (N)
@@ -843,6 +856,10 @@ error-security-held = This security is held in the portfolio: its study cannot b
 error-archive-locked = { $name } is editing this study: it cannot be archived now.
 error-archive-reason-too-long = The reason holds more than { $max } characters.
 error-study-archived-confirm = { $symbols }: the study of this security is archived. Recording it will bring it back. Confirm?
+error-study-deletion-not-allowed = Only an administrator can delete a study that was validated or that another member created.
+error-security-held-deletion = This security is held in the portfolio: its study cannot be deleted.
+error-deletion-locked = { $name } is editing this study: it cannot be deleted now.
+error-deletion-symbol-mismatch = Type the symbol { $symbol } to confirm the deletion.
 error-no-lock = The edit hand of this study is no longer yours. Choose Edit to go on; a value not saved stays in its field.
 error-stale-version = The study changed since this page read it. Reload the page; a value not saved stays in its field.
 error-invalid-entry = This entry does not fit the study. Reload the page.
@@ -1101,6 +1118,8 @@ button-reason-read-only = Your access is read-only
 button-reason-edit-first = Choose Edit first
 button-reason-split-changed = The splits changed: close and ask again
 button-reason-held = { $name } is editing this study
+button-reason-type-symbol = Type the symbol first
+button-reason-give-reason = Give a reason first
 button-reason-blockers = Settle the items listed beside first
 
 ## Check of suspicious figures (story 3.10)
@@ -1197,6 +1216,7 @@ help-studies-editor = The member who edits the study now. One member edits a stu
 help-show-archived = An archived study is one that the club no longer follows: it keeps its revisions, validations, notes and history, and is read only until a member brings it back. It leaves this list, and the nightly update unless its security is followed or held. The choice is kept until the browser is closed.
 help-study-archive = Takes the study out of the list of studies and, unless its security is followed or held, out of the nightly update; nothing is erased. The study of a security held in the portfolio cannot be archived, nor a study that a member is editing. A later entry that leaves the security held brings the study back.
 help-study-bring-back = Brings the study back into the list of studies, as it was before its archiving. An entry that makes its security held again (an opening holding, a correction or a cancellation included) brings it back too.
+help-study-delete = Erases the study completely, unlike archiving, which keeps everything: for a study created by mistake. You can delete a study that you created and that nobody ever validated; an administrator can delete any study. The study of a security held in the portfolio cannot be deleted, nor a study that another member is editing. The deletion is final, and the data of the security stay: only restoring a backup made before it brings the study back.
 
 abbr-eps = EPS
 abbr-eps-full = earnings per share
@@ -1295,6 +1315,8 @@ glossary-edit-hand = Edit hand
 glossary-edit-hand-text = The right to edit a study, which one member holds at a time while the others read it. It ends after 15 minutes without input, or when its holder finishes editing.
 glossary-archived-study = Archived study
 glossary-archived-study-text = A study that the club no longer follows, taken out of the list of studies by a member, with the date and a reason if they gave one. It keeps everything and is read only, notes aside, until a member brings it back. The study of a security held in the portfolio cannot be archived, and an entry that leaves that security held brings its study back.
+glossary-study-deletion = Study deletion
+glossary-study-deletion-text = The complete removal of a study created by mistake: its revisions, validations, notes, the proposals of agents and its history are erased, while the data of its security stay. A member deletes a study that they created and that nobody ever validated, an administrator any study, but never the study of a security held in the portfolio; the log of the administration records who, when and why. The deletion is final: only restoring a backup made before it brings the study back.
 
 # The group's portfolio (epic 5, story 1): bank accounts, their cash, and corrections that keep
 # the entry they correct. « Bank account » always in full: « Accounts » names the members'

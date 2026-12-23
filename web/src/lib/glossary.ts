@@ -42,6 +42,8 @@ export const TERMS = [
 	'edit-hand',
 	// Shared studies, story 14 — archiving a study.
 	'archived-study',
+	// Shared studies, story 16 — deleting a study.
+	'study-deletion',
 	// Epic 5, story 1 — the portfolio.
 	'bank-account',
 	'cash-in-chf',
@@ -106,6 +108,8 @@ export const HELP_TERMS: Record<string, Term> = {
 	'help-show-archived': 'archived-study',
 	'help-study-archive': 'archived-study',
 	'help-study-bring-back': 'archived-study',
+	// Shared studies, story 16 — deleting a study.
+	'help-study-delete': 'study-deletion',
 	// Epic 5, story 1 — the Portfolio page.
 	'help-portfolio-bank-account': 'bank-account',
 	'help-portfolio-cash-chf': 'cash-in-chf',

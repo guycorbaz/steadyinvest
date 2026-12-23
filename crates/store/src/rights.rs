@@ -48,7 +48,11 @@ const JOB_BLIND: &str = "members, sessions, sign_in_failures, agent_keys, agent_
                          agent_requests, candidate_proposals, proposal_decisions, \
                          judgment_proposals, judgment_decisions, bank_account_names, \
                          portfolio_entries, portfolio_commands, study_archive_events, \
-                         portfolio_split_rescales, portfolio_held";
+                         portfolio_split_rescales, portfolio_held, study_deletions";
+
+/// The one function that the application may run with more rights than its own (E03-REQ-215):
+/// it removes one whole study and writes the line of the log. Nobody else may run it.
+const DELETE_STUDY: &str = "delete_study(uuid, uuid, uuid, text, timestamptz)";
 
 /// A role with the password that this start gave it.
 pub(crate) struct Role {
@@ -129,6 +133,14 @@ pub(crate) async fn prepare(owner: &mut PgConnection, database: &str) -> Result<
         format!("REVOKE INSERT ON held_securities FROM {app}"),
         // The studies archived now (E03-REQ-193): a view, read only.
         format!("REVOKE INSERT ON archived_studies FROM {app}"),
+        // The log of the deletions: only the function that deletes a study adds to it
+        // (E03-REQ-211, 215).
+        format!("REVOKE INSERT ON study_deletions FROM {app}"),
+        // PostgreSQL lets every role run a function, and a restore without privileges gives that
+        // right back: taken from all, then given to the application for the deletion alone.
+        "REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC".to_string(),
+        format!("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {app}, {worker}"),
+        format!("GRANT EXECUTE ON FUNCTION {DELETE_STUDY} TO {app}"),
         format!("GRANT INSERT ON {} TO {worker}", JOB_WRITES.join(", ")),
         format!("REVOKE SELECT ON {JOB_BLIND} FROM {worker}"),
     ]);

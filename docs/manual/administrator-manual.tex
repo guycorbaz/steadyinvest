@@ -658,6 +658,16 @@ When EODHD answers that the limit of the account is reached, the server sends no
 
 A security that the portfolio holds, by a buy or an opening holding, joins every update, the scheduled one included, even when nobody follows or studies it, and stays in them until the portfolio has sold it out (user manual, \emph{Portfolio}). A held security that is not followed or studied adds 2 calls to each update of all securities, so 2 calls a night with the scheduled update on: its split feed and its prices. Its quote currency, when no other security and no bank account uses it, adds 1 call for its rate to CHF. Once a week, or at each update when the statements are read at every update, a held security that a fetch described also adds its statements, 11 calls (section~\ref{statements}). For example, 15 held securities that nobody follows or studies, quoted in CHF, EUR and USD, with no other security in EUR or USD, add 32 calls a night, and up to 165 more once a week. When the prices of a bought security were never read before, the first update reads those of the last ten years in the same one request. The portfolio itself sends no request: its values, stops and chart are calculated from what the updates stored, so that a day without an update misses nothing but the prices of that day.
 
+\section{Log}\label{log}
+
+\textbf{Log}, in the \textbf{Administration} menu of the top bar, lists each deletion of a study, newest first, as one line: \emph{Study NESN.SW deleted by Anna on 23.12.2026, reason: Created by mistake}. The line holds the symbol, the member, the moment and the reason that the member had to give, and nothing of the content of the study. Nobody can change or remove a line, and the backups contain the log with the rest of the data.
+
+A member with the studies level can delete a study that they created and that nobody ever validated; an administrator can delete any study, except the study of a security held in the portfolio, and none while another member is editing it. The user manual describes the deletion. In the database, the server deletes a study through one function that removes the whole study and writes its line of the log; it holds no right to delete single records, and the role of the nightly update can neither use that function nor read the log.
+
+\begin{caution}
+A deleted study comes back only with a restore of a backup made before the deletion (section~\ref{restore}). A restore replaces all data: everything entered since that backup is lost, and the line of the log goes too. To bring back one study without losing the rest, restore the backup into a second installation (section~\ref{second}), read the study there and type again what you need.
+\end{caution}
+
 \section{Backups}\label{backups}
 
 \subsection{What the server does}
@@ -694,6 +704,8 @@ A restore replaces \textbf{all} data by those of one backup, accounts and passwo
 \begin{danger}
 Restore only files that come from your own group. A forged file could run commands in the database.
 \end{danger}
+
+A study deleted since the backup comes back with it, and the line of the log that recorded its deletion goes: the log says what the restored data say.
 
 \begin{danger}
 Agent keys come back as they were at the date of the backup, on the same machine and on a new one. \textbf{A key revoked since then is active again}, and whoever holds it can use it. Before you restore, note the revoked keys on the \textbf{Agent keys} page if it still opens. The server accepts these keys as soon as it starts again: as soon as it restarts, open \textbf{Agent keys} and revoke again every key that must not work, before you let agents and members back in. A key created since the backup is gone.

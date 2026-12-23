@@ -365,3 +365,54 @@ fn a_stop_is_the_clubs_rule_and_a_seuil_suiveur_in_french() {
         );
     }
 }
+
+/// E03-REQ-209, 211, 216 (story 16) — the dialog of a deletion says that it is final and that only
+/// a backup made before it brings the study back; the line of the log names the symbol, the member,
+/// the day and the reason, and nothing else; a deletion is never called an archiving.
+#[test]
+fn a_deletion_says_it_is_final_and_names_the_backup() {
+    let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    for (language, final_word, backup, line) in [
+        ("en", "final", "backup", "Study  deleted by  on , reason: "),
+        (
+            "fr",
+            "définitive",
+            "sauvegarde",
+            "Étude  supprimée par  le , raison : ",
+        ),
+    ] {
+        let texts =
+            texts(&std::fs::read_to_string(locales.join(language).join("app.ftl")).unwrap());
+        let text = |id: &str| {
+            texts
+                .get(id)
+                .map(|(_, w)| w.to_lowercase())
+                .unwrap_or_default()
+        };
+        for id in [
+            "study-delete-final",
+            "help-study-delete",
+            "glossary-study-deletion-text",
+        ] {
+            assert!(text(id).contains(final_word), "{language} {id}: final");
+            assert!(text(id).contains(backup), "{language} {id}: backup");
+        }
+        let (values, words) = &texts["log-study-deleted"];
+        assert_eq!(words, line, "{language}");
+        let named: Vec<&str> = values.iter().map(String::as_str).collect();
+        assert_eq!(named, ["date", "name", "reason", "symbol"], "{language}");
+        for id in [
+            "study-delete",
+            "study-delete-title",
+            "study-delete-final",
+            "study-delete-confirm",
+            "log-study-deleted",
+            "studies-deleted",
+        ] {
+            assert!(
+                !text(id).contains("archiv"),
+                "{language} {id}: an archiving"
+            );
+        }
+    }
+}

@@ -276,6 +276,8 @@ pub struct StudyView {
     pub folded: Vec<i16>,
     /// This member holds the lock (E03-REQ-31).
     pub editing: bool,
+    /// This member may delete the study now (E03-REQ-206, 213): never for an earlier revision.
+    pub may_delete: bool,
     /// Who set each judgment, when, in which revision and under which method (E03-REQ-50).
     pub bases: std::collections::BTreeMap<String, crate::entry::Basis>,
     /// The currency typed when the study was created empty, when a later fetch brought another
@@ -1179,6 +1181,14 @@ impl Services {
             .ok(),
             _ => None,
         };
+        // E03-REQ-206, 213 — whether the page offers « Delete the study »; the server decides again.
+        let may_delete = matches!(reading, Reading::Present | Reading::Preview)
+            && member.may(Permission::DeleteStudies)
+            && steadyinvest_store::may_delete(
+                member.deleter(),
+                stored.created_by_id,
+                stored.validation.is_some(),
+            );
         let flags = crate::plausibility::flags(&years, &stored.interims, &judgment.excluded_years);
         let integrity =
             integrity.map(|i| i.with_review(review.unfinished()).with_waiting(suspended));
@@ -1194,6 +1204,7 @@ impl Services {
             price_stale,
             folded,
             editing,
+            may_delete,
             bases,
             typed_currency,
             open_gates,

@@ -140,9 +140,23 @@ Tick \textbf{Concern} to mark a note as a concern (\emph{Réserve} in French). A
 
 \subsection{Archiving a study}\label{archive}
 
-A study that the club no longer follows can be archived; no study is ever deleted. With the studies level, choose \textbf{Archive} at the top of the study, give a reason if you wish, at most 500 characters, and choose \textbf{Archive the study}. The study keeps its revisions, validations, notes and history: archiving only records your name, the moment and the reason. It leaves the list of studies, and the nightly update unless its security is followed or held; a security that stays on the watchlist keeps its row, whose link reads \emph{archived study}, while a row that stood there only because of the study goes with it. The study of a security held in the portfolio, by a buy or an opening holding, cannot be archived: steadyinvest says \emph{This security is held in the portfolio: its study cannot be archived.} Nor can a study that a member is editing, you included: \emph{Anna is editing this study: it cannot be archived now.}
+A study that the club no longer follows can be archived; archiving erases nothing. A study created by mistake can instead be deleted (section~\ref{delete}). With the studies level, choose \textbf{Archive} at the top of the study, give a reason if you wish, at most 500 characters, and choose \textbf{Archive the study}. The study keeps its revisions, validations, notes and history: archiving only records your name, the moment and the reason. It leaves the list of studies, and the nightly update unless its security is followed or held; a security that stays on the watchlist keeps its row, whose link reads \emph{archived study}, while a row that stood there only because of the study goes with it. The study of a security held in the portfolio, by a buy or an opening holding, cannot be archived: steadyinvest says \emph{This security is held in the portfolio: its study cannot be archived.} Nor can a study that a member is editing, you included: \emph{Anna is editing this study: it cannot be archived now.}
 
 An archived study says \emph{Archived by Anna on 22.12.2026} at its top, with the reason, and is read only: nobody can edit it, validate it or accept a value proposed by an agent, and agents can propose none; notes can still be added, to say why it was archived or what to watch. \textbf{Bring back} makes it as it was before. An entry that leaves its security held, a buy or an opening holding for example, brings it back too (section~\ref{portfolio}). In the list of studies, tick \textbf{Show archived} to see the archived studies with the others, each marked \emph{Archived on} with its date in its state column; steadyinvest remembers the choice until you close the browser. Agents do not see archived studies in their list unless they ask for them, and can neither archive nor bring back a study.
+
+\subsection{Deleting a study}\label{delete}
+
+A study created by mistake can be deleted completely. Unlike archiving, which keeps everything, the deletion erases the study, its revisions, validations, notes and concerns, the values proposed by agents for it, its archiving records and its history. The data of its security stay: its figures, prices and splits, the portfolio, and its row on the watchlist for the members who follow it. A new study of the security can be created later.
+
+With the studies level, you can delete a study that you created and that nobody ever validated; a study that was validated once, or that another member created, can be deleted only by an administrator. Choose \textbf{Delete the study} at the top of the study, beside \textbf{Archive}, or beside \textbf{Bring back} for an archived study; you see the button only when your access level allows the deletion, and not on a phone. The dialog says that the deletion is final; type the symbol of the security, such as \texttt{NESN.SW}, and a reason of at most 500 characters, then choose \textbf{Delete for good}, which stays grey until the symbol is typed. steadyinvest then opens the list of studies, which says \emph{The study of NESN.SW is deleted.}
+
+steadyinvest refuses the deletion while the portfolio holds the security: \emph{This security is held in the portfolio: its study cannot be deleted.} A security sold since does not prevent it. It refuses it too while another member is editing the study (\emph{Anna is editing this study: it cannot be deleted now.}), and when your access level does not allow it: \emph{Only an administrator can delete a study that was validated or that another member created.} Agents can never delete a study.
+
+The log of the administration keeps one line for each deletion, such as \emph{Study NESN.SW deleted by Anna on 23.12.2026, reason: Created by mistake}, and nothing of the content of the study.
+
+\begin{caution}
+Nothing in steadyinvest brings a deleted study back. A backup made before the deletion still holds the study, and restoring that backup is the only way to undo the deletion; but a restore replaces all data, so everything entered since that backup is lost. Ask your administrator before deleting a study that anyone may still need.
+\end{caution}
 
 \subsection{On a phone}
 
@@ -364,7 +378,7 @@ Your home page shows your access level. An administrator can change it.
     \endhead
     Read-only & You see everything and change nothing. \\
     Studies & You also work on studies, record trades and decide on the proposals of agents. \\
-    Administrator & You also manage accounts, agent keys, e-mail and backups. The administrator manual explains how. \\
+    Administrator & You also manage accounts, agent keys, e-mail and backups, read the log, and delete any study whose security the portfolio does not hold. The administrator manual explains how. \\
     \bottomrule
 \end{xltabular}
 

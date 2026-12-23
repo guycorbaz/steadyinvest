@@ -841,6 +841,8 @@ export type Study = {
 	created_at: string;
 	/** Archived: read only, notes aside, until it is brought back (E03-REQ-192, 194). */
 	archived: Archiving | null;
+	/** The reader may delete it (E03-REQ-206, 213); the server decides again. */
+	may_delete: boolean;
 	revision: { number: number; author: string; at: string };
 	/** The version that an entry names (E03-REQ-33). */
 	version: number;
@@ -1078,6 +1080,22 @@ export const archiveStudy = (id: string, reason: string) =>
 /** E03-REQ-190 — bring an archived study back. */
 export const bringBackStudy = (id: string) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/bring-back`);
+/** E03-REQ-205, 209 — delete a study completely, with its symbol typed again and a reason; the
+ * answer is the symbol of its security. */
+export const deleteStudy = (id: string, symbol: string, reason: string) =>
+	ask<{ symbol: string }>('POST', `studies/${encodeURIComponent(id)}/deletion`, { symbol, reason });
+
+/** One line of the log of the administration (E03-REQ-211): a study deleted. */
+export type LogLine = {
+	id: string;
+	kind: 'study_deleted';
+	symbol: string;
+	by: string;
+	at: string;
+	reason: string;
+};
+/** E03-REQ-211 — the log of the administration, newest first. */
+export const readLog = () => ask<{ lines: LogLine[] }>('GET', 'log');
 /** E03-REQ-110, 111 — withdraw a concern; the note stays. */
 export const withdrawConcern = (id: string, note: string) =>
 	ask<{ notes: Note[] }>(

@@ -88,6 +88,7 @@ test('each level signs in, and only an administrator sees accounts and settings'
 				'Agent keys',
 				'E-mail',
 				'Backups',
+				'Log',
 				'Data provider',
 				'My account'
 			]);

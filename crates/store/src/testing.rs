@@ -174,6 +174,17 @@ impl TestDatabase {
             .expect(table)
     }
 
+    /// The texts of one column that a query of the owner gives, in its order.
+    pub async fn texts(&self, query: &str) -> Vec<String> {
+        let mut db = PgConnection::connect_with(&self.access.options())
+            .await
+            .expect("the test database answers");
+        sqlx::query_scalar(AssertSqlSafe(query.to_string()))
+            .fetch_all(&mut db)
+            .await
+            .expect(query)
+    }
+
     /// The tables of the database with their columns, as `digest` reads them: a later structure may
     /// add a column, and what was there must stay.
     pub async fn tables_as_they_are(&self) -> Vec<String> {

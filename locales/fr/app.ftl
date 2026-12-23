@@ -40,6 +40,7 @@ menu-accounts = Comptes
 menu-agent-keys = Clés des agents
 menu-mail = E-mail
 menu-backups = Sauvegardes
+menu-log = Journal
 menu-provider = Fournisseur de données
 menu-studies = Études
 menu-watchlist = Liste de suivi
@@ -189,6 +190,10 @@ proposals-judgment-rejected-now = La valeur proposée pour { $judgment } de { $s
 proposals-accepted-in-revision = Acceptée le { $date } par { $name }, à la révision { $revision }
 
 backups-title = Sauvegardes
+log-title = Journal
+log-explanation = Chaque suppression d'une étude, la plus récente d'abord : qui l'a supprimée, quand et pourquoi. Rien du contenu de l'étude n'y figure, et personne ne peut modifier ni effacer une ligne ; seule une restauration ramène les données, et le journal, au jour de sa sauvegarde. Une sauvegarde faite avant une suppression contient encore l'étude.
+log-none = Aucune étude n'a été supprimée.
+log-study-deleted = Étude { $symbol } supprimée par { $name } le { $date }, raison : { $reason }
 backups-explanation = Le serveur sauvegarde la base chaque nuit. Les 30 dernières nuits restent dans le dossier de sauvegarde du serveur. Leur copie ailleurs revient à l'administrateur.
 backups-none = Il n'y a pas encore de sauvegarde.
 backups-last-good = Dernière sauvegarde : { $date }, réussie.
@@ -460,6 +465,7 @@ studies-new = Nouvelle étude
 studies-empty = Aucune étude pour l'instant.
 studies-show-archived = Afficher les archivées
 studies-archived-on = Archivée le { $date }
+studies-deleted = L'étude de { $symbol } est supprimée.
 studies-all-archived = Toutes les études sont archivées. Cochez « Afficher les archivées » pour les voir.
 studies-company = Société
 studies-ticker = Symbole
@@ -766,6 +772,13 @@ study-archived-reason = Raison : { $reason }
 study-archived-read-only = Lecture seule : la ressortir pour la modifier. Les notes restent possibles.
 study-archived-now = L'étude est archivée.
 study-brought-back-now = L'étude est ressortie.
+study-delete = Supprimer l'étude
+study-delete-title = Supprimer l'étude de { $symbol } ?
+study-delete-final = La suppression est définitive : l'étude, ses révisions, ses validations, ses notes, les propositions d'agents et son historique sont effacés, et rien dans steadyinvest ne peut les ramener. Seule la restauration d'une sauvegarde faite avant la suppression ramène l'étude.
+study-delete-stays = Les données du titre restent : ses chiffres, ses cours et ses splits, et sa place dans la liste de suivi pour ceux qui le suivent. Une nouvelle étude pourra en être créée. Le journal de l'administration note votre nom, le moment et la raison.
+study-delete-symbol = Pour confirmer, tapez le symbole { $symbol }
+study-delete-reason = Raison (obligatoire, 500 caractères au plus)
+study-delete-confirm = Supprimer définitivement
 study-finish = Terminer la modification
 study-undo = Annuler la saisie
 study-next-unchecked = Prochain à vérifier (N)
@@ -842,6 +855,10 @@ error-security-held = Ce titre est détenu dans le portefeuille : son étude ne 
 error-archive-locked = { $name } modifie cette étude : elle ne peut pas être archivée maintenant.
 error-archive-reason-too-long = La raison dépasse { $max } caractères.
 error-study-archived-confirm = { $symbols } : l'étude de ce titre est archivée. Cette écriture la ressortira. Confirmer ?
+error-study-deletion-not-allowed = Seul un administrateur peut supprimer une étude validée ou créée par un autre membre.
+error-security-held-deletion = Ce titre est détenu dans le portefeuille : son étude ne peut pas être supprimée.
+error-deletion-locked = { $name } modifie cette étude : elle ne peut pas être supprimée maintenant.
+error-deletion-symbol-mismatch = Tapez le symbole { $symbol } pour confirmer la suppression.
 error-no-lock = Vous ne tenez plus la main de modification de cette étude. Choisissez Modifier pour continuer ; une valeur non enregistrée reste dans son champ.
 error-stale-version = L'étude a changé depuis que cette page l'a lue. Rechargez la page ; une valeur non enregistrée reste dans son champ.
 error-invalid-entry = Cette saisie ne correspond pas à l'étude. Rechargez la page.
@@ -1100,6 +1117,8 @@ button-reason-read-only = Votre accès est en lecture seule
 button-reason-edit-first = Choisissez d'abord Modifier
 button-reason-split-changed = Les splits ont changé : fermez et redemandez
 button-reason-held = { $name } modifie cette étude
+button-reason-type-symbol = Tapez d'abord le symbole
+button-reason-give-reason = Donnez d'abord une raison
 button-reason-blockers = Réglez d'abord les points de la liste à côté
 
 ## Vérification des chiffres suspects (story 3.10)
@@ -1196,6 +1215,7 @@ help-studies-editor = Le membre qui modifie l'étude en ce moment. Un seul membr
 help-show-archived = Une étude archivée est une étude que le club ne suit plus : ses révisions, ses validations, ses notes et son historique restent, et elle se lit seulement jusqu'à ce qu'un membre la ressorte. Elle quitte cette liste, et la mise à jour de la nuit sauf si son titre est suivi ou détenu. Le choix vaut jusqu'à la fermeture du navigateur.
 help-study-archive = Sort l'étude de la liste des études et, sauf si son titre est suivi ou détenu, de la mise à jour de la nuit ; rien n'est effacé. L'étude d'un titre détenu dans le portefeuille ne peut pas être archivée, ni une étude qu'un membre modifie. Une écriture ultérieure qui rend le titre de nouveau détenu (position d'ouverture, correction ou annulation comprises) ressort l'étude.
 help-study-bring-back = Remet l'étude dans la liste des études, telle qu'elle était avant son archivage. Une écriture qui rend son titre de nouveau détenu (position d'ouverture, correction ou annulation comprises) la ressort aussi.
+help-study-delete = Efface complètement l'étude, à la différence de l'archivage, qui n'efface rien : pour une étude créée par erreur. Vous pouvez supprimer une étude que vous avez créée et que personne n'a jamais validée ; un administrateur peut supprimer toute étude. L'étude d'un titre détenu dans le portefeuille ne peut pas être supprimée, ni une étude qu'un autre membre modifie. La suppression est définitive, et les données du titre restent : seule la restauration d'une sauvegarde faite avant elle ramène l'étude.
 
 abbr-eps = BPA
 abbr-eps-full = bénéfice par action
@@ -1294,6 +1314,8 @@ glossary-edit-hand = Main de modification
 glossary-edit-hand-text = Le droit de modifier une étude, qu'un seul membre tient à la fois pendant que les autres la lisent. Elle se termine après 15 minutes sans saisie, ou quand son détenteur termine la modification.
 glossary-archived-study = Étude archivée
 glossary-archived-study-text = Une étude que le club ne suit plus, sortie de la liste des études par un membre, avec la date et une raison s'il en a donné une. Rien n'en est effacé, et elle se lit seulement, notes mises à part, jusqu'à ce qu'un membre la ressorte. L'étude d'un titre détenu dans le portefeuille ne peut pas être archivée, et une écriture qui rend ce titre de nouveau détenu ressort son étude.
+glossary-study-deletion = Suppression d'une étude
+glossary-study-deletion-text = Le retrait complet d'une étude créée par erreur : ses révisions, ses validations, ses notes, les propositions d'agents et son historique sont effacés, tandis que les données de son titre restent. Un membre supprime une étude qu'il a créée et que personne n'a jamais validée, un administrateur toute étude, mais jamais l'étude d'un titre détenu dans le portefeuille ; le journal de l'administration note qui l'a supprimée, quand et pourquoi. La suppression est définitive : seule la restauration d'une sauvegarde faite avant elle ramène l'étude.
 
 # Le portefeuille du groupe (épopée 5, récit 1) : comptes bancaires, liquidités, et corrections qui
 # laissent l'écriture corrigée en place. « Compte bancaire » toujours en entier : « Comptes » nomme

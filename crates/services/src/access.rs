@@ -69,6 +69,11 @@ pub enum Permission {
     /// Reading the portfolio, amounts included (epic 5 Notes): every member. Never a key's: no
     /// key can be given portfolio access in this version (INV-14, E05-REQ-24).
     ReadPortfolio,
+    /// Deleting a study completely (E03-REQ-206): the studies level, for a study of one's own that
+    /// nobody validated; an administrator, any study. Never a key's (E03-REQ-214, INV-13).
+    DeleteStudies,
+    /// Reading the log of the administration: the deletions of studies (E03-REQ-211).
+    ReadLog,
 }
 
 impl Permission {
@@ -86,14 +91,16 @@ impl Permission {
             | Self::UpdateSecurities
             | Self::WriteNotes
             | Self::Propose
-            | Self::DecideProposals => AccessLevel::Studies,
+            | Self::DecideProposals
+            | Self::DeleteStudies => AccessLevel::Studies,
             Self::ManageMembers
             | Self::ManageMail
             | Self::ManageBackups
             | Self::ManageProvider
             | Self::EndLocks
             | Self::ManageAgentKeys
-            | Self::WithdrawConcernsOfClosedAccounts => AccessLevel::Administrator,
+            | Self::WithdrawConcernsOfClosedAccounts
+            | Self::ReadLog => AccessLevel::Administrator,
         }
     }
 
@@ -117,7 +124,9 @@ impl Permission {
             | Self::WriteNotes
             | Self::WithdrawConcernsOfClosedAccounts
             | Self::DecideProposals
-            | Self::ReadPortfolio => false,
+            | Self::ReadPortfolio
+            | Self::DeleteStudies
+            | Self::ReadLog => false,
         }
     }
 }
@@ -223,6 +232,8 @@ mod tests {
             (Permission::DecideProposals, &[Studies, Administrator]),
             (Permission::WriteNotes, &[Studies, Administrator]),
             (Permission::ReadPortfolio, &AccessLevel::ALL[..]),
+            (Permission::DeleteStudies, &[Studies, Administrator]),
+            (Permission::ReadLog, &[Administrator]),
             (
                 Permission::WithdrawConcernsOfClosedAccounts,
                 &[Administrator],
@@ -259,6 +270,8 @@ mod tests {
             Propose,
             DecideProposals,
             ReadPortfolio,
+            DeleteStudies,
+            ReadLog,
         ];
         let (_, body) = include_str!("access.rs")
             .split_once("pub enum Permission {")

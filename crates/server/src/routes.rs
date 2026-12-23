@@ -85,6 +85,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/portfolio/stops/preview", post(stop_preview))
         .route("/mail", get(mail).put(save_mail))
         .route("/mail/test", post(send_test_mail))
+        .route("/log", get(log))
         .route("/backups", get(backups).post(request_backup))
         .route("/backups/{name}", get(download_backup))
         .route("/provider", get(provider).put(save_provider_key))
@@ -122,6 +123,7 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}/notes", post(add_note))
         .route("/studies/{id}/archive", post(archive_study))
         .route("/studies/{id}/bring-back", post(bring_back_study))
+        .route("/studies/{id}/deletion", post(delete_study))
         .route(
             "/studies/{id}/notes/{note}/withdrawal",
             post(withdraw_concern),
@@ -1997,6 +1999,38 @@ async fn bring_back_study(
     shared.services.bring_back_study(&caller, id).await?;
     let view = shared.services.study(&caller, id).await?;
     Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+#[derive(Deserialize)]
+struct Deletion {
+    /// The symbol of the study's security, typed again (E03-REQ-209).
+    symbol: String,
+    reason: String,
+}
+
+/// E03-REQ-205 to 210 — delete a study completely, with its symbol typed again and a reason. The
+/// answer is the symbol of its security.
+async fn delete_study(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+    sent: Result<Json<Deletion>, JsonRejection>,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let id = id(study)?;
+    let sent = body(sent)?;
+    let symbol = shared
+        .services
+        .delete_study(&caller, id, &sent.symbol, &sent.reason)
+        .await?;
+    Ok(Json(json!({ "symbol": symbol })))
+}
+
+/// E03-REQ-211 — the log of the administration, newest first.
+async fn log(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let lines = shared.services.log(&caller).await?;
+    Ok(Json(steadyinvest_services::log_json(&lines)))
 }
 
 /// E03-REQ-110, 111 — withdraw a concern; the note stays. The answer is the notes of the study.

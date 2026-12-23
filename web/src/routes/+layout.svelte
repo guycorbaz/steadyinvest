@@ -31,6 +31,7 @@
 					{ href: '/agent-keys', text: t('menu-agent-keys') },
 					{ href: '/mail', text: t('menu-mail') },
 					{ href: '/backups', text: t('menu-backups') },
+					{ href: '/log', text: t('menu-log') },
 					{ href: '/provider', text: t('menu-provider') }
 				]
 			: []
