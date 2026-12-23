@@ -1395,6 +1395,8 @@ export type Holding = {
 	/** The first day whose sales took a bank account below zero: no value until the entries are
 	 * corrected. */
 	negative_day: string | null;
+	/** A bank account's quantity cannot be counted through its splits: no value, gain or weight. */
+	not_calculated?: boolean;
 	/** Its study has a validation: the zone below is read at the latest price. */
 	validated: boolean;
 	zone: { position: Position; provisional: boolean; split_waiting: boolean } | null;

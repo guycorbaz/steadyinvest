@@ -1461,7 +1461,7 @@ glossary-average-cost-text = Le coût par titre d'un titre détenu : la moyenne 
 glossary-cost-in-chf = Coût en CHF
 glossary-cost-in-chf-text = Ce qu'un titre détenu a coûté en francs suisses, au cours en CHF du jour de chaque achat. Il ne change pas avec le cours de change.
 glossary-settled-amount = Montant réglé
-glossary-settled-amount-text = Le montant qu'une banque débite ou crédite pour un achat ou une vente, frais compris, dans la monnaie du compte bancaire.
+glossary-settled-amount-text = Le montant qu'une banque débite ou crédite pour un achat ou une vente, frais compris, dans la monnaie du compte bancaire, tel que son avis le donne. Pour un dividende, c'est le montant crédité, après l'impôt retenu et les frais éventuels de la banque.
 glossary-typed-rate = Cours saisi
 glossary-typed-rate-text = Un cours en CHF tapé par un membre pour une opération plus ancienne que les cours enregistrés. Il est enregistré avec l'écriture et marqué comme saisi.
 # Soldes d'ouverture (épique 5, story 3) : les titres et les liquidités qu'un groupe détient déjà
@@ -1501,6 +1501,7 @@ portfolio-gain-even = ni gain ni perte
 portfolio-weight-of = { $weight } %
 portfolio-provisional-split-waiting = Un split attend sa confirmation : ni valeur, ni gain, ni poids tant qu'il attend.
 portfolio-negative-day = Quantité négative le { $date } : vérifiez les écritures. Ni valeur, ni gain, ni poids tant qu'elles ne sont pas corrigées.
+portfolio-not-calculated = Une quantité hors limites à travers les splits est laissée de côté : ni valeur, ni gain, ni poids pour elle.
 portfolio-totals-title = Valeur du portefeuille
 portfolio-totals-title-incomplete = Valeur du portefeuille (incomplète)
 portfolio-total-value = Valeur de marché, liquidités comprises

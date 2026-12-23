@@ -583,7 +583,7 @@ The server keeps the key in a file of the Docker volume \texttt{steadyinvest\_pr
 
 \subsection{Update now}
 
-\textbf{Update now} reads the closing prices of every security that is on the watchlist or has a study, from the last stored session. Until an update has read the prices of a security without a failure, an update reads those of the last ten years, in one request, even when a fetch already brought one price. Each security takes two requests, one for its split feed and one for its prices, and each currency in use one more for its rate to CHF (section~\ref{rates}); an update waits 5 seconds after each request (see below), so an update of fifty securities in francs lasts about nine minutes, rounded up to the minute like the estimate that the page gives for your securities. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{An update of all securities is going. Try again once it has ended.}, which names the kind of the update going. Unless you turn on the scheduled update (below), updates start only when you choose this button, or when a member updates one security or you update a selection (below).
+\textbf{Update now} reads the closing prices of every security that is on the watchlist, has a study or is held in the portfolio, from the last stored session. Until an update has read the prices of a security without a failure, an update reads those of the last ten years, in one request, even when a fetch already brought one price. Each security takes two requests, one for its split feed and one for its prices, and each currency in use one more for its rate to CHF (section~\ref{rates}); an update waits 5 seconds after each request (see below), so an update of fifty securities in francs lasts about nine minutes, rounded up to the minute like the estimate that the page gives for your securities. You may close the page: the update goes on. Only one update goes at a time; a second one is refused with \emph{An update of all securities is going. Try again once it has ended.}, which names the kind of the update going. Unless you turn on the scheduled update (below), updates start only when you choose this button, or when a member updates one security or you update a selection (below).
 
 Prices are stored as traded. If EODHD corrects the price of a session, the new value is added and the earlier one is kept. An update changes no judgment, no study and no validation; the watchlist and the verdict bar show the new price with its date. The server works on updates with a database role of its own, which can write market facts and the description of a company that it fetches for a proposal (section~\ref{api-propose}), but no study, note or account.
 
@@ -656,6 +656,8 @@ A request that would pass the daily budget is not sent, whether an update or a m
 
 When EODHD answers that the limit of the account is reached, the server sends no request at all before 00:00 universal time. The count and this stop are kept when the server restarts.
 
+A security that the portfolio holds, by a buy or an opening holding, joins every update, the scheduled one included, even when nobody follows or studies it, and stays in them until the portfolio has sold it out (user manual, \emph{Portfolio}). A held security that is not followed or studied adds 2 calls to each update of all securities, so 2 calls a night with the scheduled update on: its split feed and its prices. Its quote currency, when no other security and no bank account uses it, adds 1 call for its rate to CHF. Once a week, or at each update when the statements are read at every update, a held security that a fetch described also adds its statements, 11 calls (section~\ref{statements}). For example, 15 held securities that nobody follows or studies, quoted in CHF, EUR and USD, with no other security in EUR or USD, add 32 calls a night, and up to 165 more once a week. When the prices of a bought security were never read before, the first update reads those of the last ten years in the same one request. The portfolio itself sends no request: its values, stops and chart are calculated from what the updates stored, so that a day without an update misses nothing but the prices of that day.
+
 \section{Backups}\label{backups}
 
 \subsection{What the server does}
@@ -670,7 +672,7 @@ When EODHD answers that the limit of the account is reached, the server sends no
 The files are in the folder \sipath{backups}, beside \sipath{compose.yaml}. If you chose another folder with \texttt{STEADYINVEST\_BACKUPS}, use that one in all commands of this manual. You can also download each file from the page.
 
 \begin{caution}
-A backup contains all data of the group. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env}, nor the SMTP password, nor the EODHD key, nor the value of an agent key.
+A backup contains all data of the group, the portfolio included: its bank accounts, entries with their authors and reasons, and stops. Protect each copy as well as the server itself. It contains neither the passwords of \sipath{.env}, nor the SMTP password, nor the EODHD key, nor the value of an agent key.
 \end{caution}
 
 \subsection{Copy the backups to another place}\label{copies}
@@ -794,6 +796,8 @@ docker compose up -d
 \end{lstlisting}
 
 The server saves the database before it changes it. The version is at the bottom of each page.
+
+The version that brings the portfolio adds its tables to the database, in the migrations 0024 to 0030: bank accounts and their entries, trades, opening balances, the archiving of studies, dividends, fees and other income, trailing stops, and the splits of held securities. The server runs them by itself when it starts, right after the automatic backup whose name ends in \texttt{before-update.backup}; there is nothing to type. They add tables and change none of the existing data, and the portfolio starts empty. Should a migration fail, the server does not start and its log gives the error: that migration leaves nothing behind, and those before it stay. To go back to the previous version, see below.
 
 \subsection{Return to the previous version}
 

@@ -167,6 +167,10 @@ pub struct HoldingView {
     /// split that came into use without a member may do it. No value, gain or weight then: the
     /// totals leave it out until the entries are corrected.
     pub negative_day: Option<Date>,
+    /// A bank account's quantity of it is out of the range of exact decimals through its splits
+    /// (review of story 7): that account's shares and cost are left out, and so are its value,
+    /// gain and weight, named as not calculated.
+    pub not_calculated: bool,
     /// The latest validation of its study at the latest price, as the studies list reads it; none
     /// without a validated study (E05-REQ-53).
     pub zone: Option<crate::studies::AtPrice>,
@@ -872,7 +876,7 @@ pub(crate) fn split_rescale(
         let is = holdings::holdings(trades, &after);
         for (key, h) in &was {
             let Some(new) = is.get(key) else { continue };
-            if h.quantity <= Decimal::ZERO || new.quantity == h.quantity {
+            if h.quantity <= Decimal::ZERO || new.not_calculated || new.quantity == h.quantity {
                 continue;
             }
             lines.push(steadyinvest_store::RescaledHolding {
@@ -972,6 +976,7 @@ fn holdings_of(
         let mut cost_chf = Decimal::ZERO;
         let mut held = Vec::new();
         let mut negative_day: Option<Date> = None;
+        let mut not_calculated = false;
         for a in accounts {
             let key = (a.id, security.id, security.quote_currency.clone());
             let Some(h) = by_account.get(&key) else {
@@ -980,6 +985,7 @@ fn holdings_of(
             if let Some(day) = h.negative_day {
                 negative_day = Some(negative_day.map_or(day, |d| d.min(day)));
             }
+            not_calculated |= h.not_calculated;
             if h.quantity <= Decimal::ZERO {
                 continue;
             }
@@ -995,8 +1001,9 @@ fn holdings_of(
             (quantity, cost, cost_chf) = (q, c, c_chf);
             held.push((a.id, h.quantity));
         }
-        // A holding that went below zero is shown, marked, even when nothing is left of it.
-        if quantity <= Decimal::ZERO && negative_day.is_none() {
+        // A holding that went below zero, or that is not calculated, is shown, marked, even when
+        // nothing is left of it.
+        if quantity <= Decimal::ZERO && negative_day.is_none() && !not_calculated {
             continue;
         }
         let average = cost.checked_div(quantity).unwrap_or_default();
@@ -1025,6 +1032,7 @@ fn holdings_of(
             weight: None,
             provisional: None,
             negative_day,
+            not_calculated,
             zone: None,
             zone_price: None,
             stop: None,
@@ -1437,9 +1445,18 @@ fn value_holdings(
                 date,
             });
         }
+        // A quantity out of range through its splits: never a cost of 0 read as a value.
+        if h.not_calculated {
+            tracing::error!(%symbol, "the quantity of a holding is out of range");
+            causes.push(Incomplete::NotCalculated {
+                symbol: symbol.clone(),
+            });
+        }
         // The value and the gain in the quote currency need the close only; in CHF, the rate
         // too (E05-REQ-46, 47).
-        if let (Some(close), None, None) = (&h.close, h.provisional, h.negative_day) {
+        if let (Some(close), None, None, false) =
+            (&h.close, h.provisional, h.negative_day, h.not_calculated)
+        {
             let quote = valuation::market_value(h.quantity, close.close, Decimal::ONE);
             let chf = factor.map(|f| valuation::market_value(h.quantity, close.close, f));
             match (quote, chf) {
@@ -2803,6 +2820,7 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
             "weight": h.weight.map(|w| w.to_string()),
             "provisional": h.provisional,
             "negative_day": h.negative_day.map(|d| d.to_string()),
+            "not_calculated": h.not_calculated,
             "validated": h.zone.is_some(),
             "zone": h.zone.as_ref().map(crate::form::at_price_json),
             "zone_price": h.zone_price.as_ref().map(|p| json!({
@@ -3115,6 +3133,77 @@ mod tests {
             (corrected[0].quantity_before, corrected[0].quantity_after),
             (dec("20"), dec("30"))
         );
+    }
+
+    /// Review of story 7 — a bank account whose quantity its splits cannot count, out of the range
+    /// of exact decimals: the holding keeps the other account's 5 shares and their cost, shows no
+    /// value, and names the holding as not calculated, never a cost of 0 read as a value.
+    #[test]
+    fn a_quantity_out_of_range_leaves_its_account_out_and_names_the_holding() {
+        let security = Uuid::from_u128(9);
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let accounts: Vec<BankAccountLine> = [a, b]
+            .into_iter()
+            .map(|id| BankAccountLine {
+                id,
+                currency: "CHF".to_string(),
+                names: Vec::new(),
+            })
+            .collect();
+        let buy = |account: Uuid, number: i32, date: &str, quantity: &str| PortfolioEntryLine {
+            id: Uuid::now_v7(),
+            number,
+            kind: "buy".to_string(),
+            date: Some(d(date)),
+            account: Some(account),
+            amount: Some(dec(quantity) * dec("60")),
+            to_account: None,
+            to_amount: None,
+            member: None,
+            author: "Anna".to_string(),
+            recorded_at: jiff::Timestamp::UNIX_EPOCH,
+            reason: None,
+            reverses: None,
+            replaces: None,
+            trade: Some(steadyinvest_store::TradeLine {
+                security,
+                symbol: "NESN.SW".into(),
+                company: None,
+                quote_currency: "CHF".into(),
+                quantity: dec(quantity),
+                price: Some(dec("60")),
+                fees: Some(Decimal::ZERO),
+                rate: None,
+                cost: None,
+                cost_chf: None,
+            }),
+            income: None,
+            stop: None,
+        };
+        let huge = |date: &str| FeedSplit {
+            date: d(date),
+            new_shares: dec("10000000000"),
+            old_shares: Decimal::ONE,
+        };
+        let market = Market {
+            in_use: HashMap::from([(
+                security,
+                vec![huge("2027-03-10"), huge("2027-03-11"), huge("2027-03-12")],
+            )]),
+            ..Market::default()
+        };
+        let entries = [buy(a, 1, "2027-03-02", "10"), buy(b, 2, "2027-03-13", "5")];
+        let mut found = holdings_of(&entries, &accounts, &market, None);
+        assert_eq!(found.len(), 1);
+        let h = &found[0];
+        assert!(h.not_calculated);
+        assert_eq!((h.quantity, h.cost_chf), (dec("5"), dec("300.00")));
+        assert_eq!(h.accounts, [(b, dec("5"))]);
+        let causes = value_holdings(&mut found, &market, d("2027-03-14"), None);
+        assert!(causes.contains(&Incomplete::NotCalculated {
+            symbol: "NESN.SW".into()
+        }));
+        assert_eq!((found[0].value, found[0].value_chf), (None, None));
     }
 
     #[test]

@@ -1462,7 +1462,7 @@ glossary-average-cost-text = The cost per share of a holding: the average cost o
 glossary-cost-in-chf = Cost in CHF
 glossary-cost-in-chf-text = What a holding cost in Swiss francs, at the rate to CHF of the day on which each share was bought. It does not change with the exchange rate.
 glossary-settled-amount = Settled amount
-glossary-settled-amount-text = The amount a bank takes or pays when shares are bought or sold, fees included, in the bank account's currency.
+glossary-settled-amount-text = The amount a bank takes or pays when shares are bought or sold, fees included, in the bank account's currency, as its statement gives it. For a dividend, it is the amount credited, after the tax withheld and any charges of the bank.
 glossary-typed-rate = Typed rate
 glossary-typed-rate-text = A rate to CHF that a member typed for an entry older than the stored rates. It is kept with the entry and marked as typed.
 # Opening balances (epic 5, story 3): the holdings and the cash that a group already has when it
@@ -1502,6 +1502,7 @@ portfolio-gain-even = neither gain nor loss
 portfolio-weight-of = { $weight } %
 portfolio-provisional-split-waiting = A split waits for confirmation: no value, gain or weight while it waits.
 portfolio-negative-day = Quantity below zero on { $date }: check the entries. No value, gain or weight until they are corrected.
+portfolio-not-calculated = A quantity out of range through the splits is left out: no value, gain or weight for it.
 portfolio-totals-title = Value of the portfolio
 portfolio-totals-title-incomplete = Value of the portfolio (incomplete)
 portfolio-total-value = Market value, cash included
