@@ -277,6 +277,17 @@
 		}
 	}
 
+	/** E01-REQ-41 — « Confirm the new range » of a validation read again under the current method:
+	 * the study is no longer to review. */
+	async function confirmReread() {
+		done = null;
+		refusal = await edit.attempt(async () => {
+			await server.confirmRereading(id);
+			await read();
+			done = t('study-reread-confirmed-now');
+		});
+	}
+
 	/** E03-REQ-190 — « Bring back »: the study is as it was before its archiving. */
 	async function bringBack() {
 		if (archiveBusy) return;
@@ -1808,7 +1819,7 @@
 		data-sticky
 	>
 		<div id="study-verdict" tabindex="-1">
-			<VerdictBar study={shown ?? study} />
+			<VerdictBar study={shown ?? study} confirm={changes && !preview ? confirmReread : undefined} />
 		</div>
 		<!-- E04-REQ-29 — beside the verdict that it hatches, on a phone too. -->
 		<div class="splits rounded-lg border-2 border-ink bg-white px-4 py-2">

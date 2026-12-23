@@ -79,6 +79,9 @@ pub struct StudySummary {
     notes: i64,
     /// Newer figures of the provider wait for a member and are in no result.
     new_data_waiting: bool,
+    /// The latest validation was read again under the current method and its forecast range moved:
+    /// the study is to review until a member confirms it.
+    validation_to_review: bool,
     created_by: String,
     /// Moment in universal time.
     created_at: String,
@@ -199,6 +202,7 @@ impl From<Vec<ListedStudy>> for StudiesAnswer {
             edited_by: s.editor,
             notes: s.line.notes,
             new_data_waiting: s.new_data.waiting(),
+            validation_to_review: s.validation.as_ref().is_some_and(|v| v.to_review()),
             archived: s.line.archived.as_ref().map(Into::into),
             symbol: s.line.symbol,
             company_name: s.line.company_name,
@@ -560,6 +564,27 @@ pub struct Validation {
     /// What differs now from the validated verdict. Any of: `zone`, `ratio`, `relative_value`,
     /// `low_zone`, `appreciation`, `method`, `new_data`.
     differences: Vec<&'static str>,
+    /// The validation made under an earlier method, read again by steadyinvest under the current
+    /// one with the same judgments, figures and price: `verdict_then` is that reading. Null when it
+    /// was validated under the current method.
+    reread: Option<Reread>,
+}
+
+/// A validation read again under the current method (E01-REQ-38 to 41).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Reread {
+    /// The method it was read under, such as `ssg-1.8.0`.
+    method_version: String,
+    /// Moment in universal time.
+    at: String,
+    /// The verdict that the member validated under the earlier method, with the price of that day.
+    verdict_validated: VerdictFigures,
+    /// The forecast range moved: the study is to review until a member confirms it.
+    range_moved: bool,
+    /// The range moved and no member confirmed it yet.
+    to_review: bool,
+    /// The member who confirmed the moved range. Null when nobody did.
+    confirmed_by: Option<String>,
 }
 
 /// One thing to settle before a validation.
@@ -1469,6 +1494,14 @@ impl From<&StudyView> for StudyAnswer {
             at_latest_price: view.validated_at_price.as_ref().map(Into::into),
             changed_since: v.changed,
             differences: form::changes_since(&v.verdict, view),
+            reread: v.rereading.as_ref().map(|r| Reread {
+                method_version: r.method_version.clone(),
+                at: r.at.to_string(),
+                verdict_validated: verdict_figures(&r.kept, quote),
+                range_moved: r.range_moved,
+                to_review: r.to_review(),
+                confirmed_by: r.confirmed.as_ref().map(|(by, _)| by.clone()),
+            }),
         });
         let (chosen_by, chosen_at) = judged(view, "forecast_low_option");
         let (excluded_by, excluded_at) = judged(view, "excluded_years");

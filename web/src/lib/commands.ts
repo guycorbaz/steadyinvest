@@ -466,6 +466,8 @@ export type StudyLine = {
 	notes: number;
 	/** New data waits beside it (E04-REQ-68). */
 	new_data: boolean;
+	/** E01-REQ-40 — its validation, read again under the current method, moved its range. */
+	to_review: boolean;
 	created_by: string;
 	created_at: string;
 	/** Archived: left out of the list unless « Show archived » is ticked (E03-REQ-193). */
@@ -688,6 +690,26 @@ export type Validation = {
 	differences: Difference[];
 	rows: ComparedRow[];
 	at_price: AtPrice | null;
+	/** E01-REQ-38 to 41 — read again under the current method: its verdict is the one in force. */
+	rereading: Rereading | null;
+};
+/** The forecast range of a verdict, as shown. */
+export type RangeShown = { low: string; buy_top: string; hold_top: string; high: string };
+/** A validation read again under a later method (E01-REQ-38 to 41). */
+export type Rereading = {
+	/** `1.8.0` */
+	method_version: string;
+	at: string;
+	range_moved: boolean;
+	/** The range moved and no member confirmed it yet. */
+	to_review: boolean;
+	/** The range kept at the validation, and the one in force. */
+	kept: RangeShown | null;
+	now: RangeShown | null;
+	/** By how much the forecast low and high moved. */
+	change: { low: string; high: string } | null;
+	confirmed_by: string | null;
+	confirmed_at: string | null;
 };
 export type Trend = 'up' | 'even' | 'down' | null;
 export type Figures = {
@@ -1054,6 +1076,9 @@ export const acceptJudgmentProposal = (
 /** E03-REQ-98 — validate the study; refused with `validation_blocked` while something blocks it. */
 export const validate = (id: string, token: string, version: number) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/validation`, { token, version });
+/** E01-REQ-41 — confirm the moved range of a validation read again under the current method. */
+export const confirmRereading = (id: string) =>
+	ask<Study>('POST', `studies/${encodeURIComponent(id)}/rereading/confirmation`);
 export const undo = (id: string, token: string, version: number) =>
 	ask<Study>('POST', `studies/${encodeURIComponent(id)}/undo`, { token, version });
 
@@ -1128,6 +1153,23 @@ export type HistoryItem =
 			at: string;
 			reason: string | null;
 			entry: number | null;
+	  }
+	| {
+			/** E01-REQ-38 — a validation read again under a later method, by the application. */
+			type: 'rereading';
+			revision: number;
+			/** `1.8.0` */
+			method_version: string;
+			range_moved: boolean;
+			at: string;
+	  }
+	| {
+			/** E01-REQ-41 — a member confirmed the moved range of a validation read again. */
+			type: 'rereading_confirmed';
+			revision: number;
+			method_version: string;
+			by: string;
+			at: string;
 	  };
 export const readHistory = (id: string) =>
 	ask<{ items: HistoryItem[] }>('GET', `studies/${encodeURIComponent(id)}/history`);

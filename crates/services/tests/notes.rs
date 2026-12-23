@@ -401,6 +401,8 @@ async fn the_history_lists_every_change_and_an_earlier_revision_reads_as_it_was(
             } => format!("note {concern} {author}"),
             HistoryItem::Withdrawal { by, author, .. } => format!("withdrawal {by} {author}"),
             HistoryItem::Archive(a) => format!("archive {} {}", a.archived, a.by),
+            HistoryItem::Rereading(r) => format!("rereading {}", r.method_version),
+            HistoryItem::RereadingConfirmed { by, .. } => format!("rereading confirmed {by}"),
         })
         .collect();
     assert_eq!(

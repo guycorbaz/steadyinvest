@@ -138,6 +138,11 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     if let Err(e) = backups.remove_partial().await {
         tracing::error!(error = %e, "the backup folder cannot be used");
     }
+    // E01-REQ-42 — once, after the migrations and the backup before an update, before any run or
+    // request: the validations made under an earlier method are read again under the current one.
+    if let Err(e) = services.reread_validations().await {
+        tracing::error!(error = %e, "the validations are not read again under the current method");
+    }
     tokio::spawn(nightly_backups(services.clone()));
     tokio::spawn(scheduled_updates(services.clone()));
     let address = settings.public_address;

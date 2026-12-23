@@ -118,6 +118,10 @@ pub fn app(services: Services, address: PublicAddress, web_folder: &Path) -> Rou
         .route("/studies/{id}/entries", post(enter))
         .route("/studies/{id}/undo", post(undo))
         .route("/studies/{id}/validation", post(validate))
+        .route(
+            "/studies/{id}/rereading/confirmation",
+            post(confirm_rereading),
+        )
         .route("/studies/{id}/preview", post(preview))
         .route("/studies/{id}/judgments/{field}", get(judgment_details))
         .route("/studies/{id}/notes", post(add_note))
@@ -1622,6 +1626,8 @@ async fn studies(State(shared): State<Shared>, headers: HeaderMap) -> Reply<Json
                 "notes": listed.line.notes,
                 // E04-REQ-68 — new data waits beside it.
                 "new_data": listed.new_data.waiting(),
+                // E01-REQ-40 — read again under the current method, its range moved: to review.
+                "to_review": listed.validation.as_ref().is_some_and(|v| v.to_review()),
                 "created_by": listed.line.created_by,
                 "created_at": listed.line.created_at.to_string(),
                 // E03-REQ-193 — the page leaves it out unless « Show archived » is ticked.
@@ -1895,6 +1901,21 @@ async fn validate(
     let view = shared
         .services
         .validate(&caller, id(study)?, sent.token, sent.version)
+        .await?;
+    Ok(Json(steadyinvest_services::study_json(&view)))
+}
+
+/// E01-REQ-41 — a member confirms the moved range of a validation read again under the current
+/// method: the study is no longer to review.
+async fn confirm_rereading(
+    State(shared): State<Shared>,
+    headers: HeaderMap,
+    study: Id,
+) -> Reply<Json<Value>> {
+    let caller = caller(&shared, &headers).await?;
+    let view = shared
+        .services
+        .confirm_rereading(&caller, id(study)?)
         .await?;
     Ok(Json(steadyinvest_services::study_json(&view)))
 }

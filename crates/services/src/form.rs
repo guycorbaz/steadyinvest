@@ -628,6 +628,48 @@ fn validation_json(view: &StudyView) -> Value {
         "rows": rows,
         // E03-REQ-183 — the validation at today's price, as the list shows it.
         "at_price": view.validated_at_price.as_ref().map(at_price_json),
+        // E01-REQ-38 to 41 — read again under the current method.
+        "rereading": v.rereading.as_ref().map_or(Value::Null, |r| rereading_json(r, &v.verdict)),
+    })
+}
+
+/// A validation read again under a later method (E01-REQ-38 to 41): when, under which method,
+/// the forecast range kept at the validation and the one in force, and by how much each bound
+/// moved; whether the study is to review, or who confirmed it.
+pub(crate) fn rereading_json(r: &crate::RereadingView, now: &FrozenVerdict) -> Value {
+    use DisplayField::Price;
+    let range = |z: Option<&steadyinvest_contract::FrozenZoneBounds>| {
+        z.map_or(Value::Null, |z| {
+            json!({
+                "low": shown(z.forecast_low.as_decimal(), Price),
+                "buy_top": shown(z.low_zone_top.as_decimal(), Price),
+                "hold_top": shown(z.middle_zone_top.as_decimal(), Price),
+                "high": shown(z.forecast_high.as_decimal(), Price),
+            })
+        })
+    };
+    let change = match (r.kept.zones.as_ref(), now.zones.as_ref()) {
+        (Some(a), Some(b)) => {
+            let by = |x: &steadyinvest_contract::Money, y: &steadyinvest_contract::Money| {
+                shown(y.as_decimal() - x.as_decimal(), Price)
+            };
+            json!({
+                "low": by(&a.forecast_low, &b.forecast_low),
+                "high": by(&a.forecast_high, &b.forecast_high),
+            })
+        }
+        _ => Value::Null,
+    };
+    json!({
+        "method_version": r.method_version.trim_start_matches("ssg-"),
+        "at": r.at.to_string(),
+        "range_moved": r.range_moved,
+        "to_review": r.to_review(),
+        "kept": range(r.kept.zones.as_ref()),
+        "now": range(now.zones.as_ref()),
+        "change": change,
+        "confirmed_by": r.confirmed.as_ref().map(|(by, _)| by),
+        "confirmed_at": r.confirmed.as_ref().map(|(_, at)| at.to_string()),
     })
 }
 
@@ -1029,6 +1071,26 @@ pub fn history_json(items: &[crate::HistoryItem]) -> Value {
                 "reason": a.reason,
                 // A bringing back by this portfolio entry (E03-REQ-198).
                 "entry": a.entry,
+            }),
+            // E01-REQ-38 — by the application, which the page names.
+            HistoryItem::Rereading(r) => json!({
+                "type": "rereading",
+                "revision": r.number,
+                "method_version": r.method_version.trim_start_matches("ssg-"),
+                "range_moved": r.range_moved,
+                "at": r.at.to_string(),
+            }),
+            HistoryItem::RereadingConfirmed {
+                number,
+                method_version,
+                by,
+                at,
+            } => json!({
+                "type": "rereading_confirmed",
+                "revision": number,
+                "method_version": method_version.trim_start_matches("ssg-"),
+                "by": by,
+                "at": at.to_string(),
             }),
         })
         .collect();

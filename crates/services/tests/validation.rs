@@ -1405,3 +1405,295 @@ async fn the_projection_starts_from_the_trailing_twelve_months_and_a_validation_
     assert_eq!(json["validation"]["at_price"]["start_of_its_rule"], true);
     here.db.remove().await;
 }
+
+/// g02 validated from `start` (the trailing twelve months by default), with the blockers of the
+/// golden case settled as the story 6 test settles them.
+async fn g02_validated<'a>(here: &'a Here, start: &str) -> Editing<'a> {
+    let mut editing = golden_validated(here, "g02-split-grossup-pipeline.json", "START.US").await;
+    if start != "trailing_twelve_months" {
+        editing.enter(start_entry(start)).await;
+    }
+    let blockers = match editing.validate().await {
+        Ok(_) => Vec::new(),
+        Err(Refusal::ValidationBlocked(b)) => b,
+        Err(e) => panic!("{e:?}"),
+    };
+    for b in &blockers {
+        if let Blocker::Suspicious { figure, year } | Blocker::ToReview { figure, year } = b {
+            editing.enter(check(figure, *year, true)).await;
+        }
+    }
+    if !blockers.is_empty() {
+        editing.validate().await.unwrap();
+    }
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Validated);
+    editing
+}
+
+/// The validation of the study as made under an earlier method: `version`, and, before ssg-1.7.0,
+/// neither a recorded start nor a start among its judgments (they had none).
+async fn made_under(here: &Here, id: Uuid, version: &str) {
+    here.db
+        .run_as_owner(&format!(
+            "UPDATE study_validations v SET verdict = verdict || \
+             jsonb_build_object('method_version', '{version}') FROM study_revisions r \
+             WHERE r.id = v.revision_id AND r.study_id = '{id}'"
+        ))
+        .await;
+    if version < "ssg-1.7.0" {
+        here.db
+            .run_as_owner(&format!(
+                "UPDATE study_validations v SET verdict = verdict - 'projection_start' \
+                 FROM study_revisions r WHERE r.id = v.revision_id AND r.study_id = '{id}'"
+            ))
+            .await;
+        here.db
+            .run_as_owner(&format!(
+                "UPDATE study_revisions SET judgment = judgment - 'projection_start' \
+                 WHERE study_id = '{id}'"
+            ))
+            .await;
+    }
+}
+
+/// New trailing twelve months after the validation: 2.00.
+async fn new_trailing_eps(here: &Here) {
+    here.clock.advance(SignedDuration::from_mins(1));
+    let seen = here.clock.now();
+    here.db
+        .run_as_owner(&format!(
+            "INSERT INTO facts (id, security_id, kind, period, revision, value, currency, \
+             provider, first_seen_at) SELECT gen_random_uuid(), id, 'trailing_eps', \
+             '2027-01-01/2027-12-31', 1, 2.00, 'USD', 'eodhd', '{seen}' FROM securities \
+             WHERE symbol = 'START.US'"
+        ))
+        .await;
+}
+
+/// E01-REQ-36, 37, 38, 42, 43 — a validation made under ssg-1.7.0 is read again under ssg-1.8.0
+/// from the start it recorded (1.74), not from the trailing twelve months that came since (2.00):
+/// its range is unchanged, the history says so, nothing is to review; the validation itself is not
+/// changed. A second start, or a validation of the current method, reads nothing again.
+#[tokio::test]
+async fn a_validation_of_ssg_1_7_reads_again_unchanged_and_once() {
+    let here = here().await;
+    let editing = g02_validated(&here, "trailing_twelve_months").await;
+    let id = editing.id;
+    // A validation of the current method needs nothing.
+    let none = here.services.reread_validations().await.unwrap();
+    assert_eq!(none, steadyinvest_services::Rereadings::default());
+    made_under(&here, id, "ssg-1.7.0").await;
+    let kept = here.services.study(&here.anna, id).await.unwrap();
+    let kept = kept.validation.unwrap().verdict;
+    new_trailing_eps(&here).await;
+    here.clock.advance(SignedDuration::from_mins(1));
+    let done = here.services.reread_validations().await.unwrap();
+    assert_eq!((done.unchanged, done.moved, done.skipped), (1, 0, 0));
+
+    let view = here.services.study(&here.anna, id).await.unwrap();
+    assert_eq!(view.state(), StudyState::Validated);
+    let v = view.validation.as_ref().unwrap();
+    let r = v.rereading.as_ref().unwrap();
+    assert_eq!(r.method_version, "ssg-1.8.0");
+    assert!(!r.range_moved && !r.to_review() && !v.to_review());
+    assert_eq!(r.kept, kept, "the validation is not changed");
+    assert_eq!(v.verdict.method_version, "ssg-1.8.0");
+    assert_eq!(v.verdict.zones, kept.zones);
+    assert_eq!(
+        v.verdict
+            .projection_start
+            .as_ref()
+            .unwrap()
+            .value
+            .as_decimal(),
+        dec("1.74")
+    );
+    let json = study_json(&view);
+    let reread = &json["validation"]["rereading"];
+    assert_eq!(reread["method_version"], "1.8.0");
+    assert_eq!(reread["range_moved"], false);
+    assert_eq!(reread["to_review"], false);
+    assert!(
+        !listed(&here, &here.anna, id)
+            .await
+            .validation
+            .unwrap()
+            .to_review()
+    );
+    let history = here.services.history(&here.anna, id).await.unwrap();
+    let line = history
+        .iter()
+        .find_map(|h| match h {
+            steadyinvest_services::HistoryItem::Rereading(r) => Some(r),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!line.range_moved);
+    // The validation keeps its revision in the history.
+    assert!(history.iter().any(|h| matches!(
+        h,
+        steadyinvest_services::HistoryItem::Revision(r) if r.kind == "validation"
+    )));
+
+    // A restart reads nothing twice.
+    let again = here.services.reread_validations().await.unwrap();
+    assert_eq!(again, steadyinvest_services::Rereadings::default());
+    let rows = here.db.shared_store().await.rereadings(id).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    here.db.remove().await;
+}
+
+/// E01-REQ-37 — a start that the member chose (the latest fiscal year, 1.61051) is kept.
+#[tokio::test]
+async fn a_start_the_member_chose_is_kept_when_read_again() {
+    let here = here().await;
+    let editing = g02_validated(&here, "latest_fiscal_year").await;
+    made_under(&here, editing.id, "ssg-1.7.0").await;
+    let done = here.services.reread_validations().await.unwrap();
+    assert_eq!((done.unchanged, done.moved), (1, 0));
+    let view = here.services.study(&here.anna, editing.id).await.unwrap();
+    let start = view.validation.unwrap().verdict.projection_start.unwrap();
+    assert_eq!(
+        start.basis,
+        steadyinvest_contract::ProjectionStart::LatestFiscalYear
+    );
+    assert_eq!(start.value.as_decimal(), dec("1.61051"));
+    here.db.remove().await;
+}
+
+/// E01-REQ-36 to 41, 44 — a validation made under ssg-1.6.0 (trend-line start, none recorded) is
+/// read again from the trailing twelve months of its moment (1.74, not the 2.00 that came since):
+/// the forecast high goes from 46.69 to 50.44, the study is to review in the list, on its page, in
+/// the agents' answers and in the PDF until a member confirms; a key and a reader may not confirm;
+/// once confirmed, nothing more to confirm. An administrator still deletes the study whole.
+#[tokio::test]
+async fn a_validation_of_ssg_1_6_moves_its_range_until_a_member_confirms() {
+    let here = here().await;
+    let editing = g02_validated(&here, "trend_line").await;
+    let id = editing.id;
+    made_under(&here, id, "ssg-1.6.0").await;
+    let before = listed(&here, &here.anna, id).await.at_price.unwrap();
+    assert!(before.start_of_its_rule);
+    new_trailing_eps(&here).await;
+    here.clock.advance(SignedDuration::from_mins(1));
+    let done = here.services.reread_validations().await.unwrap();
+    assert_eq!((done.unchanged, done.moved, done.skipped), (0, 1, 0));
+
+    let view = here.services.study(&here.anna, id).await.unwrap();
+    let v = view.validation.as_ref().unwrap();
+    assert!(v.to_review());
+    let start = v.verdict.projection_start.as_ref().unwrap();
+    assert_eq!(start.value.as_decimal(), dec("1.74"));
+    let json = study_json(&view);
+    let reread = &json["validation"]["rereading"];
+    assert_eq!(reread["to_review"], true, "{reread}");
+    assert_eq!(reread["kept"]["high"], "46.69", "{reread}");
+    assert_eq!(reread["now"]["high"], "50.44", "{reread}");
+    assert_eq!(reread["change"]["high"], "3.75", "{reread}");
+    // The forecast low (low P/E × estimated low EPS) does not use the start: 13.95 both times;
+    // the zones follow the high: 22.13 and 38.50, then 23.07 and 41.32.
+    assert_eq!(reread["kept"]["low"], "13.95", "{reread}");
+    assert_eq!(reread["now"]["low"], "13.95", "{reread}");
+    assert_eq!(reread["change"]["low"], "0.00", "{reread}");
+    assert_eq!(
+        (&reread["kept"]["buy_top"], &reread["kept"]["hold_top"]),
+        (&json!("22.13"), &json!("38.50"))
+    );
+    assert_eq!(
+        (&reread["now"]["buy_top"], &reread["now"]["hold_top"]),
+        (&json!("23.07"), &json!("41.32"))
+    );
+    // The list reads the verdict in force: from its recorded start, no longer the trend line.
+    let line = listed(&here, &here.anna, id).await;
+    assert!(line.validation.as_ref().unwrap().to_review());
+    let at = line.at_price.unwrap();
+    assert!(!at.start_of_its_rule);
+    assert_eq!(at.start.unwrap().value.as_decimal(), dec("1.74"));
+    let answer = steadyinvest_services::StudiesAnswer::from(
+        here.services.studies(&here.anna).await.unwrap(),
+    );
+    let answer = serde_json::to_value(&answer).unwrap();
+    assert_eq!(answer["studies"][0]["validation_to_review"], true);
+    let history = here.services.history(&here.anna, id).await.unwrap();
+    let history = steadyinvest_services::history_json(&history);
+    let line = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["type"] == "rereading")
+        .unwrap();
+    assert_eq!(line["range_moved"], true);
+    assert_eq!(line["method_version"], "1.8.0");
+
+    // Neither a key nor a reader confirms.
+    let key = here
+        .services
+        .create_agent_key(&here.anna, "Claude laptop", here.anna.member().id)
+        .await
+        .unwrap();
+    let agent = here
+        .services
+        .agent_arrives(Some(&key.value))
+        .await
+        .unwrap()
+        .caller
+        .unwrap();
+    assert!(matches!(
+        here.services.confirm_rereading(&agent, id).await,
+        Err(Refusal::NotAllowed)
+    ));
+    let jade = here.member("Jade", AccessLevel::ReadOnly).await;
+    assert!(matches!(
+        here.services.confirm_rereading(&jade, id).await,
+        Err(Refusal::NotAllowed)
+    ));
+    // A member confirms: no longer to review, and said in the history.
+    let bob = here.member("Bob", AccessLevel::Studies).await;
+    let view = here.services.confirm_rereading(&bob, id).await.unwrap();
+    let v = view.validation.as_ref().unwrap();
+    assert!(!v.to_review());
+    let r = v.rereading.as_ref().unwrap();
+    assert_eq!(r.confirmed.as_ref().unwrap().0, "Bob");
+    assert!(
+        !listed(&here, &here.anna, id)
+            .await
+            .validation
+            .unwrap()
+            .to_review()
+    );
+    assert!(matches!(
+        here.services.confirm_rereading(&bob, id).await,
+        Err(Refusal::NothingToConfirm)
+    ));
+    let history = here.services.history(&here.anna, id).await.unwrap();
+    assert!(history.iter().any(|h| matches!(
+        h,
+        steadyinvest_services::HistoryItem::RereadingConfirmed { by, .. } if by == "Bob"
+    )));
+    // A restart reads nothing again.
+    let again = here.services.reread_validations().await.unwrap();
+    assert_eq!(again, steadyinvest_services::Rereadings::default());
+    // An administrator deletes the study whole, its rereading with it.
+    here.services
+        .delete_study(&here.anna, id, "START.US", "Created by mistake.")
+        .await
+        .unwrap();
+    here.db.remove().await;
+}
+
+/// E01-REQ-40 — a validation whose range did not move has nothing to confirm.
+#[tokio::test]
+async fn an_unchanged_range_has_nothing_to_confirm() {
+    let here = here().await;
+    let editing = g02_validated(&here, "trailing_twelve_months").await;
+    made_under(&here, editing.id, "ssg-1.7.0").await;
+    here.services.reread_validations().await.unwrap();
+    assert!(matches!(
+        here.services
+            .confirm_rereading(&here.anna, editing.id)
+            .await,
+        Err(Refusal::NothingToConfirm)
+    ));
+    here.db.remove().await;
+}

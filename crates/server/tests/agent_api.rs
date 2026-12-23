@@ -1124,6 +1124,19 @@ async fn the_answers_and_the_description_hold_the_same_fields() {
         .archive_study(&f.ben, f.draft, Some("Plus suivi"))
         .await
         .unwrap();
+    // A validation read again under the current method, so that its reading is met with values
+    // (E01-REQ-39).
+    f.here
+        .db
+        .run_as_owner(&format!(
+            "UPDATE study_validations v SET verdict = verdict || \
+             '{{\"method_version\": \"ssg-1.6.0\"}}'::jsonb FROM study_revisions r \
+             WHERE r.id = v.revision_id AND r.study_id = '{}'",
+            f.validated
+        ))
+        .await;
+    let done = f.here.services.reread_validations().await.unwrap();
+    assert_eq!(done.unchanged + done.moved, 1, "{done:?}");
     for (path, answer) in f.every_answer(&f.here.key).await {
         let template = if path.ends_with("/notes") {
             "/api/v1/studies/{id}/notes".to_string()

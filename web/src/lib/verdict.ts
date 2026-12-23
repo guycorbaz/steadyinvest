@@ -15,6 +15,7 @@ import type {
 	Proposal,
 	Ratio,
 	Refusal,
+	Rereading,
 	Study,
 	UpdateFailure,
 	Verdict
@@ -169,6 +170,33 @@ export function stateText(study: Study): string {
 		});
 	}
 	return t('validation-validated-by', { name: v.by, date: momentDay(v.at) });
+}
+
+/** A signed gap, as the server gives it: « +3.75 », « −0.12 ». */
+function signed(gap: string): string {
+	if (gap.startsWith('-')) return `−${amount(gap.slice(1))}`;
+	return /^0(\.0*)?$/.test(gap) ? `±${amount(gap)}` : `+${amount(gap)}`;
+}
+
+/** E01-REQ-38 to 41 — the validation read again under the current method: unchanged, or the range
+ * moved, by how much, to review or confirmed by whom. */
+export function rereadText(r: Rereading): string {
+	const when = { method: r.method_version, date: momentDay(r.at) };
+	if (!r.range_moved || !r.kept || !r.now || !r.change) return t('study-reread-unchanged', when);
+	const moved = t('study-reread-moved', {
+		...when,
+		high_from: amount(r.kept.high),
+		high_to: amount(r.now.high),
+		high_by: signed(r.change.high),
+		low_from: amount(r.kept.low),
+		low_to: amount(r.now.low),
+		low_by: signed(r.change.low)
+	});
+	const after =
+		r.confirmed_by && r.confirmed_at
+			? t('study-reread-confirmed', { name: r.confirmed_by, date: momentDay(r.confirmed_at) })
+			: t('study-reread-to-review');
+	return `${moved} ${after}`;
 }
 
 /** The judgment that a proposed blocker leads to: the high estimate is proposed because the EPS

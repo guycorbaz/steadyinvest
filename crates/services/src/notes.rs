@@ -55,6 +55,16 @@ pub enum HistoryItem {
     /// An archiving or a bringing back (E03-REQ-194); a bringing back by a portfolio entry names
     /// it (E03-REQ-198).
     Archive(steadyinvest_store::ArchiveEvent),
+    /// A validation read again under a later method, by the application (E01-REQ-38): unchanged,
+    /// or its range moved.
+    Rereading(steadyinvest_store::RereadingLine),
+    /// A member confirmed the moved range of a validation read again (E01-REQ-41).
+    RereadingConfirmed {
+        number: i32,
+        method_version: String,
+        by: String,
+        at: Timestamp,
+    },
 }
 
 impl HistoryItem {
@@ -63,6 +73,8 @@ impl HistoryItem {
             HistoryItem::Revision(r) => r.at,
             HistoryItem::Note { at, .. } | HistoryItem::Withdrawal { at, .. } => *at,
             HistoryItem::Archive(a) => a.at,
+            HistoryItem::Rereading(r) => r.at,
+            HistoryItem::RereadingConfirmed { at, .. } => *at,
         }
     }
 }
@@ -233,8 +245,9 @@ impl Services {
     }
 
     /// The history of a study, newest first (E03-REQ-113): its revisions, its notes, the
-    /// withdrawals of concerns and its archivings and bringings back (E03-REQ-194), each with who
-    /// and when.
+    /// withdrawals of concerns, its archivings and bringings back (E03-REQ-194) and the readings of
+    /// its validations under a later method with their confirmations (E01-REQ-38, 41), each with
+    /// who and when.
     pub async fn history(&self, caller: &Caller, id: Uuid) -> Result<Vec<HistoryItem>, Refusal> {
         caller.allowed(Permission::ReadStudies)?;
         self.known_study(id).await?;
@@ -269,6 +282,17 @@ impl Services {
                 .into_iter()
                 .map(HistoryItem::Archive),
         );
+        for line in self.store.rereadings(id).await? {
+            if let Some((by, at)) = &line.confirmed {
+                items.push(HistoryItem::RereadingConfirmed {
+                    number: line.number,
+                    method_version: line.method_version.clone(),
+                    by: by.clone(),
+                    at: *at,
+                });
+            }
+            items.push(HistoryItem::Rereading(line));
+        }
         // Newest first; at the same moment, the one added last first.
         let mut items: Vec<(usize, HistoryItem)> = items.into_iter().enumerate().collect();
         items.sort_by(|(i, a), (j, b)| b.at().cmp(&a.at()).then(j.cmp(i)));

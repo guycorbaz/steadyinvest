@@ -18,14 +18,21 @@
 		positionText,
 		priceText,
 		ratioText,
+		rereadText,
 		returnText,
 		stateText,
 		updateFailedText,
 		zoneNowText
 	} from '#lib/verdict.ts';
 
-	/** `label` names a second bar on the page, such as that of an earlier revision. */
-	let { study, label }: { study: Study; label?: string } = $props();
+	/** `label` names a second bar on the page, such as that of an earlier revision. `confirm`, when
+	 * the reader may: « Confirm the new range » of a validation read again (E01-REQ-41). */
+	let {
+		study,
+		label,
+		confirm
+	}: { study: Study; label?: string; confirm?: () => void } = $props();
+	const rereading = $derived(study.validation?.rereading ?? null);
 	const verdict = $derived(study.verdict);
 	/** The hue of the zone; outside the range or unknown, no zone colour (no sign by colour). */
 	const hue = $derived.by(() => {
@@ -101,6 +108,22 @@
 	     says so in the header. -->
 	{#if study.validation}
 		<p class="mt-1" data-state={study.state}>{stateText(study)}</p>
+	{/if}
+	<!-- E01-REQ-38 to 41 — read again under the current method: unchanged, or the range moved and
+	     by how much, to review until a member confirms it. -->
+	{#if rereading}
+		<p
+			class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"
+			class:font-semibold={rereading.to_review}
+			data-rereading={rereading.to_review ? 'to_review' : rereading.range_moved ? 'confirmed' : 'unchanged'}
+		>
+			<span>{rereadText(rereading)}</span>
+			{#if rereading.to_review && confirm}
+				<button type="button" class="button min-h-6 px-2 max-sm:min-h-8" onclick={confirm}>
+					{t('study-reread-confirm')}
+				</button>
+			{/if}
+		</p>
 	{/if}
 	<!-- E01-REQ-27, Q-C — a validation made before ssg-1.7.0 is read from the trend line. -->
 	{#if atPrice?.start_of_its_rule}

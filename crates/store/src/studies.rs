@@ -112,6 +112,19 @@ pub struct Validation {
     pub rationale: Option<String>,
     /// The fact revisions that the validated revision used.
     pub facts: Vec<Uuid>,
+    /// Its latest reading under a later method (E01-REQ-36, owner decision Q-C): the verdict in
+    /// force, beside the one kept at the validation.
+    pub rereading: Option<crate::Rereading>,
+}
+
+impl Validation {
+    /// The verdict in force, as JSON: that of its latest rereading under a later method, otherwise
+    /// the one kept at the validation (E01-REQ-39).
+    pub fn verdict_in_force(&self) -> &str {
+        self.rereading
+            .as_ref()
+            .map_or(self.verdict.as_str(), |r| r.verdict.as_str())
+    }
 }
 
 /// A revision of a study.
@@ -434,10 +447,12 @@ async fn pinned(db: &mut PgConnection, revision: Uuid) -> Result<Vec<Pinned>, sq
 }
 
 /// The latest validation of a study up to a revision number (all of them with `None`).
+/// Its rereading is the latest up to `then`, the time of that revision.
 async fn last_validation(
     db: &mut PgConnection,
     study: Uuid,
     up_to: Option<i32>,
+    then: Option<Timestamp>,
 ) -> Result<Option<Validation>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT r.id, r.number, r.created_at, v.verdict::text AS verdict, \
@@ -457,6 +472,9 @@ async fn last_validation(
     let id: Uuid = row.try_get("id")?;
     let at: jiff_sqlx::Timestamp = row.try_get("created_at")?;
     let facts = pinned(db, id).await?.into_iter().map(|p| p.fact).collect();
+    let rereading = crate::rereadings::rereadings_of(db, &[id], then)
+        .await?
+        .remove(&id);
     Ok(Some(Validation {
         number: row.try_get("number")?,
         author: row.try_get("name")?,
@@ -465,6 +483,7 @@ async fn last_validation(
         judgment: row.try_get("judgment")?,
         rationale: row.try_get("rationale")?,
         facts,
+        rereading,
     }))
 }
 
@@ -1525,6 +1544,12 @@ impl Store {
                 },
             );
         }
+        let validation_ids = validations
+            .iter()
+            .map(|r| r.try_get("id"))
+            .collect::<Result<Vec<Uuid>, _>>()?;
+        let mut rereadings =
+            crate::rereadings::rereadings_of(&mut db, &validation_ids, None).await?;
         let mut validated: HashMap<Uuid, Validation> = HashMap::new();
         for r in &validations {
             let id: Uuid = r.try_get("id")?;
@@ -1542,6 +1567,7 @@ impl Store {
                         .get(&id)
                         .map(|p| p.iter().map(|p| p.fact).collect())
                         .unwrap_or_default(),
+                    rereading: rereadings.remove(&id),
                 },
             );
         }
@@ -1721,7 +1747,7 @@ impl Store {
             // An earlier revision is for reading: nobody edits it.
             Some(_) => None,
         };
-        let validation = last_validation(&mut db, id, number).await?;
+        let validation = last_validation(&mut db, id, number, then).await?;
         // The interim periods known when the revision was written: an update alone never makes a
         // figure of the study suspicious, and an earlier revision reads them as they were.
         let interims = crate::updates::interims_of(&mut db, security, Some(at)).await?;

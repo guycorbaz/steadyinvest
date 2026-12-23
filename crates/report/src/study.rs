@@ -47,6 +47,27 @@ pub enum StudyState {
     },
 }
 
+/// The latest validation read again under a later method (E01-REQ-38 to 41).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reread {
+    /// The method, such as `1.8.0`.
+    pub method: String,
+    pub on: Date,
+    /// The forecast range moved: low and high kept, then in force. `None`: unchanged.
+    pub moved: Option<RangeMove>,
+    /// The member who confirmed the moved range, and the day.
+    pub confirmed: Option<(String, Date)>,
+}
+
+/// The forecast low and high kept at a validation, then those in force (E01-REQ-40).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeMove {
+    pub low_from: rust_decimal::Decimal,
+    pub low_to: rust_decimal::Decimal,
+    pub high_from: rust_decimal::Decimal,
+    pub high_to: rust_decimal::Decimal,
+}
+
 /// An open concern (E03-REQ-122): its author, its day and its text as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Concern {
@@ -83,6 +104,8 @@ pub struct StudyPdf<'a> {
     /// A review of new data is unfinished: the verdict stays on the facts accepted before it,
     /// provisional (E04-REQ-77).
     pub under_review: bool,
+    /// The latest validation was read again under the current method (E01-REQ-38).
+    pub reread: Option<&'a Reread>,
     /// The number of the revision printed, and the day it is printed: each page's footer names
     /// them beside its number.
     pub revision: u64,
@@ -201,6 +224,7 @@ pub fn render_study_pdf(input: &StudyPdf<'_>, words: &dyn Words) -> Vec<u8> {
             doc.line(&state_text(input.state, say));
         }
     }
+    reread(&mut doc, input, say);
     concerns(&mut doc, input, say);
 
     match &frame {
@@ -338,6 +362,60 @@ fn ratio_text(ratio: &UpsideDownside, nf: NumberStyle, say: Say<'_>) -> String {
         UpsideDownside::Undefined => "∞".to_string(),
         UpsideDownside::Unknown => say.t("study-none"),
     }
+}
+
+/// The note of a validation read again under the current method, under the state (E01-REQ-38 to
+/// 41): unchanged, or the range moved, by how much, to review or confirmed by whom.
+fn reread(doc: &mut Doc<'_>, input: &StudyPdf<'_>, say: Say<'_>) {
+    let Some(r) = input.reread else {
+        return;
+    };
+    let nf = input.numbers;
+    let price = |d: rust_decimal::Decimal| nf.fmt_dec(Some(d), DisplayField::Price);
+    let when = [("method", r.method.as_str()), ("date", &day(r.on))];
+    let mut text = match &r.moved {
+        None => say.with("study-reread-unchanged", &when),
+        Some(m) => {
+            let (low_from, low_to) = (price(m.low_from), price(m.low_to));
+            let (high_from, high_to) = (price(m.high_from), price(m.high_to));
+            // By how much, with its sign: « +3.75 », « −0.12 », « ±0.00 ».
+            let by = |from: rust_decimal::Decimal, to: rust_decimal::Decimal| {
+                let gap = to - from;
+                let sign = match gap.cmp(&rust_decimal::Decimal::ZERO) {
+                    std::cmp::Ordering::Greater => "+",
+                    // The PDF's fonts have no minus sign: the hyphen stands for it.
+                    std::cmp::Ordering::Less => "-",
+                    std::cmp::Ordering::Equal => "±",
+                };
+                format!("{sign}{}", price(gap.abs()))
+            };
+            let (high_by, low_by) = (by(m.high_from, m.high_to), by(m.low_from, m.low_to));
+            say.with(
+                "study-reread-moved",
+                &[
+                    when[0],
+                    when[1],
+                    ("high_from", &high_from),
+                    ("high_to", &high_to),
+                    ("high_by", &high_by),
+                    ("low_from", &low_from),
+                    ("low_to", &low_to),
+                    ("low_by", &low_by),
+                ],
+            )
+        }
+    };
+    if r.moved.is_some() {
+        text.push(' ');
+        text.push_str(&match &r.confirmed {
+            None => say.t("study-reread-to-review"),
+            Some((name, on)) => say.with(
+                "study-reread-confirmed",
+                &[("name", &plain(name)), ("date", &day(*on))],
+            ),
+        });
+    }
+    doc.line(&text);
 }
 
 /// The state of the study, as the screen's header says it (E03-REQ-121).
@@ -1311,6 +1389,7 @@ mod tests {
             setters,
             waiting_split: false,
             under_review: false,
+            reread: None,
             revision: 12,
             printed_on: jiff::civil::date(2026, 3, 12),
             unknown_zone: None,
@@ -1357,6 +1436,63 @@ mod tests {
             .flat_map(|p| shown_text(p))
             .map(|t| t.iter().map(|b| char::from(*b)).collect())
             .collect()
+    }
+
+    /// E01-REQ-38 to 41 — a validation read again under the current method: unchanged, or the
+    /// range moved, by how much, to review or confirmed, in the reader's language.
+    #[test]
+    fn a_validation_read_again_says_so_under_the_state() {
+        let (study, facts, state) = (demo_study(), demo_facts(), validated());
+        let setters = BTreeMap::new();
+        let plain = input(&study, &facts, NumberStyle::Comma, &state, &[], &setters);
+        let on = jiff::civil::date(2027, 1, 5);
+        let d = |s: &str| s.parse::<rust_decimal::Decimal>().unwrap();
+        let unchanged = Reread {
+            method: "1.8.0".to_string(),
+            on,
+            moved: None,
+            confirmed: None,
+        };
+        let moved = Reread {
+            moved: Some(RangeMove {
+                low_from: d("20.123"),
+                low_to: d("20"),
+                high_from: d("46.69"),
+                high_to: d("50.44"),
+            }),
+            ..unchanged.clone()
+        };
+        let confirmed = Reread {
+            confirmed: Some(("Bob".to_string(), on)),
+            ..moved.clone()
+        };
+        let shown = |r: &Reread, language: &str| {
+            let input = StudyPdf {
+                reread: Some(r),
+                ..plain
+            };
+            text_of(&render_study_pdf(&input, &Catalogue::new(language))).join(" ")
+        };
+        let text = shown(&unchanged, "en");
+        assert!(
+            text.contains("Read again under method 1.8.0 on 05.01.2027: unchanged."),
+            "{text}"
+        );
+        let text = shown(&moved, "en");
+        assert!(
+            text.contains("forecast high price from 46.69 to 50.44 (+3.75)")
+                && text.contains("forecast low price from 20.12 to 20 (-0.12)")
+                && text.contains("To review"),
+            "{text}"
+        );
+        let text = shown(&confirmed, "fr");
+        assert!(
+            text.contains("Relue selon la méthode 1.8.0 le 05.01.2027")
+                && text.contains("Confirmée par Bob"),
+            "{text}"
+        );
+        let text = text_of(&render_study_pdf(&plain, &Catalogue::new("en"))).join(" ");
+        assert!(!text.contains("Read again"));
     }
 
     /// E04-REQ-30 — as the verdict bar: a waiting split takes the full verdict of a validated study.

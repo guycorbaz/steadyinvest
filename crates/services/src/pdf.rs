@@ -62,6 +62,29 @@ impl Services {
             },
             _ => steadyinvest_report::StudyState::Draft,
         };
+        // E01-REQ-38 to 41 — the latest validation read again under the current method.
+        let reread = view.validation.as_ref().and_then(|v| {
+            let r = v.rereading.as_ref()?;
+            let moved = match (
+                r.range_moved,
+                r.kept.zones.as_ref(),
+                v.verdict.zones.as_ref(),
+            ) {
+                (true, Some(a), Some(b)) => Some(steadyinvest_report::RangeMove {
+                    low_from: a.forecast_low.as_decimal(),
+                    low_to: b.forecast_low.as_decimal(),
+                    high_from: a.forecast_high.as_decimal(),
+                    high_to: b.forecast_high.as_decimal(),
+                }),
+                _ => None,
+            };
+            Some(steadyinvest_report::Reread {
+                method: r.method_version.trim_start_matches("ssg-").to_string(),
+                on: day(r.at),
+                moved,
+                confirmed: r.confirmed.as_ref().map(|(by, at)| (by.clone(), day(*at))),
+            })
+        });
         let concerns: Vec<Concern> = view
             .notes
             .iter()
@@ -128,6 +151,7 @@ impl Services {
             setters: &setters,
             waiting_split: view.suspended(),
             under_review: view.review.unfinished(),
+            reread: reread.as_ref(),
             revision: u64::try_from(view.stored.revision.number).unwrap_or(0),
             printed_on: day(self.clock.now()),
             unknown_zone: days.unknown.as_deref(),

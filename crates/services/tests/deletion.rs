@@ -147,7 +147,7 @@ async fn tables_of_a_study(here: &Here) -> Vec<String> {
         .await
 }
 
-const STUDY_TABLES: [&str; 14] = [
+const STUDY_TABLES: [&str; 16] = [
     "judgment_decisions",
     "judgment_proposals",
     "studies",
@@ -162,6 +162,8 @@ const STUDY_TABLES: [&str; 14] = [
     "study_revision_facts",
     "study_revisions",
     "study_validations",
+    "validation_migration_confirmations",
+    "validation_migrations",
 ];
 
 /// The rows of each table of a study that belong to the study `id`, through their parents.
@@ -228,6 +230,19 @@ fn rows_of(id: Uuid) -> Vec<(&'static str, String)> {
         (
             "study_validations",
             format!("SELECT count(*) FROM study_validations WHERE revision_id IN ({revisions})"),
+        ),
+        (
+            "validation_migrations",
+            format!(
+                "SELECT count(*) FROM validation_migrations WHERE revision_id IN ({revisions})"
+            ),
+        ),
+        (
+            "validation_migration_confirmations",
+            format!(
+                "SELECT count(*) FROM validation_migration_confirmations WHERE migration_id IN \
+                 (SELECT id FROM validation_migrations WHERE revision_id IN ({revisions}))"
+            ),
         ),
     ]
 }
@@ -309,6 +324,21 @@ async fn a_deleted_study_leaves_no_row_behind_and_the_security_keeps_its_data() 
             "INSERT INTO study_fact_decisions SELECT r.id, f.fact_id, 'declined', NULL \
              FROM study_revisions r JOIN study_revision_facts f ON f.revision_id = r.id \
              WHERE r.study_id = '{id}' ORDER BY r.number DESC LIMIT 1"
+        ))
+        .await;
+    // E01-REQ-44 — its validation read again under the current method, and confirmed.
+    here.db
+        .run_as_owner(&format!(
+            "INSERT INTO validation_migrations SELECT gen_random_uuid(), v.revision_id, \
+             'ssg-9.9.9', v.verdict, true, now() FROM study_validations v \
+             JOIN study_revisions r ON r.id = v.revision_id WHERE r.study_id = '{id}'"
+        ))
+        .await;
+    here.db
+        .run_as_owner(&format!(
+            "INSERT INTO validation_migration_confirmations SELECT g.id, r.author_id, now() \
+             FROM validation_migrations g JOIN study_revisions r ON r.id = g.revision_id \
+             WHERE r.study_id = '{id}'"
         ))
         .await;
     // Archived, brought back, archived again: an archived study is deleted too.

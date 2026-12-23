@@ -14,6 +14,7 @@ mod members;
 mod notes;
 mod portfolio;
 mod proposals;
+mod rereadings;
 mod rights;
 mod runs;
 mod schedule;
@@ -43,6 +44,7 @@ pub use proposals::{
     CandidateAdded, CandidateLine, Decided, Decision, JudgmentAdded, JudgmentDecided,
     JudgmentFilter, JudgmentLine, NewCandidate, NewJudgmentProposal,
 };
+pub use rereadings::{NewRereading, Rereading, RereadingLine, ToReread};
 pub use runs::BackupRun;
 pub use schedule::SavedSchedule;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
