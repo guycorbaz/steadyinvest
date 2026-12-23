@@ -1121,6 +1121,11 @@
 								<span aria-hidden="true">⚠ </span>{t('portfolio-negative-day', { date: shortDay(h.negative_day) })}
 							</p>
 						{/if}
+						{#if h.not_calculated}
+							<p class="font-medium" data-not-calculated>
+								<span aria-hidden="true">⚠ </span>{t('portfolio-not-calculated')}
+							</p>
+						{/if}
 						{#if h.open_splits.length > 0}
 							<WaitingSplits splits={h.open_splits} owner={h.symbol} {read} />
 						{/if}
@@ -1229,6 +1234,11 @@
 									{#if h.negative_day}
 										<span class="block text-xs font-medium whitespace-normal" data-negative-day
 											><span aria-hidden="true">⚠ </span>{t('portfolio-negative-day', { date: shortDay(h.negative_day) })}</span
+										>
+									{/if}
+									{#if h.not_calculated}
+										<span class="block text-xs font-medium whitespace-normal" data-not-calculated
+											><span aria-hidden="true">⚠ </span>{t('portfolio-not-calculated')}</span
 										>
 									{/if}
 								</td>

@@ -211,9 +211,9 @@ pub(crate) fn holdings(
             }
         }
     }
-    // Out of range: nothing of the holding is read, neither its quantity in units nor a cost of 0.
-    let not_calculated = |h: &Holding| Holding {
-        negative_day: h.negative_day,
+    // Out of range: nothing of the holding is read, neither its quantity in units nor a cost of 0,
+    // nor a day below zero that a skipped buy may have made.
+    let not_calculated = |_: &Holding| Holding {
         not_calculated: true,
         ..Holding::default()
     };

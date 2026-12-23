@@ -1501,6 +1501,7 @@ portfolio-gain-even = ni gain ni perte
 portfolio-weight-of = { $weight } %
 portfolio-provisional-split-waiting = Un split attend sa confirmation : ni valeur, ni gain, ni poids tant qu'il attend.
 portfolio-negative-day = Quantité négative le { $date } : vérifiez les écritures. Ni valeur, ni gain, ni poids tant qu'elles ne sont pas corrigées.
+portfolio-not-calculated = Une quantité hors limites à travers les splits est laissée de côté : ni valeur, ni gain, ni poids pour elle.
 portfolio-totals-title = Valeur du portefeuille
 portfolio-totals-title-incomplete = Valeur du portefeuille (incomplète)
 portfolio-total-value = Valeur de marché, liquidités comprises

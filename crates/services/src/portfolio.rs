@@ -2820,6 +2820,7 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
             "weight": h.weight.map(|w| w.to_string()),
             "provisional": h.provisional,
             "negative_day": h.negative_day.map(|d| d.to_string()),
+            "not_calculated": h.not_calculated,
             "validated": h.zone.is_some(),
             "zone": h.zone.as_ref().map(crate::form::at_price_json),
             "zone_price": h.zone_price.as_ref().map(|p| json!({

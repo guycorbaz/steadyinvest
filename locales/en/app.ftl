@@ -1502,6 +1502,7 @@ portfolio-gain-even = neither gain nor loss
 portfolio-weight-of = { $weight } %
 portfolio-provisional-split-waiting = A split waits for confirmation: no value, gain or weight while it waits.
 portfolio-negative-day = Quantity below zero on { $date }: check the entries. No value, gain or weight until they are corrected.
+portfolio-not-calculated = A quantity out of range through the splits is left out: no value, gain or weight for it.
 portfolio-totals-title = Value of the portfolio
 portfolio-totals-title-incomplete = Value of the portfolio (incomplete)
 portfolio-total-value = Market value, cash included
