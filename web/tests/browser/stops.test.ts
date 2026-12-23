@@ -187,8 +187,11 @@ test('a waiting split makes the holding provisional, and the trade form names it
 		await expect(holding(page).locator('[data-provisional]')).toHaveText(
 			/^⚠\s*Un split attend sa confirmation : ni valeur, ni gain, ni poids tant qu'il attend\.$/
 		);
+		// Named among the causes of the totals, and of the latest point of the chart.
 		await expect(
-			page.getByText("EXMPL.SW : un split attend sa confirmation, sa valeur est laissée de côté tant qu'il attend")
+			page
+				.getByText("EXMPL.SW : un split attend sa confirmation, sa valeur est laissée de côté tant qu'il attend")
+				.first()
 		).toBeVisible();
 
 		// E05-REQ-82 — the trade form of EXMPL.SW says that an entry from that day is on the new shares.
