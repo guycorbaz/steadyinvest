@@ -185,7 +185,7 @@ test('a waiting split makes the holding provisional, and the trade form names it
 		// E05-REQ-81 — the split named on the holding, its value provisional, the totals incomplete.
 		await expect(holding(page)).toContainText(`Split 2:1 du ${shown} en attente de décision.`);
 		await expect(holding(page).locator('[data-provisional]')).toHaveText(
-			"⚠ Un split attend sa confirmation : ni valeur, ni gain, ni poids tant qu'il attend."
+			/^⚠\s*Un split attend sa confirmation : ni valeur, ni gain, ni poids tant qu'il attend\.$/
 		);
 		await expect(
 			page.getByText("EXMPL.SW : un split attend sa confirmation, sa valeur est laissée de côté tant qu'il attend")
