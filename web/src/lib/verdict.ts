@@ -398,6 +398,8 @@ export function startText(start: StartShown | null | undefined): string {
 				return t('study-start-fallback-ttm-older');
 			case 'ttm_sales_not_same_end':
 				return t('study-start-fallback-ttm-sales-not-same-end');
+			case 'ttm_sales_not_collected':
+				return t('study-start-fallback-ttm-sales-not-collected');
 		}
 	};
 	const withWhy = (main: string, f: StartFallback | null | undefined) => {

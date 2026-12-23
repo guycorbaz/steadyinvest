@@ -830,6 +830,7 @@ study-start-fallback-ttm-not-positive = douze derniers mois non positifs
 study-start-fallback-ttm-other-currency = douze derniers mois en { $ttm }, comptes en { $statements }
 study-start-fallback-ttm-older = douze derniers mois antérieurs au dernier exercice
 study-start-fallback-ttm-sales-not-same-end = pas de douze derniers mois de ventes finissant avec ceux du bénéfice
+study-start-fallback-ttm-sales-not-collected = ventes des douze derniers mois pas encore collectées
 study-start-left-out = { $years } hors des droites
 study-start-none-no-year = aucune année complète
 study-start-none-no-line = pas de droite de tendance

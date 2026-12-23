@@ -138,6 +138,7 @@ pub fn from_fallback(f: &StartFallback) -> steadyinvest_contract::StartFallback 
             period_end: period_end.clone(),
         },
         StartFallback::TtmSalesNotSameEnd => C::TtmSalesNotSameEnd,
+        StartFallback::TtmSalesNotCollected => C::TtmSalesNotCollected,
     }
 }
 
@@ -154,6 +155,7 @@ fn to_fallback(f: &steadyinvest_contract::StartFallback) -> StartFallback {
             period_end: period_end.clone(),
         },
         C::TtmSalesNotSameEnd => StartFallback::TtmSalesNotSameEnd,
+        C::TtmSalesNotCollected => StartFallback::TtmSalesNotCollected,
     }
 }
 
@@ -248,7 +250,8 @@ pub fn ttm_for_start(study: &Study, facts: &MarketFacts) -> TtmForStart {
 /// The trailing twelve months of sales as the start of the sales projection (E01-REQ-30 to 32,
 /// from `ssg-1.8.0`): the fact written with the trailing EPS, used only when it ends with the
 /// trailing EPS in use — both projections never start from twelve months that silently differ —,
-/// then checked as the trailing EPS is.
+/// then checked as the trailing EPS is. No trailing sales at all is told apart from trailing sales
+/// of other months: the first are not collected yet (a fetch before `ssg-1.8.0`).
 pub fn ttm_sales_for_start(study: &Study, facts: &MarketFacts) -> TtmForStart {
     let Some(eps) = facts.trailing_eps.as_ref() else {
         return TtmForStart::Absent;
@@ -260,7 +263,8 @@ pub fn ttm_sales_for_start(study: &Study, facts: &MarketFacts) -> TtmForStart {
             sales.value.as_decimal(),
             &sales.period_end,
         ),
-        _ => TtmForStart::NotSameEnd,
+        Some(_) => TtmForStart::NotSameEnd,
+        None => TtmForStart::NotCollected,
     }
 }
 
@@ -824,7 +828,8 @@ pub(crate) mod tests {
             start(Some(sales("CHF", "2026-09-30")), "2026-06-30"),
             TtmForStart::NotSameEnd
         );
-        assert_eq!(start(None, "2026-09-30"), TtmForStart::NotSameEnd);
+        // A trailing EPS with no trailing sales: not collected yet, not of other months.
+        assert_eq!(start(None, "2026-09-30"), TtmForStart::NotCollected);
         // No trailing EPS in use: none of sales either.
         let mut s = study.clone();
         s.trailing_sales = Some(sales("CHF", "2026-09-30"));

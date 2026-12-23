@@ -109,6 +109,9 @@ pub enum NoTrailingEps {
     ShareCountToCheck,
     /// The statements do not state their currency.
     UnknownCurrency,
+    /// The sales of the twelve months add up beyond what a figure holds: neither the EPS nor the
+    /// sales of those months are written, and the share count is not at fault.
+    SalesOutOfRange,
 }
 
 /// Whole months from one period end to another, a few days of drift allowed (52-week years).
@@ -333,7 +336,8 @@ pub fn trailing_eps(
     let value = checked_sum(window.iter().map(|p| p.net_profit))
         .and_then(|profit| profit.checked_div(shares))
         .ok_or(to_check)?;
-    let sales = checked_sum(window.iter().map(|p| p.sales)).ok_or(to_check)?;
+    let sales =
+        checked_sum(window.iter().map(|p| p.sales)).ok_or(NoTrailingEps::SalesOutOfRange)?;
     Ok(TrailingEps {
         value: value.round_dp(4),
         sales,
@@ -438,6 +442,15 @@ mod tests {
         assert_eq!(
             trailing_eps(&yearly, &periods, TODAY),
             Err(NoTrailingEps::ShareCountToCheck)
+        );
+        // Sales that add up beyond what a figure holds: a reason of their own, not the share count.
+        let mut huge = measure_periods(&yearly, &interim);
+        let last = huge.len() - 1;
+        huge[last].sales = Decimal::MAX;
+        huge[last - 1].sales = Decimal::MAX;
+        assert_eq!(
+            trailing_eps(&yearly, &huge, TODAY),
+            Err(NoTrailingEps::SalesOutOfRange)
         );
     }
 

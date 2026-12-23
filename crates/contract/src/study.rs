@@ -87,6 +87,8 @@ pub enum StartFallback {
     },
     /// Sales (from `ssg-1.8.0`): no trailing twelve months of sales end with the trailing EPS in use.
     TtmSalesNotSameEnd,
+    /// Sales (from `ssg-1.8.0`): the trailing sales of the trailing EPS in use are not collected yet.
+    TtmSalesNotCollected,
 }
 
 /// The trailing twelve months of sales, a fact written at the fetch with the trailing EPS, from the

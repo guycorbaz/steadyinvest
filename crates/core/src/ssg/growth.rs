@@ -164,6 +164,7 @@ fn ttm_or_fiscal(
             period_end: period_end.clone(),
         },
         TtmForStart::NotSameEnd => StartFallback::TtmSalesNotSameEnd,
+        TtmForStart::NotCollected => StartFallback::TtmSalesNotCollected,
     };
     fiscal_start(financials, judgment, field, Some(fallback))
 }

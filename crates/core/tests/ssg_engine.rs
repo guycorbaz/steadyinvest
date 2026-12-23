@@ -381,6 +381,10 @@ fn the_latest_fiscal_year_stands_in_for_unusable_sales_twelve_months() {
         (TtmForStart::Absent, StartFallback::NoTtm),
         (TtmForStart::NotSameEnd, StartFallback::TtmSalesNotSameEnd),
         (
+            TtmForStart::NotCollected,
+            StartFallback::TtmSalesNotCollected,
+        ),
+        (
             TtmForStart::Usable {
                 value: d("-5"),
                 period_end: None,

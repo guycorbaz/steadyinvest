@@ -569,8 +569,8 @@ async fn a_study_reads_as_the_study_page() {
     assert_eq!(s1["projection"]["from_basis"], "trailing_twelve_months");
     let sales = &e["sections"]["section_1_growth"]["sales"]["start"];
     assert_eq!(sales["basis"], "latest_fiscal_year");
-    // A trailing EPS but no trailing sales of its months (E01-REQ-32, 33): said so.
-    assert_eq!(sales["fallback"], "ttm_sales_not_same_end");
+    // A trailing EPS but no trailing sales at all (E01-REQ-32, 33): not collected yet, said so.
+    assert_eq!(sales["fallback"], "ttm_sales_not_collected");
     assert_eq!(
         e["sections"]["section_4_risk_and_reward"]["estimated_high_eps_from"],
         "proposed"

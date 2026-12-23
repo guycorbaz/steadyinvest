@@ -113,6 +113,9 @@ pub enum TtmForStart {
     /// For sales (from `ssg-1.8.0`): no trailing twelve months of sales end with the trailing EPS
     /// in use, so both projections never start from twelve months that silently differ.
     NotSameEnd,
+    /// For sales (from `ssg-1.8.0`): the trailing EPS in use has no trailing sales of its period,
+    /// not collected yet (a study fetched before `ssg-1.8.0`, until its next fetch).
+    NotCollected,
 }
 
 /// Why a projection starts from the latest fiscal year when the trailing twelve months were
@@ -130,6 +133,8 @@ pub enum StartFallback {
     },
     /// No trailing twelve months of sales end with the trailing EPS in use (E01-REQ-32, sales).
     TtmSalesNotSameEnd,
+    /// The trailing twelve months of sales of the trailing EPS in use are not collected yet.
+    TtmSalesNotCollected,
 }
 
 /// The start of a projection (E01-REQ-26): its value, its basis and its period.

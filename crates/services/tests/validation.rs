@@ -1267,11 +1267,11 @@ async fn the_projection_starts_from_the_trailing_twelve_months_and_a_validation_
     assert_eq!(start.period_end.as_deref(), Some("2026-12-31"));
     assert_eq!(start.fallback, None);
     assert_eq!(growth.estimated_high_eps, Some(dec("2.8022874")));
-    // A trailing EPS stored without trailing sales of its months (E01-REQ-32): the latest fiscal
-    // year's sales, said so.
+    // A trailing EPS stored without any trailing sales (E01-REQ-32): the latest fiscal year's
+    // sales, said to be not collected yet — not of other months.
     let sales = growth.sales_start.as_ref().unwrap();
     assert_eq!(sales.basis, ProjectionStart::LatestFiscalYear);
-    assert_eq!(sales.fallback, Some(StartFallback::TtmSalesNotSameEnd));
+    assert_eq!(sales.fallback, Some(StartFallback::TtmSalesNotCollected));
     let json = study_json(&view);
     assert_eq!(
         json["judgment"]["projection_start"],

@@ -831,6 +831,7 @@ study-start-fallback-ttm-not-positive = trailing twelve months not positive
 study-start-fallback-ttm-other-currency = trailing twelve months in { $ttm }, statements in { $statements }
 study-start-fallback-ttm-older = trailing twelve months older than the latest fiscal year
 study-start-fallback-ttm-sales-not-same-end = no trailing twelve months of sales ending with those of the earnings
+study-start-fallback-ttm-sales-not-collected = trailing twelve months of sales not collected yet
 study-start-left-out = { $years } left out of the lines
 study-start-none-no-year = no complete year
 study-start-none-no-line = no trend line

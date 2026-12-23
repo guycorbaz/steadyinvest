@@ -592,6 +592,9 @@ pub(crate) fn start_text(
         ),
         StartFallback::TtmOlderThanLatestYear { .. } => say.t("study-start-fallback-ttm-older"),
         StartFallback::TtmSalesNotSameEnd => say.t("study-start-fallback-ttm-sales-not-same-end"),
+        StartFallback::TtmSalesNotCollected => {
+            say.t("study-start-fallback-ttm-sales-not-collected")
+        }
     };
     match start {
         Ok(s) => {
@@ -1480,13 +1483,13 @@ mod tests {
     #[test]
     fn section_1_starts_the_sales_from_their_trailing_twelve_months() {
         use steadyinvest_contract::{TrailingEpsFact, TrailingSales};
-        let sales_line = |sales_end: &str, language: &str| {
+        let sales_line = |sales_end: Option<&str>, language: &str| {
             let mut study = demo_study();
-            study.trailing_sales = Some(TrailingSales {
+            study.trailing_sales = sales_end.map(|end| TrailingSales {
                 value: money_of("1740000000"),
                 currency: "CHF".to_string(),
                 period_start: "2025-10-01".to_string(),
-                period_end: sales_end.to_string(),
+                period_end: end.to_string(),
             });
             let mut facts = demo_facts();
             facts.trailing_eps = Some(TrailingEpsFact {
@@ -1518,18 +1521,29 @@ mod tests {
                 .find(|t| t.contains(key))
                 .unwrap_or_else(|| panic!("no {key}"))
         };
-        let en = sales_line("2026-09-30", "en");
+        let en = sales_line(Some("2026-09-30"), "en");
         assert!(
             en.contains("Trailing twelve months to 30.09.2026: 1,740"),
             "{en}"
         );
-        let fr = sales_line("2026-09-30", "fr");
+        let fr = sales_line(Some("2026-09-30"), "fr");
         assert!(fr.contains("30.09.2026"), "{fr}");
-        let other = sales_line("2026-06-30", "en");
+        let other = sales_line(Some("2026-06-30"), "en");
         assert!(
             other
                 .contains("(no trailing twelve months of sales ending with those of the earnings)"),
             "{other}"
+        );
+        // A trailing EPS with no trailing sales at all: not collected yet, not of other months.
+        let none = sales_line(None, "en");
+        assert!(
+            none.contains("(trailing twelve months of sales not collected yet)"),
+            "{none}"
+        );
+        let aucune = sales_line(None, "fr");
+        assert!(
+            aucune.contains("(ventes des douze derniers mois pas encore collectées)"),
+            "{aucune}"
         );
     }
 

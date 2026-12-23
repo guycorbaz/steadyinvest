@@ -212,6 +212,7 @@ fn ttm_start_text(ttm: &TtmForStart) -> String {
         }
         TtmForStart::OlderThanLatestYear { period_end } => format!("older:{period_end}"),
         TtmForStart::NotSameEnd => "not_same_end".to_string(),
+        TtmForStart::NotCollected => "not_collected".to_string(),
     }
 }
 
