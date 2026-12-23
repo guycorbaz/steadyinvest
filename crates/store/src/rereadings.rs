@@ -42,8 +42,11 @@ pub struct ToReread {
 pub struct NewRereading<'a> {
     pub revision: Uuid,
     pub method_version: &'a str,
-    pub verdict: &'a str,
+    /// `None` with `skipped`: an attempt that gave no verdict.
+    pub verdict: Option<&'a str>,
     pub range_moved: bool,
+    /// Why it was skipped: `no_full_verdict` or `unreadable`.
+    pub skipped: Option<&'a str>,
     pub at: Timestamp,
 }
 
@@ -55,6 +58,8 @@ pub struct RereadingLine {
     pub number: i32,
     pub method_version: String,
     pub range_moved: bool,
+    /// Not read under that method, and why (E01-REQ-42): the kept verdict stays in force.
+    pub skipped: Option<String>,
     pub at: Timestamp,
     pub confirmed: Option<(String, Timestamp)>,
 }
@@ -74,6 +79,7 @@ pub(crate) async fn rereadings_of(
            AND ($2::timestamptz IS NULL OR c.confirmed_at <= $2) \
          LEFT JOIN members m ON m.id = c.member_id \
          WHERE g.revision_id = ANY($1) AND ($2::timestamptz IS NULL OR g.migrated_at <= $2) \
+         AND g.verdict IS NOT NULL \
          ORDER BY g.revision_id, g.migrated_at DESC, g.id DESC",
     )
     .bind(revisions)
@@ -140,8 +146,8 @@ impl Store {
     pub async fn add_rereading(&self, new: &NewRereading<'_>) -> Result<bool, StoreError> {
         let done = sqlx::query(
             "INSERT INTO validation_migrations \
-             (id, revision_id, method_version, verdict, range_moved, migrated_at) \
-             VALUES ($1, $2, $3, $4::jsonb, $5, $6) \
+             (id, revision_id, method_version, verdict, range_moved, skipped, migrated_at) \
+             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7) \
              ON CONFLICT (revision_id, method_version) DO NOTHING",
         )
         .bind(Uuid::new_v4())
@@ -149,6 +155,7 @@ impl Store {
         .bind(new.method_version)
         .bind(new.verdict)
         .bind(new.range_moved)
+        .bind(new.skipped)
         .bind(new.at.to_sqlx())
         .execute(&self.pool)
         .await?;
@@ -177,7 +184,7 @@ impl Store {
     /// Every rereading of the validations of a study, oldest first (E01-REQ-38).
     pub async fn rereadings(&self, study: Uuid) -> Result<Vec<RereadingLine>, StoreError> {
         let rows = sqlx::query(
-            "SELECT g.id, r.number, g.method_version, g.range_moved, g.migrated_at, m.name, \
+            "SELECT g.id, r.number, g.method_version, g.range_moved, g.skipped, g.migrated_at, m.name, \
              c.confirmed_at FROM validation_migrations g \
              JOIN study_revisions r ON r.id = g.revision_id \
              LEFT JOIN validation_migration_confirmations c ON c.migration_id = g.id \
@@ -197,6 +204,7 @@ impl Store {
                     number: r.try_get("number")?,
                     method_version: r.try_get("method_version")?,
                     range_moved: r.try_get("range_moved")?,
+                    skipped: r.try_get("skipped")?,
                     at: at.to_jiff(),
                     confirmed: by.zip(confirmed_at.map(|t| t.to_jiff())),
                 })

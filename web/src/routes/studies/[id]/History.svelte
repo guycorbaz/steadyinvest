@@ -108,6 +108,11 @@
 		}
 		if (item.type === 'withdrawal') return t('history-withdrawal', { author: item.author });
 		// E01-REQ-38, 41 — a validation read again under a later method, and its confirmation.
+		if (item.type === 'rereading' && item.skipped)
+			return t('history-reread-skipped', {
+				method: item.method_version,
+				reason: t(`history-reread-skipped-${item.skipped.replaceAll('_', '-')}`)
+			});
 		if (item.type === 'rereading')
 			return t(item.range_moved ? 'history-reread-moved' : 'history-reread-unchanged', {
 				method: item.method_version

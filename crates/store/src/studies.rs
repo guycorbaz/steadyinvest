@@ -1700,7 +1700,7 @@ impl Store {
     pub async fn last_validations(&self) -> Result<HashMap<Uuid, String>, StoreError> {
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT ON (r.study_id) r.study_id, COALESCE((SELECT g.verdict::text \
-             FROM validation_migrations g WHERE g.revision_id = r.id \
+             FROM validation_migrations g WHERE g.revision_id = r.id AND g.verdict IS NOT NULL \
              ORDER BY g.migrated_at DESC, g.id DESC LIMIT 1), v.verdict::text) FROM study_revisions r \
              JOIN study_validations v ON v.revision_id = r.id ORDER BY r.study_id, r.number DESC",
         )

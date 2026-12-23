@@ -1166,6 +1166,8 @@ export type HistoryItem =
 			/** `1.8.0` */
 			method_version: string;
 			range_moved: boolean;
+			/** Not read under that method, and why: `no_full_verdict`, `unreadable`. */
+			skipped: string | null;
 			at: string;
 	  }
 	| {

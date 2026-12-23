@@ -10,13 +10,18 @@ CREATE TABLE validation_migrations (
     -- The method it was read under (`ssg-1.8.0`): once per validation and method.
     method_version text NOT NULL,
     -- The verdict under that method, on the shares of the validation, figures rounded to 6
-    -- decimals, as a validation keeps it.
-    verdict        jsonb NOT NULL,
+    -- decimals, as a validation keeps it. NULL when the reading was skipped.
+    verdict        jsonb,
     -- The forecast range (the forecast high and low and the zone bounds) moved: the study is to
-    -- review until a member confirms it (E01-REQ-40).
+    -- review until a member confirms it (E01-REQ-40). False when skipped.
     range_moved    boolean NOT NULL,
+    -- Why the validation could not be read under that method (`no_full_verdict`, `unreadable`):
+    -- an attempt, recorded once, so that no later start tries it again nor writes a backup for it;
+    -- the kept verdict stays in force (E01-REQ-42).
+    skipped        text CHECK (skipped IN ('no_full_verdict', 'unreadable')),
     migrated_at    timestamptz NOT NULL,
-    UNIQUE (revision_id, method_version)
+    UNIQUE (revision_id, method_version),
+    CHECK ((verdict IS NULL) = (skipped IS NOT NULL) AND (skipped IS NULL OR NOT range_moved))
 );
 
 -- A member confirms a migration that moved the range (E01-REQ-41). History as well.

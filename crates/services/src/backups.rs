@@ -105,6 +105,12 @@ impl Services {
         match tokio::time::timeout(wait, self.one_backup.acquire()).await {
             Ok(Ok(one)) => {
                 one.forget();
+                // A backup whose task was dropped (a stop during the start) is recorded stopped.
+                let dropped = self.current_run().take();
+                if let Some(run) = dropped {
+                    tracing::warn!(kind = run.kind, "a backup is stopped with the server");
+                    self.record_run(&run).await;
+                }
                 true
             }
             _ => {

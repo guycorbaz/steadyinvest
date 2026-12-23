@@ -1084,6 +1084,9 @@ pub fn history_json(items: &[crate::HistoryItem]) -> Value {
                 "revision": r.number,
                 "method_version": r.method_version.trim_start_matches("ssg-"),
                 "range_moved": r.range_moved,
+                // E01-REQ-42 — not read under that method, and why: `no_full_verdict`,
+                // `unreadable`. Null when read.
+                "skipped": r.skipped,
                 "at": r.at.to_string(),
             }),
             HistoryItem::RereadingConfirmed {

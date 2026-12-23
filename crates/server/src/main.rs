@@ -149,7 +149,11 @@ async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
                 tracing::error!(error = %e, "the validations are not read again under the current method");
             }
         }
-        () = &mut stop_request => return Ok(()),
+        () = &mut stop_request => {
+            // A backup written before the reading is recorded as stopped.
+            services.end_backups(BACKUP_WAIT).await;
+            return Ok(());
+        }
     }
     tokio::spawn(nightly_backups(services.clone()));
     tokio::spawn(scheduled_updates(services.clone()));

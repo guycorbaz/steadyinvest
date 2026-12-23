@@ -59,7 +59,12 @@ pub fn other_changes(kept: &FrozenVerdict, now: &FrozenVerdict) -> Vec<&'static 
             "quality",
             kept.quality_value_candidate != now.quality_value_candidate,
         ),
-        ("zone", kept.present_zone != now.present_zone),
+        // The zone of the price follows a moved range: said by its bounds already.
+        (
+            "zone",
+            kept.present_zone != now.present_zone
+                && !range_moved(kept.zones.as_ref(), now.zones.as_ref()),
+        ),
         (
             "ratio",
             kept.ud_at_or_above_target != now.ud_at_or_above_target,
@@ -86,6 +91,16 @@ pub fn other_changes(kept: &FrozenVerdict, now: &FrozenVerdict) -> Vec<&'static 
         .into_iter()
         .filter_map(|(key, changed)| changed.then_some(key))
         .collect()
+}
+
+/// What one reading did.
+enum Read {
+    /// Recorded: whether the range moved.
+    Recorded(bool),
+    /// Nothing to record: the study is gone, or another start recorded it first.
+    Gone,
+    /// No verdict under the method, and why.
+    Skipped(&'static str),
 }
 
 impl Services {
@@ -117,15 +132,49 @@ impl Services {
             {
                 continue;
             }
-            match self.reread(&to, method).await {
-                Ok(Some(true)) => done.moved += 1,
-                Ok(Some(false)) => done.unchanged += 1,
-                Ok(None) => done.skipped += 1,
-                // One study that does not read again stops neither the others nor the start.
+            let skipped = match self.reread(&to, method).await {
+                Ok(Read::Recorded(true)) => {
+                    done.moved += 1;
+                    continue;
+                }
+                Ok(Read::Recorded(false)) => {
+                    done.unchanged += 1;
+                    continue;
+                }
+                Ok(Read::Gone) => {
+                    done.skipped += 1;
+                    continue;
+                }
+                Ok(Read::Skipped(reason)) => reason,
+                // Its own figures do not read: recorded as such, not tried again.
+                Err(Refusal::Internal(e)) => {
+                    tracing::error!(study = %to.study, error = %e, "a validation is not read again");
+                    "unreadable"
+                }
+                // Another failure (the database): one study that does not read again stops
+                // neither the others nor the start, and the next start tries again.
                 Err(e) => {
                     tracing::error!(study = %to.study, error = %e, "a validation is not read again");
                     done.skipped += 1;
+                    continue;
                 }
+            };
+            // E01-REQ-42 — an attempt that gave no verdict is recorded once: no later start tries
+            // it again, nor writes a backup for it; the kept verdict stays in force.
+            done.skipped += 1;
+            if let Err(e) = self
+                .store
+                .add_rereading(&NewRereading {
+                    revision: to.revision,
+                    method_version: method,
+                    verdict: None,
+                    range_moved: false,
+                    skipped: Some(skipped),
+                    at: self.clock.now(),
+                })
+                .await
+            {
+                tracing::error!(study = %to.study, error = %e, "a skipped reading is not recorded");
             }
         }
         if done != Rereadings::default() {
@@ -140,15 +189,15 @@ impl Services {
         Ok(done)
     }
 
-    /// One validation read again: `Some(moved)` when recorded, `None` when not.
-    async fn reread(&self, to: &ToReread, method: &str) -> Result<Option<bool>, Refusal> {
+    /// One validation read again.
+    async fn reread(&self, to: &ToReread, method: &str) -> Result<Read, Refusal> {
         // The study as the validation left it: its judgments, its pins, the facts known then.
         let Some(mut at) = self.store.study_at(to.study, to.number).await? else {
-            return Ok(None);
+            return Ok(Read::Gone);
         };
         currencies(&mut at);
         let Some(validation) = at.validation.clone().filter(|v| v.number == to.number) else {
-            return Ok(None);
+            return Ok(Read::Gone);
         };
         let judgment: Judgment = serde_json::from_str(&validation.judgment)
             .map_err(|e| Refusal::Internal(format!("judgments of a validation: {e}")))?;
@@ -176,7 +225,7 @@ impl Services {
             then,
         ) else {
             tracing::warn!(study = %to.study, "a validation does not read again under the current method");
-            return Ok(None);
+            return Ok(Read::Skipped("no_full_verdict"));
         };
         // The moment of the validation, as it kept it.
         verdict.frozen_at = kept.frozen_at.clone();
@@ -190,7 +239,7 @@ impl Services {
                 .map(|r| serde_json::from_str::<FrozenVerdict>(&r.verdict))
                 .transpose()
                 .map_err(|e| Refusal::Internal(format!("verdict of a rereading: {e}")))?,
-            None => return Ok(None),
+            None => return Ok(Read::Gone),
         };
         let compared = in_force.as_ref().unwrap_or(&kept);
         let moved = range_moved(compared.zones.as_ref(), verdict.zones.as_ref());
@@ -200,12 +249,17 @@ impl Services {
             .add_rereading(&NewRereading {
                 revision: to.revision,
                 method_version: method,
-                verdict: &json,
+                verdict: Some(&json),
                 range_moved: moved,
+                skipped: None,
                 at: self.clock.now(),
             })
             .await?;
-        Ok(added.then_some(moved))
+        Ok(if added {
+            Read::Recorded(moved)
+        } else {
+            Read::Gone
+        })
     }
 
     /// A member confirms the range of a validation read again under the current method

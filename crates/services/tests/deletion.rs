@@ -329,7 +329,8 @@ async fn a_deleted_study_leaves_no_row_behind_and_the_security_keeps_its_data() 
     // E01-REQ-44 — its validation read again under the current method, and confirmed.
     here.db
         .run_as_owner(&format!(
-            "INSERT INTO validation_migrations SELECT gen_random_uuid(), v.revision_id, \
+            "INSERT INTO validation_migrations (id, revision_id, method_version, verdict, \
+             range_moved, migrated_at) SELECT gen_random_uuid(), v.revision_id, \
              'ssg-9.9.9', v.verdict, true, now() FROM study_validations v \
              JOIN study_revisions r ON r.id = v.revision_id WHERE r.study_id = '{id}'"
         ))

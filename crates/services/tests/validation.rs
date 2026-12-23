@@ -1832,31 +1832,81 @@ async fn a_split_decided_after_the_validation_counts_once() {
     }
 }
 
-/// E01-REQ-42 — at a start that wrote no backup before an update, a backup of that kind is
-/// written before any validation is read again; none when nothing waits, or when the start wrote
-/// one already.
-#[tokio::test]
-async fn a_backup_comes_before_the_validations_read_again() {
+/// The backups of `here`, written by a stand-in of pg_dump.
+fn stand_in_backups(here: &Here) -> steadyinvest_store::Backups {
     use std::os::unix::fs::PermissionsExt;
-    use steadyinvest_store::Kind;
-    let here = here().await;
     let real = here.db.backups();
     let tools = real.folder.join("tools");
     std::fs::create_dir(&tools).unwrap();
     let tool = tools.join("pg_dump");
     std::fs::write(&tool, "#!/bin/sh\necho data\n").unwrap();
     std::fs::set_permissions(&tool, PermissionsExt::from_mode(0o755)).unwrap();
-    let backups = steadyinvest_store::Backups {
+    steadyinvest_store::Backups {
         tools: Some(tools),
         ..real
-    };
+    }
+}
+
+/// The backups written before an update.
+fn before(files: Vec<steadyinvest_store::BackupFile>) -> usize {
+    use steadyinvest_store::Kind;
+    files
+        .iter()
+        .filter(|f| f.kind == Kind::BeforeUpdate)
+        .count()
+}
+
+/// E01-REQ-42 — a validation that the current method cannot read in full is recorded once as not
+/// read, with its reason: a second start neither tries it again nor writes a second backup (review
+/// of #381). The history says so; the kept verdict stays in force.
+#[tokio::test]
+async fn a_validation_that_does_not_read_is_skipped_once() {
+    let here = here().await;
+    let backups = stand_in_backups(&here);
     let services = here.services.clone().with_backups(backups.clone());
-    let before = |files: Vec<steadyinvest_store::BackupFile>| {
-        files
-            .iter()
-            .filter(|f| f.kind == Kind::BeforeUpdate)
-            .count()
-    };
+    let editing = g02_validated(&here, "trailing_twelve_months").await;
+    let id = editing.id;
+    made_under(&here, id, "ssg-1.7.0").await;
+    // Without its high P/E, the method gives no full verdict of it.
+    here.db
+        .run_as_owner(&format!(
+            "UPDATE study_revisions SET judgment = judgment - 'judged_avg_high_pe' \
+             WHERE study_id = '{id}'"
+        ))
+        .await;
+    let kept = here.services.study(&here.anna, id).await.unwrap();
+    let kept = kept.validation.unwrap().verdict;
+    for start in 0..2 {
+        here.clock.advance(SignedDuration::from_mins(1));
+        let done = services.reread_validations_at_start(false).await.unwrap();
+        let skipped = usize::from(start == 0);
+        assert_eq!((done.unchanged, done.moved, done.skipped), (0, 0, skipped));
+        assert_eq!(before(backups.list().await.unwrap()), 1, "start {start}");
+    }
+    let view = here.services.study(&here.anna, id).await.unwrap();
+    let v = view.validation.as_ref().unwrap();
+    assert!(v.rereading.is_none() && !v.to_review());
+    assert_eq!(v.verdict, kept);
+    let history = here.services.history(&here.anna, id).await.unwrap();
+    let skipped: Vec<_> = history
+        .iter()
+        .filter_map(|h| match h {
+            steadyinvest_services::HistoryItem::Rereading(r) => Some(r.skipped.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(skipped, [Some("no_full_verdict".to_string())]);
+    here.db.remove().await;
+}
+
+/// E01-REQ-42 — at a start that wrote no backup before an update, a backup of that kind is
+/// written before any validation is read again; none when nothing waits, or when the start wrote
+/// one already.
+#[tokio::test]
+async fn a_backup_comes_before_the_validations_read_again() {
+    let here = here().await;
+    let backups = stand_in_backups(&here);
+    let services = here.services.clone().with_backups(backups.clone());
     // Nothing waits: no backup.
     services.reread_validations_at_start(false).await.unwrap();
     assert_eq!(before(backups.list().await.unwrap()), 0);
