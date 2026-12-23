@@ -34,6 +34,7 @@ function holding(symbol: string, values: Partial<Holding> = {}): Holding {
 		gain_chf_kind: null,
 		weight: null,
 		provisional: null,
+		negative_day: null,
 		validated: false,
 		zone: null,
 		zone_price: null,

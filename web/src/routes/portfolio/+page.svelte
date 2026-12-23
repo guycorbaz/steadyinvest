@@ -181,6 +181,8 @@
 				return t('portfolio-incomplete-split-waiting', { symbol: c.symbol });
 			case 'not_calculated':
 				return t('portfolio-incomplete-not-calculated', { symbol: c.symbol });
+			case 'negative_day':
+				return t('portfolio-incomplete-negative-day', { symbol: c.symbol, date: shortDay(c.date) });
 			case 'no_weight':
 				return t('portfolio-incomplete-no-weight');
 			case 'no_contribution_rate':
@@ -1114,6 +1116,11 @@
 								<span aria-hidden="true">⚠ </span>{t(`portfolio-provisional-${kindKey(h.provisional)}`)}
 							</p>
 						{/if}
+						{#if h.negative_day}
+							<p class="font-medium" data-negative-day>
+								<span aria-hidden="true">⚠ </span>{t('portfolio-negative-day', { date: shortDay(h.negative_day) })}
+							</p>
+						{/if}
 						{#if h.open_splits.length > 0}
 							<WaitingSplits splits={h.open_splits} owner={h.symbol} {read} />
 						{/if}
@@ -1217,6 +1224,11 @@
 									{#if h.provisional}
 										<span class="block text-xs font-medium whitespace-normal" data-provisional
 											><span aria-hidden="true">⚠ </span>{t(`portfolio-provisional-${kindKey(h.provisional)}`)}</span
+										>
+									{/if}
+									{#if h.negative_day}
+										<span class="block text-xs font-medium whitespace-normal" data-negative-day
+											><span aria-hidden="true">⚠ </span>{t('portfolio-negative-day', { date: shortDay(h.negative_day) })}</span
 										>
 									{/if}
 								</td>

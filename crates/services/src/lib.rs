@@ -356,6 +356,25 @@ pub enum Refusal {
     /// what the account held on that day before its sells.
     #[error("more than held")]
     MoreThanHeld { on: String, held: String },
+    /// E05-REQ-32, 82 — the same while a split of the security waits: the change holds with it or
+    /// without it, not in both readings. That split, which a member decides first (M3 of the
+    /// review of #375).
+    #[error("more than held while a split waits")]
+    MoreThanHeldSplitWaiting {
+        on: String,
+        held: String,
+        split_date: String,
+        ratio: String,
+    },
+    /// E05-REQ-32, 79 — a confirmation that would leave a bank account below zero at the end of a
+    /// day: its name, the day and what it would hold then. The member corrects the entry first
+    /// (lead decision 2026-12-23).
+    #[error("a bank account would fall below zero")]
+    SplitLeavesBelowZero {
+        account: String,
+        on: String,
+        held: String,
+    },
     /// E05-REQ-61 — a dividend names a security that its bank account did not hold before its pay
     /// date, or a change would take away the purchase that a dividend needs: its symbol and day.
     #[error("not held before the pay date")]

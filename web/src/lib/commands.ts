@@ -47,6 +47,12 @@ export class Refusal extends Error {
 			params.date = shortDay(params.date);
 		if (typeof params.session === 'string') params.session = shortDay(params.session);
 		if (typeof params.held === 'string') params.held = amount(params.held);
+		// The split a refusal names (review of #375): its day and its ratio in the member's format.
+		if (typeof params.split_date === 'string') params.split_date = shortDay(params.split_date);
+		if (typeof params.ratio === 'string' && this.code === 'more_than_held_split_waiting') {
+			const [n = '', o = ''] = params.ratio.split(':');
+			params.ratio = `${amount(n)}:${amount(o)}`;
+		}
 		if (typeof params.proposed === 'string') params.proposed = amount(params.proposed);
 		if (this.code === 'settled_above_net' && typeof params.max === 'string')
 			params.max = amount(params.max);
@@ -1352,6 +1358,7 @@ export type IncompleteCause =
 	| { cause: 'no_rate'; currency: string; of: string[] }
 	| { cause: 'stale_rate'; currency: string; session: string; of: string[] }
 	| { cause: 'split_waiting' | 'not_calculated'; symbol: string }
+	| { cause: 'negative_day'; symbol: string; date: string }
 	| { cause: 'no_weight' }
 	| { cause: 'no_contribution_rate'; currency: string; date: string };
 /** A security held, summed over the bank accounts, with each account's quantity. */
@@ -1384,6 +1391,9 @@ export type Holding = {
 	/** In percent of the portfolio's value, cash included. */
 	weight: string | null;
 	provisional: 'split_waiting' | null;
+	/** The first day whose sales took a bank account below zero: no value until the entries are
+	 * corrected. */
+	negative_day: string | null;
 	/** Its study has a validation: the zone below is read at the latest price. */
 	validated: boolean;
 	zone: { position: Position; provisional: boolean; split_waiting: boolean } | null;

@@ -163,6 +163,10 @@ pub struct HoldingView {
     /// Why its value may not hold: `split_waiting` while a split suspends the security
     /// (E05-REQ-81). A split in use is read into the quantity and the close alike (E05-REQ-84).
     pub provisional: Option<&'static str>,
+    /// The first day whose sales took a bank account below zero (lead decision 2026-12-23): a
+    /// split that came into use without a member may do it. No value, gain or weight then: the
+    /// totals leave it out until the entries are corrected.
+    pub negative_day: Option<Date>,
     /// The latest validation of its study at the latest price, as the studies list reads it; none
     /// without a validated study (E05-REQ-53).
     pub zone: Option<crate::studies::AtPrice>,
@@ -233,6 +237,9 @@ pub enum Incomplete {
     Provisional { symbol: String, why: &'static str },
     /// A holding whose value is out of the range of exact decimals: left out.
     NotCalculated { symbol: String },
+    /// A holding whose quantity went below zero in a bank account on `date`: left out until the
+    /// entries are corrected (lead decision 2026-12-23).
+    NegativeDay { symbol: String, date: Date },
     /// The portfolio's value is zero or below (cash below zero larger than the holdings): no
     /// weight reads.
     NoWeight,
@@ -840,9 +847,18 @@ pub(crate) fn split_rescale(
     after: &[FeedSplit],
 ) -> Vec<steadyinvest_store::RescaledHolding> {
     let standing = standing_entries(entries);
+    // The entries before the later of the dates that the decision moves: a date advanced from
+    // 20.03 to 16.03 moves a buy of 18.03 too (M1 of the review of #375).
+    let moved = before
+        .iter()
+        .filter(|s| !after.contains(s))
+        .chain(after.iter().filter(|s| !before.contains(s)))
+        .map(|s| s.date)
+        .max();
+    let until = moved.map_or(date, |d| d.max(date));
     let mut by_currency: BTreeMap<String, Vec<Trade>> = BTreeMap::new();
     for (currency, trade) in standing_trades(&standing, accounts) {
-        if trade.security == security && trade.date < date {
+        if trade.security == security && trade.date < until {
             by_currency.entry(currency).or_default().push(trade);
         }
     }
@@ -955,11 +971,15 @@ fn holdings_of(
         let mut cost = Decimal::ZERO;
         let mut cost_chf = Decimal::ZERO;
         let mut held = Vec::new();
+        let mut negative_day: Option<Date> = None;
         for a in accounts {
             let key = (a.id, security.id, security.quote_currency.clone());
             let Some(h) = by_account.get(&key) else {
                 continue;
             };
+            if let Some(day) = h.negative_day {
+                negative_day = Some(negative_day.map_or(day, |d| d.min(day)));
+            }
             if h.quantity <= Decimal::ZERO {
                 continue;
             }
@@ -979,7 +999,8 @@ fn holdings_of(
             (quantity, cost, cost_chf) = (q, c, c_chf);
             held.push((a.id, h.quantity));
         }
-        if quantity <= Decimal::ZERO {
+        // A holding that went below zero is shown, marked, even when nothing is left of it.
+        if quantity <= Decimal::ZERO && negative_day.is_none() {
             continue;
         }
         let average = cost.checked_div(quantity).unwrap_or_default();
@@ -1007,6 +1028,7 @@ fn holdings_of(
             gain_chf: None,
             weight: None,
             provisional: None,
+            negative_day,
             zone: None,
             zone_price: None,
             stop: None,
@@ -1411,9 +1433,17 @@ fn value_holdings(
                 why,
             });
         }
+        // A day below zero: the quantity does not hold, no value until the entries are
+        // corrected (lead decision 2026-12-23).
+        if let Some(date) = h.negative_day {
+            causes.push(Incomplete::NegativeDay {
+                symbol: symbol.clone(),
+                date,
+            });
+        }
         // The value and the gain in the quote currency need the close only; in CHF, the rate
         // too (E05-REQ-46, 47).
-        if let (Some(close), None) = (&h.close, h.provisional) {
+        if let (Some(close), None, None) = (&h.close, h.provisional, h.negative_day) {
             let quote = valuation::market_value(h.quantity, close.close, Decimal::ONE);
             let chf = factor.map(|f| valuation::market_value(h.quantity, close.close, f));
             match (quote, chf) {
@@ -1459,6 +1489,15 @@ fn outcome(found: PortfolioOutcome) -> Result<Recorded, Refusal> {
             on: date.to_string(),
             held: held.normalize().to_string(),
         }),
+        PortfolioOutcome::MoreThanHeldWhileSplitWaits { date, held, split } => {
+            let (new, old) = crate::splits::shares(&split);
+            Err(Refusal::MoreThanHeldSplitWaiting {
+                on: date.to_string(),
+                held: held.normalize().to_string(),
+                split_date: split.date.to_string(),
+                ratio: format!("{new}:{old}"),
+            })
+        }
         PortfolioOutcome::CurrenciesMixed { date, currencies } => {
             Err(Refusal::QuoteCurrenciesMixed {
                 on: date.to_string(),
@@ -1934,9 +1973,17 @@ impl Services {
                 q.saturating_add(units)
             };
         }
+        // On the shares of now, to 6 decimals: a remainder smaller than 0.000001 share is none
+        // (lead decision 2026-12-23).
+        let per_share = steadyinvest_store::units_per_share(&splits, None);
+        let shares = |units: Decimal| {
+            per_share
+                .and_then(|u| steadyinvest_store::shares_of(units, u))
+                .unwrap_or(units)
+        };
         Ok(held
             .into_iter()
-            .find(|(c, q)| *c != security.quote_currency && *q > Decimal::ZERO)
+            .find(|(c, q)| *c != security.quote_currency && shares(*q) > Decimal::ZERO)
             .map(|(currency, _)| currency))
     }
 
@@ -2753,6 +2800,7 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
             "gain_chf_kind": h.gain_chf.map(valuation::gain_kind),
             "weight": h.weight.map(|w| w.to_string()),
             "provisional": h.provisional,
+            "negative_day": h.negative_day.map(|d| d.to_string()),
             "validated": h.zone.is_some(),
             "zone": h.zone.as_ref().map(crate::form::at_price_json),
             "zone_price": h.zone_price.as_ref().map(|p| json!({
@@ -2844,6 +2892,11 @@ pub(crate) fn incomplete_json(cause: &Incomplete) -> Value {
         Incomplete::NotCalculated { symbol } => json!({
             "cause": "not_calculated",
             "symbol": symbol,
+        }),
+        Incomplete::NegativeDay { symbol, date } => json!({
+            "cause": "negative_day",
+            "symbol": symbol,
+            "date": date.to_string(),
         }),
         Incomplete::NoWeight => json!({ "cause": "no_weight" }),
         Incomplete::NoContributionRate { currency, date } => json!({

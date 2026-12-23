@@ -17,7 +17,7 @@
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, HashMap};
-use steadyinvest_store::{FeedSplit, units_per_share};
+use steadyinvest_store::{FeedSplit, shares_of, units_per_share};
 use uuid::Uuid;
 
 /// One standing trade, as the holdings read it.
@@ -50,6 +50,11 @@ pub(crate) struct Holding {
     pub average: Decimal,
     /// Per share, in CHF, at the rate of each purchase.
     pub average_chf: Decimal,
+    /// The first day whose sales took the account below zero: a split that came into use without
+    /// a member (a history entry of a first feed) may do it, and nothing refuses it. The replay
+    /// starts again from zero after it; the page marks the holding and leaves its value out (lead
+    /// decision 2026-12-23).
+    pub negative_day: Option<Date>,
 }
 
 /// The largest value of a trade in its quote currency, quantity × price: the largest settled
@@ -157,9 +162,8 @@ pub(crate) fn holdings(
     // In units: the quantity, and the averages per unit.
     let mut found: BTreeMap<(Uuid, Uuid), Holding> = BTreeMap::new();
     for t in sorted {
-        let Some(quantity) = units_per_share(splits_of(&t.security), Some(t.date))
-            .and_then(|u| t.quantity.checked_mul(u))
-        else {
+        let per_share = units_per_share(splits_of(&t.security), Some(t.date));
+        let Some(quantity) = per_share.and_then(|u| t.quantity.checked_mul(u)) else {
             continue;
         };
         let h = found.entry((t.account, t.security)).or_default();
@@ -181,8 +185,17 @@ pub(crate) fn holdings(
             h.quantity = after;
         } else {
             h.quantity -= quantity;
-            if h.quantity <= Decimal::ZERO {
-                *h = Holding::default();
+            // On the shares of the day, to 6 decimals: a remainder smaller than 0.000001 share is
+            // none (lead decision 2026-12-23).
+            let left = per_share
+                .and_then(|u| shares_of(h.quantity, u))
+                .unwrap_or(h.quantity);
+            if left <= Decimal::ZERO {
+                let negative_day = h.negative_day.or((left < Decimal::ZERO).then_some(t.date));
+                *h = Holding {
+                    negative_day,
+                    ..Holding::default()
+                };
             }
         }
     }
@@ -190,11 +203,9 @@ pub(crate) fn holdings(
         let Some(per_share) = units_per_share(splits_of(security), None) else {
             continue;
         };
-        if per_share == Decimal::ONE {
-            continue;
-        }
+        // Read back to 6 decimals of a share, as a quantity is typed (lead decision 2026-12-23).
         let shares = (
-            h.quantity.checked_div(per_share),
+            shares_of(h.quantity, per_share),
             h.average.checked_mul(per_share),
             h.average_chf.checked_mul(per_share),
         );
@@ -203,6 +214,7 @@ pub(crate) fn holdings(
                 quantity,
                 average,
                 average_chf,
+                negative_day: h.negative_day,
             };
         }
     }
@@ -412,6 +424,56 @@ mod tests {
         assert_eq!(holdings(&[opening, sell], &two)[&KEY], Holding::default());
     }
 
+    /// Review of #375, I2 — 10 shares through a 1:3 split read 3.333333; sold 3 and 0.333333, the
+    /// remainder below 0.000001 share is none: the holding ends, with nothing to sell. Through a
+    /// 5:3 split, 16.666666, all sold.
+    #[test]
+    fn a_remainder_below_a_millionth_of_a_share_is_none() {
+        for (new, old, shown, last) in [
+            (1, 3, "3.333333", "0.333333"),
+            (5, 3, "16.666666", "13.666666"),
+        ] {
+            let split = FeedSplit {
+                date: "2027-03-16".parse().unwrap(),
+                new_shares: Decimal::from(new),
+                old_shares: Decimal::from(old),
+            };
+            let in_use = splits(&[split]);
+            let buy = trade("2027-03-02", 1, true, "10", "90", "0", "900");
+            assert_eq!(holdings(&[buy], &in_use)[&KEY].quantity, dec(shown));
+            let sells = [
+                buy,
+                trade("2027-03-16", 2, false, "3", "90", "0", "270"),
+                trade("2027-03-16", 3, false, last, "90", "0", "30"),
+            ];
+            assert_eq!(holdings(&sells, &in_use)[&KEY], Holding::default());
+        }
+    }
+
+    /// Lead decision 2026-12-23 — a history split that comes into use without a member may take a
+    /// day below zero: the holding names that day, never resets in silence.
+    #[test]
+    fn a_day_below_zero_is_named() {
+        let trades = [
+            trade("2027-03-02", 1, true, "10", "90", "0", "900"),
+            trade("2027-03-20", 2, false, "25", "30", "0", "750"),
+        ];
+        let three = splits(&[FeedSplit {
+            date: "2027-03-16".parse().unwrap(),
+            new_shares: Decimal::from(3),
+            old_shares: Decimal::ONE,
+        }]);
+        assert_eq!(holdings(&trades, &three)[&KEY].negative_day, None);
+        let two = splits(&[FeedSplit {
+            date: "2027-03-16".parse().unwrap(),
+            new_shares: Decimal::from(2),
+            old_shares: Decimal::ONE,
+        }]);
+        let h = holdings(&trades, &two)[&KEY];
+        assert_eq!(h.negative_day, Some("2027-03-20".parse().unwrap()));
+        assert_eq!(h.quantity, Decimal::ZERO);
+    }
+
     /// The entries of one day: buys first, whatever the order of their recording or dates typed.
     #[test]
     fn the_order_is_by_date_then_buys_first() {
@@ -523,10 +585,21 @@ mod tests {
                         split_list.iter().filter(|s| s.date <= date).cloned().collect();
                     let found = holdings(&until, &splits(&in_use));
                     let h = found.get(&KEY).copied().unwrap_or_default();
-                    let close = |a: Decimal, b: Decimal| (a - b).abs() <= Decimal::new(1, 12);
-                    prop_assert!(close(h.quantity, quantity), "{date}: {} {}", h.quantity, quantity);
-                    prop_assert!(close(h.quantity * h.average, cost), "{date}: cost");
-                    prop_assert!(close(h.quantity * h.average_chf, cost), "{date}: CHF");
+                    // To 6 decimals of a share, toward zero (lead decision 2026-12-23): the
+                    // quantity read has 6 decimals at most and is less than 0.000001 share from
+                    // the plain replay; the cost of what it reads, less than 0.000001 share at
+                    // its average from the cost.
+                    let millionth = Decimal::new(1, 6);
+                    prop_assert!(h.quantity.scale() <= 6, "{date}: {}", h.quantity);
+                    prop_assert!(
+                        (h.quantity - quantity).abs() < millionth,
+                        "{date}: {} {}", h.quantity, quantity
+                    );
+                    let near = |value: Decimal, average: Decimal| {
+                        (value - cost).abs() <= average * millionth + Decimal::new(1, 12)
+                    };
+                    prop_assert!(near(h.quantity * h.average, h.average), "{date}: cost");
+                    prop_assert!(near(h.quantity * h.average_chf, h.average_chf), "{date}: CHF");
                 }
             }
         }

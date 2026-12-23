@@ -48,6 +48,22 @@ pub fn units_per_share(splits: &[FeedSplit], on: Option<Date>) -> Option<Decimal
     Some(units)
 }
 
+/// The decimals of a quantity of shares (E05-REQ-29, lead decision 2026-12-23), as the services
+/// check them.
+const QUANTITY_DECIMALS: u32 = 6;
+
+/// PURE (E05-REQ-78, 84; lead decision 2026-12-23): a quantity in units read back on shares that
+/// count `per_share` units each, to [`QUANTITY_DECIMALS`] decimals toward zero, so that a remainder
+/// smaller than 0.000001 share counts as zero (10 shares through a 1:3 split, then sold 3 and
+/// 0.333333, hold none); `None` when out of range.
+///
+/// M4 of the review of #375: a product of units out of range is left as typed by its callers; the
+/// checks of an entry keep the values far below that range.
+pub fn shares_of(units: Decimal, per_share: Decimal) -> Option<Decimal> {
+    let shares = units.checked_div(per_share)?;
+    Some(shares.round_dp_with_strategy(QUANTITY_DECIMALS, rust_decimal::RoundingStrategy::ToZero))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitState {
     /// In the first feed of its security, dated before its first figure.
@@ -140,6 +156,15 @@ pub enum Confirmation {
     /// An entry of the portfolio came after the one the rescale of the holdings was prepared up
     /// to: the services prepare it again.
     PortfolioChanged,
+    /// The splits in use after the decision would leave a bank account below zero at the end of a
+    /// day (an entry recorded before the split was known, or in the other reading): its name, the
+    /// day and what it would hold then, on the shares of that day. The member corrects the entry
+    /// first (lead decision 2026-12-23).
+    LeavesBelowZero {
+        account: String,
+        date: Date,
+        left: Decimal,
+    },
 }
 
 /// What a split does to per-share figures: each one becomes `value × old ÷ new` (E04-REQ-89).
@@ -661,30 +686,80 @@ pub(crate) async fn accepted_splits(
         .collect())
 }
 
-/// The splits in use of a security once its splits that wait are confirmed (E05-REQ-82): those in
-/// use and those waiting or no longer listed that nothing uses yet, oldest first; `None` when
-/// nothing waits. An announced split waits from its day only.
-pub(crate) async fn splits_if_confirmed(
+/// One reading of a security's splits once a member decides those that wait (E05-REQ-82): the
+/// splits in use then, oldest first, and the waiting entry it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WaitingReading {
+    pub waiting: FeedSplit,
+    pub splits: Vec<FeedSplit>,
+}
+
+/// The splits in use of a security once a member confirms its splits that wait, each alone and
+/// all together, as [`judge`] reads them: a corrected ratio or a moved date replaces the entry in
+/// use, it is never added beside it. Empty when nothing waits; an announced split waits from its
+/// day only.
+pub(crate) async fn waiting_readings(
     db: &mut PgConnection,
     security: Uuid,
     now: Timestamp,
-) -> Result<Option<Vec<FeedSplit>>, sqlx::Error> {
+) -> Result<Vec<WaitingReading>, sqlx::Error> {
     let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
-    let pending = |state: &SplitState, in_use: bool| {
-        matches!(state, SplitState::Waiting | SplitState::Unlisted) && !in_use
-    };
-    let judged = feed.entries.iter().zip(&feed.judged);
-    if !judged.clone().any(|(_, (s, u))| pending(s, *u)) {
-        return Ok(None);
-    }
-    let mut splits: Vec<FeedSplit> = judged
-        .filter(|(_, (s, u))| *u || pending(s, *u))
-        .map(|(e, _)| e.split.clone())
+    Ok(readings_of(&feed.entries, &feed.judged, now))
+}
+
+/// PURE: [`waiting_readings`] of the entries of one security, judged.
+fn readings_of(
+    entries: &[Entry],
+    judged: &[(SplitState, bool)],
+    now: Timestamp,
+) -> Vec<WaitingReading> {
+    use SplitState::{Unlisted, Waiting};
+    let pending: Vec<usize> = (0..entries.len())
+        .filter(|&i| matches!(judged[i].0, Waiting | Unlisted) && !judged[i].1)
         .collect();
-    splits.sort_by_key(|s| s.date);
-    Ok(Some(splits))
+    let confirm = |decided: &mut [Entry], i: usize| {
+        decided[i].decision = Some(Decision {
+            kind: Kind::Confirmed,
+            listed: judged[i].0 == Waiting,
+            member: Uuid::nil(),
+            at: now,
+        });
+    };
+    let in_use = |decided: &[Entry]| -> Vec<FeedSplit> {
+        decided
+            .iter()
+            .zip(judge(decided, utc_day(now)))
+            .filter(|(_, (_, used))| *used)
+            .map(|(e, _)| e.split.clone())
+            .collect()
+    };
+    let mut found: Vec<WaitingReading> = Vec::new();
+    let mut add = |reading: WaitingReading| {
+        if !found.iter().any(|f| f.splits == reading.splits) {
+            found.push(reading);
+        }
+    };
+    for &i in &pending {
+        let mut decided = entries.to_vec();
+        confirm(&mut decided, i);
+        add(WaitingReading {
+            waiting: entries[i].split.clone(),
+            splits: in_use(&decided),
+        });
+    }
+    if let [first, _, ..] = pending[..] {
+        let mut decided = entries.to_vec();
+        for &i in &pending {
+            confirm(&mut decided, i);
+        }
+        add(WaitingReading {
+            waiting: entries[first].split.clone(),
+            splits: in_use(&decided),
+        });
+    }
+    found
 }
 
 /// The splits in use of a security, each with the moment a member decided it (confirmed or kept),
@@ -803,6 +878,21 @@ fn planned(
         accepted_after,
         factor,
     })
+}
+
+/// [`Confirmation::LeavesBelowZero`] when the splits in use `after` a decision leave a bank account
+/// below zero at the end of a day.
+async fn below_zero(
+    db: &mut PgConnection,
+    security: Uuid,
+    after: &[FeedSplit],
+) -> Result<Option<Confirmation>, sqlx::Error> {
+    let found = crate::portfolio::below_zero_with(db, security, after).await?;
+    Ok(found.map(|b| Confirmation::LeavesBelowZero {
+        account: b.account,
+        date: b.date,
+        left: b.left,
+    }))
 }
 
 impl JobStore {
@@ -987,7 +1077,15 @@ impl Store {
         let Some(feed) = feeds.first() else {
             return Ok(Err(Confirmation::NotWaiting));
         };
-        Ok(planned(feed, split, member, now).map(|p| SplitPlan { symbol, ..p }))
+        let plan = match planned(feed, split, member, now) {
+            Ok(plan) => plan,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        // Refused before anything is fetched, as the confirmation itself would be.
+        if let Some(below) = below_zero(&mut db, security, &plan.accepted_after).await? {
+            return Ok(Err(below));
+        }
+        Ok(Ok(SplitPlan { symbol, ..plan }))
     }
 
     /// Record that a member confirms a split that waits, or keeps one no longer listed (story 8).
@@ -1051,6 +1149,11 @@ impl Store {
             Ok(plan) => plan,
             Err(refused) => return Ok(refused),
         };
+        // No bank account below zero on any day with the splits in use after the decision
+        // (E05-REQ-32, 79): the member corrects the entry first.
+        if let Some(below) = below_zero(&mut tx, security, &plan.accepted_after).await? {
+            return Ok(below);
+        }
         if factor.is_some_and(|f| f != plan.factor) {
             return Ok(Confirmation::Changed);
         }

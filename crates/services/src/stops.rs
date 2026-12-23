@@ -13,7 +13,7 @@ use jiff::civil::Date;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use steadyinvest_core::rounding::DISPLAY_ROUNDING;
-use steadyinvest_store::{FeedSplit, PortfolioEntryLine, units_per_share};
+use steadyinvest_store::{FeedSplit, PortfolioEntryLine, shares_of, units_per_share};
 use uuid::Uuid;
 
 /// The percentage of a stop: above 0 and below 100, 2 decimals at most (E05-REQ-68).
@@ -115,8 +115,14 @@ pub(crate) fn stops(
     for ((security, date), delta) in &moves {
         let q = held.entry(*security).or_default();
         *q = q.saturating_add(*delta);
-        held_after.entry(*security).or_default().insert(*date, *q);
-        if *q <= Decimal::ZERO {
+        // On the shares of the day, to 6 decimals: a remainder smaller than 0.000001 share is
+        // none, and ends the stop (lead decision 2026-12-23).
+        let per_share = splits
+            .get(security)
+            .map_or(Some(Decimal::ONE), |s| units_per_share(s, Some(*date)));
+        let left = per_share.and_then(|u| shares_of(*q, u)).unwrap_or(*q);
+        held_after.entry(*security).or_default().insert(*date, left);
+        if left <= Decimal::ZERO {
             sold_out.entry(*security).or_default().insert(*date);
         }
     }

@@ -47,7 +47,7 @@ pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use splits::{
     Confirmation, Factor, FeedSplit, HoldingsRescale, MOVED_WITHIN_DAYS, OpenSplit, Rejection,
     RescaledHolding, SPLIT_RESCALE, SplitConfirmation, SplitPlan, SplitState, StoredSplit,
-    StudyRescale, units_per_share,
+    StudyRescale, shares_of, units_per_share,
 };
 pub use studies::{
     AdminEnd, Creation, DecisionLine, EditSession, Editor, FactDecision, LockState, LockTaking,

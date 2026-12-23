@@ -6,7 +6,8 @@
 // it; each setting, change and removal is an entry with its author. A phone reads the stop; Rosa
 // (read-only) reads it and has no button. A stop is never cancelled: the end removes the one that
 // stands, so that the portfolio holds no stop after the test. No portfolio test runs after this one.
-// Epic 5, story 7 — a split of EXMPL.SW, served by the stand-in (`EODHD_ANSWERS`) and read by an
+// Epic 5, story 7 — it rests on the same holding of EXMPL.SW from `portfolio.test.ts`, and says so
+// first if it is missing. A split of EXMPL.SW, served by the stand-in (`EODHD_ANSWERS`) and read by an
 // update, waits: the holding names it and is provisional, the totals are incomplete, and the trade
 // form says that an entry dated from the split's day is on the new shares (E05-REQ-81, 82). The end
 // rejects it and serves an empty feed again, so that the holding is as it was.
@@ -171,8 +172,13 @@ test('a waiting split makes the holding provisional, and the trade form names it
 	await page.goto('/');
 	await signIn(page, 'Anna', PASSWORD);
 	await speak(page, 'fr');
-	// Yesterday in universal time, as the stand-in counts it: the split waits from that day.
-	const shown = standInDay(1);
+	// The holding this test reads comes from `portfolio.test.ts`, which runs first.
+	const before = await page.request.get('/app/portfolio');
+	const held = ((await before.json()).holdings as { symbol: string }[]).some((h) => h.symbol === 'EXMPL.SW');
+	expect(held, 'EXMPL.SW held in « UBS CHF », as portfolio.test.ts leaves it').toBe(true);
+	// Two days before the stand-in's today, in universal time: the split waits from that day, even
+	// when the server's day turns at midnight during the test.
+	const shown = standInDay(2);
 	const day = shown.split('.').reverse().join('-');
 	try {
 		serveSplits([{ date: day, split: '2.000000/1.000000' }]);
