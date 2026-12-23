@@ -574,7 +574,7 @@ fn checked_date(text: &str, today: Date) -> Result<Date, Refusal> {
 }
 
 /// E05-REQ-19 — 1 to 500 characters once trimmed, line breaks allowed, no other control character.
-fn checked_reason(reason: &str) -> Result<String, Refusal> {
+pub(crate) fn checked_reason(reason: &str) -> Result<String, Refusal> {
     let reason = reason.trim();
     let count = reason.chars().count();
     let allowed = |c: char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');

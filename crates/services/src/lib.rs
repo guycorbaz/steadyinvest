@@ -9,6 +9,7 @@ mod backups;
 mod calls;
 mod clock;
 mod days;
+mod deletions;
 mod entry;
 mod form;
 mod history;
@@ -49,6 +50,7 @@ pub use backups::{BackupState, NIGHTLY_KEPT, STOPPED, StartedBackup};
 pub use calls::DEFAULT_DAILY_BUDGET;
 pub use clock::{Clock, SystemClock};
 pub use days::{DEFAULT_ZONE, Days, arrival, day_of, last_arrival, next_arrival};
+pub use deletions::log_json;
 pub use entry::{
     Basis, Entry, IDLE, JudgmentDetails, LockHolder, LockTaken, LockView, RATIONALE_MAX,
     SIGNAL_GAP, lock_json,
@@ -503,6 +505,18 @@ pub enum Refusal {
     ArchiveLocked { by: String },
     #[error("the reason is too long")]
     ArchiveReasonTooLong { max: usize },
+    /// E03-REQ-206 — validated once, or created by another member: an administrator's.
+    #[error("only an administrator may delete this study")]
+    StudyDeletionNotAllowed,
+    /// E03-REQ-207 — the portfolio holds the study's security now.
+    #[error("the portfolio holds the security")]
+    SecurityHeldDeletion,
+    /// E03-REQ-208 — another member holds the edit lock of the study: their name.
+    #[error("a member edits the study")]
+    DeletionLocked { by: String },
+    /// E03-REQ-209 — the symbol typed again is not the study's: the study's.
+    #[error("the symbol typed is not the study's")]
+    DeletionSymbolMismatch { symbol: String },
     /// E03-REQ-197 — the entry makes held a security whose study is archived: it is recorded only
     /// with the member's confirmation. The symbols.
     #[error("the study of the security is archived")]

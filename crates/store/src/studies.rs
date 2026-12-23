@@ -142,6 +142,8 @@ pub struct StoredStudy {
     /// The provider's hundredths code (`GBX`…) of the last fetch; `None` then is the major unit.
     pub listing_subunit: Option<String>,
     pub created_by: String,
+    /// The member who created it: who may delete it besides an administrator (E03-REQ-206).
+    pub created_by_id: Uuid,
     pub created_at: Timestamp,
     pub revision: Revision,
     /// The fact revisions that the latest revision uses (E03-REQ-25).
@@ -562,7 +564,12 @@ pub(crate) async fn locked_study(
         return Ok(None);
     };
     lock(db, &symbol).await?;
-    Ok(Some(security))
+    // Deleted while this one waited for the lock (E03-REQ-205): nothing to write to.
+    let still: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM studies WHERE id = $1)")
+        .bind(study)
+        .fetch_one(&mut *db)
+        .await?;
+    Ok(still.then_some(security))
 }
 
 async fn latest_number(db: &mut PgConnection, study: Uuid) -> Result<i32, sqlx::Error> {
@@ -1734,6 +1741,7 @@ impl Store {
             fetched: profile.is_some(),
             listing_subunit: profile.and_then(|p| p.listing_subunit),
             created_by: row.try_get("creator")?,
+            created_by_id: row.try_get("created_by")?,
             created_at: created.to_jiff(),
             revision: Revision {
                 number: revision.try_get("number")?,

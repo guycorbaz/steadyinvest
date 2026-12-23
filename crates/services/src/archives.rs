@@ -1,8 +1,9 @@
 //! Archiving a study and bringing it back (E03-REQ-187 to 192, owner decisions of 2026-12-22).
 //!
 //! An archiving is a recorded fact, never a deletion: the study keeps its revisions, validations,
-//! notes and history (INV-4), and no screen, route or agent function deletes a study
-//! (E03-REQ-191). A member with the studies level archives and brings back; no key does (INV-13).
+//! notes and history (INV-4). Only the deletion of story 16 removes a study (E03-REQ-191 amended,
+//! `deletions.rs`), and no agent function does. A member with the studies level archives and
+//! brings back; no key does (INV-13).
 //! A buy that brings a study back is decided in the portfolio's transaction (E03-REQ-197, 198).
 
 use crate::{Caller, Permission, Refusal, Services};

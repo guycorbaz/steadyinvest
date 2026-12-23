@@ -16,7 +16,7 @@
      with an earlier revision; on a narrow screen only the verdict bar, the judgments and the notes
      with "Add a note" (no grid entry, no line dragging). -->
 <script lang="ts">
-	import { replaceState } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
 	import Button from '#lib/Button.svelte';
@@ -293,6 +293,59 @@
 			await tick();
 			heading?.focus();
 		}
+	}
+
+	/** E03-REQ-209 — « Delete the study »: a dialog that says it is final and asks for the symbol and
+	 * a reason; its button acts once the symbol typed is the study's. */
+	let deleting = $state(false);
+	let deleteDialog = $state<HTMLDialogElement | null>(null);
+	let deleteOpener = $state<HTMLElement | null>(null);
+	let deleteSymbol = $state('');
+	let deleteReason = $state('');
+	let deleteBusy = $state(false);
+	let deleteRefusal = $state<server.Refusal | null>(null);
+	$effect(() => {
+		if (deleting && deleteDialog && !deleteDialog.open) deleteDialog.showModal();
+	});
+	/** As the server compares them: spaces around it and the case aside. */
+	const symbolTyped = $derived(
+		!!study && deleteSymbol.trim().toUpperCase() === study.symbol.toUpperCase()
+	);
+	const deleteReasonOf = $derived(
+		!symbolTyped
+			? t('button-reason-type-symbol')
+			: deleteReason.trim() === ''
+				? t('button-reason-give-reason')
+				: null
+	);
+
+	function openDeleting() {
+		deleteSymbol = '';
+		deleteReason = '';
+		deleteRefusal = null;
+		deleting = true;
+	}
+
+	/** Closed without deleting: the focus goes back to « Delete the study ». */
+	async function closedDeleting() {
+		deleting = false;
+		await tick();
+		deleteOpener?.querySelector('button')?.focus();
+	}
+
+	/** E03-REQ-205, 213 — once deleted, the Studies list says so. */
+	async function deleteConfirmed(event: SubmitEvent) {
+		event.preventDefault();
+		if (deleteBusy || deleteReasonOf !== null) return;
+		deleteBusy = true;
+		deleteRefusal = null;
+		try {
+			const { symbol } = await server.deleteStudy(id, deleteSymbol, deleteReason);
+			await goto('/studies', { state: { deleted: symbol } });
+		} catch (e) {
+			deleteRefusal = asRefusal(e);
+		}
+		deleteBusy = false;
 	}
 
 	async function read() {
@@ -1300,6 +1353,73 @@
 	</div>
 {/snippet}
 
+<!-- E03-REQ-213 — « Delete the study », for a member whom E03-REQ-206 allows, never while a member
+     holds the edit hand; its dialog says that it is final, and acts once the symbol is typed. -->
+{#snippet deleteButton()}
+	{#if study?.may_delete && !editing && !study.editor}
+		<span class="flex items-center" bind:this={deleteOpener}>
+			<Button class="px-3 py-1 text-sm" label={t('study-delete')} onclick={openDeleting} />
+			<Help label={t('study-delete')} key="help-study-delete" />
+		</span>
+	{/if}
+{/snippet}
+
+<!-- Drawn outside the header, so that a re-read that hides the button leaves it open (review). -->
+{#if deleting && study}
+	<dialog
+		bind:this={deleteDialog}
+		onclose={closedDeleting}
+		aria-labelledby="delete-title"
+		aria-describedby="delete-final"
+		class="m-auto max-w-lg rounded-lg border border-line bg-white p-4 text-sm backdrop:bg-black/30"
+		data-delete-dialog
+	>
+		<form class="space-y-3" onsubmit={deleteConfirmed}>
+			<h2 id="delete-title" class="text-lg font-semibold">
+				{t('study-delete-title', { symbol: study.symbol })}
+			</h2>
+			<p id="delete-final" class="font-medium">{t('study-delete-final')}</p>
+			<p>{t('study-delete-stays')}</p>
+			<div>
+				<label class="block" for="delete-symbol">{t('study-delete-symbol', { symbol: study.symbol })}</label>
+				<input
+					id="delete-symbol"
+					class="mt-1 w-48 rounded border border-field px-2 py-1"
+					autocomplete="off"
+					spellcheck="false"
+					bind:value={deleteSymbol}
+				/>
+			</div>
+			<div>
+				<label class="block" for="delete-reason">{t('study-delete-reason')}</label>
+				<textarea
+					id="delete-reason"
+					class="mt-1 h-20 w-full rounded border border-field px-2 py-1"
+					maxlength="500"
+					bind:value={deleteReason}
+				></textarea>
+			</div>
+			<div role="alert">
+				{#if deleteRefusal}
+					<p class="rounded bg-error-soft px-3 py-2 text-error">{deleteRefusal.text()}</p>
+				{/if}
+			</div>
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<Button class="px-3 py-1" label={t('notes-cancel')} onclick={() => deleteDialog?.close()} />
+				<Button
+					type="submit"
+					filled
+					class="px-3 py-1"
+					label={t('study-delete-confirm')}
+					reason={deleteReasonOf}
+					working={deleteBusy}
+					workingLabel={t('button-working')}
+				/>
+			</div>
+		</form>
+	</dialog>
+{/if}
+
 {#if study}
 	<!-- Header of the form -->
 	<header class="rounded-lg border border-line bg-white px-4 py-3">
@@ -1412,6 +1532,7 @@
 					onclick={bringBack}
 				/>
 				<Help label={t('study-bring-back')} key="help-study-bring-back" />
+				{@render deleteButton()}
 			</div>
 		{:else if changes}
 			<!-- E03-REQ-116 — no entry on a narrow screen: no "Edit", no typed price. -->
@@ -1471,6 +1592,7 @@
 						/>
 						<Help label={t('study-archive')} key="help-study-archive" />
 					</span>
+					{@render deleteButton()}
 				{/if}
 			</div>
 			{#if archiving}

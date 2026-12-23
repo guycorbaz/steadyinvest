@@ -1203,6 +1203,8 @@ pub fn study_json(view: &StudyView) -> Value {
         "created_by": s.created_by,
         // E03-REQ-194 — archived: by whom, when, and why if they said.
         "archived": archiving_json(s.archived.as_ref()),
+        // E03-REQ-213 — the reader may delete it: the page offers « Delete the study ».
+        "may_delete": view.may_delete,
         "created_at": s.created_at.to_string(),
         "revision": {
             "number": s.revision.number,

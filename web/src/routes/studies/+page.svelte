@@ -8,6 +8,7 @@
      unless « Show archived » is ticked, a choice kept for the browser session; each then says
      « Archived on » with its date in its state column. -->
 <script lang="ts">
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import Button from '#lib/Button.svelte';
 	import Help from '#lib/Help.svelte';
@@ -27,6 +28,8 @@
 	import { amount, language, momentDay, shortDay, t } from '#lib/text.svelte.ts';
 	import { ratioText, zoneNowText } from '#lib/verdict.ts';
 
+	/** E03-REQ-213 — the study just deleted on its page, read once: the list says so. */
+	const deleted = page.state.deleted ?? null;
 	let studies = $state<server.StudyLine[] | null>(null);
 	let refusal = $state<server.Refusal | null>(null);
 	let sort = $state<Sort>(readSort(null));
@@ -180,6 +183,11 @@
 		</a>
 	{/if}
 </div>
+<p role="status" class="empty:hidden">
+	{#if deleted}<span class="mt-4 block rounded border border-line bg-white px-3 py-2 text-sm" data-deleted
+			>{t('studies-deleted', { symbol: deleted })}</span
+		>{/if}
+</p>
 <div role="alert">
 	{#if refusal}
 		<p class="mt-4 rounded bg-error-soft px-3 py-2 text-sm text-error">{refusal.text()}</p>

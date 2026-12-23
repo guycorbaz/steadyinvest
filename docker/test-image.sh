@@ -224,6 +224,9 @@ browse "$http" portfolio
 echo "A member archives a study, reads it, brings it back; a buy brings it back too"
 browse "$http" archive
 
+echo "A member deletes a study with its symbol typed again; the log of the administration says so"
+browse "$http" deletion
+
 echo "A member records a dividend with its tax withheld, a fee and a withholding refund"
 browse "$http" dividends
 

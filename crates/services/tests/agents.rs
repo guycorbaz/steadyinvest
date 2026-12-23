@@ -271,6 +271,15 @@ async fn the_key_of_an_administrator_administers_nothing_and_writes_nothing() {
         ),
         ("take_lock", services.take_lock(&agent, own).await.err()),
         ("fold", services.fold(&agent, own, 1, true).await.err()),
+        // E03-REQ-214 — no key deletes a study, nor reads the log of the deletions.
+        (
+            "delete_study",
+            services
+                .delete_study(&agent, own, "NESN.SW", "Mistake")
+                .await
+                .err(),
+        ),
+        ("log", services.log(&agent).await.err()),
         (
             "add_note",
             services

@@ -293,6 +293,18 @@ impl From<Refusal> for Answer {
             Refusal::ArchiveReasonTooLong { max } => {
                 bad("archive_reason_too_long").with(json!({ "max": max }))
             }
+            Refusal::StudyDeletionNotAllowed => {
+                Self::new(StatusCode::FORBIDDEN, "study_deletion_not_allowed")
+            }
+            Refusal::SecurityHeldDeletion => {
+                Self::new(StatusCode::CONFLICT, "security_held_deletion")
+            }
+            Refusal::DeletionLocked { by } => {
+                Self::new(StatusCode::CONFLICT, "deletion_locked").with(json!({ "name": by }))
+            }
+            Refusal::DeletionSymbolMismatch { symbol } => {
+                bad("deletion_symbol_mismatch").with(json!({ "symbol": symbol }))
+            }
             Refusal::StudyArchivedConfirm { symbols } => {
                 Self::new(StatusCode::CONFLICT, "study_archived_confirm")
                     .with(json!({ "symbols": symbols }))

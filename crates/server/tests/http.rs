@@ -410,6 +410,7 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
             json!({ "to": "a@example.org" }),
             admin,
         ),
+        ("GET", app("log"), json!({}), admin),
         ("GET", app("backups"), json!({}), admin),
         ("POST", app("backups"), json!({}), admin),
         (
@@ -574,6 +575,12 @@ fn commands(member: &str) -> Vec<(&'static str, String, Value, Option<&'static s
         ),
         ("POST", study("/archive"), json!({}), studies),
         ("POST", study("/bring-back"), json!({}), studies),
+        (
+            "POST",
+            study("/deletion"),
+            json!({ "symbol": "NESN.SW", "reason": "x" }),
+            studies,
+        ),
     ]
 }
 

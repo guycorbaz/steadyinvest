@@ -91,6 +91,16 @@ async fn the_application_cannot_change_or_delete_history() {
         "DELETE FROM portfolio_split_rescales",
         "UPDATE portfolio_held SET held = true",
         "DELETE FROM portfolio_held",
+        // E03-REQ-211, 215 — the log of the deletions: only the function adds to it.
+        "INSERT INTO study_deletions SELECT gen_random_uuid(), id, symbol, \
+         (SELECT id FROM members LIMIT 1), now(), 'x' FROM securities",
+        "UPDATE study_deletions SET reason = 'other'",
+        "DELETE FROM study_deletions",
+        "TRUNCATE studies CASCADE",
+        "DELETE FROM studies",
+        "ALTER FUNCTION delete_study(uuid, uuid, uuid, text, timestamptz) SECURITY INVOKER",
+        "CREATE OR REPLACE FUNCTION delete_study(uuid, uuid, uuid, text, timestamptz) \
+         RETURNS boolean LANGUAGE sql AS 'SELECT true'",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
@@ -112,7 +122,8 @@ async fn the_application_cannot_change_or_delete_history() {
         store.tables_with_right("DELETE").await,
         ["agent_requests", "sessions", "sign_in_failures"]
     );
-    assert_eq!(store.ways_around().await, [""; 0]);
+    // E03-REQ-215 — its one way around them: the function that deletes a whole study.
+    assert_eq!(store.ways_around().await, ["function delete_study"]);
     db.remove().await;
 }
 
@@ -232,6 +243,9 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
         "SELECT FROM portfolio_commands",
         // E03-REQ-195 — which studies are archived, never who archived them or why.
         "SELECT FROM study_archive_events",
+        // E03-REQ-211, 215 — neither the log of the deletions nor the function that deletes.
+        "SELECT FROM study_deletions",
+        "SELECT delete_study(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'x', now())",
         "INSERT INTO bank_accounts SELECT * FROM bank_accounts",
         "INSERT INTO securities VALUES (gen_random_uuid(), 'X.SW', now())",
         "UPDATE security_profiles SET name = 'other'",
@@ -283,6 +297,8 @@ async fn the_rights_test_notices_each_way_to_more_rights() {
         job.ways_around().await,
         [
             "function a_function".to_string(),
+            // Through the application role, that it became a member of.
+            "function delete_study".to_string(),
             format!("member of {}_app", db.access.database),
             "sequence a_sequence".to_string(),
         ]

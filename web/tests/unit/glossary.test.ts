@@ -220,6 +220,8 @@ test('E03-REQ-161 — every help is shown by the page: judgments and figures by 
 		'help-show-archived',
 		'help-study-archive',
 		'help-study-bring-back',
+		// Shared studies, story 16 — deleting a study.
+		'help-study-delete',
 		// Epic 5, story 1 — the Portfolio page.
 		'help-portfolio-bank-account',
 		'help-portfolio-cash-chf',
