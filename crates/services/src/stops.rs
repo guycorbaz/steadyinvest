@@ -134,7 +134,13 @@ pub(crate) fn stops(
         };
         let today = per_share(*date);
         let mut left = Decimal::ZERO;
-        for (units, last) in accounts.values() {
+        for (units, last) in accounts.values_mut() {
+            // Each account apart: one that went below zero holds nothing and never cancels what
+            // another holds; like the holdings, it starts again from zero (lead decision
+            // 2026-12-23).
+            if *units < Decimal::ZERO {
+                *units = Decimal::ZERO;
+            }
             if !none_left(*units, &[per_share(*last), today]) {
                 let shares = today.and_then(|u| shares_of(*units, u)).unwrap_or(*units);
                 left = left.saturating_add(shares);
@@ -758,6 +764,36 @@ mod tests {
         ];
         assert!(
             stops(&backdated, &HashMap::new(), day("2027-01-10"))
+                .standing
+                .is_empty()
+        );
+    }
+
+    /// Review of story 7 — the accounts decide apart: a sale from a bank account that held none
+    /// takes that account below zero, which never cancels the shares another account holds; the
+    /// stop stands until the account that holds them sells them.
+    #[test]
+    fn an_account_below_zero_never_ends_the_stop_of_another() {
+        let other = |mut e: PortfolioEntryLine| {
+            e.account = Some(Uuid::from_u128(2));
+            e
+        };
+        let mut entries = vec![
+            trade(1, "buy", "2027-01-04", "5"),
+            stop(2, "2027-01-05", Some("15")),
+            other(trade(3, "sell", "2027-01-06", "5")),
+        ];
+        let found = stops(&entries, &HashMap::new(), day("2027-01-10"));
+        assert_eq!(found.standing[&SECURITY].since, day("2027-01-05"));
+        // The account below zero starts again from zero: 5 bought there and sold leave it at zero,
+        // and the first account still holds its 5.
+        entries.push(other(trade(4, "buy", "2027-01-07", "5")));
+        entries.push(other(trade(5, "sell", "2027-01-08", "5")));
+        let found = stops(&entries, &HashMap::new(), day("2027-01-10"));
+        assert_eq!(found.standing[&SECURITY].since, day("2027-01-05"));
+        entries.push(trade(6, "sell", "2027-01-09", "5"));
+        assert!(
+            stops(&entries, &HashMap::new(), day("2027-01-10"))
                 .standing
                 .is_empty()
         );

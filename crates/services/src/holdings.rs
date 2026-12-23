@@ -60,6 +60,11 @@ pub(crate) struct Holding {
     /// starts again from zero after it; the page marks the holding and leaves its value out (lead
     /// decision 2026-12-23).
     pub negative_day: Option<Date>,
+    /// A quantity of this holding that the replay cannot count in units of its splits, or read
+    /// back on the shares of now, out of the range of exact decimals: the holding holds nothing
+    /// that can be trusted, and the page leaves it out and names it rather than show a cost of 0
+    /// (review of story 7).
+    pub not_calculated: bool,
 }
 
 /// The largest value of a trade in its quote currency, quantity × price: the largest settled
@@ -168,12 +173,14 @@ pub(crate) fn holdings(
     let mut found: BTreeMap<(Uuid, Uuid), Holding> = BTreeMap::new();
     for t in sorted {
         let per_share = units_per_share(splits_of(&t.security), Some(t.date));
+        let h = found.entry((t.account, t.security)).or_default();
         let Some(quantity) = per_share.and_then(|u| t.quantity.checked_mul(u)) else {
+            h.not_calculated = true;
             continue;
         };
-        let h = found.entry((t.account, t.security)).or_default();
         if t.buy {
             let Some((cost, cost_chf)) = buy_costs(t) else {
+                h.not_calculated = true;
                 continue;
             };
             let before = h.quantity;
@@ -198,13 +205,25 @@ pub(crate) fn holdings(
                 let negative_day = h.negative_day.or(below.then_some(t.date));
                 *h = Holding {
                     negative_day,
+                    not_calculated: h.not_calculated,
                     ..Holding::default()
                 };
             }
         }
     }
+    // Out of range: nothing of the holding is read, neither its quantity in units nor a cost of 0.
+    let not_calculated = |h: &Holding| Holding {
+        negative_day: h.negative_day,
+        not_calculated: true,
+        ..Holding::default()
+    };
     for ((_, security), h) in &mut found {
+        if h.not_calculated {
+            *h = not_calculated(h);
+            continue;
+        }
         let Some(per_share) = units_per_share(splits_of(security), None) else {
+            *h = not_calculated(h);
             continue;
         };
         // The cost from the exact units; the quantity read back to 6 decimals of a share, as a
@@ -217,6 +236,7 @@ pub(crate) fn holdings(
             Some((quantity, cost, cost_chf))
         })();
         let Some((quantity, cost, cost_chf)) = read else {
+            *h = not_calculated(h);
             continue;
         };
         // Read on the shares of now: none, as [`none_left`] reads it, is sold out.
@@ -234,6 +254,7 @@ pub(crate) fn holdings(
             cost,
             cost_chf,
             negative_day: h.negative_day,
+            not_calculated: false,
         };
     }
     found
@@ -426,6 +447,33 @@ mod tests {
         let sell = trade("2027-03-17", 3, false, "15", "300", "0", "4500");
         let h = holdings(&[buy, sell], &double)[&KEY];
         assert_eq!((h.quantity, h.average), (dec("5"), dec("300")));
+    }
+
+    /// Review of story 7 — a quantity that the units of its splits cannot count, out of the range
+    /// of exact decimals: the holding holds nothing that is read, neither its quantity in units
+    /// nor a cost of 0, and says that it is not calculated.
+    #[test]
+    fn a_quantity_out_of_range_is_not_calculated() {
+        let buy = trade("2027-03-02", 1, true, "10", "600", "0", "6000");
+        let huge = splits(&[
+            split("2027-03-10", "10000000000", "1"),
+            split("2027-03-11", "10000000000", "1"),
+            split("2027-03-12", "10000000000", "1"),
+        ]);
+        let h = holdings(&[buy], &huge)[&KEY];
+        assert_eq!(
+            h,
+            Holding {
+                not_calculated: true,
+                ..Holding::default()
+            }
+        );
+        // Without those splits, the same buy reads as usual.
+        let h = holdings(&[buy], &none())[&KEY];
+        assert_eq!(
+            (h.quantity, h.cost, h.not_calculated),
+            (dec("10"), dec("6000"), false)
+        );
     }
 
     /// E05-REQ-84 — an opening holding dated before a split that is history; two splits, the
