@@ -163,8 +163,7 @@ fn ttm_or_fiscal(
         TtmForStart::OlderThanLatestYear { period_end } => StartFallback::TtmOlderThanLatestYear {
             period_end: period_end.clone(),
         },
-        TtmForStart::PeriodToCheck => StartFallback::TtmPeriodToCheck,
-        TtmForStart::NotTwelveMonths => StartFallback::TtmNotTwelveMonths,
+        TtmForStart::NotSameEnd => StartFallback::TtmSalesNotSameEnd,
     };
     fiscal_start(financials, judgment, field, Some(fallback))
 }

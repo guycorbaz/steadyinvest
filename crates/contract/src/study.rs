@@ -85,32 +85,22 @@ pub enum StartFallback {
     TtmOlderThanLatestYear {
         period_end: String,
     },
-    /// Sales (from `ssg-1.8.0`): a period of the last twelve months is to check.
-    TtmPeriodToCheck,
-    /// Sales (from `ssg-1.8.0`): the latest interim periods do not cover exactly twelve months.
-    TtmNotTwelveMonths,
+    /// Sales (from `ssg-1.8.0`): no trailing twelve months of sales end with the trailing EPS in use.
+    TtmSalesNotSameEnd,
 }
 
-/// The trailing twelve months of sales as the stored interim periods give them (E01-REQ-30 to 32,
-/// from `ssg-1.8.0`), or why they give none.
+/// The trailing twelve months of sales, a fact written at the fetch with the trailing EPS, from the
+/// same periods (E01-REQ-30, 31, from `ssg-1.8.0`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum TrailingSales {
-    /// The sum of the sales of the latest periods that cover exactly twelve months.
-    Measured {
-        value: Money,
-        /// The statements' currency the periods were measured in (AD-4); `None` when unknown.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        currency: Option<String>,
-        /// First day of the twelve months (`YYYY-MM-DD`).
-        period_start: String,
-        /// Last day of the twelve months (`YYYY-MM-DD`).
-        period_end: String,
-    },
-    /// A period of the last twelve months is to check.
-    PeriodToCheck,
-    /// The latest periods do not cover exactly twelve months.
-    NotTwelveMonths,
+pub struct TrailingSales {
+    pub value: Money,
+    /// The currency of the statements, as the trailing EPS's.
+    pub currency: String,
+    /// First day of the twelve months (`YYYY-MM-DD`).
+    pub period_start: String,
+    /// Last day of the twelve months (`YYYY-MM-DD`): the start of the sales projection uses it only
+    /// when it is the end of the trailing EPS in use.
+    pub period_end: String,
 }
 
 /// The start of the EPS projection a validation recorded (E01-REQ-27): a figure of the validation,
@@ -280,8 +270,8 @@ pub struct Study {
     /// fiscal year do not start the projection (E01-REQ-24). Additive, skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fiscal_year_end_month: Option<u8>,
-    /// Not stored: the trailing twelve months of sales, read on the stored interim periods
-    /// (E01-REQ-30 to 32); `None` when no interim period is stored. Skipped when absent.
+    /// Not stored: the latest trailing twelve months of sales fact (E01-REQ-30 to 32); `None` when
+    /// none was written. Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trailing_sales: Option<TrailingSales>,
     /// Not stored: the start a validation recorded, set only to read that validation at today's

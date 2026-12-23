@@ -809,10 +809,9 @@ async fn interim_periods_count_from_the_revision_that_reads_them() {
 }
 
 /// Story 7 (E01-REQ-30, 31, 34, ssg-1.8.0) — the sales projection starts from the trailing twelve
-/// months of sales that the stored quarters give, read from the latest periods known even before a
-/// member writes a new revision, so that they end with the trailing EPS: 380 + 390 + 400 + 410 =
-/// 1 580 to 30.09.2026 (fiscal year 2025: 1 460). A validation's frozen verdict and its reading at
-/// the price do not move. Constructed (TTMS.SW).
+/// months of sales written at the fetch with the trailing EPS, from the same quarters: 380 + 390 +
+/// 400 + 410 = 1 580 to 30.09.2026 (fiscal year 2025: 1 460). A validation recorded under
+/// ssg-1.7.0 keeps its frozen verdict and its reading at the price. Constructed (TTMS.SW).
 #[tokio::test]
 async fn the_sales_projection_starts_from_the_stored_quarters() {
     use steadyinvest_core::ssg::{ProjectionStart, StartFallback};
@@ -823,7 +822,15 @@ async fn the_sales_projection_starts_from_the_stored_quarters() {
     fetch(&here, &bob, "TTMS.SW").await;
     let id = study_from_fetch(&here, &bob, "TTMS.SW").await;
     validated(&here, &bob, id).await;
+    // A validation recorded under the method before (review of #378): it stays frozen.
+    here.db
+        .run_as_owner(
+            r#"UPDATE study_validations SET verdict = verdict || '{"method_version": "ssg-1.7.0"}'::jsonb"#,
+        )
+        .await;
     let before = here.services.study(&bob, id).await.unwrap();
+    let frozen = before.stored.validation.as_ref().unwrap().verdict.clone();
+    assert!(frozen.contains("ssg-1.7.0"), "{frozen}");
     let growth = &before.outputs.as_ref().unwrap().growth;
     let sales = growth.sales_start.as_ref().unwrap();
     assert_eq!(sales.basis, ProjectionStart::LatestFiscalYear);
@@ -851,7 +858,7 @@ async fn the_sales_projection_starts_from_the_stored_quarters() {
     assert!(run.failed.is_empty(), "{:?}", run.failed);
 
     let after = here.services.study(&bob, id).await.unwrap();
-    // No new revision: the periods are those known now, not those of the revision.
+    // No new revision: the facts of the run serve the draft.
     assert_eq!(after.stored.revision.number, before.stored.revision.number);
     let growth = &after.outputs.as_ref().unwrap().growth;
     let sales = growth.sales_start.as_ref().unwrap();
@@ -887,6 +894,32 @@ async fn the_sales_projection_starts_from_the_stored_quarters() {
         (is.position, is.ratio, is.range_pct),
         (was.position, was.ratio, was.range_pct)
     );
+    assert_eq!(after.stored.validation.as_ref().unwrap().verdict, frozen);
+
+    // The fourth quarter with a share count far off (ABB's case): no trailing EPS can be written,
+    // so no trailing sales either, and both starts stay on 30.09.2026 — never two dates.
+    let mut later = interim.to_vec();
+    later.push(("2026-12-31", "420", "150"));
+    let mut served = company(&FIVE, &[], &later);
+    served["Financials"]["Balance_Sheet"]["quarterly"]["2026-12-31"]["commonStockSharesOutstanding"] =
+        json!("200");
+    here.eodhd.serve("TTMS.SW", served, yearly_bars());
+    here.clock.advance(SignedDuration::from_hours(7 * 24));
+    let run = here.update().await;
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let store = here.db.shared_store().await;
+    let periods = store.interim_periods("TTMS.SW").await.unwrap();
+    assert_eq!(periods.last().unwrap().end.to_string(), "2026-12-31");
+    let last = here.services.study(&bob, id).await.unwrap();
+    assert_eq!(
+        last.trailing_eps.as_ref().unwrap().period,
+        "2025-10-01/2026-09-30"
+    );
+    let growth = &last.outputs.as_ref().unwrap().growth;
+    let sales = growth.sales_start.as_ref().unwrap();
+    assert_eq!(sales.basis, ProjectionStart::TrailingTwelveMonths);
+    assert_eq!(sales.period_end.as_deref(), Some("2026-09-30"));
+    assert_eq!(sales.value.to_string(), "1580");
     here.db.remove().await;
 }
 

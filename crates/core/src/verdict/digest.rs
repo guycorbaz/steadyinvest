@@ -211,8 +211,7 @@ fn ttm_start_text(ttm: &TtmForStart) -> String {
             format!("other_currency:{ttm}:{statements}")
         }
         TtmForStart::OlderThanLatestYear { period_end } => format!("older:{period_end}"),
-        TtmForStart::PeriodToCheck => "period_to_check".to_string(),
-        TtmForStart::NotTwelveMonths => "not_twelve_months".to_string(),
+        TtmForStart::NotSameEnd => "not_same_end".to_string(),
     }
 }
 

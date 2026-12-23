@@ -379,11 +379,7 @@ fn sales_start_from_their_trailing_twelve_months() {
 fn the_latest_fiscal_year_stands_in_for_unusable_sales_twelve_months() {
     let cases = [
         (TtmForStart::Absent, StartFallback::NoTtm),
-        (TtmForStart::PeriodToCheck, StartFallback::TtmPeriodToCheck),
-        (
-            TtmForStart::NotTwelveMonths,
-            StartFallback::TtmNotTwelveMonths,
-        ),
+        (TtmForStart::NotSameEnd, StartFallback::TtmSalesNotSameEnd),
         (
             TtmForStart::Usable {
                 value: d("-5"),

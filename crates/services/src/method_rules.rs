@@ -365,9 +365,8 @@ mod tests {
         assert!(TEXT.contains(
             "The sales projection starts from the same basis as the earnings projection"
         ));
-        for code in ["`ttm_period_to_check`", "`ttm_not_twelve_months`"] {
-            assert!(TEXT.contains(code), "{code}");
-        }
+        assert!(TEXT.contains("`ttm_sales_not_same_end`"));
+        assert!(TEXT.contains("when both serve, they end on the same day"));
         assert!(!TEXT.contains("no_ttm_sales"));
     }
 

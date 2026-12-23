@@ -591,8 +591,7 @@ pub(crate) fn start_text(
             &[("ttm", ttm), ("statements", statements)],
         ),
         StartFallback::TtmOlderThanLatestYear { .. } => say.t("study-start-fallback-ttm-older"),
-        StartFallback::TtmPeriodToCheck => say.t("study-start-fallback-ttm-period-to-check"),
-        StartFallback::TtmNotTwelveMonths => say.t("study-start-fallback-ttm-not-twelve-months"),
+        StartFallback::TtmSalesNotSameEnd => say.t("study-start-fallback-ttm-sales-not-same-end"),
     };
     match start {
         Ok(s) => {
@@ -1476,18 +1475,32 @@ mod tests {
         );
     }
 
-    /// E01-REQ-30, 33 (ssg-1.8.0) — the sales projection starts from the trailing twelve months of
-    /// sales the stored periods give, in millions, with their period; a gap in them says why not.
+    /// E01-REQ-30, 33 (ssg-1.8.0) — the sales projection starts from the trailing sales of the
+    /// trailing EPS's twelve months, in millions, with their period; other months say why not.
     #[test]
     fn section_1_starts_the_sales_from_their_trailing_twelve_months() {
-        use steadyinvest_contract::TrailingSales;
-        let sales_line = |trailing: Option<TrailingSales>, language: &str| {
+        use steadyinvest_contract::{TrailingEpsFact, TrailingSales};
+        let sales_line = |sales_end: &str, language: &str| {
             let mut study = demo_study();
-            study.trailing_sales = trailing;
+            study.trailing_sales = Some(TrailingSales {
+                value: money_of("1740000000"),
+                currency: "CHF".to_string(),
+                period_start: "2025-10-01".to_string(),
+                period_end: sales_end.to_string(),
+            });
+            let mut facts = demo_facts();
+            facts.trailing_eps = Some(TrailingEpsFact {
+                value: money_of("6"),
+                currency: "CHF".to_string(),
+                provider: "eodhd".to_string(),
+                period_start: "2025-10-01".to_string(),
+                period_end: "2026-09-30".to_string(),
+                at: steadyinvest_contract::Timestamp("2026-10-20T08:00:00Z".to_string()),
+            });
             let bytes = render_study_pdf(
                 &input(
                     &study,
-                    &demo_facts(),
+                    &facts,
                     NumberStyle::Comma,
                     &validated(),
                     &[],
@@ -1505,23 +1518,18 @@ mod tests {
                 .find(|t| t.contains(key))
                 .unwrap_or_else(|| panic!("no {key}"))
         };
-        let measured = Some(TrailingSales::Measured {
-            value: money_of("1740000000"),
-            currency: None,
-            period_start: "2025-10-01".to_string(),
-            period_end: "2026-09-30".to_string(),
-        });
-        let en = sales_line(measured.clone(), "en");
+        let en = sales_line("2026-09-30", "en");
         assert!(
             en.contains("Trailing twelve months to 30.09.2026: 1,740"),
             "{en}"
         );
-        let fr = sales_line(measured, "fr");
+        let fr = sales_line("2026-09-30", "fr");
         assert!(fr.contains("30.09.2026"), "{fr}");
-        let gap = sales_line(Some(TrailingSales::NotTwelveMonths), "en");
+        let other = sales_line("2026-06-30", "en");
         assert!(
-            gap.contains("(the latest interim periods do not cover twelve months)"),
-            "{gap}"
+            other
+                .contains("(no trailing twelve months of sales ending with those of the earnings)"),
+            "{other}"
         );
     }
 

@@ -110,10 +110,9 @@ pub enum TtmForStart {
     OtherCurrency { ttm: String, statements: String },
     /// Its period ends before the end of the latest fiscal year.
     OlderThanLatestYear { period_end: String },
-    /// For sales (from `ssg-1.8.0`): a period of the last twelve months is to check (AD-4).
-    PeriodToCheck,
-    /// For sales (from `ssg-1.8.0`): the latest interim periods do not cover exactly twelve months.
-    NotTwelveMonths,
+    /// For sales (from `ssg-1.8.0`): no trailing twelve months of sales end with the trailing EPS
+    /// in use, so both projections never start from twelve months that silently differ.
+    NotSameEnd,
 }
 
 /// Why a projection starts from the latest fiscal year when the trailing twelve months were
@@ -129,10 +128,8 @@ pub enum StartFallback {
     TtmOlderThanLatestYear {
         period_end: String,
     },
-    /// A period of the last twelve months is to check (E01-REQ-32, sales).
-    TtmPeriodToCheck,
-    /// The latest interim periods do not cover exactly twelve months (E01-REQ-32, sales).
-    TtmNotTwelveMonths,
+    /// No trailing twelve months of sales end with the trailing EPS in use (E01-REQ-32, sales).
+    TtmSalesNotSameEnd,
 }
 
 /// The start of a projection (E01-REQ-26): its value, its basis and its period.
@@ -226,7 +223,7 @@ pub struct MarketObservations {
     /// [`Self::ttm_eps`], whose currency is the price's, it is checked against the statements'.
     pub ttm_start: TtmForStart,
     /// The trailing twelve months of sales as the start of the sales projection (E01-REQ-30 to 32,
-    /// from `ssg-1.8.0`): summed from the stored interim periods, checked like [`Self::ttm_start`].
+    /// from `ssg-1.8.0`): the fact of the same twelve months as [`Self::ttm_start`], checked alike.
     pub ttm_sales_start: TtmForStart,
     /// Not a market fact: the EPS start a validation recorded (E01-REQ-27). When present the engine
     /// starts the EPS projection from it, so that a new trailing twelve months never moves a

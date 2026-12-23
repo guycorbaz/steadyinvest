@@ -162,11 +162,6 @@ pub struct StoredStudy {
     /// The latest revision of each interim period of the security, oldest first: the check of
     /// periods that do not add up to their year reads them (E03-REQ-129).
     pub interims: Vec<crate::StoredInterim>,
-    /// The latest revision of each interim period as the market facts read them, oldest first: the
-    /// latest known for the present, those known when an earlier revision was written for that one.
-    /// The trailing twelve months of sales start the sales projection from them (E01-REQ-31), so
-    /// that they end with the trailing EPS.
-    pub market_interims: Vec<crate::StoredInterim>,
     /// The archiving in force, if the study is archived (E03-REQ-194).
     pub archived: Option<crate::Archiving>,
 }
@@ -1730,7 +1725,6 @@ impl Store {
         // The interim periods known when the revision was written: an update alone never makes a
         // figure of the study suspicious, and an earlier revision reads them as they were.
         let interims = crate::updates::interims_of(&mut db, security, Some(at)).await?;
-        let market_interims = crate::updates::interims_of(&mut db, security, then).await?;
         let created: jiff_sqlx::Timestamp = row.try_get("created_at")?;
         let archived = crate::archives::archiving(&mut db, id).await?;
         Ok(Some(StoredStudy {
@@ -1764,7 +1758,6 @@ impl Store {
             editor,
             validation,
             interims,
-            market_interims,
             archived,
         }))
     }

@@ -137,8 +137,7 @@ pub fn from_fallback(f: &StartFallback) -> steadyinvest_contract::StartFallback 
         StartFallback::TtmOlderThanLatestYear { period_end } => C::TtmOlderThanLatestYear {
             period_end: period_end.clone(),
         },
-        StartFallback::TtmPeriodToCheck => C::TtmPeriodToCheck,
-        StartFallback::TtmNotTwelveMonths => C::TtmNotTwelveMonths,
+        StartFallback::TtmSalesNotSameEnd => C::TtmSalesNotSameEnd,
     }
 }
 
@@ -154,8 +153,7 @@ fn to_fallback(f: &steadyinvest_contract::StartFallback) -> StartFallback {
         C::TtmOlderThanLatestYear { period_end } => StartFallback::TtmOlderThanLatestYear {
             period_end: period_end.clone(),
         },
-        C::TtmPeriodToCheck => StartFallback::TtmPeriodToCheck,
-        C::TtmNotTwelveMonths => StartFallback::TtmNotTwelveMonths,
+        C::TtmSalesNotSameEnd => StartFallback::TtmSalesNotSameEnd,
     }
 }
 
@@ -225,7 +223,7 @@ pub fn to_observations(study: &Study, facts: &MarketFacts) -> MarketObservations
             .filter(|t| t.currency == study.native_currency)
             .map(|t| t.value.as_decimal()),
         ttm_start: ttm_for_start(study, facts),
-        ttm_sales_start: ttm_sales_for_start(study),
+        ttm_sales_start: ttm_sales_for_start(study, facts),
         recorded_start: study.recorded_start.as_ref().map(to_start_point),
         ..MarketObservations::empty()
     }
@@ -248,20 +246,21 @@ pub fn ttm_for_start(study: &Study, facts: &MarketFacts) -> TtmForStart {
 }
 
 /// The trailing twelve months of sales as the start of the sales projection (E01-REQ-30 to 32,
-/// from `ssg-1.8.0`): the sum the stored interim periods give ([`Study::trailing_sales`]), checked
-/// as the trailing EPS is — in the statements' currency, not ending before the latest fiscal year.
-pub fn ttm_sales_for_start(study: &Study) -> TtmForStart {
-    use steadyinvest_contract::TrailingSales;
+/// from `ssg-1.8.0`): the fact written with the trailing EPS, used only when it ends with the
+/// trailing EPS in use — both projections never start from twelve months that silently differ —,
+/// then checked as the trailing EPS is.
+pub fn ttm_sales_for_start(study: &Study, facts: &MarketFacts) -> TtmForStart {
+    let Some(eps) = facts.trailing_eps.as_ref() else {
+        return TtmForStart::Absent;
+    };
     match &study.trailing_sales {
-        None => TtmForStart::Absent,
-        Some(TrailingSales::PeriodToCheck) => TtmForStart::PeriodToCheck,
-        Some(TrailingSales::NotTwelveMonths) => TtmForStart::NotTwelveMonths,
-        Some(TrailingSales::Measured {
-            value,
-            currency,
-            period_end,
-            ..
-        }) => checked_ttm(study, currency.as_ref(), value.as_decimal(), period_end),
+        Some(sales) if sales.period_end == eps.period_end => checked_ttm(
+            study,
+            Some(&sales.currency),
+            sales.value.as_decimal(),
+            &sales.period_end,
+        ),
+        _ => TtmForStart::NotSameEnd,
     }
 }
 
@@ -794,68 +793,54 @@ pub(crate) mod tests {
         assert_eq!(ttm_for_start(&study, &full_facts()), TtmForStart::Absent);
     }
 
-    /// E01-REQ-32 (ssg-1.8.0) — the trailing twelve months of sales are checked as the trailing
-    /// EPS is: the statements' currency, not before the latest fiscal year (2025, closing in
-    /// December); a gap in the periods passes through with its reason.
+    /// E01-REQ-31, 32 (ssg-1.8.0) — the trailing sales serve only when they end with the trailing
+    /// EPS in use, then on the rules of the trailing EPS (2025 closing in December here).
     #[test]
-    fn the_trailing_sales_serve_on_the_rules_of_the_trailing_eps() {
+    fn the_trailing_sales_serve_only_with_the_trailing_eps_of_their_months() {
         use steadyinvest_contract::TrailingSales;
         use steadyinvest_core::ssg::TtmForStart;
         let mut study = full_study();
         study.fiscal_year_end_month = Some(12);
-        study.statement_currency = Some("CHF".to_string());
-        let measured = |currency: Option<&str>, end: &str| {
-            Some(TrailingSales::Measured {
-                value: money_of("1740"),
-                currency: currency.map(str::to_string),
-                period_start: "2025-10-01".to_string(),
-                period_end: end.to_string(),
-            })
+        let sales = |currency: &str, end: &str| TrailingSales {
+            value: money_of("1740"),
+            currency: currency.to_string(),
+            period_start: "2025-10-01".to_string(),
+            period_end: end.to_string(),
         };
-        let start = |trailing| {
+        let start = |trailing: Option<TrailingSales>, eps_end: &str| {
             let mut s = study.clone();
             s.trailing_sales = trailing;
-            ttm_sales_for_start(&s)
+            ttm_sales_for_start(&s, &ttm_ending(eps_end))
         };
         assert_eq!(
-            start(measured(Some("CHF"), "2026-09-30")),
+            start(Some(sales("CHF", "2026-09-30")), "2026-09-30"),
             TtmForStart::Usable {
                 value: money_of("1740").as_decimal(),
                 period_end: Some("2026-09-30".to_string()),
             }
         );
-        // An unknown currency is not called another.
-        assert!(matches!(
-            start(measured(None, "2026-09-30")),
-            TtmForStart::Usable { .. }
-        ));
+        // The earnings end elsewhere (ABB: a share count to check kept them on 30.06): not used.
         assert_eq!(
-            start(measured(Some("USD"), "2026-09-30")),
-            TtmForStart::OtherCurrency {
-                ttm: "USD".to_string(),
-                statements: "CHF".to_string(),
-            }
+            start(Some(sales("CHF", "2026-09-30")), "2026-06-30"),
+            TtmForStart::NotSameEnd
         );
-        assert_eq!(
-            start(measured(Some("CHF"), "2025-09-30")),
-            TtmForStart::OlderThanLatestYear {
-                period_end: "2025-09-30".to_string(),
-            }
-        );
-        assert_eq!(start(None), TtmForStart::Absent);
-        assert_eq!(
-            start(Some(TrailingSales::PeriodToCheck)),
-            TtmForStart::PeriodToCheck
-        );
-        assert_eq!(
-            start(Some(TrailingSales::NotTwelveMonths)),
-            TtmForStart::NotTwelveMonths
-        );
-        // The observations carry it beside the EPS's.
+        assert_eq!(start(None, "2026-09-30"), TtmForStart::NotSameEnd);
+        // No trailing EPS in use: none of sales either.
         let mut s = study.clone();
-        s.trailing_sales = measured(Some("CHF"), "2026-09-30");
+        s.trailing_sales = Some(sales("CHF", "2026-09-30"));
+        assert_eq!(ttm_sales_for_start(&s, &full_facts()), TtmForStart::Absent);
+        // Then the rules of the trailing EPS.
         assert!(matches!(
-            to_observations(&s, &full_facts()).ttm_sales_start,
+            start(Some(sales("USD", "2026-09-30")), "2026-09-30"),
+            TtmForStart::OtherCurrency { .. }
+        ));
+        assert!(matches!(
+            start(Some(sales("CHF", "2025-09-30")), "2025-09-30"),
+            TtmForStart::OlderThanLatestYear { .. }
+        ));
+        // The observations carry it beside the EPS's.
+        assert!(matches!(
+            to_observations(&s, &ttm_ending("2026-09-30")).ttm_sales_start,
             TtmForStart::Usable { .. }
         ));
     }

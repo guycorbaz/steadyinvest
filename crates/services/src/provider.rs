@@ -159,10 +159,19 @@ pub(crate) fn facts(fetched: &FetchedFinancials) -> Vec<NewFact> {
         });
     }
     if let Ok(eps) = &fetched.trailing_eps {
+        let period = format!("{}/{}", eps.period_start, eps.period_end);
         facts.push(NewFact {
             kind: "trailing_eps".to_string(),
-            period: format!("{}/{}", eps.period_start, eps.period_end),
+            period: period.clone(),
             value: eps.value,
+            currency: eps.currency.clone(),
+        });
+        // E01-REQ-30, 31 (ssg-1.8.0) — the sales of the same twelve months, in the same step: no
+        // trailing sales are written when the trailing EPS cannot be, so both end on one day.
+        facts.push(NewFact {
+            kind: "trailing_sales".to_string(),
+            period,
+            value: eps.sales,
             currency: eps.currency.clone(),
         });
     }

@@ -86,6 +86,9 @@ pub struct InterimPeriod {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrailingEps {
     pub value: Decimal,
+    /// The sales of the same periods, summed (E01-REQ-30, from `ssg-1.8.0`): the start of the
+    /// sales projection, from the same quarterly data as the EPS, so that both end on one day.
+    pub sales: Decimal,
     pub currency: String,
     pub period_start: Date,
     pub period_end: Date,
@@ -271,7 +274,8 @@ pub fn measure_periods(
 }
 
 /// The earnings per share of the last twelve months before `today`: net profit of the periods that
-/// cover them, over the latest share count, in the currency of the last yearly statement. Rounded to
+/// cover them, over the latest share count, in the currency of the last yearly statement — with the
+/// sales of the same periods (E01-REQ-30): no trailing sales without trailing earnings. Rounded to
 /// 4 decimals like the other per-share figures (#119). `periods` come from [`measure_periods`] on the
 /// same `yearly` statements.
 pub fn trailing_eps(
@@ -329,8 +333,10 @@ pub fn trailing_eps(
     let value = checked_sum(window.iter().map(|p| p.net_profit))
         .and_then(|profit| profit.checked_div(shares))
         .ok_or(to_check)?;
+    let sales = checked_sum(window.iter().map(|p| p.sales)).ok_or(to_check)?;
     Ok(TrailingEps {
         value: value.round_dp(4),
+        sales,
         currency: currency.to_string(),
         period_start: window[window.len() - 1].start,
         period_end: latest.end,
@@ -396,6 +402,43 @@ mod tests {
         assert_eq!(eps.period_start, date(2025, 7, 1));
         assert_eq!(eps.period_end, date(2026, 6, 30));
         assert_eq!(eps.currency, "EUR");
+        // E01-REQ-30 (ssg-1.8.0) — the sales of the same two half-years: 40 997 + 38 644.
+        assert_eq!(eps.sales, Decimal::from(79_641));
+    }
+
+    /// E01-REQ-30, 31 — quarters of 2025 that add up to the year, three of 2026: the trailing sales
+    /// are those of the last four, 420 + 430 + 440 + 450 = 1 740, on the EPS's twelve months.
+    #[test]
+    fn the_trailing_sales_are_those_of_the_trailing_earnings_periods() {
+        let yearly = [
+            row((2024, 12, 31), 1_464, 146, 100),
+            row((2025, 12, 31), 1_650, 165, 100),
+        ];
+        let interim = [
+            row((2025, 3, 31), 390, 39, 100),
+            row((2025, 6, 30), 400, 40, 100),
+            row((2025, 9, 30), 440, 44, 100),
+            row((2025, 12, 31), 420, 42, 100),
+            row((2026, 3, 31), 430, 43, 100),
+            row((2026, 6, 30), 440, 44, 100),
+            row((2026, 9, 30), 450, 45, 100),
+        ];
+        let periods = measure_periods(&yearly, &interim);
+        let eps = trailing_eps(&yearly, &periods, TODAY).unwrap();
+        assert_eq!(eps.sales, Decimal::from(1_740));
+        assert_eq!(eps.value, Decimal::new(174, 2));
+        assert_eq!(
+            (eps.period_start, eps.period_end),
+            (date(2025, 10, 1), date(2026, 9, 30))
+        );
+        // A share count far off: neither the EPS nor the sales of those months.
+        let mut far = interim.to_vec();
+        far[6].shares = Some(Decimal::from(200));
+        let periods = measure_periods(&yearly, &far);
+        assert_eq!(
+            trailing_eps(&yearly, &periods, TODAY),
+            Err(NoTrailingEps::ShareCountToCheck)
+        );
     }
 
     #[test]

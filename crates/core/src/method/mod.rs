@@ -129,10 +129,10 @@ pub const AVERAGE_YIELD: &str = "avg_payout_over_judged_high_pe";
 pub const PROJECTION_START_DEFAULT: &str = "trailing_twelve_months";
 
 /// What the trailing twelve months mean for the sales projection (§1, E01-REQ-30, from
-/// `ssg-1.8.0`): the sales of the latest stored interim periods that cover exactly twelve months,
-/// as for the EPS (the NAIC tools apply the starting point to both). Until `ssg-1.7.0`: the latest
+/// `ssg-1.8.0`): the sales of the periods of the trailing EPS, written with it at the fetch and used
+/// only with it (the NAIC tools apply the starting point to both). Until `ssg-1.7.0`: the latest
 /// fiscal year's sales stood in.
-pub const SALES_TTM_START: &str = "sum_of_latest_interim_sales_over_twelve_months";
+pub const SALES_TTM_START: &str = "sales_of_the_trailing_eps_periods";
 
 /// Verdict appreciation target (%): present price → forecast high should imply roughly doubling over
 /// the forecast horizon (≈ 15%/yr over 5 years). Spec §1 verdict.
@@ -355,7 +355,7 @@ mod tests {
     /// assertion prints the new value).
     #[test]
     fn method_fingerprint_is_pinned_to_version() {
-        const EXPECTED: &str = "1f199e53bacd4f49e83895b6eac3b6d2509a9deef3741f92119322c64866b24a";
+        const EXPECTED: &str = "dec4d123b5bb2977bb774152851c64287020d356c50aeb61580dcdc7289da8bf";
         assert_eq!(
             method_fingerprint(),
             EXPECTED,
