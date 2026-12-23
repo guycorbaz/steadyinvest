@@ -34,8 +34,8 @@ pub use notes::{NewNote, Note, NoteAdded, RevisionLine, Withdrawal};
 pub use portfolio::{
     BankAccountLine, BankAccountName, CashEntry, CashKind, DividendFacts, IncomeEntry, IncomeKind,
     IncomeLine, OpeningHolding, PortfolioCommand, PortfolioEntry, PortfolioEntryLine,
-    PortfolioOutcome, Recorded, Refund, StopLine, TradeEntry, TradeKind, TradeLine, TradeRate,
-    TradeSecurity,
+    PortfolioOutcome, Recorded, Refund, SplitRescaleLine, StopLine, TradeEntry, TradeKind,
+    TradeLine, TradeRate, TradeSecurity,
 };
 pub use proposals::{
     CandidateAdded, CandidateLine, Decided, Decision, JudgmentAdded, JudgmentDecided,
@@ -45,8 +45,9 @@ pub use runs::BackupRun;
 pub use schedule::SavedSchedule;
 pub use securities::{Fact, NewFact, Price, Profile, WatchChange, WatchLine};
 pub use splits::{
-    Confirmation, Factor, FeedSplit, MOVED_WITHIN_DAYS, OpenSplit, Rejection, SPLIT_RESCALE,
-    SplitConfirmation, SplitPlan, SplitState, StoredSplit, StudyRescale,
+    Confirmation, Factor, FeedSplit, HoldingsRescale, MOVED_WITHIN_DAYS, OpenSplit, Rejection,
+    RescaledHolding, SPLIT_RESCALE, SplitConfirmation, SplitPlan, SplitState, StoredSplit,
+    StudyRescale, none_left, shares_of, units_per_share,
 };
 pub use studies::{
     AdminEnd, Creation, DecisionLine, EditSession, Editor, FactDecision, LockState, LockTaking,

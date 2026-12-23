@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use steadyinvest_contract::Judgment;
 use steadyinvest_ingestion::{SplitEntry, fetch_statements};
 use steadyinvest_store::{
-    Confirmation, Factor, FeedSplit, NewFact, OpenSplit, Rejection, SplitConfirmation, SplitPlan,
-    SplitState, StoredSplit, StoredStudy, StudyRescale, TYPED,
+    Confirmation, Factor, FeedSplit, HoldingsRescale, NewFact, OpenSplit, Rejection,
+    SplitConfirmation, SplitPlan, SplitState, StoredSplit, StoredStudy, StudyRescale, TYPED,
 };
 use uuid::Uuid;
 
@@ -274,6 +274,18 @@ fn refused(confirmation: Confirmation) -> Refusal {
         Confirmation::Stale => Refusal::StaleVersion,
         Confirmation::StudyArchived => Refusal::StudyArchived,
         Confirmation::Changed => Refusal::SplitChanged,
+        Confirmation::LeavesBelowZero {
+            account,
+            date,
+            left,
+        } => Refusal::SplitLeavesBelowZero {
+            account,
+            on: date.to_string(),
+            missing: (-left).normalize().to_string(),
+        },
+        Confirmation::PortfolioChanged => {
+            Refusal::Internal("the portfolio kept changing during a confirmation".to_string())
+        }
     }
 }
 
@@ -487,6 +499,7 @@ impl Services {
                 Some(study) => Some(self.rescaled(study, &plan, statements.as_ref()).await?),
                 None => None,
             };
+            let holdings = self.holdings_rescale(&plan).await?;
             let confirmation = SplitConfirmation {
                 split,
                 member,
@@ -503,17 +516,53 @@ impl Services {
                     typed: r.typed.clone(),
                     provider: r.provider.clone(),
                 }),
+                holdings: Some(holdings),
             };
             match self.store.confirm_split_with(&confirmation).await? {
                 Confirmation::Done => {
                     tracing::info!(%split, "a split is confirmed");
                     return Ok(());
                 }
-                Confirmation::Stale => continue,
+                Confirmation::Stale | Confirmation::PortfolioChanged => continue,
                 other => return Err(refused(other)),
             }
         }
         Err(Refusal::StaleVersion)
+    }
+
+    /// What the confirmation does to the holdings of the split's security (E05-REQ-78, 79), read
+    /// from the entries as they stand now; the store writes it only if no entry came since.
+    async fn holdings_rescale(&self, plan: &SplitPlan) -> Result<HoldingsRescale, Refusal> {
+        let entries = self.store.portfolio_entries().await?;
+        let read_up_to = entries.iter().map(|e| e.number).max().unwrap_or(0);
+        let security = entries
+            .iter()
+            .filter_map(|e| e.trade.as_ref())
+            .find(|t| t.symbol == plan.symbol)
+            .map(|t| t.security);
+        let lines = match security {
+            Some(security) => {
+                let accounts = self.store.bank_accounts().await?;
+                let before = self
+                    .store
+                    .splits_in_use(&plan.symbol, self.clock.now())
+                    .await?;
+                crate::portfolio::split_rescale(
+                    &entries,
+                    &accounts,
+                    security,
+                    plan.split.date,
+                    &before,
+                    &plan.accepted_after,
+                )
+            }
+            None => Vec::new(),
+        };
+        Ok(HoldingsRescale {
+            read_up_to,
+            accepted_after: plan.accepted_after.clone(),
+            lines,
+        })
     }
 
     /// The statements of the split's security, fetched once on the members' paced line (fundamentals

@@ -30,6 +30,53 @@ impl FeedSplit {
     }
 }
 
+/// PURE (E05-REQ-78, 84): how many units one share of the day `on` counts, `None` for a share of
+/// now, through the splits in use `splits`. A unit is the share of now divided by the old shares of
+/// every split, so that a quantity of any day is a whole multiple of it and the quantities of two
+/// days add exactly: through a 2:1 split, a share bought before it is 2 units and one bought after
+/// it 1. `None` when the product does not fit.
+pub fn units_per_share(splits: &[FeedSplit], on: Option<Date>) -> Option<Decimal> {
+    let mut units = Decimal::ONE;
+    for split in splits {
+        let part = if on.is_some_and(|day| split.date > day) {
+            split.new_shares
+        } else {
+            split.old_shares
+        };
+        units = units.checked_mul(part)?;
+    }
+    Some(units)
+}
+
+/// The decimals of a quantity of shares (E05-REQ-29, lead decision 2026-12-23), as the services
+/// check them.
+const QUANTITY_DECIMALS: u32 = 6;
+
+/// PURE (E05-REQ-78, 84; lead decision 2026-12-23): a quantity in units read back on shares that
+/// count `per_share` units each, to [`QUANTITY_DECIMALS`] decimals toward zero, so that a remainder
+/// smaller than 0.000001 share counts as zero (10 shares through a 1:3 split, then sold 3 and
+/// 0.333333, hold none); `None` when out of range.
+///
+/// M4 of the review of #375: a product of units out of range is left as typed by its callers; the
+/// checks of an entry keep the values far below that range.
+pub fn shares_of(units: Decimal, per_share: Decimal) -> Option<Decimal> {
+    let shares = units.checked_div(per_share)?;
+    Some(shares.round_dp_with_strategy(QUANTITY_DECIMALS, rust_decimal::RoundingStrategy::ToZero))
+}
+
+/// PURE (lead decision 2026-12-23, review of #375): whether a bank account's quantity of a security,
+/// in units, counts as none: zero, or less than 0.000001 share ([`shares_of`]) on the shares of one
+/// of the `bases` it is read on, each the units of one share or `None` out of range: the day of
+/// the account's latest entry and the day it is read (today for what is held now). Every reading
+/// of a quantity decides it here, per bank account, never on a sum.
+pub fn none_left(units: Decimal, bases: &[Option<Decimal>]) -> bool {
+    units.is_zero()
+        || bases
+            .iter()
+            .flatten()
+            .any(|per_share| shares_of(units, *per_share).is_some_and(|s| s.is_zero()))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitState {
     /// In the first feed of its security, dated before its first figure.
@@ -119,6 +166,18 @@ pub enum Confirmation {
     /// The study of the security is archived: it is read only until it is brought back
     /// (E03-REQ-192).
     StudyArchived,
+    /// An entry of the portfolio came after the one the rescale of the holdings was prepared up
+    /// to: the services prepare it again.
+    PortfolioChanged,
+    /// The splits in use after the decision would leave a bank account below zero at the end of a
+    /// day (an entry recorded before the split was known, or in the other reading): its name, the
+    /// day and what it would hold then, on the shares of that day. The member corrects the entry
+    /// first (lead decision 2026-12-23).
+    LeavesBelowZero {
+        account: String,
+        date: Date,
+        left: Decimal,
+    },
 }
 
 /// What a split does to per-share figures: each one becomes `value × old ÷ new` (E04-REQ-89).
@@ -199,6 +258,33 @@ pub struct SplitConfirmation<'a> {
     /// The statements fetched for it, and their provider: stored only with the decision.
     pub statements: Option<(&'a [NewFact], &'a str)>,
     pub study: Option<StudyRescale<'a>>,
+    /// What it does to the holdings of the portfolio (E05-REQ-79); `None` records nothing of them.
+    pub holdings: Option<HoldingsRescale>,
+}
+
+/// What a confirmation does to the holdings of its security (E05-REQ-78, 79), as the services
+/// read it from the entries up to `read_up_to`: another entry since, and nothing is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoldingsRescale {
+    pub read_up_to: i32,
+    /// The splits in use once decided, as the lines were read with them: others, and nothing is
+    /// stored.
+    pub accepted_after: Vec<FeedSplit>,
+    pub lines: Vec<RescaledHolding>,
+}
+
+/// One bank account's holding of the split's security on the eve of the split, before and after:
+/// the quantity times the ratio, the average cost per share divided by it, exact; the cost in CHF
+/// unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RescaledHolding {
+    pub account: Uuid,
+    pub quote_currency: String,
+    pub quantity_before: Decimal,
+    pub quantity_after: Decimal,
+    pub average_before: Decimal,
+    pub average_after: Decimal,
+    pub cost_chf: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -613,6 +699,82 @@ pub(crate) async fn accepted_splits(
         .collect())
 }
 
+/// One reading of a security's splits once a member decides those that wait (E05-REQ-82): the
+/// splits in use then, oldest first, and the waiting entry it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WaitingReading {
+    pub waiting: FeedSplit,
+    pub splits: Vec<FeedSplit>,
+}
+
+/// The splits in use of a security once a member confirms its splits that wait, each alone and
+/// all together, as [`judge`] reads them: a corrected ratio or a moved date replaces the entry in
+/// use, it is never added beside it. Empty when nothing waits; an announced split waits from its
+/// day only.
+pub(crate) async fn waiting_readings(
+    db: &mut PgConnection,
+    security: Uuid,
+    now: Timestamp,
+) -> Result<Vec<WaitingReading>, sqlx::Error> {
+    let Some(feed) = feeds(db, Some(security), now).await?.pop() else {
+        return Ok(Vec::new());
+    };
+    Ok(readings_of(&feed.entries, &feed.judged, now))
+}
+
+/// PURE: [`waiting_readings`] of the entries of one security, judged.
+fn readings_of(
+    entries: &[Entry],
+    judged: &[(SplitState, bool)],
+    now: Timestamp,
+) -> Vec<WaitingReading> {
+    use SplitState::{Unlisted, Waiting};
+    let pending: Vec<usize> = (0..entries.len())
+        .filter(|&i| matches!(judged[i].0, Waiting | Unlisted) && !judged[i].1)
+        .collect();
+    let confirm = |decided: &mut [Entry], i: usize| {
+        decided[i].decision = Some(Decision {
+            kind: Kind::Confirmed,
+            listed: judged[i].0 == Waiting,
+            member: Uuid::nil(),
+            at: now,
+        });
+    };
+    let in_use = |decided: &[Entry]| -> Vec<FeedSplit> {
+        decided
+            .iter()
+            .zip(judge(decided, utc_day(now)))
+            .filter(|(_, (_, used))| *used)
+            .map(|(e, _)| e.split.clone())
+            .collect()
+    };
+    let mut found: Vec<WaitingReading> = Vec::new();
+    let mut add = |reading: WaitingReading| {
+        if !found.iter().any(|f| f.splits == reading.splits) {
+            found.push(reading);
+        }
+    };
+    for &i in &pending {
+        let mut decided = entries.to_vec();
+        confirm(&mut decided, i);
+        add(WaitingReading {
+            waiting: entries[i].split.clone(),
+            splits: in_use(&decided),
+        });
+    }
+    if let [first, _, ..] = pending[..] {
+        let mut decided = entries.to_vec();
+        for &i in &pending {
+            confirm(&mut decided, i);
+        }
+        add(WaitingReading {
+            waiting: entries[first].split.clone(),
+            splits: in_use(&decided),
+        });
+    }
+    found
+}
+
 /// The splits in use of a security, each with the moment a member decided it (confirmed or kept),
 /// `None` for a history entry nobody decided (review of #335: the basis of a trailing EPS).
 pub(crate) async fn decided_splits(
@@ -729,6 +891,21 @@ fn planned(
         accepted_after,
         factor,
     })
+}
+
+/// [`Confirmation::LeavesBelowZero`] when the splits in use `after` a decision leave a bank account
+/// below zero at the end of a day.
+async fn below_zero(
+    db: &mut PgConnection,
+    security: Uuid,
+    after: &[FeedSplit],
+) -> Result<Option<Confirmation>, sqlx::Error> {
+    let found = crate::portfolio::below_zero_with(db, security, after).await?;
+    Ok(found.map(|b| Confirmation::LeavesBelowZero {
+        account: b.account,
+        date: b.date,
+        left: b.left,
+    }))
 }
 
 impl JobStore {
@@ -913,7 +1090,15 @@ impl Store {
         let Some(feed) = feeds.first() else {
             return Ok(Err(Confirmation::NotWaiting));
         };
-        Ok(planned(feed, split, member, now).map(|p| SplitPlan { symbol, ..p }))
+        let plan = match planned(feed, split, member, now) {
+            Ok(plan) => plan,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        // Refused before anything is fetched, as the confirmation itself would be.
+        if let Some(below) = below_zero(&mut db, security, &plan.accepted_after).await? {
+            return Ok(Err(below));
+        }
+        Ok(Ok(SplitPlan { symbol, ..plan }))
     }
 
     /// Record that a member confirms a split that waits, or keeps one no longer listed (story 8).
@@ -937,6 +1122,7 @@ impl Store {
             factor: None,
             statements: None,
             study: None,
+            holdings: None,
         })
         .await
     }
@@ -956,9 +1142,13 @@ impl Store {
             factor,
             statements,
             study,
+            holdings,
         } = confirmation;
         let now = at.now;
         let mut tx = self.pool.begin().await?;
+        // The lock of the portfolio before the lock of the security, as a portfolio change takes
+        // them: no entry comes between the rescale of the holdings and the decision (E05-REQ-79).
+        crate::portfolio::lock(&mut tx).await?;
         let Some((security, symbol)) = security_of_split(&mut tx, *split).await? else {
             return Ok(Confirmation::NotWaiting);
         };
@@ -972,6 +1162,11 @@ impl Store {
             Ok(plan) => plan,
             Err(refused) => return Ok(refused),
         };
+        // No bank account below zero on any day with the splits in use after the decision
+        // (E05-REQ-32, 79): the member corrects the entry first.
+        if let Some(below) = below_zero(&mut tx, security, &plan.accepted_after).await? {
+            return Ok(below);
+        }
         if factor.is_some_and(|f| f != plan.factor) {
             return Ok(Confirmation::Changed);
         }
@@ -1015,17 +1210,47 @@ impl Store {
             let origin = Origin::Member(Some(*member));
             see_trailing_again(&mut tx, security, facts, provider, origin, now, day).await?;
         }
+        if let Some(rescale) = holdings {
+            if rescale.accepted_after != plan.accepted_after {
+                return Ok(Confirmation::Changed);
+            }
+            if crate::portfolio::latest_number(&mut tx).await? != rescale.read_up_to {
+                return Ok(Confirmation::PortfolioChanged);
+            }
+        }
+        let decision = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO split_decisions (id, split_id, kind, listed, member_id, decided_at) \
              VALUES ($1, $2, 'confirmed', $3, $4, $5)",
         )
-        .bind(Uuid::now_v7())
+        .bind(decision)
         .bind(split)
         .bind(plan.listed)
         .bind(member)
         .bind(now.to_sqlx())
         .execute(&mut *tx)
         .await?;
+        for line in holdings.iter().flat_map(|h| &h.lines) {
+            sqlx::query(
+                "INSERT INTO portfolio_split_rescales (id, decision_id, bank_account_id, \
+                 security_id, quote_currency, quantity_before, quantity_after, average_before, \
+                 average_after, cost_chf) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(decision)
+            .bind(line.account)
+            .bind(security)
+            .bind(&line.quote_currency)
+            .bind(line.quantity_before)
+            .bind(line.quantity_after)
+            .bind(line.average_before)
+            .bind(line.average_after)
+            .bind(line.cost_chf)
+            .execute(&mut *tx)
+            .await?;
+        }
+        // The splits in use changed: whether the portfolio holds the security may have too.
+        crate::portfolio::note_held(&mut tx, &[security], now).await?;
         tx.commit().await?;
         Ok(Confirmation::Done)
     }

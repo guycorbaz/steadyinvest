@@ -62,6 +62,7 @@ impl Point {
                     | Incomplete::PriceCurrency { .. }
                     | Incomplete::NoRate { .. }
                     | Incomplete::NotCalculated { .. }
+                    | Incomplete::NegativeDay { .. }
             )
         })
     }

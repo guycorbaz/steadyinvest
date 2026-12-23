@@ -34,6 +34,7 @@ function holding(symbol: string, values: Partial<Holding> = {}): Holding {
 		gain_chf_kind: null,
 		weight: null,
 		provisional: null,
+		negative_day: null,
 		validated: false,
 		zone: null,
 		zone_price: null,
@@ -119,9 +120,7 @@ test('a holding left out by a split says it has no value, never that its value i
 		useLanguage(language);
 		for (const key of [
 			'portfolio-provisional-split-waiting',
-			'portfolio-provisional-split-not-applied',
 			'portfolio-incomplete-split-waiting',
-			'portfolio-incomplete-split-not-applied',
 			'help-portfolio-incomplete',
 			'glossary-incomplete-total-text'
 		]) {

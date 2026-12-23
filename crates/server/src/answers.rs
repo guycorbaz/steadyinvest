@@ -210,6 +210,23 @@ impl From<Refusal> for Answer {
             }
             Refusal::MoreThanHeld { on, held } => Self::new(StatusCode::CONFLICT, "more_than_held")
                 .with(json!({ "on": on, "held": held })),
+            Refusal::MoreThanHeldSplitWaiting {
+                on,
+                held,
+                split_date,
+                ratio,
+            } => Self::new(StatusCode::CONFLICT, "more_than_held_split_waiting").with(json!({
+                "on": on,
+                "held": held,
+                "split_date": split_date,
+                "ratio": ratio,
+            })),
+            Refusal::SplitLeavesBelowZero {
+                account,
+                on,
+                missing,
+            } => Self::new(StatusCode::CONFLICT, "split_leaves_below_zero")
+                .with(json!({ "account": account, "on": on, "missing": missing })),
             Refusal::NotHeld { symbol, on } => Self::new(StatusCode::CONFLICT, "not_held")
                 .with(json!({ "symbol": symbol, "on": on })),
             Refusal::InvalidGross { decimals } => {

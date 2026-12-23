@@ -195,12 +195,10 @@ impl Store {
             tx.commit().await?;
             return Ok(Archived::Locked { by: open.name });
         }
-        let held: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM held_securities WHERE security_id = $1)",
-        )
-        .bind(security)
-        .fetch_one(&mut *tx)
-        .await?;
+        // From the entries and the splits in use now, under the lock of the portfolio: the view
+        // may lag behind a split that came into use without a member. It is recorded again.
+        crate::portfolio::note_held(&mut tx, &[security], at.now).await?;
+        let held = crate::portfolio::held_now(&mut tx, security, at.now).await?;
         if held {
             tx.commit().await?;
             return Ok(Archived::Held);

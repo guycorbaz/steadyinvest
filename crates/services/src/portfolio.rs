@@ -145,9 +145,6 @@ pub struct HoldingView {
     pub dividends_chf: Option<Decimal>,
     /// Its splits that wait for a decision (E05-REQ-92).
     pub open_splits: Vec<OpenSplit>,
-    /// The earliest day from which a bank account holds it without a break: its shares are on the
-    /// basis of that day.
-    pub since: Option<Date>,
     /// The latest close, on the shares of now, in the quote currency (E05-REQ-50).
     pub close: Option<HeldClose>,
     /// The latest stored rate to CHF of the quote currency; none for CHF (E05-REQ-46).
@@ -163,10 +160,13 @@ pub struct HoldingView {
     pub gain_chf: Option<Decimal>,
     /// Its share of the portfolio's value in CHF, cash included, in percent (E05-REQ-48).
     pub weight: Option<Decimal>,
-    /// Why its value may not hold: `split_waiting` while a split suspends the security, or
-    /// `split_not_applied` while a split in use came after its shares were bought, which story 7
-    /// reads into the holdings (E05-REQ-81, 84).
+    /// Why its value may not hold: `split_waiting` while a split suspends the security
+    /// (E05-REQ-81). A split in use is read into the quantity and the close alike (E05-REQ-84).
     pub provisional: Option<&'static str>,
+    /// The first day whose sales took a bank account below zero (lead decision 2026-12-23): a
+    /// split that came into use without a member may do it. No value, gain or weight then: the
+    /// totals leave it out until the entries are corrected.
+    pub negative_day: Option<Date>,
     /// The latest validation of its study at the latest price, as the studies list reads it; none
     /// without a validated study (E05-REQ-53).
     pub zone: Option<crate::studies::AtPrice>,
@@ -198,7 +198,7 @@ pub struct StopView {
     pub fall_chf: Option<Decimal>,
     /// The latest close is at or below the level (E05-REQ-75).
     pub reached: bool,
-    /// A split waits or is not read into the holding yet (story 7): no level until then.
+    /// A split waits (E05-REQ-81): no level, and no « stop reached », until it is decided.
     pub provisional: bool,
 }
 
@@ -233,10 +233,13 @@ pub enum Incomplete {
         session: Date,
         of: Vec<String>,
     },
-    /// A holding whose value is provisional (E05-REQ-81): `split_waiting` or `split_not_applied`.
+    /// A holding whose value is provisional (E05-REQ-81): `split_waiting`.
     Provisional { symbol: String, why: &'static str },
     /// A holding whose value is out of the range of exact decimals: left out.
     NotCalculated { symbol: String },
+    /// A holding whose quantity went below zero in a bank account on `date`: left out until the
+    /// entries are corrected (lead decision 2026-12-23).
+    NegativeDay { symbol: String, date: Date },
     /// The portfolio's value is zero or below (cash below zero larger than the holdings): no
     /// weight reads.
     NoWeight,
@@ -282,6 +285,9 @@ pub struct TradePreview {
     /// A dividend: the country of the security's exchange, proposed as the country that withheld
     /// the tax (E05-REQ-58).
     pub country: Option<&'static str>,
+    /// The splits of the security that await a decision, announced ones too: an entry dated on or
+    /// after a split's day is on the new shares, and the form says so (E05-REQ-82).
+    pub open_splits: Vec<OpenSplit>,
 }
 
 /// A member that an entry may name: an account, open or closed (E05-REQ-09).
@@ -336,6 +342,8 @@ pub struct PortfolioView {
     pub history: crate::history::History,
     /// What each entry of a trailing stop did, by its number (E05-REQ-77).
     pub stop_acts: HashMap<i32, crate::stops::StopAct>,
+    /// What each confirmed split did to the holdings, in the order of the decisions (E05-REQ-79).
+    pub split_rescales: Vec<steadyinvest_store::SplitRescaleLine>,
 }
 
 /// What the stop form shows while the member types a percentage (E05-REQ-71): the level it would
@@ -373,7 +381,7 @@ fn stop_view(h: &HoldingView, stop: &crate::stops::StandingStop, market: &Market
         .get(&h.security.id)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let in_use = market.in_use(&h.security.symbol, None);
+    let in_use = market.in_use(h.security.id, None);
     let closes = crate::stops::provider_closes(
         facts,
         market.first_seen.get(&h.security.id),
@@ -825,6 +833,62 @@ fn standing_trades(
         .collect()
 }
 
+/// PURE (E05-REQ-78, 79): what a split of `security` dated `date` does to its holdings: for each
+/// bank account that held it at the end of the eve, its quantity and average cost per share, on the
+/// shares of now, through the splits in use `before` the decision, and through those in use `after` it, with its cost in
+/// CHF, which the split leaves unchanged. The same replay as the page's (`holdings`), so that the
+/// record and the numbers agree. Nothing when the decision moves no share.
+pub(crate) fn split_rescale(
+    entries: &[PortfolioEntryLine],
+    accounts: &[BankAccountLine],
+    security: Uuid,
+    date: Date,
+    before: &[FeedSplit],
+    after: &[FeedSplit],
+) -> Vec<steadyinvest_store::RescaledHolding> {
+    let standing = standing_entries(entries);
+    // The entries before the later of the dates that the decision moves: a date advanced from
+    // 20.03 to 16.03 moves a buy of 18.03 too (M1 of the review of #375).
+    let moved = before
+        .iter()
+        .filter(|s| !after.contains(s))
+        .chain(after.iter().filter(|s| !before.contains(s)))
+        .map(|s| s.date)
+        .max();
+    let until = moved.map_or(date, |d| d.max(date));
+    let mut by_currency: BTreeMap<String, Vec<Trade>> = BTreeMap::new();
+    for (currency, trade) in standing_trades(&standing, accounts) {
+        if trade.security == security && trade.date < until {
+            by_currency.entry(currency).or_default().push(trade);
+        }
+    }
+    // Both on the shares of now, as the page reads them before and after the decision: a keep, a
+    // corrected ratio or a moved date then records only what moved.
+    let before = HashMap::from([(security, before.to_vec())]);
+    let after = HashMap::from([(security, after.to_vec())]);
+    let mut lines = Vec::new();
+    for (currency, trades) in &by_currency {
+        let was = holdings::holdings(trades, &before);
+        let is = holdings::holdings(trades, &after);
+        for (key, h) in &was {
+            let Some(new) = is.get(key) else { continue };
+            if h.quantity <= Decimal::ZERO || new.quantity == h.quantity {
+                continue;
+            }
+            lines.push(steadyinvest_store::RescaledHolding {
+                account: key.0,
+                quote_currency: currency.clone(),
+                quantity_before: h.quantity.normalize(),
+                quantity_after: new.quantity.normalize(),
+                average_before: h.average.normalize(),
+                average_after: new.average.normalize(),
+                cost_chf: h.cost_chf.normalize(),
+            });
+        }
+    }
+    lines
+}
+
 /// PURE (E05-REQ-63): the net dividends of each security, in CHF, to the cent: the settled amount
 /// of each dividend that stands, for a bank account in CHF, else at the rate to CHF that the
 /// dividend keeps from its pay date; each rounded to the cent, then summed.
@@ -865,12 +929,17 @@ pub(crate) fn dividends_chf(
     found
 }
 
-/// E05-REQ-38, 39 — the securities held, summed over the bank accounts, by symbol.
+/// E05-REQ-38, 39, 84 — the securities held, summed over the bank accounts, by symbol, on the
+/// shares of `on` (of now for the page) through the splits in use of `market` dated on or before
+/// it.
 fn holdings_of(
     entries: &[PortfolioEntryLine],
     accounts: &[BankAccountLine],
-    splits: &[OpenSplit],
+    market: &Market,
+    on: Option<Date>,
 ) -> Vec<HoldingView> {
+    let splits = &market.open(on);
+    let in_use = market.splits_on(on);
     // Each quote currency apart: an average cost never mixes two, and a check keeps the shares of
     // a security in one at the end of each day (E05-REQ-33).
     let mut by_currency: BTreeMap<String, Vec<Trade>> = BTreeMap::new();
@@ -879,7 +948,7 @@ fn holdings_of(
     }
     let mut by_account = BTreeMap::new();
     for (currency, trades) in &by_currency {
-        for ((account, security), h) in holdings::holdings(trades) {
+        for ((account, security), h) in holdings::holdings(trades, &in_use) {
             by_account.insert((account, security, currency.clone()), h);
         }
     }
@@ -902,12 +971,15 @@ fn holdings_of(
         let mut cost = Decimal::ZERO;
         let mut cost_chf = Decimal::ZERO;
         let mut held = Vec::new();
-        let mut since: Option<Date> = None;
+        let mut negative_day: Option<Date> = None;
         for a in accounts {
             let key = (a.id, security.id, security.quote_currency.clone());
             let Some(h) = by_account.get(&key) else {
                 continue;
             };
+            if let Some(day) = h.negative_day {
+                negative_day = Some(negative_day.map_or(day, |d| d.min(day)));
+            }
             if h.quantity <= Decimal::ZERO {
                 continue;
             }
@@ -915,23 +987,16 @@ fn holdings_of(
             // page; the checks of an entry keep every value far below that range.
             let (Some(q), Some(c), Some(c_chf)) = (
                 quantity.checked_add(h.quantity),
-                h.quantity
-                    .checked_mul(h.average)
-                    .and_then(|v| cost.checked_add(v)),
-                h.quantity
-                    .checked_mul(h.average_chf)
-                    .and_then(|v| cost_chf.checked_add(v)),
+                cost.checked_add(h.cost),
+                cost_chf.checked_add(h.cost_chf),
             ) else {
                 continue;
             };
             (quantity, cost, cost_chf) = (q, c, c_chf);
             held.push((a.id, h.quantity));
-            since = match (since, h.since) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
         }
-        if quantity <= Decimal::ZERO {
+        // A holding that went below zero is shown, marked, even when nothing is left of it.
+        if quantity <= Decimal::ZERO && negative_day.is_none() {
             continue;
         }
         let average = cost.checked_div(quantity).unwrap_or_default();
@@ -950,7 +1015,6 @@ fn holdings_of(
             cost_chf,
             accounts: held,
             dividends_chf: None,
-            since,
             close: None,
             rate: None,
             rate_stale: false,
@@ -960,6 +1024,7 @@ fn holdings_of(
             gain_chf: None,
             weight: None,
             provisional: None,
+            negative_day,
             zone: None,
             zone_price: None,
             stop: None,
@@ -1042,6 +1107,15 @@ fn weigh(
     totals
 }
 
+/// The securities that the entries name, by symbol.
+fn traded_symbols(entries: &[PortfolioEntryLine]) -> BTreeMap<String, Uuid> {
+    let mut symbols = BTreeMap::new();
+    for t in entries.iter().filter_map(|e| e.trade.as_ref()) {
+        symbols.insert(t.symbol.clone(), t.security);
+    }
+    symbols
+}
+
 /// What the valuation reads besides the entries (E05-REQ-46, 94): the closes of each security,
 /// oldest session first (the provider's only, or the typed prices of a security that has none);
 /// the rates to CHF of each currency, oldest session first; the splits in use of each symbol,
@@ -1054,7 +1128,8 @@ pub(crate) struct Market {
     /// revision (E05-REQ-69; the start of a trailing stop).
     pub first_seen: HashMap<Uuid, HashMap<String, Timestamp>>,
     pub rates: HashMap<String, Vec<StoredRate>>,
-    pub in_use: HashMap<String, Vec<FeedSplit>>,
+    /// By security.
+    pub in_use: HashMap<Uuid, Vec<FeedSplit>>,
     pub open: Vec<OpenSplit>,
 }
 
@@ -1114,11 +1189,11 @@ impl Market {
             .filter(|r| r.session >= earliest)
     }
 
-    /// The splits in use of a symbol that rebase the shares of `on`: those dated on or before it;
-    /// all of them for the page.
-    fn in_use(&self, symbol: &str, on: Option<Date>) -> Vec<FeedSplit> {
+    /// The splits in use of a security that rebase the shares of `on`: those dated on or before
+    /// it; all of them for the page.
+    pub(crate) fn in_use(&self, security: Uuid, on: Option<Date>) -> Vec<FeedSplit> {
         self.in_use
-            .get(symbol)
+            .get(&security)
             .map(|splits| {
                 splits
                     .iter()
@@ -1127,6 +1202,14 @@ impl Market {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The splits in use of every security that rebase the shares of `on`, by security.
+    pub(crate) fn splits_on(&self, on: Option<Date>) -> HashMap<Uuid, Vec<FeedSplit>> {
+        self.in_use
+            .keys()
+            .map(|security| (*security, self.in_use(*security, on)))
+            .collect()
     }
 
     /// The open splits that concern `on` (E05-REQ-97): those dated on or before it; all of them for
@@ -1186,7 +1269,7 @@ pub(crate) fn valued(
     day: Date,
     on: Option<Date>,
 ) -> Valued {
-    let mut holdings = holdings_of(standing, accounts, &market.open(on));
+    let mut holdings = holdings_of(standing, accounts, market, on);
     let mut incomplete = value_holdings(&mut holdings, market, day, on);
     // The currencies without a rate, or with a stale one, and what they leave out.
     let mut rate_causes: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -1275,7 +1358,7 @@ fn value_holdings(
     for h in holdings.iter_mut() {
         let symbol = h.security.symbol.clone();
         let quote = h.security.quote_currency.clone();
-        let in_use = market.in_use(&symbol, on);
+        let in_use = market.in_use(h.security.id, on);
         // A close that does not fit on the shares of now is not calculable: named as such, the
         // log says why.
         let fact = match price_on_new_shares(market.close(h.security.id, on), &in_use) {
@@ -1331,29 +1414,32 @@ fn value_holdings(
                 .is_some_and(|r| session_is_stale(&r.session.to_string(), day));
             h.rate.as_ref().map(|r| r.rate)
         };
-        // E05-REQ-81 — a waiting split, or one in use that the holding is not yet read
-        // through (story 7): the quantity and the close may be on two bases of shares, so the
-        // holding has no value, gain or weight until then, and the totals leave it out (lead
-        // decision 2026-12-22); its cost stays in the cost of the holdings.
-        let not_applied = h.since.is_some_and(|since| {
-            crate::rescale::after_day(&in_use, &since.to_string()).is_none_or(|f| !f.is_one())
-        });
-        h.provisional = if h.open_splits.iter().any(OpenSplit::suspends) {
-            Some("split_waiting")
-        } else if not_applied {
-            Some("split_not_applied")
-        } else {
-            None
-        };
+        // E05-REQ-81 — a waiting split: the quantity and the close may be on two bases of
+        // shares, so the holding has no value, gain or weight until it is decided, and the totals
+        // leave it out (lead decision 2026-12-22); its cost stays in the cost of the holdings. A
+        // split in use moves the quantity and the close alike (E05-REQ-84).
+        h.provisional = h
+            .open_splits
+            .iter()
+            .any(OpenSplit::suspends)
+            .then_some("split_waiting");
         if let Some(why) = h.provisional {
             causes.push(Incomplete::Provisional {
                 symbol: symbol.clone(),
                 why,
             });
         }
+        // A day below zero: the quantity does not hold, no value until the entries are
+        // corrected (lead decision 2026-12-23).
+        if let Some(date) = h.negative_day {
+            causes.push(Incomplete::NegativeDay {
+                symbol: symbol.clone(),
+                date,
+            });
+        }
         // The value and the gain in the quote currency need the close only; in CHF, the rate
         // too (E05-REQ-46, 47).
-        if let (Some(close), None) = (&h.close, h.provisional) {
+        if let (Some(close), None, None) = (&h.close, h.provisional, h.negative_day) {
             let quote = valuation::market_value(h.quantity, close.close, Decimal::ONE);
             let chf = factor.map(|f| valuation::market_value(h.quantity, close.close, f));
             match (quote, chf) {
@@ -1399,6 +1485,15 @@ fn outcome(found: PortfolioOutcome) -> Result<Recorded, Refusal> {
             on: date.to_string(),
             held: held.normalize().to_string(),
         }),
+        PortfolioOutcome::MoreThanHeldWhileSplitWaits { date, held, split } => {
+            let (new, old) = crate::splits::shares(&split);
+            Err(Refusal::MoreThanHeldSplitWaiting {
+                on: date.to_string(),
+                held: held.normalize().to_string(),
+                split_date: split.date.to_string(),
+                ratio: format!("{new}:{old}"),
+            })
+        }
         PortfolioOutcome::CurrenciesMixed { date, currencies } => {
             Err(Refusal::QuoteCurrenciesMixed {
                 on: date.to_string(),
@@ -1849,24 +1944,49 @@ impl Services {
     ) -> Result<Option<String>, Refusal> {
         let entries = self.store.portfolio_entries().await?;
         let reversed: HashSet<Uuid> = entries.iter().filter_map(|e| e.reverses).collect();
-        let mut held: BTreeMap<String, Decimal> = BTreeMap::new();
+        // On one basis of shares through the splits in use (E05-REQ-84): buy 10, split 2:1,
+        // sell 15 holds 5.
+        let splits = self
+            .store
+            .splits_in_use(&security.symbol, self.clock.now())
+            .await?;
+        // By quote currency and bank account, in units, with the day of the latest entry.
+        let mut held: BTreeMap<(String, Option<Uuid>), (Decimal, Date)> = BTreeMap::new();
         for e in &entries {
             let Some(t) = e.trade.as_ref() else { continue };
+            let Some(date) = e.date else { continue };
             if t.security != security.id || reversed.contains(&e.id) {
                 continue;
             }
-            let q = held.entry(t.quote_currency.clone()).or_default();
+            let units = steadyinvest_store::units_per_share(&splits, Some(date))
+                .and_then(|u| t.quantity.checked_mul(u))
+                .unwrap_or(t.quantity);
+            let q = held
+                .entry((t.quote_currency.clone(), e.account))
+                .or_insert((Decimal::ZERO, date));
             // A buy or an opening holding adds, a sell takes.
-            *q = if e.kind == "sell" {
-                q.saturating_sub(t.quantity)
+            q.0 = if e.kind == "sell" {
+                q.0.saturating_sub(units)
             } else {
-                q.saturating_add(t.quantity)
+                q.0.saturating_add(units)
             };
+            q.1 = q.1.max(date);
         }
+        // Per bank account, a remainder smaller than 0.000001 share is none, as every reading of
+        // a quantity decides it (`none_left`, lead decision 2026-12-23).
+        let now = steadyinvest_store::units_per_share(&splits, None);
         Ok(held
             .into_iter()
-            .find(|(c, q)| *c != security.quote_currency && *q > Decimal::ZERO)
-            .map(|(currency, _)| currency))
+            .find(|((c, _), (units, last))| {
+                let bases = [
+                    steadyinvest_store::units_per_share(&splits, Some(*last)),
+                    now,
+                ];
+                *c != security.quote_currency
+                    && *units > Decimal::ZERO
+                    && !steadyinvest_store::none_left(*units, &bases)
+            })
+            .map(|((currency, _), _)| currency))
     }
 
     /// The security of a trade, in the quote currency it is traded in (E05-REQ-33): a correction
@@ -1948,6 +2068,10 @@ impl Services {
             preview.quote_currency = Some(s.quote_currency.clone());
             preview.company.clone_from(&s.company);
             preview.currency_held.clone_from(held_in);
+            preview.open_splits = self
+                .store
+                .open_splits(Some(&s.symbol), self.clock.now())
+                .await?;
         }
         let security = traded.and_then(|(s, held_in)| held_in.is_none().then_some(s));
         let buy = request.kind != "sell";
@@ -2057,7 +2181,7 @@ impl Services {
             }
         }
         // E05-REQ-69, 73, 74 — the stops that stand, on the first row of their security.
-        let stops = crate::stops::stops(&standing, today);
+        let stops = crate::stops::stops(&standing, &market.in_use, today);
         let mut stopped: HashSet<Uuid> = HashSet::new();
         for h in &mut holdings {
             if let Some(stop) = stops.standing.get(&h.security.id)
@@ -2098,6 +2222,7 @@ impl Services {
             incomplete,
             history,
             stop_acts: stops.acts,
+            split_rescales: self.store.split_rescales().await?,
         })
     }
 
@@ -2110,10 +2235,7 @@ impl Services {
         entries: &[PortfolioEntryLine],
         now: Timestamp,
     ) -> Result<Market, Refusal> {
-        let mut symbols: BTreeMap<String, Uuid> = BTreeMap::new();
-        for t in entries.iter().filter_map(|e| e.trade.as_ref()) {
-            symbols.insert(t.symbol.clone(), t.security);
-        }
+        let symbols = traded_symbols(entries);
         let ids: Vec<Uuid> = symbols.values().copied().collect();
         let closes = self.store.price_history(&ids).await?;
         let first_seen = self.store.closes_first_seen(&ids).await?;
@@ -2121,10 +2243,7 @@ impl Services {
         for r in self.store.rate_history().await? {
             rates.entry(r.currency.clone()).or_default().push(r);
         }
-        let mut in_use = HashMap::new();
-        for symbol in symbols.keys() {
-            in_use.insert(symbol.clone(), self.store.splits_in_use(symbol, now).await?);
-        }
+        let in_use = self.splits_in_use_of(entries, now).await?;
         Ok(Market {
             closes,
             first_seen,
@@ -2132,6 +2251,19 @@ impl Services {
             in_use,
             open: self.store.open_splits(None, now).await?,
         })
+    }
+
+    /// The splits in use of every security that an entry names, by security (E05-REQ-84).
+    pub(crate) async fn splits_in_use_of(
+        &self,
+        entries: &[PortfolioEntryLine],
+        now: Timestamp,
+    ) -> Result<HashMap<Uuid, Vec<FeedSplit>>, Refusal> {
+        let mut in_use = HashMap::new();
+        for (symbol, security) in traded_symbols(entries) {
+            in_use.insert(security, self.store.splits_in_use(&symbol, now).await?);
+        }
+        Ok(in_use)
     }
 
     /// E05-REQ-53 — the zone of each holding's study's latest validation, as the studies list reads
@@ -2295,7 +2427,8 @@ impl Services {
         for _ in 0..STOP_TRIES {
             let today = self.today().await?;
             let entries = self.store.portfolio_entries().await?;
-            let stops = crate::stops::stops(&standing_entries(&entries), today);
+            let in_use = self.splits_in_use_of(&entries, self.clock.now()).await?;
+            let stops = crate::stops::stops(&standing_entries(&entries), &in_use, today);
             // M1: the entry records whether it sets a stop or changes the one standing, as the
             // member sees it now; M4: the same percentage changes nothing.
             let standing = stops.standing.get(&security.id);
@@ -2351,7 +2484,7 @@ impl Services {
             .find(|h| h.security.id == security.id && h.close.is_some())
             .or_else(|| holdings.iter().find(|h| h.security.id == security.id))
             .ok_or(Refusal::NotHeldNow)?;
-        let stops = crate::stops::stops(&standing, today);
+        let stops = crate::stops::stops(&standing, &market.in_use, today);
         let standing_stop = stops.standing.get(&security.id);
         let current = standing_stop.map(|stop| stop_view(h, stop, &market));
         let new = crate::stops::StandingStop {
@@ -2387,7 +2520,8 @@ impl Services {
         for _ in 0..STOP_TRIES {
             let today = self.today().await?;
             let entries = self.store.portfolio_entries().await?;
-            let stops = crate::stops::stops(&standing_entries(&entries), today);
+            let in_use = self.splits_in_use_of(&entries, self.clock.now()).await?;
+            let stops = crate::stops::stops(&standing_entries(&entries), &in_use, today);
             if !stops.standing.contains_key(&security.id) {
                 return Err(Refusal::NoStop);
             }
@@ -2668,6 +2802,7 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
             "gain_chf_kind": h.gain_chf.map(valuation::gain_kind),
             "weight": h.weight.map(|w| w.to_string()),
             "provisional": h.provisional,
+            "negative_day": h.negative_day.map(|d| d.to_string()),
             "validated": h.zone.is_some(),
             "zone": h.zone.as_ref().map(crate::form::at_price_json),
             "zone_price": h.zone_price.as_ref().map(|p| json!({
@@ -2701,6 +2836,25 @@ pub fn portfolio_json(view: &PortfolioView) -> Value {
         }),
         "incomplete": view.incomplete.iter().map(incomplete_json).collect::<Vec<_>>(),
         "history": crate::history::history_json(&view.history),
+        // E05-REQ-79 — what each confirmed split did to a bank account's holding.
+        "split_rescales": view.split_rescales.iter().map(|r| {
+            let (new, old) = crate::splits::shares(&r.split);
+            json!({
+                "symbol": r.symbol,
+                "quote_currency": r.quote_currency,
+                "date": r.split.date.to_string(),
+                "new_shares": new,
+                "old_shares": old,
+                "by": r.by,
+                "at": moment(r.at),
+                "account": account(Some(r.account)),
+                "quantity_before": r.quantity_before.normalize().to_string(),
+                "quantity_after": r.quantity_after.normalize().to_string(),
+                "average_before": average_text(r.average_before),
+                "average_after": average_text(r.average_after),
+                "cost_chf": valuation::cents(r.cost_chf).to_string(),
+            })
+        }).collect::<Vec<_>>(),
     })
 }
 
@@ -2740,6 +2894,11 @@ pub(crate) fn incomplete_json(cause: &Incomplete) -> Value {
         Incomplete::NotCalculated { symbol } => json!({
             "cause": "not_calculated",
             "symbol": symbol,
+        }),
+        Incomplete::NegativeDay { symbol, date } => json!({
+            "cause": "negative_day",
+            "symbol": symbol,
+            "date": date.to_string(),
         }),
         Incomplete::NoWeight => json!({ "cause": "no_weight" }),
         Incomplete::NoContributionRate { currency, date } => json!({
@@ -2841,6 +3000,7 @@ pub fn trade_preview_json(preview: &TradePreview) -> Value {
         "rate_needed": preview.rate_needed,
         "currency_held": preview.currency_held,
         "country": preview.country,
+        "open_splits": open_splits_json(&preview.open_splits),
     })
 }
 
@@ -2854,6 +3014,107 @@ mod tests {
 
     fn dec(text: &str) -> Decimal {
         text.parse().unwrap()
+    }
+
+    /// E05-REQ-79 — the record of a decision says only what moved: a first 2:1 split, 10 → 20 at
+    /// 600 → 300 in each bank account; a keep of a split already in use, nothing; a corrected ratio
+    /// (2:1 in use, 3:1 confirmed on the same day), 20 → 30.
+    #[test]
+    fn a_split_records_only_what_it_moves() {
+        let security = Uuid::from_u128(9);
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let accounts: Vec<BankAccountLine> = [a, b]
+            .into_iter()
+            .map(|id| BankAccountLine {
+                id,
+                currency: "CHF".to_string(),
+                names: Vec::new(),
+            })
+            .collect();
+        let buy = |account: Uuid, number: i32, date: &str, quantity: &str| PortfolioEntryLine {
+            id: Uuid::now_v7(),
+            number,
+            kind: "buy".to_string(),
+            date: Some(d(date)),
+            account: Some(account),
+            amount: Some(dec(quantity) * dec("600")),
+            to_account: None,
+            to_amount: None,
+            member: None,
+            author: "Anna".to_string(),
+            recorded_at: jiff::Timestamp::UNIX_EPOCH,
+            reason: None,
+            reverses: None,
+            replaces: None,
+            trade: Some(steadyinvest_store::TradeLine {
+                security,
+                symbol: "NESN.SW".into(),
+                company: None,
+                quote_currency: "CHF".into(),
+                quantity: dec(quantity),
+                price: Some(dec("600")),
+                fees: Some(Decimal::ZERO),
+                rate: None,
+                cost: None,
+                cost_chf: None,
+            }),
+            income: None,
+            stop: None,
+        };
+        let entries = [
+            buy(a, 1, "2027-03-02", "10"),
+            buy(b, 2, "2027-03-03", "4"),
+            // On the split's day: on the new shares, not in the record.
+            buy(a, 3, "2027-03-16", "7"),
+        ];
+        let split = |new: &str| FeedSplit {
+            date: d("2027-03-16"),
+            new_shares: dec(new),
+            old_shares: Decimal::ONE,
+        };
+        let day = d("2027-03-16");
+        let first = split_rescale(&entries, &accounts, security, day, &[], &[split("2")]);
+        let read: Vec<_> = first
+            .iter()
+            .map(|l| {
+                (
+                    l.account,
+                    l.quantity_before,
+                    l.quantity_after,
+                    l.average_before,
+                    l.average_after,
+                    l.cost_chf,
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (a, dec("10"), dec("20"), dec("600"), dec("300"), dec("6000")),
+                (b, dec("4"), dec("8"), dec("600"), dec("300"), dec("2400")),
+            ]
+        );
+        let kept = split_rescale(
+            &entries,
+            &accounts,
+            security,
+            day,
+            &[split("2")],
+            &[split("2")],
+        );
+        assert!(kept.is_empty());
+        let corrected = split_rescale(
+            &entries,
+            &accounts,
+            security,
+            day,
+            &[split("2")],
+            &[split("3")],
+        );
+        assert_eq!(
+            (corrected[0].quantity_before, corrected[0].quantity_after),
+            (dec("20"), dec("30"))
+        );
     }
 
     #[test]

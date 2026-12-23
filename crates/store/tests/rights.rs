@@ -87,6 +87,10 @@ async fn the_application_cannot_change_or_delete_history() {
         "DELETE FROM portfolio_entries",
         "UPDATE portfolio_commands SET entry_numbers = '{}'",
         "DELETE FROM portfolio_commands",
+        "UPDATE portfolio_split_rescales SET quantity_after = 1",
+        "DELETE FROM portfolio_split_rescales",
+        "UPDATE portfolio_held SET held = true",
+        "DELETE FROM portfolio_held",
         "ALTER TABLE account_events DISABLE TRIGGER ALL",
         "CREATE TABLE mine (a int)",
         "CREATE TEMPORARY TABLE mine (a int)",
@@ -167,6 +171,8 @@ async fn the_job_writes_facts_runs_and_calls_and_nothing_else() {
     for statement in [
         "SELECT FROM portfolio_entries",
         "SELECT FROM portfolio_commands",
+        "SELECT FROM portfolio_split_rescales",
+        "SELECT FROM portfolio_held",
     ] {
         refused(statement).await;
     }
