@@ -203,3 +203,17 @@ hitl = false
 risk = "low"
 references = ["source — owner decision 2026-12-22", "code — crates/services/src/studies.rs (create_study asks the provider nothing); crates/services/src/provider.rs (look_up); web/src/routes/watchlist/+page.svelte"]
 refine = false
+
+[[entry]]
+id = 16
+type = "story"
+title = "A member deletes a study completely"
+description = "A studies member deletes a study they created and nobody validated; an administrator any study. A dialog says it is final and asks for the symbol and a reason; everything of the study goes, the security's data stay; one line in Administration › Journal keeps the symbol, the member, the moment and the reason. Refused while the security is held now or another member holds the edit hand. The database role of the application deletes only through one function that removes a whole study."
+verify = "The owner creates a throwaway study, deletes it with its symbol typed again and a reason, lands on the Studies list with the message, reads the line in Administration › Journal, and is refused on a held security's study."
+covers = ["E03-REQ-205", "E03-REQ-206", "E03-REQ-207", "E03-REQ-208", "E03-REQ-209", "E03-REQ-210", "E03-REQ-211", "E03-REQ-212", "E03-REQ-213", "E03-REQ-214", "E03-REQ-215", "E03-REQ-216"]
+invariants = ["INV-3", "INV-4", "INV-8", "INV-13"]
+after = [15]
+hitl = false
+risk = "medium"
+references = ["source — owner decisions 2026-12-23 (who, what, trace, confirmation, refusals)", "code — crates/store/src/rights.rs (roles and grants); crates/store/src/archives.rs (lock order, held_now); crates/store/migrations 0005 to 0009, 0017, 0023, 0027 (tables that name a study)", "predecessor — story 14 (archiving)"]
+refine = false
